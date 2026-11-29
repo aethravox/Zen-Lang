@@ -1,0 +1,32 @@
+Lenguaje "español"
+importar "ZenParser"
+
+funcion principal():
+    sea fuente: texto = "si x > 0:\n    mostrar 1\nsino si x == 0:\n    mostrar 0\nsino:\n    mostrar -1"
+    sea programa: lista = parsear_sentencias(tokenizar(fuente))
+
+    sea condicion_inicial: NodoAST = programa[3]
+    sea primer_sino: NodoAST = programa[condicion_inicial.derecha]
+    si condicion_inicial.tipo != 14 o primer_sino.tipo != 17:
+        retornar 1
+
+    sea indice_condicion_anidada: entero = primer_sino.izquierda
+    sea condicion_anidada: NodoAST = programa[primer_sino.izquierda]
+    si condicion_anidada.tipo != 14 o condicion_anidada.padre != condicion_inicial.derecha:
+        retornar 2
+    si programa[12].padre != indice_condicion_anidada:
+        retornar 3
+
+    sea segundo_sino: NodoAST = programa[condicion_anidada.derecha]
+    si segundo_sino.tipo != 17 o segundo_sino.padre != indice_condicion_anidada:
+        retornar 4
+    si programa[16].padre != condicion_anidada.derecha:
+        retornar 5
+
+    sea condicion_simple: lista = parsear_sentencias(tokenizar("si x:\n    mostrar 1\nsino si x:\n    mostrar 2"))
+    sea sino_simple: NodoAST = condicion_simple[condicion_simple[1].derecha]
+    si sino_simple.tipo != 17 o condicion_simple[sino_simple.izquierda].tipo != 14:
+        retornar 6
+
+    mostrar "Cadena sino si y bloques anidados: OK"
+    retornar 0

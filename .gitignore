@@ -1,0 +1,10 @@
+target/
+zen-ide/target/
+zentarget/
+examples/zentarget/
+*.apk
+*.keystore
+*.jks
+*.p12
+*.ppm
+.DS_Store

@@ -1,0 +1,89 @@
+Lenguaje "español"
+
+# Demostración de capacidades self-hosting en Zen Lang:
+# Mini-lexer + generador de LLVM IR escrito en Zen puro (compatible con VMZ y LLVMZ no_std).
+
+estructura Token:
+    tipo: entero
+    lexema: texto
+
+funcion es_digito(c: entero) -> booleano:
+    retornar c >= 48 y c <= 57
+
+funcion es_letra(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95
+
+funcion tokenizar(codigo: texto) -> lista:
+    sea tokens: lista = []
+    sea n: entero = longitud_cadena(codigo)
+    sea i: entero = 0
+
+    mientras i < n:
+        sea c: entero = caracter_en(codigo, i)
+        si c == 32 o c == 9 o c == 13 o c == 10:
+            i = i + 1
+            continuar
+        sino si es_digito(c):
+            sea inicio: entero = i
+            mientras i < n y es_digito(caracter_en(codigo, i)):
+                i = i + 1
+            sea lex: texto = subcadena(codigo, inicio, i)
+            agregar_elemento(tokens, Token(1, lex))
+        sino si es_letra(c):
+            sea inicio: entero = i
+            mientras i < n y (es_letra(caracter_en(codigo, i)) o es_digito(caracter_en(codigo, i))):
+                i = i + 1
+            sea lex: texto = subcadena(codigo, inicio, i)
+            agregar_elemento(tokens, Token(2, lex))
+        sino si c == 43:
+            agregar_elemento(tokens, Token(3, "+"))
+            i = i + 1
+        sino:
+            sea simbolo: texto = codigo_a_cadena(c)
+            agregar_elemento(tokens, Token(4, simbolo))
+            i = i + 1
+
+    retornar tokens
+
+funcion emitir_ir_suma(tokens: lista) -> texto:
+    sea ir: texto = "; IR LLVM generado desde Zen\n"
+    sea total: entero = longitud(tokens)
+    sea acc: entero = 0
+    sea i: entero = 0
+
+    mientras i < total:
+        sea t: Token = tokens[i]
+        si t.tipo == 1:
+            sea val: entero = convertir_entero(t.lexema)
+            acc = acc + val
+        sino si t.tipo == 2 y t.lexema == "fin":
+            romper
+        i = i + 1
+
+    ir = ir + "  %res = add i64 0, " + entero_a_cadena(acc) + "\n"
+    retornar ir
+
+funcion principal():
+    sea fuente: texto = "mostrar 18 + 24 fin"
+    si cantidad_args() > 1:
+        sea ruta: texto = obtener_arg(1)
+        si existe_archivo(ruta):
+            fuente = leer_archivo(ruta)
+
+    sea tokens: lista = tokenizar(fuente)
+    mostrar "=== MiniCompilador Zen (Self-Hosting Demo) ==="
+    mostrar "Tokens generados:"
+    mostrar longitud(tokens)
+
+    # Verificar mutación de campo e índice
+    sea primero: Token = tokens[0]
+    primero.lexema = "imprimir"
+    tokens[0] = primero
+
+    sea ir: texto = emitir_ir_suma(tokens)
+    mostrar ir
+
+    si buscar_cadena(ir, "42", 0) >= 0:
+        mostrar "OK: suma plegada a 42!"
+
+    retornar 0

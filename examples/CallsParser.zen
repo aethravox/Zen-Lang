@@ -1,0 +1,52 @@
+Lenguaje "español"
+importar "ZenParser"
+
+funcion principal():
+    sea ast: lista = parsear_expresion(tokenizar("sumar(1, multiplicar(2, 3)) + identidad(4)"))
+    sea raiz: NodoAST = ast[longitud(ast) - 1]
+    si raiz.tipo != 4 o raiz.valor != "+":
+        retornar 1
+
+    sea llamada_izquierda: NodoAST = ast[raiz.izquierda]
+    sea llamada_derecha: NodoAST = ast[raiz.derecha]
+    si llamada_izquierda.tipo != 6 o llamada_derecha.tipo != 6:
+        retornar 2
+    si llamada_izquierda.valor != "sumar" o llamada_derecha.valor != "identidad":
+        retornar 3
+
+    sea argumentos_sumar: NodoAST = ast[llamada_izquierda.derecha]
+    sea argumentos_sumar_siguiente: NodoAST = ast[argumentos_sumar.derecha]
+    si argumentos_sumar.tipo != 7 o argumentos_sumar_siguiente.tipo != 7:
+        retornar 4
+    si ast[argumentos_sumar.izquierda].valor != "1":
+        retornar 5
+
+    sea llamada_anidada: NodoAST = ast[argumentos_sumar_siguiente.izquierda]
+    si llamada_anidada.tipo != 6 o llamada_anidada.valor != "multiplicar":
+        retornar 6
+    si ast[llamada_derecha.derecha].tipo != 7:
+        retornar 7
+
+    sea sin_argumentos: lista = parsear_expresion(tokenizar("identidad()"))
+    sea llamada_vacia: NodoAST = sin_argumentos[longitud(sin_argumentos) - 1]
+    si llamada_vacia.tipo != 6 o llamada_vacia.derecha != -1:
+        retornar 8
+
+    sea argumento_faltante: lista = parsear_expresion(tokenizar("sumar(1,)"))
+    si argumento_faltante[0].tipo != 0:
+        retornar 9
+
+    sea primer_argumento_faltante: lista = parsear_expresion(tokenizar("sumar(,1)"))
+    si primer_argumento_faltante[0].tipo != 0:
+        retornar 10
+
+    sea argumento_duplicado: lista = parsear_expresion(tokenizar("sumar(1,,2)"))
+    si argumento_duplicado[0].tipo != 0:
+        retornar 11
+
+    sea coma_en_parentesis: lista = parsear_expresion(tokenizar("(1, 2)"))
+    si coma_en_parentesis[0].tipo != 0:
+        retornar 12
+
+    mostrar "Llamadas anidadas y argumentos: OK"
+    retornar 0

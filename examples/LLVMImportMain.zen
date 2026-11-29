@@ -1,0 +1,6 @@
+Lenguaje "español"
+importar "ZenImportFixture"
+
+funcion principal() -> entero:
+    sea par: Par = Par(20, 22)
+    retornar sumar_par(par)

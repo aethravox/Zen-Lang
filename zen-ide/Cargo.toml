@@ -1,0 +1,18 @@
+[package]
+name = "zen-ide"
+version = "0.1.0"
+edition = "2021"
+description = "Zen Studio Native — IDE multiplataforma inicial en egui para Zen Lang (previo a migración a VGZ)"
+
+[[bin]]
+name = "zen-ide"
+path = "src/main.rs"
+
+[dependencies]
+zen-lang = { path = ".." }
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

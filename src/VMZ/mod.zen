@@ -1,0 +1,7 @@
+Lenguaje "español"
+# Módulo VMZ — Máquina Virtual de Zen
+# Ejecución inmediata en bytecode sin esperar al enlazado nativo
+
+funcion info_vm():
+    mostrar "[VMZ] Máquina Virtual de Zen operativa"
+    retornar 1

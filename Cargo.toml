@@ -1,0 +1,18 @@
+[package]
+name = "zen-lang"
+version = "0.1.0"
+edition = "2021"
+description = "Zen Lang — Compilador bilingüe (ES/EN) modular y multiplataforma sobre LLVM 23"
+
+[[bin]]
+name = "zen"
+path = "src_rust/main.rs"
+
+[lib]
+name = "zen_lang"
+path = "src_rust/lib.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

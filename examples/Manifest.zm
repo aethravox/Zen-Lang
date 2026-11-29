@@ -1,0 +1,18 @@
+# Zen Manifest (ZM) — Metadatos multiplataforma y permisos de la aplicación
+# Si este archivo no existe al compilar, Zen genera uno por defecto automáticamente.
+nombre "zen_demo"
+paquete "com.zen.zen_demo"
+version "1.0"
+codigo_version 1
+orientacion "auto"
+sdk_min 21
+sdk_destino 34
+
+[permisos]
+# Alias bilingües o nombres Android completos:
+internet
+vibracion
+# camara
+# microfono
+# almacenamiento
+# ubicacion

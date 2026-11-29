@@ -1,0 +1,111 @@
+Lenguaje "español"
+importar "ZenSemantic"
+
+funcion principal():
+    sea fuente_valida: texto = "funcion sumar(a: entero, b: entero) -> entero:\n    retornar a + b\nfuncion principal():\n    sea total: entero = sumar(1, sumar(2, 3))\n    sea final: entero = sumar(total, 2)"
+    sea programa_valido: lista = parsear_sentencias(tokenizar(fuente_valida))
+    sea errores_validos: lista = analizar_semantica(programa_valido)
+    si longitud(errores_validos) != 0:
+        retornar 1
+
+    sea fuente_invalida: texto = "funcion sumar(a: entero, b: entero) -> entero:\n    retornar a + b\nsea total: entero = sumar(1)"
+    sea programa_invalido: lista = parsear_sentencias(tokenizar(fuente_invalida))
+    sea errores: lista = analizar_semantica(programa_invalido)
+    si longitud(errores) != 1:
+        retornar 2
+
+    sea error: NodoAST = errores[0]
+    si error.tipo != 0 o error.valor != "sumar":
+        retornar 3
+    si error.izquierda != 2 o error.derecha != 1:
+        retornar 4
+    si error.detalle != "cantidad de argumentos incompatible":
+        retornar 5
+
+    sea fuente_duplicada: texto = "funcion repetir():\n    retornar 1\nfuncion repetir():\n    retornar 2"
+    sea programa_duplicado: lista = parsear_sentencias(tokenizar(fuente_duplicada))
+    sea errores_duplicados: lista = analizar_semantica(programa_duplicado)
+    si longitud(errores_duplicados) != 1:
+        retornar 6
+    si errores_duplicados[0].detalle != "función duplicada en el mismo programa":
+        retornar 7
+
+    sea fuente_tipos: texto = "funcion principal():\n    sea numero: entero = \"texto\"\n    sea solo: entero = 1\n    solo = \"texto\"\n    mostrar fantasma"
+    sea errores_tipos: lista = analizar_semantica(parsear_sentencias(tokenizar(fuente_tipos)))
+    si longitud(errores_tipos) != 3:
+        retornar 8
+    si errores_tipos[0].detalle != "tipo incompatible en la declaración":
+        retornar 9
+    si errores_tipos[1].detalle != "tipo incompatible en la asignación":
+        retornar 10
+    si errores_tipos[2].valor != "fantasma" o errores_tipos[2].detalle != "variable no definida en este ámbito":
+        retornar 11
+
+    sea fuente_ambito: texto = "funcion principal():\n    si verdadero:\n        sea interno: entero = 1\n    mostrar interno"
+    sea errores_ambito: lista = analizar_semantica(parsear_sentencias(tokenizar(fuente_ambito)))
+    si longitud(errores_ambito) != 1 o errores_ambito[0].valor != "interno":
+        retornar 12
+
+    sea fuente_inferida: texto = "funcion principal():\n    sea numero = 1\n    numero = numero + 2\n    mostrar numero"
+    sea errores_inferidos: lista = analizar_semantica(parsear_sentencias(tokenizar(fuente_inferida)))
+    si longitud(errores_inferidos) != 0:
+        retornar 13
+
+    sea fuente_asignacion: texto = "desconocido = 3"
+    sea errores_asignacion: lista = analizar_semantica(parsear_sentencias(tokenizar(fuente_asignacion)))
+    si longitud(errores_asignacion) != 1 o errores_asignacion[0].detalle != "asignación a una variable no definida":
+        retornar 14
+
+    sea fuente_argumento: texto = "funcion recibir(valor: entero) -> entero:\n    retornar valor\nfuncion principal():\n    recibir(\"mal\")"
+    sea errores_argumento: lista = analizar_semantica(parsear_sentencias(tokenizar(fuente_argumento)))
+    si longitud(errores_argumento) != 1:
+        retornar 15
+    si errores_argumento[0].detalle != "tipo incompatible en el argumento" o errores_argumento[0].izquierda != 1:
+        retornar 16
+
+    sea fuente_retorno: texto = "funcion obtener_texto() -> texto:\n    si verdadero:\n        retornar 1"
+    sea errores_retorno: lista = analizar_semantica(parsear_sentencias(tokenizar(fuente_retorno)))
+    si longitud(errores_retorno) != 1 o errores_retorno[0].detalle != "tipo de retorno incompatible":
+        retornar 17
+
+    sea fuente_operadores: texto = "funcion principal():\n    si 1:\n        mostrar 0\n    sea logico: booleano = verdadero y 2"
+    sea errores_operadores: lista = analizar_semantica(parsear_sentencias(tokenizar(fuente_operadores)))
+    si longitud(errores_operadores) != 2:
+        retornar 18
+    si errores_operadores[0].detalle != "la condición debe ser booleana":
+        retornar 19
+    si errores_operadores[1].detalle != "los operadores lógicos requieren operandos booleanos":
+        retornar 20
+
+    sea fuente_rango: texto = "funcion principal():\n    para i en 0.5..3:\n        mostrar i"
+    sea errores_rango: lista = analizar_semantica(parsear_sentencias(tokenizar(fuente_rango)))
+    si longitud(errores_rango) != 1 o errores_rango[0].detalle != "los límites del rango deben ser enteros":
+        retornar 21
+
+    sea fuente_retorno_vacio: texto = "funcion terminar() -> vacio:\n    retornar\nfuncion obtener() -> entero:\n    retornar\nfuncion invalida() -> vacio:\n    retornar 1"
+    sea errores_retorno_vacio: lista = analizar_semantica(parsear_sentencias(tokenizar(fuente_retorno_vacio)))
+    si longitud(errores_retorno_vacio) != 2:
+        retornar 22
+    si errores_retorno_vacio[0].detalle != "falta un valor de retorno":
+        retornar 23
+    si errores_retorno_vacio[1].detalle != "una función vacía no puede retornar un valor":
+        retornar 24
+
+    sea errores_continuar_valido: lista = analizar_semantica(parsear_sentencias(tokenizar("funcion principal():\n    mientras verdadero:\n        continuar\n    para i en 0..2:\n        si i == 1:\n            continuar")))
+    si longitud(errores_continuar_valido) != 0:
+        mostrar "Error: se rechazó continuar dentro de un bucle"
+        retornar 27
+    sea errores_continuar_invalido: lista = analizar_semantica(parsear_sentencias(tokenizar("funcion principal():\n    continuar")))
+    si longitud(errores_continuar_invalido) != 1 o errores_continuar_invalido[0].detalle != "'continuar' solo se permite dentro de un bucle":
+        mostrar "Error: no se detectó continuar fuera de un bucle"
+        retornar 28
+
+    sea errores_indice_flotante: lista = analizar_semantica(parsear_sentencias(tokenizar("funcion principal():\n    sea valores: lista = [1]\n    valores[1.5] = 2")))
+    si longitud(errores_indice_flotante) != 1:
+        mostrar "Error: se aceptó un índice flotante en una asignación de lista"
+        retornar 25
+    si errores_indice_flotante[0].detalle != "el índice de una lista debe ser entero":
+        retornar 26
+
+    mostrar "Firmas, variables y tipos: OK"
+    retornar 0

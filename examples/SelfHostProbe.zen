@@ -1,0 +1,39 @@
+Lenguaje "español"
+importar "ZenSemantic"
+
+funcion principal():
+    si cantidad_args() < 2:
+        mostrar "Uso: zen vm SelfHostProbe.zen -- <archivo.zen> [parse]"
+        retornar
+
+    sea ruta: texto = obtener_arg(1)
+    sea fuente: texto = leer_archivo(ruta)
+    sea tokens: lista = tokenizar(fuente)
+    mostrar "Tokens:"
+    mostrar longitud(tokens)
+
+    si cantidad_args() > 2 y obtener_arg(2) == "parse":
+        sea programa: lista = parsear_sentencias(tokens)
+        mostrar "Nodos AST:"
+        mostrar longitud(programa)
+    si cantidad_args() > 2 y obtener_arg(2) == "sem":
+        sea programa: lista = parsear_sentencias(tokens)
+        sea errores: lista = analizar_semantica(programa)
+        mostrar "Diagnósticos semánticos:"
+        mostrar longitud(errores)
+        para i en 0..longitud(errores):
+            mostrar errores[i].linea
+            mostrar errores[i].valor
+            mostrar errores[i].detalle
+    si cantidad_args() > 2 y obtener_arg(2) == "fields":
+        sea programa: lista = parsear_sentencias(tokens)
+        para i en 0..longitud(programa):
+            sea nodo: NodoAST = programa[i]
+            si nodo.tipo == 29 y nodo.valor == "tipo":
+                mostrar nodo.linea
+                mostrar nodo.izquierda
+                sea base: NodoAST = programa[nodo.izquierda]
+                mostrar base.tipo
+                si base.tipo == 25:
+                    sea lista_base: NodoAST = programa[base.izquierda]
+                    mostrar lista_base.valor

@@ -1,0 +1,36 @@
+Lenguaje "español"
+importar "ZenParser"
+
+funcion principal():
+    sea error_operador: lista = parsear_expresion(tokenizar("18 + * 2"))
+    sea nodo_operador: NodoAST = error_operador[0]
+    si nodo_operador.tipo != 0 o nodo_operador.valor != "*":
+        retornar 1
+    si nodo_operador.linea != 1 o nodo_operador.izquierda != 6:
+        retornar 2
+    si nodo_operador.detalle != "operador sin operando izquierdo":
+        retornar 3
+
+    sea error_coma: lista = parsear_expresion(tokenizar("sumar(1,)"))
+    sea nodo_coma: NodoAST = error_coma[0]
+    si nodo_coma.tipo != 0 o nodo_coma.valor != ")":
+        retornar 4
+    si nodo_coma.linea != 1 o nodo_coma.izquierda != 9:
+        retornar 5
+
+    sea error_sentencia: lista = parsear_sentencias(tokenizar("mostrar 1 2"))
+    sea nodo_sentencia: NodoAST = error_sentencia[0]
+    si nodo_sentencia.tipo != 0 o nodo_sentencia.valor != "2":
+        retornar 6
+    si nodo_sentencia.izquierda != 11 o nodo_sentencia.detalle != "falta un operador antes de este token":
+        retornar 7
+
+    sea error_sino: lista = parsear_sentencias(tokenizar("sino:\n    mostrar 1"))
+    sea nodo_sino: NodoAST = error_sino[0]
+    si nodo_sino.tipo != 0 o nodo_sino.valor != "sino":
+        retornar 8
+    si nodo_sino.linea != 1 o nodo_sino.detalle != "'sino' sin un 'si' correspondiente al mismo nivel":
+        retornar 9
+
+    mostrar "Diagnósticos de línea, columna, token y motivo: OK"
+    retornar 0

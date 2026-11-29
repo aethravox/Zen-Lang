@@ -1,0 +1,10 @@
+Lenguaje "español"
+
+funcion principal():
+    sea x: entero = 0
+    si (x == 0):
+        mostrar "ok"
+    sino:
+        mostrar "no"
+    para i en 0..2:
+        mostrar i

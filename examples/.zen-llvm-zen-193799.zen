@@ -1,0 +1,20 @@
+Lenguaje "español"
+importar "ZenLLVM"
+
+funcion principal():
+    sea modulos: lista = []
+    agregar_elemento(modulos, "/workspaces/Zen-Lang/src/core/frontend/lexer.zen")
+    agregar_elemento(modulos, "/workspaces/Zen-Lang/src/core/frontend/parser.zen")
+    agregar_elemento(modulos, "/workspaces/Zen-Lang/src/core/frontend/semantic.zen")
+    agregar_elemento(modulos, "/workspaces/Zen-Lang/src/core/backend/llvm.zen")
+    sea resultado: lista = compilar_archivos_bootstrap_llvm("/workspaces/Zen-Lang/examples/SelfHostCompiler.zen", modulos)
+    si longitud(resultado) != 1:
+        mostrar "Error: el backend LLVM escrito en Zen no produjo un resultado"
+        retornar 70
+    si resultado[0].tipo != 21:
+        mostrar resultado[0].detalle
+        retornar 71
+    si escribir_archivo("/workspaces/Zen-Lang/examples/target/GeneratedZenBackend.ll", resultado[0].valor) != 1:
+        mostrar "Error: no se pudo escribir el LLVM IR generado"
+        retornar 72
+    mostrar "LLVM IR generado: /workspaces/Zen-Lang/examples/target/GeneratedZenBackend.ll"

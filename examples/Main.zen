@@ -1,0 +1,46 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+importar "Matematicas.zen"
+
+estructura Jugador:
+    x: entero
+    y: entero
+    vida: entero
+
+funcion principal():
+    mostrar "=== Bienvenido a Zen Lang (no_std) ==="
+    resultado = sumar(18, 24)
+    mostrar resultado
+
+    # Estructuras y listas con bucles para/for
+    hero = Jugador(36, 40, 100)
+    mostrar hero.vida
+
+    puntajes = [10, 20, 30]
+    mostrar longitud(puntajes)
+    para i en 0..3:
+        mostrar puntajes[i]
+
+    # Ventana Gráfica VGZ unificada (mismos píxeles en VMZ y LLVMZ no_std)
+    abrir_ventana(320, 180, "Zen VGZ")
+    dibujar_rect(hero.x, hero.y, 110, 70, 16, 185, 129)
+    dibujar_texto(20, 14, "ZEN LANG VGZ", 2, 226, 232, 240)
+
+    Language "english"
+    product = multiply(6, 7)
+    print product
+
+    if product == 42:
+        print "Both Spanish and English share the same AST!"
+        draw_rect(172, 62, 116, 86, 56, 189, 248)
+        draw_text(184, 96, "HOLA ZEN!", 2, 11, 15, 23)
+
+    Lenguaje "español"
+    renderizar_ventana()
+
+    Memoria "manual"
+    bloque = reservar(64)
+    liberar(bloque)
+    Memoria "auto"
+
+    retornar 0

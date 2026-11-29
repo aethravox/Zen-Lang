@@ -1,0 +1,9 @@
+Lenguaje "español"
+# Módulo auxiliar separado para probar errores por archivo y caché incremental
+
+funcion sumar(a, b):
+    retornar a + b
+
+Language "english"
+fn multiply(x, y):
+    return x * y

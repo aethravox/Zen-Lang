@@ -1,0 +1,12 @@
+Lenguaje "español"
+importar "ZenCodegen"
+
+funcion principal():
+    sea resultado: lista = compilar_archivo_zen("examples/CodegenImportInput.zen", "examples/GeneratedFromFile.zen")
+    si longitud(resultado) != 1 o resultado[0].tipo != 21:
+        retornar 1
+    sea contenido: texto = leer_archivo("examples/GeneratedFromFile.zen")
+    si contenido != "Lenguaje \"español\"\nimportar \"Matematicas.zen\"\nfuncion principal():\n    mostrar sumar(20, 22)\n":
+        retornar 2
+    mostrar "Generación archivo-a-archivo: OK"
+    retornar 0

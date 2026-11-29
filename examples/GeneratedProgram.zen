@@ -1,0 +1,7 @@
+Lenguaje "español"
+
+funcion sumar(a: entero, b: entero) -> entero:
+    retornar (a + b)
+funcion principal():
+    sea resultado: entero = sumar(20, 22)
+    mostrar resultado

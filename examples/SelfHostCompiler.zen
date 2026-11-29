@@ -1,0 +1,29 @@
+Lenguaje "español"
+importar "ZenLLVM"
+
+funcion principal() -> entero:
+    si cantidad_args() < 3:
+        mostrar "Uso: zen_selfhost <entrada.zen> <salida.ll> [modulo.zen...]"
+        retornar 2
+
+    sea entrada: texto = obtener_arg(1)
+    sea salida: texto = obtener_arg(2)
+    sea modulos: lista = []
+    sea indice: entero = 3
+    mientras indice < cantidad_args():
+        agregar_elemento(modulos, obtener_arg(indice))
+        indice = indice + 1
+
+    sea resultado: lista = compilar_archivos_proyecto_llvm(entrada, modulos)
+    si longitud(resultado) != 1:
+        mostrar "Error: el compilador Zen no devolvió un resultado"
+        retornar 3
+    si resultado[0].tipo != 21:
+        mostrar resultado[0].detalle
+        retornar 4
+    si escribir_archivo(salida, resultado[0].valor) != 1:
+        mostrar "Error: no se pudo escribir el LLVM IR de salida"
+        retornar 5
+
+    mostrar "LLVM IR compilado por el compilador escrito en Zen: " + salida
+    retornar 0

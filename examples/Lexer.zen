@@ -1,0 +1,18 @@
+Lenguaje "español"
+importar "ZenLexer"
+
+funcion principal():
+    sea fuente: texto = "funcion principal():\n    sea total = 40 + 2 # comentario\n    sea año = 3.14\n    mostrar \"Zen // lexer\"\n    mostrar 'comilla simple'\n    si total >= 42:\n        retornar total\n"
+    sea tokens: lista = tokenizar(fuente)
+    mostrar "Tokens:"
+    para i en 0..longitud(tokens):
+        sea token: Token = tokens[i]
+        mostrar token.tipo
+        mostrar token.lexema
+
+    sea tokens_rotos: lista = tokenizar("mostrar \"sin cerrar")
+    sea error: Token = tokens_rotos[1]
+    mostrar "Token de cadena sin cerrar:"
+    mostrar error.tipo
+
+    retornar 0

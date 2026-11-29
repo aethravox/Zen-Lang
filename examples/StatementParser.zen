@@ -1,0 +1,16 @@
+Lenguaje "español"
+importar "ZenParser"
+
+funcion principal():
+    sea fuente: texto = "sea total: entero = 18 + 24 * 2\nmostrar total\nretornar total"
+    sea tokens: lista = tokenizar(fuente)
+    sea programa: lista = parsear_sentencias(tokens)
+    mostrar "Nodos del AST de sentencias:"
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo >= 10:
+            mostrar nodo.tipo
+            mostrar nodo.valor
+            mostrar nodo.linea
+            mostrar nodo.detalle
+    retornar 0

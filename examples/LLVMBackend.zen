@@ -1,0 +1,254 @@
+Lenguaje "español"
+importar "ZenLLVM"
+
+funcion principal():
+    sea fuente: texto = "funcion sumar(a: entero, b: entero) -> entero:\n    retornar a + b\nfuncion incrementar(valor: entero) -> entero:\n    retornar valor + 1\nfuncion imprimir(valor: entero) -> vacio:\n    mostrar valor\nfuncion maximo(a: entero, b: entero) -> entero:\n    si a > b:\n        retornar a\n    sino:\n        retornar b\nfuncion principal() -> entero:\n    sea total: entero = maximo(sumar(incrementar(40), 2), 41)\n    total = total + 0\n    imprimir(total)\n    mostrar incrementar(total)\n    si total >= 42:\n        mostrar total\n    sino si total == 0:\n        mostrar 0\n    sino:\n        mostrar 1\n    mientras total < 43:\n        total = total + 1\n    si total > 43:\n        mostrar 9\n    sino si total == 43:\n        mostrar 43\n    sino:\n        mostrar 8\n    si total > 43:\n        mostrar 9\n    sino:\n        mostrar 8\n    para i en 0..2:\n        mostrar i\n    mostrar 8 / 2 % 3\n    mostrar verdadero y no falso\n    retornar total"
+    fuente = "estructura Punto:\n    x: entero\n    nombre: texto\nfuncion incrementar_x(punto: Punto) -> entero:\n    punto.x = punto.x + 1\n    retornar punto.x\n" + fuente
+    sea fuentes_importadas: lista = []
+    agregar_elemento(fuentes_importadas, "Registrar \"ZenFixture\"\nfuncion sumar_importado(a: entero, b: entero) -> entero:\n    retornar a + b")
+    fuente = "importar \"ZenFixture\"\n" + fuente
+    sea marcador_llamada_importada: texto = "    total = total + 0\n"
+    sea posicion_llamada_importada: entero = buscar_cadena(fuente, marcador_llamada_importada, 0)
+    si posicion_llamada_importada < 0:
+        mostrar "Error: no se encontró el punto de inserción del módulo importado"
+        retornar 60
+    sea fin_llamada_importada: entero = posicion_llamada_importada + longitud_cadena(marcador_llamada_importada)
+    fuente = subcadena(fuente, 0, fin_llamada_importada) + "    mostrar sumar_importado(20, 22)\n" + subcadena(fuente, fin_llamada_importada, longitud_cadena(fuente))
+
+    sea posicion_retorno: entero = buscar_cadena(fuente, "    retornar total", 0)
+    si posicion_retorno < 0:
+        mostrar "Error: no se encontró el retorno del programa de prueba"
+        retornar 16
+    sea posicion_principal: entero = buscar_cadena(fuente, "funcion principal() -> entero:", 0)
+    si posicion_principal < 0:
+        mostrar "Error: no se encontró la función principal del programa de prueba"
+        retornar 25
+    fuente = subcadena(fuente, 0, posicion_principal) + "funcion crear_punto(x: entero, nombre: texto) -> Punto:\n    retornar Punto(x, nombre)\nfuncion eco(mensaje: texto) -> texto:\n    retornar mensaje\nfuncion decorar(mensaje: texto) -> texto:\n    retornar mensaje + \"!\"\nfuncion unir(numero: entero, mensaje: texto) -> texto:\n    retornar mensaje + \"!\"\nfuncion duplicar_real(numero: flotante) -> flotante:\n    retornar numero * 2.0\nfuncion mitad_real(numero: flotante) -> flotante:\n    retornar numero / 2.0\nfuncion escribir_temporal() -> entero:\n    retornar escribir_archivo(\"/tmp/zen-backend-probe\", \"datos\")\nfuncion ejecutar_sin_llamar() -> entero:\n    retornar ejecutar_comando(\"true\")\nfuncion primero(valores: lista) -> entero:\n    retornar valores[0]\nfuncion lista_de_ejemplo() -> lista:\n    retornar [7, 8]\n" + subcadena(fuente, posicion_principal, longitud_cadena(fuente))
+    posicion_principal = buscar_cadena(fuente, "funcion principal() -> entero:", 0)
+    fuente = subcadena(fuente, 0, posicion_principal) + "funcion estado_booleano() -> booleano:\n    retornar verdadero\n" + subcadena(fuente, posicion_principal, longitud_cadena(fuente))
+    posicion_retorno = buscar_cadena(fuente, "    retornar total", 0)
+    fuente = subcadena(fuente, 0, posicion_retorno) + "    sea valores: lista = [10, 20, 30]\n    mostrar longitud(valores)\n    mostrar valores[1]\n    agregar_elemento(valores, 40)\n    mostrar valores[3]\n    mostrar primero(valores)\n    mostrar sacar_elemento(valores)\n    mostrar longitud(valores)\n    sea lista_vacia: lista = []\n    mostrar longitud(lista_vacia)\n    sea devuelta: lista = lista_de_ejemplo()\n    mostrar devuelta[1]\n    mostrar \"¡Hola, \\\"Zen\\\"!\\n\"\n    sea saludo: texto = \"Hola, \"\n    mostrar saludo\n    sea copia = saludo\n    mostrar copia\n    saludo = \"¡Hola, Zen!\"\n    mostrar saludo\n    sea combinado = saludo + \"!!\"\n    mostrar combinado\n    si combinado == \"¡Hola, Zen!!!\":\n        mostrar \"igual\"\n    sino:\n        mostrar \"distinto\"\n    si combinado != \"diferente\":\n        mostrar \"no coincide\"\n    sea eco_texto: texto = eco(combinado)\n    mostrar eco_texto\n    mostrar decorar(\"Zen\")\n    mostrar unir(5, \"Zen\")\n    sea recortado: texto = subcadena(combinado, 0, longitud_cadena(combinado))\n    mostrar recortado\n    mostrar caracter_en(recortado, 0)\n    mostrar buscar_cadena(recortado, \"Zen\", 8)\n    mostrar convertir_entero(entero_a_cadena(42))\n    mostrar codigo_a_cadena(33)\n    sea decimal: flotante = duplicar_real(1.25)\n    si decimal == 2.5:\n        mostrar 25\n    sea decimal_mixto = decimal + 1\n    si decimal_mixto > 3.4:\n        mostrar 26\n    si (decimal - 2.0) == 0.5:\n        mostrar 28\n    si mitad_real(decimal) == 1.25:\n        mostrar 29\n    sea decimal_negativo = -0.5\n    si decimal_negativo < 0.0:\n        mostrar 27\n    sea archivo_leido = leer_archivo(\"README.md\")\n    mostrar longitud_cadena(archivo_leido)\n    mostrar existe_archivo(\"README.md\")\n    mostrar cantidad_args()\n    mostrar longitud_cadena(obtener_arg(0))\n    sea escritura_correcta = escribir_temporal()\n    si escritura_correcta == 1:\n        mostrar 30\n    sino:\n        mostrar 31\n    sea temporal_leido = leer_archivo(\"/tmp/zen-backend-probe\")\n    si temporal_leido == \"datos\":\n        mostrar 32\n    sino:\n        mostrar 33\n    si existe_archivo(\"/tmp/zen-backend-probe\"):\n        mostrar 34\n    sino:\n        mostrar 35\n    si ejecutar_sin_llamar() == 0:\n        mostrar 36\n    sino:\n        mostrar 37\n    si cantidad_args() > 1 y obtener_arg(1) == \"zen-backend-argument\":\n        mostrar 38\n    sino:\n        mostrar 39\n" + subcadena(fuente, posicion_retorno, longitud_cadena(fuente))
+    sea mostrar_lista_original: texto = "    mostrar valores[1]\n"
+    sea posicion_mostrar_lista: entero = buscar_cadena(fuente, mostrar_lista_original, 0)
+    si posicion_mostrar_lista < 0:
+        mostrar "Error: no se encontró el acceso de lista de prueba"
+        retornar 55
+    sea fin_mostrar_lista: entero = posicion_mostrar_lista + longitud_cadena(mostrar_lista_original)
+    fuente = subcadena(fuente, 0, fin_mostrar_lista) + "    valores[1 + 0] = 25\n    mostrar valores[1]\n" + subcadena(fuente, fin_mostrar_lista, longitud_cadena(fuente))
+    sea marcador_lista_vacia: texto = "    sea lista_vacia: lista = []\n"
+    sea posicion_lista_vacia: entero = buscar_cadena(fuente, marcador_lista_vacia, 0)
+    si posicion_lista_vacia < 0:
+        mostrar "Error: no se encontró el punto de inserción de estructuras"
+        retornar 58
+    fuente = subcadena(fuente, 0, posicion_lista_vacia) + "    sea punto: Punto = Punto(7, \"Zen\")\n    mostrar punto.x\n    punto.x = 8\n    mostrar incrementar_x(punto)\n    punto.nombre = \"LLVM\"\n    mostrar punto.nombre\n    sea punto_devuelto: Punto = crear_punto(9, \"retornado\")\n    mostrar punto_devuelto.x\n    mostrar punto_devuelto.nombre\n" + subcadena(fuente, posicion_lista_vacia, longitud_cadena(fuente))
+
+    posicion_retorno = buscar_cadena(fuente, "    retornar total", 0)
+    fuente = subcadena(fuente, 0, posicion_retorno) + "    si \"alpha\" < \"beta\":\n        mostrar 50\n    si \"beta\" <= \"beta\":\n        mostrar 51\n    si \"zeta\" > \"alpha\":\n        mostrar 52\n    si \"zeta\" >= \"zeta\":\n        mostrar 53\n    mostrar falso\n" + subcadena(fuente, posicion_retorno, longitud_cadena(fuente))
+    posicion_retorno = buscar_cadena(fuente, "    retornar total", 0)
+    fuente = subcadena(fuente, 0, posicion_retorno) + "    sea bandera: booleano = verdadero\n    mostrar bandera\n    sea inferido_booleano = \"alpha\" < \"beta\"\n    mostrar inferido_booleano\n    mostrar estado_booleano()\n" + subcadena(fuente, posicion_retorno, longitud_cadena(fuente))
+
+    sea alias_ausente: lista = compilar_proyecto_llvm("importar \"ZenMissing\"\nfuncion principal():\n    mostrar 1", [])
+    si longitud(alias_ausente) != 1 o alias_ausente[0].tipo != 0:
+        mostrar "Error: no se informó el alias importado faltante"
+        retornar 65
+    sea modulos_duplicados: lista = []
+    agregar_elemento(modulos_duplicados, "Registrar \"ZenDuplicate\"\nfuncion uno():\n    retornar 1")
+    agregar_elemento(modulos_duplicados, "Registrar \"ZenDuplicate\"\nfuncion dos():\n    retornar 2")
+    sea alias_duplicado: lista = compilar_proyecto_llvm("funcion principal():\n    retornar 0", modulos_duplicados)
+    si longitud(alias_duplicado) != 1 o alias_duplicado[0].tipo != 0:
+        mostrar "Error: se aceptaron aliases Registrar duplicados"
+        retornar 66
+    sea modulos_transitivos: lista = []
+    agregar_elemento(modulos_transitivos, "Registrar \"ZenTransitA\"\nimportar \"ZenTransitB\"\nfuncion suma_a() -> entero:\n    retornar suma_b()")
+    agregar_elemento(modulos_transitivos, "Registrar \"ZenTransitB\"\nimportar \"ZenTransitA\"\nfuncion suma_b() -> entero:\n    retornar 42")
+    sea import_transitivo: lista = compilar_proyecto_llvm("importar \"ZenTransitA\"\nfuncion principal() -> entero:\n    retornar suma_a()", modulos_transitivos)
+    si longitud(import_transitivo) != 1 o import_transitivo[0].tipo != 21:
+        mostrar "Error: falló la resolución transitiva o cíclica de imports"
+        si longitud(import_transitivo) > 0:
+            mostrar import_transitivo[0].detalle
+        retornar 67
+
+    sea compilado: lista = compilar_proyecto_llvm(fuente, fuentes_importadas)
+    si longitud(compilado) != 1:
+        mostrar "Error: el backend no devolvió un resultado"
+        mostrar longitud(compilado)
+        si longitud(compilado) > 0:
+            mostrar compilado[0].detalle
+        retornar 1
+    si compilado[0].tipo != 21:
+        mostrar compilado[0].detalle
+        retornar 2
+    sea ir: texto = compilado[0].valor
+    sea archivos_importados: lista = []
+    agregar_elemento(archivos_importados, "examples/LLVMImportModule.zen")
+    sea compilado_desde_archivos: lista = compilar_archivos_proyecto_llvm("examples/LLVMImportMain.zen", archivos_importados)
+    si longitud(compilado_desde_archivos) != 1 o compilado_desde_archivos[0].tipo != 21:
+        mostrar "Error: no se pudo resolver el módulo Registrar desde archivos"
+        si longitud(compilado_desde_archivos) > 0:
+            mostrar compilado_desde_archivos[0].detalle
+        retornar 61
+    si buscar_cadena(compilado_desde_archivos[0].valor, "call i64 @zen_fn_", 0) < 0:
+        mostrar "Error: el módulo importado no se incorporó al IR"
+        retornar 62
+    si buscar_cadena(compilado_desde_archivos[0].valor, "%zen_struct_", 0) < 0:
+        mostrar "Error: la estructura del módulo importado no se incorporó al IR"
+        retornar 63
+    si escribir_archivo("target/GeneratedImport.ll", compilado_desde_archivos[0].valor) != 1:
+        mostrar "Error: no se pudo escribir el IR del proyecto importado"
+        retornar 64
+    si buscar_cadena(ir, "define i64 @zen_fn_", 0) < 0:
+        mostrar "Error: faltan definiciones de funciones en el IR"
+        retornar 3
+    si buscar_cadena(ir, "call i64 @zen_fn_", 0) < 0:
+        mostrar "Error: faltan llamadas con retorno en el IR"
+        retornar 4
+    si buscar_cadena(ir, "call void @zen_fn_", 0) < 0:
+        mostrar "Error: falta la llamada vacía en el IR"
+        retornar 5
+    si buscar_cadena(ir, "call void @zen_rt_print_str(ptr", 0) < 0 o buscar_cadena(ir, "@.zen_str_", 0) < 0:
+        mostrar "Error: falta la salida de texto en el IR"
+        retornar 18
+    si buscar_cadena(ir, "alloca ptr", 0) < 0 o buscar_cadena(ir, "store ptr", 0) < 0 o buscar_cadena(ir, "load ptr", 0) < 0:
+        mostrar "Error: faltan variables locales de texto en el IR"
+        retornar 23
+    si buscar_cadena(ir, "call ptr @zen_rt_strcat(ptr", 0) < 0 o buscar_cadena(ir, "call i64 @zen_rt_streq(ptr", 0) < 0:
+        mostrar "Error: faltan concatenación o comparación de texto en el IR"
+        retornar 24
+    si buscar_cadena(ir, "call i64 @zen_strcmp(ptr", 0) < 0 o buscar_cadena(ir, "icmp slt i64 %text_order_", 0) < 0:
+        mostrar "Error: faltan comparaciones de orden de texto en el IR"
+        retornar 43
+    si buscar_cadena(ir, "call i64 @zen_rt_strlen(ptr", 0) < 0 o buscar_cadena(ir, "call i64 @zen_rt_char_at(ptr", 0) < 0:
+        mostrar "Error: faltan primitivas de longitud o carácter en el IR"
+        retornar 30
+    si buscar_cadena(ir, "call ptr @zen_rt_substr(ptr", 0) < 0 o buscar_cadena(ir, "call i64 @zen_rt_str_find(ptr", 0) < 0:
+        mostrar "Error: faltan primitivas de subcadena o búsqueda en el IR"
+        retornar 31
+    si buscar_cadena(ir, "call ptr @zen_rt_int_to_str(i64", 0) < 0 o buscar_cadena(ir, "call ptr @zen_rt_from_char_code(i64", 0) < 0 o buscar_cadena(ir, "call i64 @zen_rt_parse_int(ptr", 0) < 0:
+        mostrar "Error: faltan conversiones de texto en el IR"
+        retornar 32
+    si buscar_cadena(ir, "call ptr @zen_rt_read_file(ptr", 0) < 0 o buscar_cadena(ir, "call i64 @zen_rt_file_exists(ptr", 0) < 0:
+        mostrar "Error: faltan primitivas de lectura de archivos en el IR"
+        retornar 38
+    si buscar_cadena(ir, "call i64 @zen_rt_write_file(ptr", 0) < 0 o buscar_cadena(ir, "call i64 @zen_rt_run_cmd(ptr", 0) < 0:
+        mostrar "Error: faltan primitivas de escritura o procesos en el IR"
+        retornar 39
+    si buscar_cadena(ir, "call i64 @zen_rt_argc()", 0) < 0 o buscar_cadena(ir, "call ptr @zen_rt_argv(i64", 0) < 0:
+        mostrar "Error: faltan primitivas de argumentos CLI en el IR"
+        retornar 40
+    si buscar_cadena(ir, "call ptr @zen_rt_list_new(i64", 0) < 0 o buscar_cadena(ir, "call i64 @zen_rt_list_get(ptr", 0) < 0:
+        mostrar "Error: faltan creación o acceso a listas en el IR"
+        retornar 46
+    si buscar_cadena(ir, "call i64 @zen_rt_list_len(ptr", 0) < 0 o buscar_cadena(ir, "call i64 @zen_rt_list_push(ptr", 0) < 0:
+        mostrar "Error: faltan longitud o inserción de elementos en listas"
+        retornar 47
+    si buscar_cadena(ir, "call i64 @zen_rt_list_pop(ptr", 0) < 0:
+        mostrar "Error: falta extracción de elementos de listas"
+        retornar 48
+    si buscar_cadena(ir, "call i64 @zen_rt_list_set(ptr", 0) < 0:
+        mostrar "Error: falta asignación por índice en listas"
+        retornar 54
+    si buscar_cadena(ir, "%zen_struct_", 0) < 0 o buscar_cadena(ir, "getelementptr inbounds %zen_struct_", 0) < 0:
+        mostrar "Error: faltan tipos o accesos a campos de estructuras en el IR"
+        retornar 59
+    si buscar_cadena(ir, "define ptr @zen_fn_", 0) < 0 o buscar_cadena(ir, "ptr %arg_", 0) < 0:
+        mostrar "Error: faltan funciones que acepten o devuelvan texto en el IR"
+        retornar 26
+    si buscar_cadena(ir, "ptr %arg_", 0) < 0 o buscar_cadena(ir, "call ptr @zen_fn_", 0) < 0:
+        mostrar "Error: falta el paso de parámetros o retornos de texto en el IR"
+        retornar 27
+    si buscar_cadena(ir, "define double @zen_fn_", 0) < 0 o buscar_cadena(ir, "call double @zen_fn_", 0) < 0:
+        mostrar "Error: faltan firmas flotantes en el IR"
+        retornar 33
+    si buscar_cadena(ir, "fmul double", 0) < 0 o buscar_cadena(ir, "fadd double", 0) < 0 o buscar_cadena(ir, "fsub double", 0) < 0 o buscar_cadena(ir, "fdiv double", 0) < 0 o buscar_cadena(ir, "sitofp i64", 0) < 0:
+        mostrar "Error: falta aritmética flotante o conversión entera en el IR"
+        retornar 34
+    si buscar_cadena(ir, "fcmp oeq double", 0) < 0 o buscar_cadena(ir, "fcmp ogt double", 0) < 0 o buscar_cadena(ir, "fneg double", 0) < 0:
+        mostrar "Error: faltan comparaciones o negación flotante en el IR"
+        retornar 35
+    si buscar_cadena(ir, " = add i64 ", 0) < 0:
+        mostrar "Error: falta la suma en el IR"
+        retornar 6
+    si buscar_cadena(ir, "if_then_", 0) < 0 o buscar_cadena(ir, "if_else_", 0) < 0:
+        mostrar "Error: falta el flujo condicional en el IR"
+        retornar 7
+    si buscar_cadena(ir, "while_cond_", 0) < 0:
+        mostrar "Error: falta el bucle mientras en el IR"
+        retornar 8
+    si buscar_cadena(ir, "for_cond_", 0) < 0:
+        mostrar "Error: falta el bucle para en el IR"
+        retornar 9
+    si buscar_cadena(ir, " = sdiv i64 ", 0) < 0 o buscar_cadena(ir, " = srem i64 ", 0) < 0:
+        mostrar "Error: faltan operadores de división o módulo en el IR"
+        retornar 10
+    si buscar_cadena(ir, "icmp sge i64 ", 0) < 0:
+        mostrar "Error: falta la comparación booleana en el IR"
+        retornar 11
+    si buscar_cadena(ir, " = and i1 ", 0) < 0 o buscar_cadena(ir, "icmp eq i64 ", 0) < 0:
+        mostrar "Error: faltan operadores lógicos o negación en el IR"
+        retornar 12
+    si buscar_cadena(ir, "call void @zen_rt_print_i64", 0) < 0:
+        mostrar "Error: falta mostrar en el IR"
+        retornar 13
+    si buscar_cadena(ir, "@.zen_true", 0) < 0 o buscar_cadena(ir, "@.zen_false", 0) < 0 o buscar_cadena(ir, "call void @zen_rt_print_str(ptr %bool_text_", 0) < 0:
+        mostrar "Error: falta el formato de salida de booleanos en el IR"
+        retornar 44
+    si buscar_cadena(ir, "define i32 @main()", 0) < 0:
+        mostrar "Error: falta el punto de entrada nativo en el IR"
+        retornar 14
+    si buscar_cadena(ir, "%exit_code = trunc i64 %result to i32", 0) < 0 o buscar_cadena(ir, "ret i32 %exit_code", 0) < 0:
+        mostrar "Error: principal no propaga su código de salida"
+        retornar 45
+    si escribir_archivo("target/GeneratedSelfHost.ll", ir) != 1:
+        mostrar "Error: no se pudo escribir el archivo LLVM"
+        retornar 15
+
+    sea no_soportado: lista = compilar_fuente_llvm("importar \"modulo.zen\"\nfuncion principal():\n    mostrar 1")
+    si longitud(no_soportado) != 1:
+        mostrar "Error: se aceptó un import no soportado"
+        retornar 16
+    si no_soportado[0].tipo != 0:
+        mostrar "Error: se aceptó un import no soportado"
+        retornar 17
+    sea operacion_no_soportada: lista = compilar_fuente_llvm("funcion principal():\n    mostrar \"hola\" - \" Zen\"")
+    si longitud(operacion_no_soportada) != 1:
+        mostrar "Error: el backend no devolvió un diagnóstico de operación de texto"
+        retornar 19
+    si operacion_no_soportada[0].tipo != 0:
+        mostrar "Error: se aceptó una operación de texto no soportada"
+        retornar 20
+    sea argumento_incompatible: lista = compilar_fuente_llvm("funcion eco(mensaje: texto) -> texto:\n    retornar mensaje\nfuncion principal():\n    mostrar eco(1)")
+    si longitud(argumento_incompatible) != 1:
+        mostrar "Error: el backend no devolvió un diagnóstico de argumento incompatible"
+        retornar 28
+    si argumento_incompatible[0].tipo != 0:
+        mostrar "Error: se aceptó un argumento incompatible"
+        retornar 29
+    sea flotante_sin_formato: lista = compilar_fuente_llvm("funcion principal():\n    mostrar 1.5")
+    si longitud(flotante_sin_formato) != 1:
+        mostrar "Error: no se devolvió diagnóstico al intentar mostrar un flotante"
+        retornar 36
+    si flotante_sin_formato[0].tipo != 0:
+        mostrar "Error: se aceptó mostrar un flotante sin runtime de formato"
+        retornar 41
+    sea modulo_flotante: lista = compilar_fuente_llvm("funcion principal():\n    mostrar 2.5 % 1.0")
+    si longitud(modulo_flotante) != 1:
+        mostrar "Error: no se devolvió diagnóstico al intentar el módulo flotante"
+        retornar 37
+    si modulo_flotante[0].tipo != 0:
+        mostrar "Error: se aceptó módulo flotante sin fmod en el runtime"
+        retornar 42
+    sea lista_texto_no_soportada: lista = compilar_fuente_llvm("funcion principal():\n    sea valores: lista = [\"texto\"]\n    mostrar valores[0]")
+    si longitud(lista_texto_no_soportada) != 1 o lista_texto_no_soportada[0].tipo != 0:
+        mostrar "Error: el backend aceptó elementos de texto en una lista LLVM"
+        retornar 49
+    sea asignacion_flotante_no_soportada: lista = compilar_fuente_llvm("funcion principal():\n    sea valores: lista = [1]\n    valores[0] = 1.5")
+    si longitud(asignacion_flotante_no_soportada) == 0 o asignacion_flotante_no_soportada[0].tipo != 0:
+        mostrar "Error: el backend aceptó elementos flotantes en una lista LLVM"
+        retornar 56
+    sea indice_flotante_no_soportado: lista = compilar_fuente_llvm("funcion principal():\n    sea valores: lista = [1]\n    valores[1.5] = 2")
+    si longitud(indice_flotante_no_soportado) == 0 o indice_flotante_no_soportado[0].tipo != 0:
+        mostrar "Error: el backend aceptó un índice flotante"
+        retornar 57
+
+    mostrar "Backend LLVM inicial: OK"
+    retornar 0

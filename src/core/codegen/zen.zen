@@ -1,0 +1,297 @@
+Lenguaje "español"
+Registrar "ZenCodegen"
+importar "ZenSemantic"
+
+funcion crear_error_codigo(motivo: texto) -> lista:
+    sea errores: lista = []
+    agregar_elemento(errores, NodoAST(0, "", -1, -1, 0, motivo, -1))
+    retornar errores
+
+funcion indice_valido(programa: lista, indice: entero) -> booleano:
+    retornar indice >= 0 y indice < longitud(programa)
+
+funcion expresion_soportada(programa: lista, raiz: entero) -> booleano:
+    si no indice_valido(programa, raiz):
+        retornar falso
+    sea pendientes: lista = []
+    agregar_elemento(pendientes, raiz)
+    mientras longitud(pendientes) > 0:
+        sea indice: entero = sacar_elemento(pendientes)
+        si no indice_valido(programa, indice):
+            retornar falso
+        sea nodo: NodoAST = programa[indice]
+        si nodo.tipo == 1 o nodo.tipo == 2 o nodo.tipo == 3:
+            continuar
+        si nodo.tipo == 4:
+            si no indice_valido(programa, nodo.izquierda) o no indice_valido(programa, nodo.derecha):
+                retornar falso
+            agregar_elemento(pendientes, nodo.izquierda)
+            agregar_elemento(pendientes, nodo.derecha)
+            continuar
+        si nodo.tipo == 5:
+            si no indice_valido(programa, nodo.izquierda):
+                retornar falso
+            agregar_elemento(pendientes, nodo.izquierda)
+            continuar
+        si nodo.tipo == 6:
+            si no indice_valido(programa, nodo.izquierda):
+                retornar falso
+            sea nombre: NodoAST = programa[nodo.izquierda]
+            si nombre.tipo != 2:
+                retornar falso
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+            continuar
+        si nodo.tipo == 7:
+            si nodo.izquierda < 0:
+                retornar falso
+            si no indice_valido(programa, nodo.izquierda):
+                retornar falso
+            agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+            continuar
+        si nodo.tipo == 24:
+            sea elemento: entero = nodo.izquierda
+            mientras elemento >= 0:
+                si no indice_valido(programa, elemento):
+                    retornar falso
+                sea nodo_elemento: NodoAST = programa[elemento]
+                agregar_elemento(pendientes, nodo_elemento.izquierda)
+                elemento = nodo_elemento.derecha
+            continuar
+        si nodo.tipo == 25:
+            si no indice_valido(programa, nodo.izquierda) o no indice_valido(programa, nodo.derecha):
+                retornar falso
+            agregar_elemento(pendientes, nodo.izquierda)
+            agregar_elemento(pendientes, nodo.derecha)
+            continuar
+        si nodo.tipo == 29:
+            si no indice_valido(programa, nodo.izquierda):
+                retornar falso
+            agregar_elemento(pendientes, nodo.izquierda)
+            continuar
+        retornar falso
+    retornar verdadero
+
+funcion emitir_texto_literal(valor: texto) -> texto:
+    sea salida: texto = "\""
+    sea inicio_fragmento: entero = 0
+    sea i: entero = 0
+    mientras i < longitud_cadena(valor):
+        sea caracter: entero = caracter_en(valor, i)
+        si caracter == 92 y i + 1 < longitud_cadena(valor):
+            i = i + 2
+        sino si caracter == 34:
+            salida = salida + subcadena(valor, inicio_fragmento, i) + "\\\""
+            i = i + 1
+            inicio_fragmento = i
+        sino:
+            i = i + 1
+    retornar salida + subcadena(valor, inicio_fragmento, longitud_cadena(valor)) + "\""
+
+funcion emitir_expresion(programa: lista, indice: entero) -> texto:
+    sea nodo: NodoAST = programa[indice]
+    si nodo.tipo == 1 o nodo.tipo == 2:
+        retornar nodo.valor
+    si nodo.tipo == 3:
+        retornar emitir_texto_literal(nodo.valor)
+    si nodo.tipo == 4:
+        sea izquierda: texto = emitir_expresion(programa, nodo.izquierda)
+        sea derecha: texto = emitir_expresion(programa, nodo.derecha)
+        retornar "(" + izquierda + " " + nodo.valor + " " + derecha + ")"
+    si nodo.tipo == 5:
+        sea operador: texto = nodo.valor
+        si operador == "u-":
+            operador = "-"
+        sino si operador == "u+":
+            operador = "+"
+        si operador == "no":
+            retornar "(" + operador + " " + emitir_expresion(programa, nodo.izquierda) + ")"
+        retornar "(" + operador + emitir_expresion(programa, nodo.izquierda) + ")"
+    si nodo.tipo == 6:
+        sea argumentos: texto = emitir_argumentos(programa, nodo.derecha)
+        retornar nodo.valor + "(" + argumentos + ")"
+    si nodo.tipo == 24:
+        sea salida_lista: texto = "["
+        sea elemento_lista: entero = nodo.izquierda
+        sea primer_elemento: booleano = verdadero
+        mientras elemento_lista >= 0:
+            sea nodo_elemento_lista: NodoAST = programa[elemento_lista]
+            si no primer_elemento:
+                salida_lista = salida_lista + ", "
+            salida_lista = salida_lista + emitir_expresion(programa, nodo_elemento_lista.izquierda)
+            primer_elemento = falso
+            elemento_lista = nodo_elemento_lista.derecha
+        retornar salida_lista + "]"
+    si nodo.tipo == 25:
+        retornar emitir_expresion(programa, nodo.izquierda) + "[" + emitir_expresion(programa, nodo.derecha) + "]"
+    si nodo.tipo == 29:
+        retornar emitir_expresion(programa, nodo.izquierda) + "." + nodo.valor
+    retornar ""
+
+funcion emitir_argumentos(programa: lista, primero: entero) -> texto:
+    sea salida: texto = ""
+    sea actual: entero = primero
+    sea primero_argumento: booleano = verdadero
+    mientras actual >= 0:
+        sea argumento: NodoAST = programa[actual]
+        si no primero_argumento:
+            salida = salida + ", "
+        salida = salida + emitir_expresion(programa, argumento.izquierda)
+        primero_argumento = falso
+        actual = argumento.derecha
+    retornar salida
+
+funcion indentacion_generada(programa: lista, indice: entero) -> entero:
+    si no indice_valido(programa, indice):
+        retornar 0
+    sea nodo: NodoAST = programa[indice]
+    si nodo.tipo == 17:
+        retornar indentacion_generada(programa, nodo.padre)
+    si nodo.tipo == 14 y indice_valido(programa, nodo.padre):
+        sea padre_si: NodoAST = programa[nodo.padre]
+        si padre_si.tipo == 17:
+            retornar indentacion_generada(programa, nodo.padre)
+    si nodo.padre < 0:
+        retornar 0
+    retornar indentacion_generada(programa, nodo.padre) + 1
+
+funcion espacios_generados(cantidad: entero) -> texto:
+    sea espacios: texto = ""
+    sea i: entero = 0
+    mientras i < cantidad * 4:
+        espacios = espacios + " "
+        i = i + 1
+    retornar espacios
+
+funcion emitir_parametros(programa: lista, indice_funcion: entero) -> texto:
+    sea salida: texto = ""
+    sea cantidad: entero = 0
+    para i en 0..longitud(programa):
+        sea parametro: NodoAST = programa[i]
+        si parametro.tipo == 20 y parametro.padre == indice_funcion:
+            si cantidad > 0:
+                salida = salida + ", "
+            salida = salida + parametro.valor
+            si parametro.detalle != "":
+                salida = salida + ": " + parametro.detalle
+            cantidad = cantidad + 1
+    retornar salida
+
+funcion emitir_sentencia(programa: lista, indice: entero) -> texto:
+    sea nodo: NodoAST = programa[indice]
+    sea prefijo: texto = espacios_generados(indentacion_generada(programa, indice))
+    si nodo.tipo == 10:
+        si nodo.detalle == "":
+            retornar prefijo + nodo.valor + " = " + emitir_expresion(programa, nodo.izquierda) + "\n"
+        si nodo.detalle == "inferir":
+            retornar prefijo + "sea " + nodo.valor + " = " + emitir_expresion(programa, nodo.izquierda) + "\n"
+        retornar prefijo + "sea " + nodo.valor + ": " + nodo.detalle + " = " + emitir_expresion(programa, nodo.izquierda) + "\n"
+    si nodo.tipo == 26:
+        retornar prefijo + emitir_expresion(programa, nodo.izquierda) + " = " + emitir_expresion(programa, nodo.derecha) + "\n"
+    si nodo.tipo == 30:
+        retornar prefijo + emitir_expresion(programa, nodo.izquierda) + " = " + emitir_expresion(programa, nodo.derecha) + "\n"
+    si nodo.tipo == 11:
+        retornar prefijo + "mostrar " + emitir_expresion(programa, nodo.izquierda) + "\n"
+    si nodo.tipo == 12:
+        si nodo.izquierda < 0:
+            retornar prefijo + "retornar\n"
+        retornar prefijo + "retornar " + emitir_expresion(programa, nodo.izquierda) + "\n"
+    si nodo.tipo == 13:
+        retornar prefijo + emitir_expresion(programa, nodo.izquierda) + "\n"
+    si nodo.tipo == 31:
+        retornar prefijo + "continuar\n"
+    si nodo.tipo == 36:
+        retornar prefijo + "romper\n"
+    si nodo.tipo == 14:
+        si indice_valido(programa, nodo.padre):
+            sea padre_condicional: NodoAST = programa[nodo.padre]
+            si padre_condicional.tipo == 17:
+                retornar ""
+        retornar prefijo + "si " + emitir_expresion(programa, nodo.izquierda) + ":\n"
+    si nodo.tipo == 15:
+        retornar prefijo + "mientras " + emitir_expresion(programa, nodo.izquierda) + ":\n"
+    si nodo.tipo == 16:
+        sea firma: texto = prefijo + "funcion " + nodo.valor + "(" + emitir_parametros(programa, indice) + ")"
+        si nodo.detalle != "":
+            firma = firma + " -> " + nodo.detalle
+        retornar firma + ":\n"
+    si nodo.tipo == 27:
+        retornar prefijo + "estructura " + nodo.valor + ":\n"
+    si nodo.tipo == 28:
+        retornar prefijo + nodo.valor + ": " + nodo.detalle + "\n"
+    si nodo.tipo == 22:
+        si nodo.valor == "Lenguaje" o nodo.valor == "lenguaje" o nodo.valor == "Language" o nodo.valor == "language":
+            retornar "Lenguaje \"español\"\n"
+        si nodo.valor == "Plataforma" o nodo.valor == "plataforma" o nodo.valor == "Platform" o nodo.valor == "platform":
+            retornar "Plataforma \"" + nodo.detalle + "\"\n"
+        si nodo.valor == "Memoria" o nodo.valor == "memoria" o nodo.valor == "Memory" o nodo.valor == "memory":
+            retornar "Memoria \"" + nodo.detalle + "\"\n"
+        retornar "Registrar \"" + nodo.detalle + "\"\n"
+    si nodo.tipo == 23:
+        retornar "importar \"" + nodo.valor + "\"\n"
+    si nodo.tipo == 17:
+        si nodo.izquierda >= 0:
+            sea condicion_anidada: NodoAST = programa[nodo.izquierda]
+            retornar prefijo + "sino si " + emitir_expresion(programa, condicion_anidada.izquierda) + ":\n"
+        retornar prefijo + "sino:\n"
+    si nodo.tipo == 18:
+        retornar prefijo + "para " + nodo.valor + " en " + emitir_expresion(programa, nodo.izquierda) + ".." + emitir_expresion(programa, nodo.derecha) + ":\n"
+    retornar ""
+
+funcion generar_codigo_zen(programa: lista) -> lista:
+    si longitud(programa) == 0:
+        retornar crear_error_codigo("no se puede generar código desde un AST vacío")
+    sea errores: lista = analizar_semantica(programa)
+    si longitud(errores) > 0:
+        retornar errores
+    sea codigo: texto = ""
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 0:
+            retornar crear_error_codigo("el AST contiene un error de sintaxis")
+        si nodo.tipo == 20 o nodo.tipo == 1 o nodo.tipo == 2 o nodo.tipo == 3 o nodo.tipo == 4 o nodo.tipo == 5 o nodo.tipo == 6 o nodo.tipo == 7:
+            continuar
+        si nodo.tipo == 10 o nodo.tipo == 11 o nodo.tipo == 12 o nodo.tipo == 13 o nodo.tipo == 14 o nodo.tipo == 15 o nodo.tipo == 16 o nodo.tipo == 17 o nodo.tipo == 18 o nodo.tipo == 22 o nodo.tipo == 23 o nodo.tipo == 26 o nodo.tipo == 27 o nodo.tipo == 28 o nodo.tipo == 30 o nodo.tipo == 31 o nodo.tipo == 36:
+            si (nodo.tipo == 10 o nodo.tipo == 11 o nodo.tipo == 12 o nodo.tipo == 13 o nodo.tipo == 14 o nodo.tipo == 15) y nodo.izquierda >= 0:
+                si no expresion_soportada(programa, nodo.izquierda):
+                    retornar crear_error_codigo("expresión no soportada o AST de expresión inválido")
+            si nodo.tipo == 18:
+                si no expresion_soportada(programa, nodo.izquierda) o no expresion_soportada(programa, nodo.derecha):
+                    retornar crear_error_codigo("límites de rango no soportados o AST inválido")
+            si nodo.tipo == 26:
+                si no expresion_soportada(programa, nodo.izquierda) o no expresion_soportada(programa, nodo.derecha):
+                    retornar crear_error_codigo("asignación por índice no soportada o AST inválido")
+            si nodo.tipo == 30:
+                si no expresion_soportada(programa, nodo.izquierda) o no expresion_soportada(programa, nodo.derecha):
+                    retornar crear_error_codigo("asignación a campo no soportada o AST inválido")
+            codigo = codigo + emitir_sentencia(programa, i)
+        sino:
+            retornar crear_error_codigo("tipo de nodo no soportado por el generador")
+    sea resultado: lista = []
+    agregar_elemento(resultado, NodoAST(21, codigo, -1, -1, 0, "", -1))
+    retornar resultado
+
+funcion compilar_archivo_zen(entrada: texto, salida: texto) -> lista:
+    si no existe_archivo(entrada):
+        retornar crear_error_codigo("el archivo de entrada no existe o no está accesible: " + entrada)
+    sea fuente: texto = leer_archivo(entrada)
+    si longitud_cadena(fuente) == 0:
+        retornar crear_error_codigo("el archivo está vacío o no se pudo leer: " + entrada)
+    sea resultado: lista = compilar_fuente_zen(fuente)
+    si longitud(resultado) == 0 o resultado[0].tipo != 21:
+        retornar resultado
+    sea codigo: NodoAST = resultado[0]
+    sea escrito: entero = escribir_archivo(salida, codigo.valor)
+    si escrito != 1:
+        retornar crear_error_codigo("no se pudo escribir el archivo de salida: " + salida)
+    retornar resultado
+
+funcion compilar_fuente_zen(fuente: texto) -> lista:
+    sea tokens: lista = tokenizar(fuente)
+    sea programa: lista = parsear_sentencias(tokens)
+    si longitud(programa) > 0:
+        si programa[0].tipo == 0:
+            retornar programa
+    retornar generar_codigo_zen(programa)

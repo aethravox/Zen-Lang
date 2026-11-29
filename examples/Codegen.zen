@@ -1,0 +1,103 @@
+Lenguaje "español"
+importar "ZenCodegen"
+
+funcion principal():
+    sea fuente: texto = "funcion sumar(a: entero, b: entero) -> entero:\n    retornar a + b\nfuncion principal():\n    sea resultado: entero = sumar(20, 22)\n    mostrar resultado"
+    sea compilado: lista = compilar_fuente_zen(fuente)
+    si longitud(compilado) != 1:
+        retornar 1
+    sea generado: NodoAST = compilado[0]
+    si generado.tipo != 21:
+        mostrar generado.detalle
+        retornar 2
+    sea esperado: texto = "funcion sumar(a: entero, b: entero) -> entero:\n    retornar (a + b)\nfuncion principal():\n    sea resultado: entero = sumar(20, 22)\n    mostrar resultado\n"
+    si generado.valor != esperado:
+        mostrar "Código emitido distinto al esperado:"
+        mostrar generado.valor
+        retornar 3
+    sea fuente_control: texto = "funcion principal():\n    sea x: entero = 0\n    si x == 0:\n        mostrar \"ok\"\n    sino:\n        mostrar \"no\"\n    para i en 0..2:\n        mostrar i"
+    sea control_compilado: lista = compilar_fuente_zen(fuente_control)
+    si longitud(control_compilado) != 1 o control_compilado[0].tipo != 21:
+        retornar 4
+    sea codigo_control: texto = "funcion principal():\n    sea x: entero = 0\n    si (x == 0):\n        mostrar \"ok\"\n    sino:\n        mostrar \"no\"\n    para i en 0..2:\n        mostrar i\n"
+    si control_compilado[0].valor != codigo_control:
+        mostrar "Código de control generado:"
+        mostrar control_compilado[0].valor
+        retornar 5
+
+    sea fuente_cadena: texto = "funcion principal():\n    sea x: entero = 0\n    si x > 0:\n        mostrar \"positive\"\n    sino si x == 0:\n        mostrar \"zero\"\n    sino:\n        mostrar \"negative\"\n    mientras x < 2:\n        x = x + 1"
+    sea cadena_compilada: lista = compilar_fuente_zen(fuente_cadena)
+    si longitud(cadena_compilada) != 1 o cadena_compilada[0].tipo != 21:
+        retornar 6
+    sea codigo_cadena: texto = "funcion principal():\n    sea x: entero = 0\n    si (x > 0):\n        mostrar \"positive\"\n    sino si (x == 0):\n        mostrar \"zero\"\n    sino:\n        mostrar \"negative\"\n    mientras (x < 2):\n        x = (x + 1)\n"
+    si cadena_compilada[0].valor != codigo_cadena:
+        mostrar "Código de cadena generado:"
+        mostrar cadena_compilada[0].valor
+        retornar 7
+
+    sea fuente_unaria: texto = "funcion principal():\n    sea desactivado: booleano = no falso\n    mostrar desactivado"
+    sea unaria_compilada: lista = compilar_fuente_zen(fuente_unaria)
+    si longitud(unaria_compilada) != 1 o unaria_compilada[0].tipo != 21:
+        retornar 8
+    sea codigo_unario: texto = "funcion principal():\n    sea desactivado: booleano = (no falso)\n    mostrar desactivado\n"
+    si unaria_compilada[0].valor != codigo_unario:
+        retornar 9
+
+    sea fuente_comillas: texto = "funcion principal():\n    mostrar 'dijo \"hola\"'"
+    sea comillas_compiladas: lista = compilar_fuente_zen(fuente_comillas)
+    si longitud(comillas_compiladas) != 1:
+        retornar 10
+    si comillas_compiladas[0].tipo != 21:
+        retornar 10
+    sea codigo_comillas: NodoAST = comillas_compiladas[0]
+    sea esperado_comillas: texto = "funcion principal():\n    mostrar \"dijo \\\"hola\\\"\"\n"
+    si codigo_comillas.valor != esperado_comillas:
+        retornar 12
+    sea programa_comillas: lista = parsear_sentencias(tokenizar(codigo_comillas.valor))
+    si longitud(programa_comillas) == 0:
+        retornar 11
+    si programa_comillas[0].tipo == 0:
+        retornar 11
+
+    sea fuente_modulo: texto = "registrar \"ZenCodegenFixture\"\nimportar \"ZenParser\"\nfuncion principal():\n    mostrar 1"
+    sea modulo_compilado: lista = compilar_fuente_zen(fuente_modulo)
+    si longitud(modulo_compilado) != 1 o modulo_compilado[0].tipo != 21:
+        retornar 15
+    sea codigo_modulo: texto = "Registrar \"ZenCodegenFixture\"\nimportar \"ZenParser\"\nfuncion principal():\n    mostrar 1\n"
+    si modulo_compilado[0].valor != codigo_modulo:
+        mostrar "Directiva de módulo o import registrado no preservado:"
+        mostrar modulo_compilado[0].valor
+        retornar 16
+
+    sea fuente_lista: texto = "funcion principal():\n    sea valores: lista = [10, 20, 30]\n    mostrar valores[1]\n    valores[1] = 42"
+    sea lista_compilada: lista = compilar_fuente_zen(fuente_lista)
+    si longitud(lista_compilada) != 1 o lista_compilada[0].tipo != 21:
+        retornar 17
+    sea codigo_lista: texto = "funcion principal():\n    sea valores: lista = [10, 20, 30]\n    mostrar valores[1]\n    valores[1] = 42\n"
+    si lista_compilada[0].valor != codigo_lista:
+        mostrar "Literal o acceso a lista no preservado por el generador:"
+        mostrar lista_compilada[0].valor
+        retornar 18
+
+    sea fuente_estructura: texto = "estructura Punto:\n    x: entero\n    nombre: texto\nfuncion principal():\n    sea punto: Punto = Punto(3, \"Zen\")\n    punto.x = 4\n    mostrar punto.nombre"
+    sea estructura_compilada: lista = compilar_fuente_zen(fuente_estructura)
+    si longitud(estructura_compilada) != 1 o estructura_compilada[0].tipo != 21:
+        si longitud(estructura_compilada) > 0:
+            mostrar estructura_compilada[0].detalle
+        retornar 19
+    sea codigo_estructura: texto = "estructura Punto:\n    x: entero\n    nombre: texto\nfuncion principal():\n    sea punto: Punto = Punto(3, \"Zen\")\n    punto.x = 4\n    mostrar punto.nombre\n"
+    si estructura_compilada[0].valor != codigo_estructura:
+        mostrar "Declaración y acceso a estructura no preservados:"
+        mostrar estructura_compilada[0].valor
+        retornar 20
+
+    sea codigo_invalido: lista = compilar_fuente_zen("mostrar 1 2")
+    si longitud(codigo_invalido) == 0 o codigo_invalido[0].tipo != 0:
+        retornar 13
+
+    sea codigo_directiva_invalida: lista = compilar_fuente_zen("funcion principal():\n    importar \"Matematicas.zen\"")
+    si longitud(codigo_directiva_invalida) == 0 o codigo_directiva_invalida[0].tipo != 0:
+        retornar 14
+
+    mostrar "Generación de fuente Zen: OK"
+    retornar 0

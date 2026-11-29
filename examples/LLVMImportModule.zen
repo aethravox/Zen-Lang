@@ -1,0 +1,9 @@
+Lenguaje "español"
+Registrar "ZenImportFixture"
+
+estructura Par:
+    primero: entero
+    segundo: entero
+
+funcion sumar_par(par: Par) -> entero:
+    retornar par.primero + par.segundo

@@ -1,0 +1,119 @@
+Lenguaje "español"
+Registrar "ZenLexer"
+
+estructura Token:
+    tipo: entero
+    lexema: texto
+    linea: entero
+    columna: entero
+    indentacion: entero
+
+funcion es_digito(c: entero) -> booleano:
+    retornar c >= 48 y c <= 57
+
+funcion es_inicio_identificador(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95 o c >= 128
+
+funcion es_parte_identificador(c: entero) -> booleano:
+    retornar es_inicio_identificador(c) o es_digito(c)
+
+funcion es_dos_caracteres(a: entero, b: entero) -> booleano:
+    sea coincide: booleano = (a == 61 y b == 61) o (a == 33 y b == 61)
+    coincide = coincide o (a == 60 y b == 61) o (a == 62 y b == 61)
+    coincide = coincide o (a == 45 y b == 62) o (a == 46 y b == 46)
+    coincide = coincide o (a == 38 y b == 38) o (a == 124 y b == 124)
+    coincide = coincide o (a == 43 y b == 61) o (a == 45 y b == 61)
+    coincide = coincide o (a == 42 y b == 61) o (a == 47 y b == 61)
+    retornar coincide
+
+funcion tokenizar(codigo: texto) -> lista:
+    sea tokens: lista = []
+    sea largo: entero = longitud_cadena(codigo)
+    sea i: entero = 0
+    sea linea: entero = 1
+    sea inicio_linea: entero = 0
+    sea indentacion: entero = 0
+    sea inicio_contenido: booleano = verdadero
+
+    mientras i < largo:
+        sea actual: entero = caracter_en(codigo, i)
+
+        si actual == 10:
+            linea = linea + 1
+            i = i + 1
+            inicio_linea = i
+            indentacion = 0
+            inicio_contenido = verdadero
+            continuar
+
+        si actual == 32 o actual == 9:
+            si inicio_contenido:
+                si actual == 9:
+                    indentacion = indentacion + 4
+                sino:
+                    indentacion = indentacion + 1
+            i = i + 1
+            continuar
+
+        si actual == 13:
+            i = i + 1
+            continuar
+
+        si actual == 35 o (actual == 47 y caracter_en(codigo, i + 1) == 47):
+            inicio_contenido = falso
+            mientras i < largo y caracter_en(codigo, i) != 10:
+                i = i + 1
+            continuar
+
+        sea linea_token: entero = linea
+        sea columna_token: entero = i - inicio_linea + 1
+        sea indentacion_token: entero = indentacion
+        inicio_contenido = falso
+
+        si es_digito(actual):
+            sea inicio: entero = i
+            mientras i < largo y es_digito(caracter_en(codigo, i)):
+                i = i + 1
+            si caracter_en(codigo, i) == 46 y es_digito(caracter_en(codigo, i + 1)):
+                i = i + 1
+                mientras i < largo y es_digito(caracter_en(codigo, i)):
+                    i = i + 1
+            agregar_elemento(tokens, Token(1, subcadena(codigo, inicio, i), linea_token, columna_token, indentacion_token))
+            continuar
+
+        si es_inicio_identificador(actual):
+            sea inicio: entero = i
+            mientras i < largo y es_parte_identificador(caracter_en(codigo, i)):
+                i = i + 1
+            agregar_elemento(tokens, Token(2, subcadena(codigo, inicio, i), linea_token, columna_token, indentacion_token))
+            continuar
+
+        si actual == 34 o actual == 39:
+            sea inicio: entero = i + 1
+            sea comilla: entero = actual
+            sea cerrada: booleano = falso
+            i = i + 1
+            mientras i < largo:
+                sea c: entero = caracter_en(codigo, i)
+                si c == 92:
+                    i = i + 2
+                sino si c == comilla:
+                    cerrada = verdadero
+                    romper
+                sino:
+                    i = i + 1
+            si cerrada:
+                agregar_elemento(tokens, Token(3, subcadena(codigo, inicio, i), linea_token, columna_token, indentacion_token))
+                i = i + 1
+            sino:
+                agregar_elemento(tokens, Token(5, subcadena(codigo, inicio - 1, largo), linea_token, columna_token, indentacion_token))
+            continuar
+
+        sea inicio_simbolo: entero = i
+        si i + 1 < largo y es_dos_caracteres(actual, caracter_en(codigo, i + 1)):
+            i = i + 2
+        sino:
+            i = i + 1
+        agregar_elemento(tokens, Token(4, subcadena(codigo, inicio_simbolo, i), linea_token, columna_token, indentacion_token))
+
+    retornar tokens

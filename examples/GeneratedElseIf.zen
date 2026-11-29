@@ -1,0 +1,11 @@
+Lenguaje "español"
+funcion principal():
+    sea x: entero = 0
+    si (x > 0):
+        mostrar "positive"
+    sino si (x == 0):
+        mostrar "zero"
+    sino:
+        mostrar "negative"
+    mientras (x < 2):
+        x = (x + 1)

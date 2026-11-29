@@ -1,0 +1,82 @@
+Lenguaje "español"
+importar "ZenParser"
+
+funcion principal():
+    sea tokens: lista = tokenizar("18 + 24 * 2")
+    sea ast: lista = parsear_expresion(tokens)
+    sea raiz: NodoAST = ast[longitud(ast) - 1]
+    mostrar "AST para 18 + 24 * 2:"
+    mostrar longitud(ast)
+    mostrar raiz.valor
+    mostrar raiz.izquierda
+    mostrar raiz.derecha
+    sea multiplicacion: NodoAST = ast[raiz.derecha]
+    mostrar multiplicacion.valor
+
+    sea parentesis: lista = parsear_expresion(tokenizar("(18 + 24) * -2"))
+    sea raiz_parentesis: NodoAST = parentesis[longitud(parentesis) - 1]
+    sea negacion: NodoAST = parentesis[raiz_parentesis.derecha]
+    mostrar "AST con parentesis y menos unario:"
+    mostrar raiz_parentesis.valor
+    mostrar negacion.valor
+
+    sea invalido: lista = parsear_expresion(tokenizar("18 + * 2"))
+    sea error: NodoAST = invalido[0]
+    mostrar "Tipo para expresion invalida:"
+    mostrar error.tipo
+
+    sea lista_indexada: lista = parsear_expresion(tokenizar("[10, 20, 30][1]"))
+    si longitud(lista_indexada) == 0:
+        mostrar "Error: no se construyó la expresión de lista indexada"
+        retornar 1
+    sea acceso_lista: NodoAST = lista_indexada[longitud(lista_indexada) - 1]
+    si acceso_lista.tipo != 25:
+        mostrar "Error: el acceso no se representó como nodo de índice"
+        retornar 2
+    sea literal_lista: NodoAST = lista_indexada[acceso_lista.izquierda]
+    si literal_lista.tipo != 24:
+        mostrar "Error: no se construyó el nodo de lista"
+        retornar 3
+    sea primer_elemento: NodoAST = lista_indexada[literal_lista.izquierda]
+    si primer_elemento.tipo != 7 o lista_indexada[primer_elemento.izquierda].valor != "10":
+        mostrar "Error: el primer elemento de la lista se perdió o reordenó"
+        retornar 4
+    sea programa_asignacion: lista = parsear_sentencias(tokenizar("funcion principal():\n    sea valores: lista = [10, 20]\n    valores[1] = 42"))
+    sea asignacion_encontrada: booleano = falso
+    para i en 0..longitud(programa_asignacion):
+        sea nodo_asignacion: NodoAST = programa_asignacion[i]
+        si nodo_asignacion.tipo == 26:
+            sea destino_asignacion: NodoAST = programa_asignacion[nodo_asignacion.izquierda]
+            si destino_asignacion.tipo == 25:
+                asignacion_encontrada = verdadero
+    si no asignacion_encontrada:
+        mostrar "Error: la asignación por índice no se representó en el AST"
+        retornar 5
+    sea programa_estructura: lista = parsear_sentencias(tokenizar("estructura Punto:\n    x: entero\nfuncion principal():\n    sea punto: Punto = Punto(1)\n    punto.x = 2\n    mostrar punto.x"))
+    sea estructura_encontrada: booleano = falso
+    sea campo_encontrado: booleano = falso
+    sea acceso_campo_encontrado: booleano = falso
+    sea asignacion_campo_encontrada: booleano = falso
+    para i en 0..longitud(programa_estructura):
+        sea nodo_estructura: NodoAST = programa_estructura[i]
+        si nodo_estructura.tipo == 27:
+            estructura_encontrada = verdadero
+        sino si nodo_estructura.tipo == 28:
+            campo_encontrado = verdadero
+        sino si nodo_estructura.tipo == 29:
+            acceso_campo_encontrado = verdadero
+        sino si nodo_estructura.tipo == 30:
+            asignacion_campo_encontrada = verdadero
+    si no estructura_encontrada o no campo_encontrado o no acceso_campo_encontrado o no asignacion_campo_encontrada:
+        mostrar "Error: la estructura o sus campos no se representaron en el AST"
+        retornar 6
+    sea programa_continuar: lista = parsear_sentencias(tokenizar("funcion principal():\n    mientras verdadero:\n        continuar"))
+    sea continuar_encontrado: booleano = falso
+    para i en 0..longitud(programa_continuar):
+        si programa_continuar[i].tipo == 31:
+            continuar_encontrado = verdadero
+    si no continuar_encontrado:
+        mostrar "Error: continuar no se representó en el AST"
+        retornar 7
+    mostrar "Listas, estructuras y acceso a campos en el AST: OK"
+    retornar 0

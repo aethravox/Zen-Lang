@@ -1,0 +1,4 @@
+Lenguaje "español"
+importar "Matematicas.zen"
+funcion principal():
+    mostrar sumar(20, 22)

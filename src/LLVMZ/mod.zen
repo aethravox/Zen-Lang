@@ -1,0 +1,7 @@
+Lenguaje "español"
+# Módulo LLVMZ — Backend nativo sobre LLVM 23
+# Emisión de IR por módulo, caché incremental en zentarget/ y compilación paralela (-j)
+
+funcion info_llvm():
+    mostrar "[LLVMZ] Backend LLVM 23 activo"
+    retornar 23

@@ -1,0 +1,16 @@
+Lenguaje "español"
+importar "ZenParser"
+
+funcion principal():
+    sea fuente: texto = "funcion sumar(a: entero, b: entero) -> entero:\n    retornar a + b\nfuncion principal():\n    sea total: entero = 42\n    si total >= 42:\n        mostrar total\n    sino:\n        mostrar 0\n    mientras total > 0:\n        total = total - 1\n    para i en 0..3:\n        mostrar i"
+    sea programa: lista = parsear_sentencias(tokenizar(fuente))
+    mostrar "Nodos de bloque y su padre:"
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo >= 10:
+            mostrar nodo.tipo
+            mostrar nodo.valor
+            mostrar nodo.linea
+            mostrar nodo.padre
+            mostrar nodo.detalle
+    retornar 0

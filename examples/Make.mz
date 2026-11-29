@@ -1,0 +1,14 @@
+# Make Zen (MZ) — Manifiesto y gestor de dependencias estilo Cargo
+nombre "zen_demo"
+version "0.1.0"
+entrada "Main.zen"
+plataforma "Linux, WebAssembly, Android, Windows, MacOS"
+ejecutar si
+czl si
+shaders si
+
+[dependencias]
+dep zen_core ruta "../src/core"
+# Declara paquetes locales o repositorios Git y se instalan solos al compilar:
+# dep utilidades ruta "paquetes/utilidades"
+# dep mi_red git "https://github.com/usuario/repo.git" rama "main"
