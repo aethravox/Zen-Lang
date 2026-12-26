@@ -43,11 +43,20 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
 
     let project = load_project_with_deps(&entry, std_root.as_deref(), &dep_roots)?;
 
-    let project_dir = entry
+    let entry_dir = entry
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let manifest_cfg = find_manifest(project_dir).and_then(|p| parse_make_zen(&p).ok());
+    let project_dir = if entry_dir.join("Make.mz").is_file() || entry_dir.join("Manifest.zm").is_file() {
+        entry_dir
+    } else if Path::new("Make.mz").is_file() || Path::new("Manifest.zm").is_file() {
+        Path::new(".")
+    } else {
+        entry_dir
+    };
+    let manifest_cfg = find_manifest(project_dir)
+        .or_else(|| find_manifest(Path::new(".")))
+        .and_then(|p| parse_make_zen(&p).ok());
     let fallback_name = manifest_cfg
         .as_ref()
         .map(|c| c.name.as_str())

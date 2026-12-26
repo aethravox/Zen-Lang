@@ -177,13 +177,8 @@ pub(crate) fn find_std_root(entry: &Path) -> Option<PathBuf> {
     None
 }
 
-pub(crate) fn resolve_zentarget_root(entry: &Path) -> PathBuf {
-    let base = entry.parent().unwrap_or_else(|| Path::new("."));
-    if base.as_os_str().is_empty() {
-        PathBuf::from("zentarget")
-    } else {
-        base.join("zentarget")
-    }
+pub(crate) fn resolve_zentarget_root(_entry: &Path) -> PathBuf {
+    PathBuf::from("zentarget")
 }
 
 pub(crate) fn resolve_entry_deps(

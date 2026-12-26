@@ -151,30 +151,22 @@ funcion recolectar_raices_busqueda(entrada: texto) -> lista:
     sea dir_entrada: texto = directorio_padre(entrada)
     agregar_elemento(raices, dir_entrada)
 
-    sea p1: texto = directorio_padre(dir_entrada)
-    si dir_entrada == ".":
-        p1 = ".."
-    si p1 != dir_entrada y es_directorio(p1):
-        si existe_archivo(unir_ruta(p1, "Make.mz")) o es_directorio(unir_ruta(p1, "core")) o es_directorio(unir_ruta(p1, "tools")):
-            si indice_texto_en_lista(raices, p1) < 0:
-                agregar_elemento(raices, p1)
-
-    sea p2: texto = directorio_padre(p1)
-    si p1 == "..":
-        p2 = "../.."
-    si p2 != p1 y es_directorio(p2):
-        si existe_archivo(unir_ruta(p2, "Make.mz")):
-            si indice_texto_en_lista(raices, p2) < 0:
-                agregar_elemento(raices, p2)
+    sea cur: texto = dir_entrada
+    sea paso: entero = 0
+    mientras paso < 4:
+        sea anc: texto = subir_directorio(cur)
+        si anc != cur y es_directorio(anc):
+            si existe_archivo(unir_ruta(anc, "Make.mz")) o es_directorio(unir_ruta(anc, "core")) o es_directorio(unir_ruta(anc, "tools")):
+                si indice_texto_en_lista(raices, anc) < 0:
+                    agregar_elemento(raices, anc)
+            sea src_sub: texto = unir_ruta(anc, "src")
+            si es_directorio(src_sub) y indice_texto_en_lista(raices, src_sub) < 0:
+                agregar_elemento(raices, src_sub)
+        cur = anc
+        paso = paso + 1
 
     si es_directorio("src") y indice_texto_en_lista(raices, "src") < 0:
         agregar_elemento(raices, "src")
-    si es_directorio("../src") y indice_texto_en_lista(raices, "../src") < 0:
-        agregar_elemento(raices, "../src")
-
-    sea src_rel: texto = unir_ruta(p1, "src")
-    si es_directorio(src_rel) y indice_texto_en_lista(raices, src_rel) < 0:
-        agregar_elemento(raices, src_rel)
     retornar raices
 
 funcion resolver_ruta_relativa(base_dir: texto, spec: texto) -> texto:
@@ -260,8 +252,11 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
         mientras ii < ni:
             sea spec: texto = imps[ii]
             sea resuelto: texto = resolver_especificacion_import(spec, dir_act, raices, alias_reg, rutas_reg)
-            si longitud_cadena(resuelto) > 0 y indice_texto_en_lista(visitados, resuelto) < 0:
-                agregar_elemento(cola, resuelto)
+            si longitud_cadena(resuelto) > 0:
+                si indice_texto_en_lista(visitados, resuelto) < 0:
+                    agregar_elemento(cola, resuelto)
+            sino:
+                mostrar texto_amarillo("advertencia:") + " no se encontró el módulo importado '" + spec + "' desde " + actual
             ii = ii + 1
 
     retornar modulos

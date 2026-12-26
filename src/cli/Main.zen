@@ -56,14 +56,23 @@ funcion resolver_entrada_cli(posible: texto) -> texto:
 
 funcion revisar_ruta_cli(ruta: texto) -> entero:
     si no existe_archivo(ruta):
-        mostrar "[ZenCLI] No existe la ruta: " + ruta
+        mostrar texto_rojo("[ZenCLI] No existe la ruta:") + " " + ruta
         retornar 1
     si no es_directorio(ruta):
         retornar revisar_archivo_vm(ruta)
+    sea mz_ruta: texto = unir_ruta(ruta, "Make.mz")
+    si existe_archivo(mz_ruta):
+        sea cfg_chk: ConfigMakeMz = parsear_make_mz(mz_ruta)
+        sea ent_mz: texto = unir_ruta(ruta, cfg_chk.entrada)
+        si existe_archivo(ent_mz):
+            retornar revisar_archivo_vm(ent_mz)
+    sea main_ruta: texto = unir_ruta(ruta, "Main.zen")
+    si existe_archivo(main_ruta):
+        retornar revisar_archivo_vm(main_ruta)
     sea archivos: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta))
     sea n: entero = longitud(archivos)
     si n == 0:
-        mostrar "[ZenCLI] No se encontraron archivos .zen en " + ruta
+        mostrar texto_rojo("[ZenCLI] No se encontraron archivos .zen en") + " " + ruta
         retornar 1
     sea errores: entero = 0
     sea i: entero = 0

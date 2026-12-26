@@ -144,6 +144,8 @@ funcion directorio_padre(ruta: texto) -> texto:
     sea n: entero = longitud_cadena(limpia)
     si limpia == "." o limpia == "/":
         retornar limpia
+    si limpia == ".." o termina_en(limpia, "/..") o termina_en(limpia, "\\.."):
+        retornar limpia + "/.."
     sea i: entero = n - 1
     mientras i >= 0:
         sea c: entero = caracter_en(limpia, i)
@@ -153,6 +155,12 @@ funcion directorio_padre(ruta: texto) -> texto:
             retornar subcadena(limpia, 0, i)
         i = i - 1
     retornar "."
+
+funcion subir_directorio(ruta: texto) -> texto:
+    sea limpia: texto = normalizar_ruta_fs(ruta)
+    si limpia == ".":
+        retornar ".."
+    retornar directorio_padre(limpia)
 
 funcion nombre_archivo_ruta(ruta: texto) -> texto:
     sea limpia: texto = normalizar_ruta_fs(ruta)
