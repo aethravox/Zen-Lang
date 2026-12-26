@@ -136,6 +136,17 @@ pub(super) fn subst_var_expr(expr: Expr, name: &str, replacement: &Expr) -> Expr
             else_expr: Box::new(subst_var_expr(*else_expr, name, replacement)),
             span,
         },
+        Expr::Borrow {
+            mutable,
+            expr,
+            span,
+            lang,
+        } => Expr::Borrow {
+            mutable,
+            expr: Box::new(subst_var_expr(*expr, name, replacement)),
+            span,
+            lang,
+        },
         other => other,
     }
 }

@@ -11,6 +11,8 @@ pub(super) struct GenericStructTemplate {
     pub(super) type_params: Vec<String>,
     pub(super) trait_bounds: Vec<(String, Vec<String>)>,
     pub(super) fields: Vec<Param>,
+    pub(super) is_pub: bool,
+    pub(super) private_fields: Vec<String>,
     pub(super) span: Span,
     pub(super) lang: Lang,
 }
@@ -20,6 +22,7 @@ pub(super) struct GenericEnumTemplate {
     pub(super) type_params: Vec<String>,
     pub(super) trait_bounds: Vec<(String, Vec<String>)>,
     pub(super) variants: Vec<(String, i64, Vec<(String, ZenType)>, Span)>,
+    pub(super) is_pub: bool,
     pub(super) span: Span,
     pub(super) lang: Lang,
 }
@@ -31,6 +34,7 @@ pub(super) struct GenericFnTemplate {
     pub(super) params: Vec<Param>,
     pub(super) return_type: Option<ZenType>,
     pub(super) body: Vec<Stmt>,
+    pub(super) is_pub: bool,
     pub(super) span: Span,
     pub(super) lang: Lang,
 }
@@ -363,6 +367,8 @@ impl Parser {
                 span: f.span,
             })
             .collect();
+        let s_is_pub = tpl.is_pub;
+        let s_priv_fields = tpl.private_fields.clone();
         let s_span = tpl.span;
         let s_lang = tpl.lang;
 
@@ -379,6 +385,8 @@ impl Parser {
         self.extra_structs.push(StructDecl {
             name: mangled.clone(),
             fields,
+            is_pub: s_is_pub,
+            private_fields: s_priv_fields,
             span: s_span,
             lang: s_lang,
         });
@@ -442,9 +450,10 @@ impl Parser {
                 (vname.clone(), *tag, p, *vspan)
             })
             .collect();
+        let e_is_pub = tpl.is_pub;
         let e_span = tpl.span;
         let e_lang = tpl.lang;
-        self.register_enum_concrete(mangled.clone(), concrete_variants, e_span, e_lang);
+        self.register_enum_concrete(mangled.clone(), concrete_variants, e_is_pub, e_span, e_lang);
         self.monomorphized.insert(mangled.clone());
         Ok(mangled)
     }
@@ -510,6 +519,7 @@ impl Parser {
             .cloned()
             .map(|s| subst_ty_stmt(s, &map))
             .collect();
+        let f_is_pub = tpl.is_pub;
         let f_span = tpl.span;
         let f_lang = tpl.lang;
 
@@ -525,6 +535,7 @@ impl Parser {
             params,
             return_type,
             body,
+            is_pub: f_is_pub,
             span: f_span,
             lang: f_lang,
         });

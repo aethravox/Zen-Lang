@@ -351,6 +351,7 @@ pub(super) fn eval_expr(
                 UnaryOp::BitNot => Ok(Val::Int(!v.as_i64())),
             }
         }
+        Expr::Borrow { expr, .. } => eval_expr(expr, env, state),
         Expr::Binary {
             op,
             left,

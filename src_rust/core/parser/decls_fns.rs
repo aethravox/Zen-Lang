@@ -8,7 +8,7 @@ use super::subst::mangle_ty;
 use super::{ident_like_name, Parser};
 
 impl Parser {
-    pub(super) fn parse_function(&mut self) -> Result<Option<FunctionDecl>, Diagnostic> {
+    pub(super) fn parse_function(&mut self, is_pub: bool) -> Result<Option<FunctionDecl>, Diagnostic> {
         let fn_tok = self.advance();
         let name_tok = self.peek().clone();
         let name = match name_tok.kind {
@@ -175,6 +175,7 @@ impl Parser {
                     params,
                     return_type,
                     body,
+                    is_pub,
                     span: fn_tok.span,
                     lang: fn_tok.lang_at_token,
                 },
@@ -186,6 +187,7 @@ impl Parser {
             params,
             return_type,
             body,
+            is_pub,
             span: fn_tok.span,
             lang: fn_tok.lang_at_token,
         }))
@@ -220,6 +222,8 @@ impl Parser {
         self.extra_structs.push(StructDecl {
             name: name.clone(),
             fields,
+            is_pub: true,
+            private_fields: Vec::new(),
             span,
             lang,
         });
@@ -229,6 +233,24 @@ impl Parser {
 
     pub(super) fn parse_type_with_enum(&mut self) -> Result<(ZenType, Option<String>), Diagnostic> {
         let tok = self.peek().clone();
+        if tok.kind == TokenKind::Amp {
+            self.advance();
+            let mutable = matches!(
+                self.peek().kind,
+                TokenKind::Ident(ref kw) if kw == "mut" || kw == "mutable"
+            );
+            if mutable {
+                self.advance();
+            }
+            let (inner, inner_enum) = self.parse_type_with_enum()?;
+            return Ok((
+                ZenType::Ref {
+                    mutable,
+                    inner: Box::new(inner),
+                },
+                inner_enum,
+            ));
+        }
         if tok.kind == TokenKind::LParen {
             self.advance();
             let mut elem_tys = Vec::new();

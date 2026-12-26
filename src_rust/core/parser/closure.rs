@@ -361,6 +361,9 @@ impl Parser {
                 self.collect_captures_expr(then_expr, bound, builtins, seen, out);
                 self.collect_captures_expr(else_expr, bound, builtins, seen, out);
             }
+            Expr::Borrow { expr, .. } => {
+                self.collect_captures_expr(expr, bound, builtins, seen, out);
+            }
             _ => {}
         }
     }

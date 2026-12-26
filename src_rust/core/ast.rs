@@ -18,6 +18,10 @@ pub enum ZenType {
         params: Vec<ZenType>,
         ret: Box<ZenType>,
     },
+    Ref {
+        mutable: bool,
+        inner: Box<ZenType>,
+    },
     Void,
     Unknown,
 }
@@ -55,6 +59,13 @@ impl ZenType {
     pub fn is_map(&self) -> bool {
         matches!(self, ZenType::Map { .. })
     }
+
+    pub fn deref_ty(&self) -> &ZenType {
+        match self {
+            ZenType::Ref { inner, .. } => inner.deref_ty(),
+            other => other,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +98,8 @@ pub struct Param {
 pub struct StructDecl {
     pub name: String,
     pub fields: Vec<Param>,
+    pub is_pub: bool,
+    pub private_fields: Vec<String>,
     pub span: Span,
     pub lang: Lang,
 }
@@ -97,6 +110,7 @@ pub struct FunctionDecl {
     pub params: Vec<Param>,
     pub return_type: Option<ZenType>,
     pub body: Vec<Stmt>,
+    pub is_pub: bool,
     pub span: Span,
     pub lang: Lang,
 }
@@ -311,6 +325,12 @@ pub enum Expr {
         else_expr: Box<Expr>,
         span: Span,
     },
+    Borrow {
+        mutable: bool,
+        expr: Box<Expr>,
+        span: Span,
+        lang: Lang,
+    },
 }
 
 impl Expr {
@@ -331,7 +351,8 @@ impl Expr {
             | Expr::Call { span, .. }
             | Expr::CallExpr { span, .. }
             | Expr::Closure { span, .. }
-            | Expr::Ternary { span, .. } => *span,
+            | Expr::Ternary { span, .. }
+            | Expr::Borrow { span, .. } => *span,
         }
     }
 }

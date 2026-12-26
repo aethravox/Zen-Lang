@@ -8,7 +8,7 @@ use super::subst::default_expr_for_ty;
 use super::{ident_like_name, Parser};
 
 impl Parser {
-    pub(super) fn parse_enum(&mut self) -> Result<(), Diagnostic> {
+    pub(super) fn parse_enum(&mut self, is_pub: bool) -> Result<(), Diagnostic> {
         let enum_tok = self.advance();
         let name_tok = self.peek().clone();
         let enum_name = match name_tok.kind {
@@ -177,6 +177,7 @@ impl Parser {
                     type_params,
                     trait_bounds,
                     variants: parsed_variants,
+                    is_pub,
                     span: enum_tok.span,
                     lang: enum_tok.lang_at_token,
                 },
@@ -186,6 +187,7 @@ impl Parser {
         self.register_enum_concrete(
             enum_name,
             parsed_variants,
+            is_pub,
             enum_tok.span,
             enum_tok.lang_at_token,
         );
@@ -196,6 +198,7 @@ impl Parser {
         &mut self,
         enum_name: String,
         parsed_variants: Vec<(String, i64, Vec<(String, ZenType)>, Span)>,
+        is_pub: bool,
         enum_span: Span,
         enum_lang: Lang,
     ) {
@@ -237,6 +240,8 @@ impl Parser {
             self.extra_structs.push(StructDecl {
                 name: enum_name.clone(),
                 fields: struct_fields_vec,
+                is_pub,
+                private_fields: Vec::new(),
                 span: enum_span,
                 lang: enum_lang,
             });
@@ -283,6 +288,7 @@ impl Parser {
                         span: v_span,
                         lang: enum_lang,
                     }],
+                    is_pub,
                     span: v_span,
                     lang: enum_lang,
                 });

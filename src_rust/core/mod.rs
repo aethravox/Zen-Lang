@@ -10,7 +10,10 @@ mod tokens;
 pub use ast::{
     BinOp, Expr, FunctionDecl, ImportStmt, Param, Program, Stmt, StructDecl, UnaryOp, ZenType,
 };
-pub use checker::{builtin_fn_sigs, check_program, CheckedInfo, FnSig};
+pub use checker::{
+    builtin_fn_sigs, check_program, check_program_with_visibility, CheckedInfo, FnSig,
+    VisibilityRules,
+};
 pub use diagnostics::{Diagnostic, FileId, Lang, MemoryMode, SourceFile, SourceMap, Span};
 pub use lexer::lex;
 pub use parser::parse;

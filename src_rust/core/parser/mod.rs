@@ -19,6 +19,7 @@ mod loops;
 mod match_expr;
 mod match_stmt;
 mod primary;
+mod raii;
 mod stmts;
 mod subst;
 mod subst_vars;
@@ -37,6 +38,7 @@ pub(super) struct Parser {
     pub(super) generic_methods: HashMap<String, HashSet<String>>,
     pub(super) traits: HashMap<String, Vec<TraitMethod>>,
     pub(super) trait_impls: HashMap<String, HashSet<String>>,
+    pub(super) drop_types: HashMap<String, String>,
     pub(super) generic_structs: HashMap<String, GenericStructTemplate>,
     pub(super) generic_enums: HashMap<String, GenericEnumTemplate>,
     pub(super) generic_fns: HashMap<String, GenericFnTemplate>,
@@ -68,6 +70,7 @@ impl Parser {
             generic_methods: HashMap::new(),
             traits: HashMap::new(),
             trait_impls: HashMap::new(),
+            drop_types: HashMap::new(),
             generic_structs: HashMap::new(),
             generic_enums: HashMap::new(),
             generic_fns: HashMap::new(),
@@ -190,29 +193,75 @@ impl Parser {
             if self.peek().kind == TokenKind::Eof {
                 break;
             }
-            self.skip_visibility_if_decl();
+            let vis = self.take_visibility_if_decl();
+            let is_pub = vis.unwrap_or(true);
             match self.peek().kind.clone() {
                 TokenKind::Fn => {
-                    if let Some(f) = self.parse_function()? {
+                    if let Some(f) = self.parse_function(is_pub)? {
                         functions.push(f);
                     }
                 }
                 TokenKind::Struct => {
-                    if let Some(s) = self.parse_struct()? {
+                    if let Some(s) = self.parse_struct(is_pub)? {
                         structs.push(s);
                     }
                 }
                 TokenKind::Enum => {
-                    self.parse_enum()?;
+                    self.parse_enum(is_pub)?;
                 }
                 TokenKind::Impl => {
-                    functions.extend(self.parse_impl()?);
+                    functions.extend(self.parse_impl(is_pub)?);
                 }
                 TokenKind::Ident(ref kw)
                     if (kw == "rasgo" || kw == "interfaz" || kw == "trait")
                         && matches!(self.peek_next().kind, TokenKind::Ident(_)) =>
                 {
                     self.parse_trait()?;
+                }
+                TokenKind::Ident(ref kw)
+                    if (kw == "usar" || kw == "use")
+                        && matches!(
+                            self.peek_next().kind,
+                            TokenKind::Ident(_) | TokenKind::StrLit(_)
+                        ) =>
+                {
+                    let use_tok = self.advance();
+                    let first_tok = self.advance();
+                    let mut segments = match first_tok.kind {
+                        TokenKind::Ident(s) | TokenKind::StrLit(s) => vec![s],
+                        _ => unreachable!(),
+                    };
+                    while self.peek().kind == TokenKind::ColonColon {
+                        self.advance();
+                        let seg_tok = self.peek().clone();
+                        match seg_tok.kind {
+                            TokenKind::Ident(s) => {
+                                self.advance();
+                                segments.push(s);
+                            }
+                            TokenKind::Star => {
+                                self.advance();
+                                segments.push("*".to_string());
+                                break;
+                            }
+                            _ => {
+                                let msg = match use_tok.lang_at_token {
+                                    Lang::Spanish => "Se esperaba nombre o '*' tras '::' en 'usar'",
+                                    Lang::English => "Expected name or '*' after '::' in 'use'",
+                                };
+                                return Err(Diagnostic::new(
+                                    seg_tok.span,
+                                    use_tok.lang_at_token,
+                                    msg,
+                                ));
+                            }
+                        }
+                    }
+                    let module_name = segments[0].clone();
+                    imports.push(ImportStmt {
+                        module_or_path: module_name,
+                        span: first_tok.span,
+                    });
                 }
                 TokenKind::Ident(ref kw)
                     if (kw == "tipo" || kw == "type")
@@ -330,6 +379,7 @@ impl Parser {
 
         structs.extend(std::mem::take(&mut self.extra_structs));
         functions.extend(std::mem::take(&mut self.extra_functions));
+        raii::insert_drop_calls(&mut functions, &self.drop_types);
 
         Ok(Program {
             file_id,
@@ -344,44 +394,53 @@ impl Parser {
         })
     }
 
-    fn is_visibility_kw(kw: &str) -> bool {
-        matches!(
-            kw,
-            "pub" | "publico" | "public" | "priv" | "privado" | "private"
-        )
-    }
-
-    pub(super) fn skip_visibility_if_decl(&mut self) {
-        if let TokenKind::Ident(ref kw) = self.peek().kind {
-            if Self::is_visibility_kw(kw) {
-                let next = &self.peek_next().kind;
-                let is_decl = matches!(
-                    next,
-                    TokenKind::Fn
-                        | TokenKind::Struct
-                        | TokenKind::Enum
-                        | TokenKind::Impl
-                        | TokenKind::Const
-                ) || matches!(
-                    next,
-                    TokenKind::Ident(ref nkw)
-                        if matches!(
-                            nkw.as_str(),
-                            "rasgo" | "interfaz" | "trait" | "tipo" | "type"
-                        )
-                );
-                if is_decl {
-                    self.advance();
-                }
-            }
+    fn visibility_value(kw: &str) -> Option<bool> {
+        match kw {
+            "pub" | "publico" | "public" => Some(true),
+            "priv" | "privado" | "private" => Some(false),
+            _ => None,
         }
     }
 
-    pub(super) fn skip_visibility_in_struct(&mut self) {
-        if let TokenKind::Ident(ref kw) = self.peek().kind {
-            if Self::is_visibility_kw(kw) && matches!(self.peek_next().kind, TokenKind::Ident(_)) {
-                self.advance();
-            }
+    pub(super) fn take_visibility_if_decl(&mut self) -> Option<bool> {
+        let vis = match self.peek().kind {
+            TokenKind::Ident(ref kw) => Self::visibility_value(kw)?,
+            _ => return None,
+        };
+        let next = &self.peek_next().kind;
+        let is_decl = matches!(
+            next,
+            TokenKind::Fn
+                | TokenKind::Struct
+                | TokenKind::Enum
+                | TokenKind::Impl
+                | TokenKind::Const
+        ) || matches!(
+            next,
+            TokenKind::Ident(ref nkw)
+                if matches!(
+                    nkw.as_str(),
+                    "rasgo" | "interfaz" | "trait" | "tipo" | "type"
+                )
+        );
+        if is_decl {
+            self.advance();
+            Some(vis)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn take_visibility_in_struct(&mut self) -> Option<bool> {
+        let vis = match self.peek().kind {
+            TokenKind::Ident(ref kw) => Self::visibility_value(kw)?,
+            _ => return None,
+        };
+        if matches!(self.peek_next().kind, TokenKind::Ident(_)) {
+            self.advance();
+            Some(vis)
+        } else {
+            None
         }
     }
 }

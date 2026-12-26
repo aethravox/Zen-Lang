@@ -219,8 +219,12 @@ impl IrCtx {
             }
             Expr::FieldAccess { target, field, .. } => {
                 let tty = self.infer_expr_type(target);
-                self.resolve_struct_field(&tty, field).2
+                self.resolve_struct_field(tty.deref_ty(), field).2
             }
+            Expr::Borrow { mutable, expr, .. } => ZenType::Ref {
+                mutable: *mutable,
+                inner: Box::new(self.infer_expr_type(expr)),
+            },
             Expr::Unary { op, expr, .. } => match op {
                 UnaryOp::Not => ZenType::Bool,
                 UnaryOp::Neg => self.infer_expr_type(expr),
@@ -368,6 +372,7 @@ pub(super) fn zen_type_to_ir_kind(ty: &ZenType) -> IrValKind {
         | ZenType::Map { .. }
         | ZenType::Struct(_)
         | ZenType::Fn { .. } => IrValKind::Ptr,
+        ZenType::Ref { inner, .. } => zen_type_to_ir_kind(inner),
         _ => IrValKind::I64,
     }
 }

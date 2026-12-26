@@ -178,6 +178,7 @@ pub(super) fn emit_expr(
             }
             (tmp, IrValKind::I64)
         }
+        Expr::Borrow { expr, .. } => emit_expr(expr, vars, out, ctx),
         Expr::Binary {
             op, left, right, ..
         } => {

@@ -68,7 +68,7 @@ impl Parser {
                 }
                 continue;
             }
-            self.skip_visibility_if_decl();
+            let _ = self.take_visibility_if_decl();
             if self.peek().kind != TokenKind::Fn {
                 let bad = self.peek().clone();
                 let msg = match lang {
@@ -175,7 +175,7 @@ impl Parser {
         Ok(())
     }
 
-    pub(super) fn parse_struct(&mut self) -> Result<Option<StructDecl>, Diagnostic> {
+    pub(super) fn parse_struct(&mut self, is_pub: bool) -> Result<Option<StructDecl>, Diagnostic> {
         let st_tok = self.advance();
         let name_tok = self.peek().clone();
         let name = match name_tok.kind {
@@ -209,6 +209,7 @@ impl Parser {
         }
 
         let mut fields = Vec::new();
+        let mut private_fields = Vec::new();
         while self.peek().kind != TokenKind::Eof
             && if is_brace {
                 self.peek().kind != TokenKind::RBrace
@@ -236,7 +237,7 @@ impl Parser {
                 }
                 continue;
             }
-            self.skip_visibility_in_struct();
+            let field_is_pub = self.take_visibility_in_struct().unwrap_or(true);
             let f_tok = self.peek().clone();
             let f_name = match ident_like_name(&f_tok.kind, f_tok.lang_at_token) {
                 Some(n) => {
@@ -255,6 +256,9 @@ impl Parser {
             if self.peek().kind == TokenKind::Colon {
                 self.advance();
                 f_ty = Some(self.parse_type_name()?);
+            }
+            if !field_is_pub {
+                private_fields.push(f_name.clone());
             }
             fields.push(Param {
                 name: f_name,
@@ -288,6 +292,8 @@ impl Parser {
                     type_params,
                     trait_bounds,
                     fields,
+                    is_pub,
+                    private_fields,
                     span: st_tok.span,
                     lang: st_tok.lang_at_token,
                 },
@@ -309,6 +315,8 @@ impl Parser {
         Ok(Some(StructDecl {
             name,
             fields,
+            is_pub,
+            private_fields,
             span: st_tok.span,
             lang: st_tok.lang_at_token,
         }))

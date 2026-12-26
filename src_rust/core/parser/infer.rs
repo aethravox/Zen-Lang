@@ -110,12 +110,14 @@ impl Parser {
                 _ => None,
             },
             Expr::FieldAccess { target, field, .. } => {
-                if let Some(ZenType::Struct(sname)) = self.infer_expr_ty(target) {
-                    return self
-                        .struct_fields
-                        .get(&sname)
-                        .and_then(|f| f.get(field))
-                        .cloned();
+                if let Some(tty) = self.infer_expr_ty(target) {
+                    if let ZenType::Struct(sname) = tty.deref_ty() {
+                        return self
+                            .struct_fields
+                            .get(sname)
+                            .and_then(|f| f.get(field))
+                            .cloned();
+                    }
                 }
                 None
             }
@@ -256,6 +258,12 @@ impl Parser {
             } => self
                 .infer_expr_ty(then_expr)
                 .or_else(|| self.infer_expr_ty(else_expr)),
+            Expr::Borrow { mutable, expr, .. } => {
+                self.infer_expr_ty(expr).map(|inner| ZenType::Ref {
+                    mutable: *mutable,
+                    inner: Box::new(inner),
+                })
+            }
             _ => None,
         }
     }

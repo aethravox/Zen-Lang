@@ -20,6 +20,13 @@ pub(super) fn mangle_ty(ty: &ZenType) -> String {
             let p: Vec<String> = params.iter().map(mangle_ty).collect();
             format!("fn_{}_r_{}", p.join("_"), mangle_ty(ret))
         }
+        ZenType::Ref { mutable, inner } => {
+            if *mutable {
+                format!("ref_mut_{}", mangle_ty(inner))
+            } else {
+                format!("ref_{}", mangle_ty(inner))
+            }
+        }
     }
 }
 
@@ -34,6 +41,10 @@ pub(super) fn subst_ty(ty: &ZenType, map: &HashMap<String, ZenType>) -> ZenType 
         ZenType::Fn { params, ret } => ZenType::Fn {
             params: params.iter().map(|p| subst_ty(p, map)).collect(),
             ret: Box::new(subst_ty(ret, map)),
+        },
+        ZenType::Ref { mutable, inner } => ZenType::Ref {
+            mutable: *mutable,
+            inner: Box::new(subst_ty(inner, map)),
         },
         other => other.clone(),
     }
@@ -164,6 +175,17 @@ pub(super) fn subst_ty_expr(expr: Expr, map: &HashMap<String, ZenType>) -> Expr 
             then_expr: Box::new(subst_ty_expr(*then_expr, map)),
             else_expr: Box::new(subst_ty_expr(*else_expr, map)),
             span,
+        },
+        Expr::Borrow {
+            mutable,
+            expr,
+            span,
+            lang,
+        } => Expr::Borrow {
+            mutable,
+            expr: Box::new(subst_ty_expr(*expr, map)),
+            span,
+            lang,
         },
         other => other,
     }

@@ -107,15 +107,16 @@ pub(super) fn infer_expr_type_strict(
             _ => ZenType::Unknown,
         },
         Expr::FieldAccess { target, field, .. } => {
-            if let ZenType::Struct(sname) = infer_expr_type_strict(
+            let tty = infer_expr_type_strict(
                 target,
                 var_types,
                 list_elems,
                 fn_ret_list_elems,
                 all_structs,
                 all_sigs,
-            ) {
-                if let Some(fields) = all_structs.get(&sname) {
+            );
+            if let ZenType::Struct(sname) = tty.deref_ty() {
+                if let Some(fields) = all_structs.get(sname) {
                     if let Some((_, fty)) = fields.iter().find(|(n, _)| n == field) {
                         return fty.clone();
                     }
@@ -123,6 +124,17 @@ pub(super) fn infer_expr_type_strict(
             }
             ZenType::Unknown
         }
+        Expr::Borrow { mutable, expr, .. } => ZenType::Ref {
+            mutable: *mutable,
+            inner: Box::new(infer_expr_type_strict(
+                expr,
+                var_types,
+                list_elems,
+                fn_ret_list_elems,
+                all_structs,
+                all_sigs,
+            )),
+        },
         Expr::Unary { op, expr, .. } => match op {
             UnaryOp::Not => ZenType::Bool,
             UnaryOp::Neg => infer_expr_type_strict(
@@ -343,7 +355,7 @@ pub(super) fn scan_expr_list_hints(
                 param_hints,
             );
         }
-        Expr::Alloc { size, .. } => {
+        Expr::Alloc { size, .. } | Expr::Borrow { expr: size, .. } => {
             scan_expr_list_hints(
                 size,
                 var_types,

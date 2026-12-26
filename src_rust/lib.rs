@@ -25,7 +25,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::core::{
-    builtin_fn_sigs, check_program, lex, parse, CheckedInfo, FnSig, Program, SourceMap, ZenType,
+    builtin_fn_sigs, lex, parse, CheckedInfo, FnSig, Program, SourceMap, ZenType,
 };
 
 use project_loader::{index_registered_modules, load_file_recursive};
@@ -125,8 +125,43 @@ pub fn load_project_with_deps(
     let mut checked_map = HashMap::new();
     let mut platforms = Vec::new();
     for prog in &raw_programs {
-        let info = check_program(prog, &global_sigs, &global_structs)
-            .map_err(|d| sm.format_diagnostic(&d))?;
+        let local_structs: HashSet<&str> = prog.structs.iter().map(|s| s.name.as_str()).collect();
+        let local_fns: HashSet<&str> = prog.functions.iter().map(|f| f.name.as_str()).collect();
+        let mut ext_vis = crate::core::VisibilityRules::default();
+        for other in &raw_programs {
+            if other.path == prog.path {
+                continue;
+            }
+            for s in &other.structs {
+                if local_structs.contains(s.name.as_str()) {
+                    continue;
+                }
+                if !s.is_pub {
+                    ext_vis.private_structs.insert(s.name.clone());
+                }
+                if !s.private_fields.is_empty() {
+                    let entry = ext_vis.private_fields.entry(s.name.clone()).or_default();
+                    for pf in &s.private_fields {
+                        entry.insert(pf.clone());
+                    }
+                }
+            }
+            for f in &other.functions {
+                if local_fns.contains(f.name.as_str()) {
+                    continue;
+                }
+                if !f.is_pub {
+                    ext_vis.private_fns.insert(f.name.clone());
+                }
+            }
+        }
+        let info = crate::core::check_program_with_visibility(
+            prog,
+            &global_sigs,
+            &global_structs,
+            &ext_vis,
+        )
+        .map_err(|d| sm.format_diagnostic(&d))?;
         checked_map.insert(prog.path.clone(), info);
         for p in &prog.platforms {
             if !platforms.contains(p) {

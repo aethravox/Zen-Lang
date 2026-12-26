@@ -280,6 +280,23 @@ impl Parser {
                 span: tok.span,
             });
         }
+        if tok.kind == TokenKind::Amp {
+            self.advance();
+            let mutable = matches!(
+                self.peek().kind,
+                TokenKind::Ident(ref kw) if kw == "mut" || kw == "mutable"
+            );
+            if mutable {
+                self.advance();
+            }
+            let expr = self.parse_unary()?;
+            return Ok(Expr::Borrow {
+                mutable,
+                expr: Box::new(expr),
+                span: tok.span,
+                lang: tok.lang_at_token,
+            });
+        }
         self.parse_postfix()
     }
 }

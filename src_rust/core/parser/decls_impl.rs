@@ -7,7 +7,7 @@ use super::generics::canonical_primitive_alias;
 use super::Parser;
 
 impl Parser {
-    pub(super) fn parse_impl(&mut self) -> Result<Vec<FunctionDecl>, Diagnostic> {
+    pub(super) fn parse_impl(&mut self, impl_is_pub: bool) -> Result<Vec<FunctionDecl>, Diagnostic> {
         let impl_tok = self.advance();
         let name_tok = self.peek().clone();
         let raw_name = match name_tok.kind {
@@ -121,7 +121,7 @@ impl Parser {
                 }
                 continue;
             }
-            self.skip_visibility_if_decl();
+            let method_is_pub = self.take_visibility_if_decl().unwrap_or(impl_is_pub);
             if self.peek().kind != TokenKind::Fn {
                 let bad_tok = self.peek().clone();
                 let msg = match bad_tok.lang_at_token {
@@ -131,12 +131,15 @@ impl Parser {
                 self.current_impl = prev_impl;
                 return Err(Diagnostic::new(bad_tok.span, bad_tok.lang_at_token, msg));
             }
-            let Some(mut func) = self.parse_function()? else {
+            let Some(mut func) = self.parse_function(method_is_pub)? else {
                 continue;
             };
             let orig_name = func.name.clone();
             let mangled = format!("{}__{}", target_name, orig_name);
             func.name = mangled.clone();
+            if orig_name == "drop" || orig_name == "destruir" {
+                self.drop_types.insert(target_name.clone(), mangled.clone());
+            }
             if let Some(ref ret) = func.return_type {
                 self.fn_ret_types.insert(mangled, ret.clone());
             }
@@ -187,6 +190,9 @@ impl Parser {
                         }
                     }
                     let mangled = format!("{}__{}", target_name, mname);
+                    if mname == "drop" || mname == "destruir" {
+                        self.drop_types.insert(target_name.clone(), mangled.clone());
+                    }
                     self.fn_params.insert(
                         mangled.clone(),
                         params.iter().map(|p| p.name.clone()).collect(),
@@ -203,6 +209,7 @@ impl Parser {
                         params,
                         return_type: mret,
                         body: default_body,
+                        is_pub: impl_is_pub,
                         span: mspan,
                         lang: mlang,
                     });

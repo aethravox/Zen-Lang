@@ -11,6 +11,30 @@ pub use builtins::builtin_fn_sigs;
 use collections::check_collection_index_assign;
 use expr::check_expr;
 
+#[derive(Debug, Clone, Default)]
+pub struct VisibilityRules {
+    pub private_fns: HashSet<String>,
+    pub private_structs: HashSet<String>,
+    pub private_fields: HashMap<String, HashSet<String>>,
+}
+
+impl VisibilityRules {
+    pub fn is_fn_private(&self, name: &str) -> bool {
+        self.private_fns.contains(name)
+    }
+
+    pub fn is_struct_private(&self, name: &str) -> bool {
+        self.private_structs.contains(name)
+    }
+
+    pub fn is_field_private(&self, struct_name: &str, field: &str) -> bool {
+        self.private_fields
+            .get(struct_name)
+            .map(|set| set.contains(field))
+            .unwrap_or(false)
+    }
+}
+
 pub(super) fn types_compatible(expected: &ZenType, actual: &ZenType) -> bool {
     if expected == actual || *expected == ZenType::Unknown || *actual == ZenType::Unknown {
         return true;
@@ -39,7 +63,59 @@ pub(super) fn types_compatible(expected: &ZenType, actual: &ZenType) -> bool {
                     .all(|(e, a)| types_compatible(e, a))
                 && types_compatible(er, ar)
         }
+        (
+            ZenType::Ref {
+                mutable: em,
+                inner: ei,
+            },
+            ZenType::Ref {
+                mutable: am,
+                inner: ai,
+            },
+        ) => (!em || *am) && types_compatible(ei, ai),
+        (ZenType::Ref { inner: ei, .. }, actual) => types_compatible(ei, actual),
+        (expected, ZenType::Ref { inner: ai, .. }) => types_compatible(expected, ai),
         _ => false,
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct BorrowState {
+    // binding_name -> (owner_var_name, is_mut)
+    pub(super) active: HashMap<String, (String, bool)>,
+}
+
+impl BorrowState {
+    pub(super) fn owner_borrow_status(&self, owner: &str) -> (bool, bool, Option<String>) {
+        let mut has_shared = false;
+        let mut has_mut = false;
+        let mut first_holder = None;
+        for (holder, (o, is_mut)) in &self.active {
+            if o == owner {
+                if *is_mut {
+                    has_mut = true;
+                } else {
+                    has_shared = true;
+                }
+                if first_holder.is_none() {
+                    first_holder = Some(holder.clone());
+                }
+            }
+        }
+        (has_shared, has_mut, first_holder)
+    }
+
+    pub(super) fn release_holder(&mut self, holder: &str) {
+        self.active.remove(holder);
+    }
+
+    pub(super) fn root_var(expr: &Expr) -> Option<&str> {
+        match expr {
+            Expr::Var(name, _) => Some(name.as_str()),
+            Expr::FieldAccess { target, .. } | Expr::Index { target, .. } => Self::root_var(target),
+            Expr::Borrow { expr, .. } => Self::root_var(expr),
+            _ => None,
+        }
     }
 }
 
@@ -60,6 +136,20 @@ pub fn check_program(
     program: &Program,
     external_fns: &HashMap<String, FnSig>,
     external_structs: &HashMap<String, Vec<(String, ZenType)>>,
+) -> Result<CheckedInfo, Diagnostic> {
+    check_program_with_visibility(
+        program,
+        external_fns,
+        external_structs,
+        &VisibilityRules::default(),
+    )
+}
+
+pub fn check_program_with_visibility(
+    program: &Program,
+    external_fns: &HashMap<String, FnSig>,
+    external_structs: &HashMap<String, Vec<(String, ZenType)>>,
+    visibility: &VisibilityRules,
 ) -> Result<CheckedInfo, Diagnostic> {
     let mut fn_sigs = builtin_fn_sigs();
     for (k, v) in external_fns {
@@ -96,6 +186,7 @@ pub fn check_program(
 
     let mut global_vars = HashMap::new();
     let mut freed_vars = HashSet::new();
+    let mut global_borrows = BorrowState::default();
     let mut mem_mode = program.initial_memory;
 
     for stmt in &program.top_stmts {
@@ -103,8 +194,10 @@ pub fn check_program(
             stmt,
             &fn_sigs,
             &struct_defs,
+            visibility,
             &mut global_vars,
             &mut freed_vars,
+            &mut global_borrows,
             &mut mem_mode,
             None,
             false,
@@ -114,6 +207,7 @@ pub fn check_program(
     for f in &program.functions {
         let mut local_vars = global_vars.clone();
         let mut local_freed = HashSet::new();
+        let mut local_borrows = BorrowState::default();
         for p in &f.params {
             local_vars.insert(p.name.clone(), p.ty.clone().unwrap_or(ZenType::Int));
         }
@@ -124,8 +218,10 @@ pub fn check_program(
                 stmt,
                 &fn_sigs,
                 &struct_defs,
+                visibility,
                 &mut local_vars,
                 &mut local_freed,
+                &mut local_borrows,
                 &mut fn_mem,
                 expected_ret.as_ref(),
                 false,
@@ -140,12 +236,15 @@ pub fn check_program(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn check_stmt(
     stmt: &Stmt,
     fn_sigs: &HashMap<String, FnSig>,
     struct_defs: &HashMap<String, Vec<(String, ZenType)>>,
+    vis: &VisibilityRules,
     vars: &mut HashMap<String, ZenType>,
     freed: &mut HashSet<String>,
+    borrows: &mut BorrowState,
     mem_mode: &mut MemoryMode,
     expected_ret: Option<&ZenType>,
     in_loop: bool,
@@ -160,19 +259,23 @@ pub(super) fn check_stmt(
         }
         Stmt::ManualBlock { body, .. } => {
             let prev = *mem_mode;
+            let saved_borrows = borrows.clone();
             *mem_mode = MemoryMode::Manual;
             for s in body {
                 check_stmt(
                     s,
                     fn_sigs,
                     struct_defs,
+                    vis,
                     vars,
                     freed,
+                    borrows,
                     mem_mode,
                     expected_ret,
                     in_loop,
                 )?;
             }
+            *borrows = saved_borrows;
             *mem_mode = prev;
             Ok(())
         }
@@ -183,7 +286,31 @@ pub(super) fn check_stmt(
             span,
             lang,
         } => {
-            let inferred = check_expr(value, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
+            let (has_shared, has_mut, holder) = borrows.owner_borrow_status(name);
+            if has_shared || has_mut {
+                let hname = holder.unwrap_or_else(|| "?".to_string());
+                let msg = match lang {
+                    Lang::Spanish => format!(
+                        "No se puede modificar '{}' mientras está prestada por '{}'",
+                        name, hname
+                    ),
+                    Lang::English => format!(
+                        "Cannot mutate '{}' while it is borrowed by '{}'",
+                        name, hname
+                    ),
+                };
+                return Err(Diagnostic::new(*span, *lang, msg));
+            }
+            let inferred = check_expr(
+                value,
+                fn_sigs,
+                struct_defs,
+                vis,
+                vars,
+                freed,
+                borrows,
+                *mem_mode,
+            )?;
             if let Some(explicit) = ty {
                 if !types_compatible(explicit, &inferred) {
                     let msg = match lang {
@@ -199,6 +326,14 @@ pub(super) fn check_stmt(
                     return Err(Diagnostic::new(*span, *lang, msg));
                 }
             }
+            borrows.release_holder(name);
+            if let Expr::Borrow { mutable, expr, .. } = value {
+                if let Some(owner) = BorrowState::root_var(expr) {
+                    borrows
+                        .active
+                        .insert(name.clone(), (owner.to_string(), *mutable));
+                }
+            }
             vars.insert(name.clone(), ty.clone().unwrap_or(inferred));
             freed.remove(name);
             Ok(())
@@ -210,10 +345,44 @@ pub(super) fn check_stmt(
             span,
             lang,
         } => {
-            let tty = check_expr(target, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
-            let ity = check_expr(index, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
-            let vty = check_expr(value, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
-            check_collection_index_assign(&tty, &ity, &vty, *span, *lang)?;
+            let tty = check_expr(
+                target,
+                fn_sigs,
+                struct_defs,
+                vis,
+                vars,
+                freed,
+                borrows,
+                *mem_mode,
+            )?;
+            if matches!(tty, ZenType::Ref { mutable: false, .. }) {
+                let msg = match lang {
+                    Lang::Spanish => "No se puede modificar un elemento a través de una referencia inmutable '&'",
+                    Lang::English => "Cannot mutate element through an immutable '&' reference",
+                };
+                return Err(Diagnostic::new(*span, *lang, msg));
+            }
+            let ity = check_expr(
+                index,
+                fn_sigs,
+                struct_defs,
+                vis,
+                vars,
+                freed,
+                borrows,
+                *mem_mode,
+            )?;
+            let vty = check_expr(
+                value,
+                fn_sigs,
+                struct_defs,
+                vis,
+                vars,
+                freed,
+                borrows,
+                *mem_mode,
+            )?;
+            check_collection_index_assign(tty.deref_ty(), &ity, &vty, *span, *lang)?;
             Ok(())
         }
         Stmt::FieldAssign {
@@ -223,9 +392,70 @@ pub(super) fn check_stmt(
             span,
             lang,
         } => {
-            let t = check_expr(target, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
-            let vty = check_expr(value, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
-            if let ZenType::Struct(sname) = t {
+            let t = check_expr(
+                target,
+                fn_sigs,
+                struct_defs,
+                vis,
+                vars,
+                freed,
+                borrows,
+                *mem_mode,
+            )?;
+            let vty = check_expr(
+                value,
+                fn_sigs,
+                struct_defs,
+                vis,
+                vars,
+                freed,
+                borrows,
+                *mem_mode,
+            )?;
+            if matches!(t, ZenType::Ref { mutable: false, .. }) {
+                let msg = match lang {
+                    Lang::Spanish => format!(
+                        "No se puede modificar el campo '{}' a través de una referencia inmutable '&'",
+                        field
+                    ),
+                    Lang::English => format!(
+                        "Cannot mutate field '{}' through an immutable '&' reference",
+                        field
+                    ),
+                };
+                return Err(Diagnostic::new(*span, *lang, msg));
+            }
+            if let Some(root) = BorrowState::root_var(target) {
+                let (has_shared, has_mut, holder) = borrows.owner_borrow_status(root);
+                if has_shared || has_mut {
+                    let hname = holder.unwrap_or_else(|| "?".to_string());
+                    let msg = match lang {
+                        Lang::Spanish => format!(
+                            "No se puede modificar '{}.{}' mientras '{}' está prestada por '{}'",
+                            root, field, root, hname
+                        ),
+                        Lang::English => format!(
+                            "Cannot mutate '{}.{}' while '{}' is borrowed by '{}'",
+                            root, field, root, hname
+                        ),
+                    };
+                    return Err(Diagnostic::new(*span, *lang, msg));
+                }
+            }
+            if let ZenType::Struct(sname) = t.deref_ty().clone() {
+                if vis.is_field_private(&sname, field) {
+                    let msg = match lang {
+                        Lang::Spanish => format!(
+                            "El campo '{}.{}' es privado y no puede modificarse desde este módulo",
+                            sname, field
+                        ),
+                        Lang::English => format!(
+                            "Field '{}.{}' is private and cannot be modified from this module",
+                            sname, field
+                        ),
+                    };
+                    return Err(Diagnostic::new(*span, *lang, msg));
+                }
                 if let Some(fields) = struct_defs.get(&sname) {
                     if let Some((_, fty)) = fields.iter().find(|(n, _)| n == field) {
                         if !types_compatible(fty, &vty) {
@@ -255,12 +485,21 @@ pub(super) fn check_stmt(
             Ok(())
         }
         Stmt::Print { value, .. } => {
-            check_expr(value, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
+            check_expr(
+                value,
+                fn_sigs,
+                struct_defs,
+                vis,
+                vars,
+                freed,
+                borrows,
+                *mem_mode,
+            )?;
             Ok(())
         }
         Stmt::Return { value, span, lang } => {
             if let Some(v) = value {
-                let got = check_expr(v, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
+                let got = check_expr(v, fn_sigs, struct_defs, vis, vars, freed, borrows, *mem_mode)?;
                 if let Some(exp) = expected_ret {
                     if !types_compatible(exp, &got) {
                         let msg = match lang {
@@ -304,47 +543,58 @@ pub(super) fn check_stmt(
             else_body,
             ..
         } => {
-            check_expr(cond, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
+            check_expr(cond, fn_sigs, struct_defs, vis, vars, freed, borrows, *mem_mode)?;
+            let saved_then = borrows.clone();
             for s in then_body {
                 check_stmt(
                     s,
                     fn_sigs,
                     struct_defs,
+                    vis,
                     vars,
                     freed,
+                    borrows,
                     mem_mode,
                     expected_ret,
                     in_loop,
                 )?;
             }
+            *borrows = saved_then.clone();
             for s in else_body {
                 check_stmt(
                     s,
                     fn_sigs,
                     struct_defs,
+                    vis,
                     vars,
                     freed,
+                    borrows,
                     mem_mode,
                     expected_ret,
                     in_loop,
                 )?;
             }
+            *borrows = saved_then;
             Ok(())
         }
         Stmt::While { cond, body, .. } => {
-            check_expr(cond, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
+            check_expr(cond, fn_sigs, struct_defs, vis, vars, freed, borrows, *mem_mode)?;
+            let saved_borrows = borrows.clone();
             for s in body {
                 check_stmt(
                     s,
                     fn_sigs,
                     struct_defs,
+                    vis,
                     vars,
                     freed,
+                    borrows,
                     mem_mode,
                     expected_ret,
                     true,
                 )?;
             }
+            *borrows = saved_borrows;
             Ok(())
         }
         Stmt::ForRange {
@@ -354,21 +604,25 @@ pub(super) fn check_stmt(
             body,
             ..
         } => {
-            check_expr(start, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
-            check_expr(end, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
+            check_expr(start, fn_sigs, struct_defs, vis, vars, freed, borrows, *mem_mode)?;
+            check_expr(end, fn_sigs, struct_defs, vis, vars, freed, borrows, *mem_mode)?;
             vars.insert(var.clone(), ZenType::Int);
+            let saved_borrows = borrows.clone();
             for s in body {
                 check_stmt(
                     s,
                     fn_sigs,
                     struct_defs,
+                    vis,
                     vars,
                     freed,
+                    borrows,
                     mem_mode,
                     expected_ret,
                     true,
                 )?;
             }
+            *borrows = saved_borrows;
             Ok(())
         }
         Stmt::Free { target, span, lang } => {
@@ -392,15 +646,33 @@ pub(super) fn check_stmt(
                     };
                     return Err(Diagnostic::new(*v_span, *lang, msg));
                 }
-                check_expr(target, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
+                check_expr(
+                    target,
+                    fn_sigs,
+                    struct_defs,
+                    vis,
+                    vars,
+                    freed,
+                    borrows,
+                    *mem_mode,
+                )?;
                 freed.insert(name.clone());
             } else {
-                check_expr(target, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
+                check_expr(
+                    target,
+                    fn_sigs,
+                    struct_defs,
+                    vis,
+                    vars,
+                    freed,
+                    borrows,
+                    *mem_mode,
+                )?;
             }
             Ok(())
         }
         Stmt::ExprStmt { expr, .. } => {
-            check_expr(expr, fn_sigs, struct_defs, vars, freed, *mem_mode)?;
+            check_expr(expr, fn_sigs, struct_defs, vis, vars, freed, borrows, *mem_mode)?;
             Ok(())
         }
     }
