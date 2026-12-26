@@ -7,10 +7,10 @@ use zen_lang::core::color::{
     stdout_color,
 };
 use zen_lang::hz::{expand_workspace_members, find_manifest, parse_make_zen, run_czl};
-use zen_lang::load_project_with_deps;
+use zen_lang::{load_project_with_deps, LoadedProject};
 use zen_lang::sz::ZenShader;
 
-use super::build::cmd_build;
+use super::build::cmd_build_from_mz;
 use super::flags::{find_std_root, resolve_entry_deps, resolve_zentarget_root};
 
 pub(crate) fn cmd_czl(args: &[String]) -> Result<(), String> {
@@ -54,15 +54,40 @@ pub(crate) fn cmd_czl(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn check_single_entry(entry: &Path) -> Result<(usize, usize, usize), String> {
+fn format_elapsed(ms: u128) -> String {
+    if ms < 1000 {
+        format!("{} ms", ms)
+    } else {
+        format!("{:.2}s", ms as f64 / 1000.0)
+    }
+}
+
+fn check_single_entry(entry: &Path) -> Result<LoadedProject, String> {
     let std_root = find_std_root(entry);
     let zentarget_root = resolve_zentarget_root(entry);
     let dep_roots = resolve_entry_deps(entry, &zentarget_root, false)?;
-    let project = load_project_with_deps(entry, std_root.as_deref(), &dep_roots)?;
-    let files = project.programs.len();
-    let fns: usize = project.programs.iter().map(|p| p.functions.len()).sum();
-    let structs: usize = project.programs.iter().map(|p| p.structs.len()).sum();
-    Ok((files, fns, structs))
+    load_project_with_deps(entry, std_root.as_deref(), &dep_roots)
+}
+
+fn print_checked_project_files(project: &LoadedProject, color: bool) -> (usize, usize, usize) {
+    let mut fns = 0usize;
+    let mut structs = 0usize;
+    for prog in &project.programs {
+        let pf = prog.functions.len();
+        let ps = prog.structs.len();
+        fns += pf;
+        structs += ps;
+        println!(
+            "  {} {} {}",
+            green_bold("[OK]", color),
+            prog.path,
+            dim(
+                &format!("({} función(es), {} estructura(s))", pf, ps),
+                color
+            )
+        );
+    }
+    (project.programs.len(), fns, structs)
 }
 
 fn collect_zen_files_in_dir(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -94,18 +119,22 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
     let target = target_arg.unwrap_or_else(|| PathBuf::from("."));
 
     if target.is_file() {
-        let (files, fns, structs) = check_single_entry(&target)?;
+        println!(
+            "{}",
+            cargo_status("Verificando", &target.display().to_string(), color)
+        );
+        let project = check_single_entry(&target)?;
+        let (files, fns, structs) = print_checked_project_files(&project, color);
         println!(
             "{}",
             cargo_status(
-                "Verificado",
+                "Terminado",
                 &format!(
-                    "{} — {} archivo(s), {} función(es), {} estructura(s) ({} ms)",
-                    target.display(),
+                    "`check` · {} archivo(s) ({} función(es), {} estructura(s)) en {}",
                     files,
                     fns,
                     structs,
-                    start.elapsed().as_millis()
+                    format_elapsed(start.elapsed().as_millis())
                 ),
                 color
             )
@@ -123,30 +152,35 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
     if let Some(mz_path) = find_manifest(&target) {
         let cfg = parse_make_zen(&mz_path)?;
         if !cfg.workspace_members.is_empty() {
+            println!(
+                "{}",
+                cyan_bold(
+                    &format!(
+                        "=== HZ · Check Workspace: {} v{} ({}) ===",
+                        cfg.name,
+                        cfg.version,
+                        mz_path.display()
+                    ),
+                    color
+                )
+            );
             let ws_dir = mz_path.parent().unwrap_or(&target);
             let members = expand_workspace_members(ws_dir, &cfg.workspace_members);
             let mut total_targets = 0usize;
+            let mut total_files = 0usize;
             for mdir in &members {
                 let m_entry = find_manifest(mdir)
                     .and_then(|p| parse_make_zen(&p).ok())
                     .map(|c| c.entry)
                     .unwrap_or_else(|| mdir.join("Main.zen"));
                 if m_entry.is_file() {
-                    let (files, fns, structs) = check_single_entry(&m_entry)?;
                     println!(
                         "{}",
-                        cargo_status(
-                            "Verificando",
-                            &format!(
-                                "{} — {} archivo(s), {} función(es), {} estructura(s)",
-                                m_entry.display(),
-                                files,
-                                fns,
-                                structs
-                            ),
-                            color
-                        )
+                        cargo_status("Verificando", &m_entry.display().to_string(), color)
                     );
+                    let project = check_single_entry(&m_entry)?;
+                    let (files, _, _) = print_checked_project_files(&project, color);
+                    total_files += files;
                     total_targets += 1;
                 } else {
                     let mut zfiles = Vec::new();
@@ -164,41 +198,25 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
                         );
                     }
                     for zf in zfiles {
-                        let (files, fns, structs) = check_single_entry(&zf)?;
                         println!(
                             "{}",
-                            cargo_status(
-                                "Verificando",
-                                &format!(
-                                    "{} — {} archivo(s), {} función(es), {} estructura(s)",
-                                    zf.display(),
-                                    files,
-                                    fns,
-                                    structs
-                                ),
-                                color
-                            )
+                            cargo_status("Verificando", &zf.display().to_string(), color)
                         );
+                        let project = check_single_entry(&zf)?;
+                        let (files, _, _) = print_checked_project_files(&project, color);
+                        total_files += files;
                         total_targets += 1;
                     }
                 }
             }
             if cfg.entry.is_file() {
-                let (files, fns, structs) = check_single_entry(&cfg.entry)?;
                 println!(
                     "{}",
-                    cargo_status(
-                        "Verificando",
-                        &format!(
-                            "{} — {} archivo(s), {} función(es), {} estructura(s)",
-                            cfg.entry.display(),
-                            files,
-                            fns,
-                            structs
-                        ),
-                        color
-                    )
+                    cargo_status("Verificando", &cfg.entry.display().to_string(), color)
                 );
+                let project = check_single_entry(&cfg.entry)?;
+                let (files, _, _) = print_checked_project_files(&project, color);
+                total_files += files;
                 total_targets += 1;
             }
             if total_targets == 0 {
@@ -212,28 +230,54 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
                 cargo_status(
                     "Terminado",
                     &format!(
-                        "workspace '{}' ({} objetivo(s) en {:.2}s)",
+                        "`check` · workspace '{}' ({} objetivo(s), {} archivo(s)) en {}",
                         cfg.name,
                         total_targets,
-                        start.elapsed().as_secs_f64()
+                        total_files,
+                        format_elapsed(start.elapsed().as_millis())
                     ),
                     color
                 )
             );
             return Ok(());
         } else if cfg.entry.is_file() {
-            let (files, fns, structs) = check_single_entry(&cfg.entry)?;
+            println!(
+                "{}",
+                cyan_bold(
+                    &format!(
+                        "=== HZ · Check: {} v{} ({}) ===",
+                        cfg.name,
+                        cfg.version,
+                        mz_path.display()
+                    ),
+                    color
+                )
+            );
             println!(
                 "{}",
                 cargo_status(
-                    "Verificado",
+                    "Verificando",
                     &format!(
-                        "{} — {} archivo(s), {} función(es), {} estructura(s) ({} ms)",
-                        cfg.entry.display(),
+                        "{} v{} {}",
+                        bold(&cfg.name, color),
+                        cfg.version,
+                        dim(&format!("({})", cfg.entry.display()), color)
+                    ),
+                    color
+                )
+            );
+            let project = check_single_entry(&cfg.entry)?;
+            let (files, fns, structs) = print_checked_project_files(&project, color);
+            println!(
+                "{}",
+                cargo_status(
+                    "Terminado",
+                    &format!(
+                        "`check` · {} archivo(s) ({} función(es), {} estructura(s)) en {}",
                         files,
                         fns,
                         structs,
-                        start.elapsed().as_millis()
+                        format_elapsed(start.elapsed().as_millis())
                     ),
                     color
                 )
@@ -244,18 +288,22 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
 
     let main_candidate = target.join("Main.zen");
     if main_candidate.is_file() {
-        let (files, fns, structs) = check_single_entry(&main_candidate)?;
+        println!(
+            "{}",
+            cargo_status("Verificando", &main_candidate.display().to_string(), color)
+        );
+        let project = check_single_entry(&main_candidate)?;
+        let (files, fns, structs) = print_checked_project_files(&project, color);
         println!(
             "{}",
             cargo_status(
-                "Verificado",
+                "Terminado",
                 &format!(
-                    "{} — {} archivo(s), {} función(es), {} estructura(s) ({} ms)",
-                    main_candidate.display(),
+                    "`check` · {} archivo(s) ({} función(es), {} estructura(s)) en {}",
                     files,
                     fns,
                     structs,
-                    start.elapsed().as_millis()
+                    format_elapsed(start.elapsed().as_millis())
                 ),
                 color
             )
@@ -271,31 +319,24 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
             target.display()
         ));
     }
+    let mut total_checked = 0usize;
     for zf in &zfiles {
-        let (files, fns, structs) = check_single_entry(zf)?;
         println!(
             "{}",
-            cargo_status(
-                "Verificando",
-                &format!(
-                    "{} — {} archivo(s), {} función(es), {} estructura(s)",
-                    zf.display(),
-                    files,
-                    fns,
-                    structs
-                ),
-                color
-            )
+            cargo_status("Verificando", &zf.display().to_string(), color)
         );
+        let project = check_single_entry(zf)?;
+        let (files, _, _) = print_checked_project_files(&project, color);
+        total_checked += files;
     }
     println!(
         "{}",
         cargo_status(
             "Terminado",
             &format!(
-                "{} archivo(s) verificados ({} ms)",
-                zfiles.len(),
-                start.elapsed().as_millis()
+                "`check` · {} archivo(s) en {}",
+                total_checked,
+                format_elapsed(start.elapsed().as_millis())
             ),
             color
         )
@@ -453,7 +494,7 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                 let run_vm = run_override.unwrap_or_else(|| {
                     member_cfg.as_ref().map(|c| c.run_vm).unwrap_or(cfg.run_vm)
                 });
-                cmd_build(&build_args, run_vm)?;
+                cmd_build_from_mz(&build_args, run_vm)?;
                 compiled_packages += 1;
             }
             if !cfg.entry.is_file() {
@@ -495,7 +536,7 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                 build_args.extend(passthrough_args.clone());
             }
             let should_run = run_override.unwrap_or(cfg.run_vm);
-            cmd_build(&build_args, should_run)?;
+            cmd_build_from_mz(&build_args, should_run)?;
             compiled_packages += 1;
         }
 
@@ -526,10 +567,10 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
         cargo_status(
             "Terminado",
             &format!(
-                "`{}` · {} paquete(s) en {:.2}s",
+                "`{}` · {} paquete(s) en {}",
                 profile_short,
                 compiled_packages.max(1),
-                ws_timer.elapsed().as_secs_f64()
+                format_elapsed(ws_timer.elapsed().as_millis())
             ),
             color
         )

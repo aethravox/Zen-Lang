@@ -88,6 +88,7 @@ funcion revisar_archivo_vm(ruta: texto) -> entero:
     si no existe_archivo(ruta):
         mostrar texto_rojo("[VMZ] Error:") + " no existe el archivo: " + ruta
         retornar 1
+    sea t_ini: entero = tiempo_ms()
     sea mods: lista = descubrir_modulos_proyecto(ruta)
     sea ast: lista = cargar_programa_desde_modulos(ruta, mods)
     si longitud(ast) > 0 y ast[0].tipo == 0:
@@ -111,7 +112,16 @@ funcion revisar_archivo_vm(ruta: texto) -> entero:
             estructuras = estructuras + 1
         i = i + 1
 
-    mostrar texto_verde("[VMZ] OK") + " (" + ruta + ") — " + entero_a_cadena(longitud(mods) + 1) + " archivo(s), " + entero_a_cadena(funciones) + " funciones, " + entero_a_cadena(estructuras) + " estructuras"
+    sea nm: entero = longitud(mods)
+    sea mi: entero = 0
+    mientras mi < nm:
+        sea mp: texto = mods[mi]
+        mostrar "  " + texto_verde("[OK]") + " " + mp
+        mi = mi + 1
+    mostrar "  " + texto_verde("[OK]") + " " + ruta
+
+    sea dt: entero = tiempo_ms() - t_ini
+    mostrar texto_verde("   Terminado") + " `check` · " + entero_a_cadena(nm + 1) + " archivo(s) (" + entero_a_cadena(funciones) + " función(es), " + entero_a_cadena(estructuras) + " estructura(s)) en " + formatear_duracion_ms(dt)
     retornar 0
 
 funcion vm_buscar_funcion(ast: lista, nombre: texto) -> entero:
@@ -189,7 +199,7 @@ funcion vm_es_builtin(nombre: texto) -> booleano:
         retornar verdadero
     si nombre == "crear_dir" o nombre == "create_dir" o nombre == "borrar_archivo" o nombre == "delete_file":
         retornar verdadero
-    si nombre == "cantidad_args" o nombre == "argc" o nombre == "obtener_arg" o nombre == "argv" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "salir" o nombre == "exit_process":
+    si nombre == "cantidad_args" o nombre == "argc" o nombre == "obtener_arg" o nombre == "argv" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "salir" o nombre == "exit_process" o nombre == "tiempo_ms" o nombre == "now_ms":
         retornar verdadero
     retornar falso
 
@@ -350,6 +360,9 @@ funcion vm_llamar_builtin(nombre: texto, arg_tipos: lista, arg_nums: lista, ctrl
         ctrl[1] = 0
         ctrl[2] = cod_sal
         retornar ValorVM(0, cod_sal)
+
+    si nombre == "tiempo_ms" o nombre == "now_ms":
+        retornar ValorVM(0, tiempo_ms())
 
     retornar ValorVM(0, 0)
 
@@ -729,6 +742,7 @@ funcion ejecutar_archivo_vm(ruta: texto, args_prog: lista) -> entero:
         mostrar texto_rojo("[VMZ] Error:") + " no existe el archivo: " + ruta
         retornar 1
 
+    sea t_vm_ini: entero = tiempo_ms()
     sea ast: lista = cargar_programa_combinado_zen(ruta)
     si longitud(ast) > 0 y ast[0].tipo == 0:
         sea err_sin: NodoAST = ast[0]
@@ -784,5 +798,6 @@ funcion ejecutar_archivo_vm(ruta: texto, args_prog: lista) -> entero:
     sino si ctrl[6] != 0:
         resultado_fin = ctrl[5]
 
-    mostrar texto_verde("[ZenVM]") + " Finalizado en " + entero_a_cadena(ctrl[3]) + " pasos (salida: " + entero_a_cadena(resultado_fin) + ")"
+    sea dt_vm: entero = tiempo_ms() - t_vm_ini
+    mostrar texto_verde("[ZenVM]") + " Finalizado en " + entero_a_cadena(ctrl[3]) + " pasos (salida: " + entero_a_cadena(resultado_fin) + ") en " + formatear_duracion_ms(dt_vm)
     retornar resultado_fin

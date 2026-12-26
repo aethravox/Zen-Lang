@@ -537,7 +537,7 @@ funcion es_builtin_runtime_llvm(nombre: texto) -> booleano:
     archivos = archivos o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir"
     archivos = archivos o nombre == "listar_dir" o nombre == "list_dir" o nombre == "crear_dir" o nombre == "create_dir"
     archivos = archivos o nombre == "borrar_archivo" o nombre == "delete_file" o nombre == "ejecutar_comando" o nombre == "run_command"
-    sea cli: booleano = nombre == "cantidad_args" o nombre == "argc" o nombre == "obtener_arg" o nombre == "argv" o nombre == "salir" o nombre == "exit_process"
+    sea cli: booleano = nombre == "cantidad_args" o nombre == "argc" o nombre == "obtener_arg" o nombre == "argv" o nombre == "salir" o nombre == "exit_process" o nombre == "tiempo_ms" o nombre == "now_ms"
     sea listas: booleano = nombre == "longitud" o nombre == "len" o nombre == "agregar_elemento" o nombre == "list_push"
     listas = listas o nombre == "sacar_elemento" o nombre == "list_pop"
     retornar cadena o archivos o cli o listas
@@ -551,7 +551,7 @@ funcion cantidad_argumentos_builtin_cadena_llvm(nombre: texto) -> entero:
         retornar 2
     si nombre == "subcadena" o nombre == "substring" o nombre == "buscar_cadena" o nombre == "str_find":
         retornar 3
-    si nombre == "cantidad_args" o nombre == "argc":
+    si nombre == "cantidad_args" o nombre == "argc" o nombre == "tiempo_ms" o nombre == "now_ms":
         retornar 0
     si nombre == "longitud" o nombre == "len" o nombre == "sacar_elemento" o nombre == "list_pop":
         retornar 1
@@ -1241,6 +1241,8 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
                 simbolo_builtin = "@zen_rt_run_cmd"
             sino si nombre.valor == "salir" o nombre.valor == "exit_process":
                 simbolo_builtin = "@zen_rt_exit"
+            sino si nombre.valor == "tiempo_ms" o nombre.valor == "now_ms":
+                simbolo_builtin = "@zen_rt_time_ms"
             sino si nombre.valor == "longitud" o nombre.valor == "len":
                 simbolo_builtin = "@zen_rt_list_len"
             sino si nombre.valor == "agregar_elemento" o nombre.valor == "list_push":
@@ -1967,7 +1969,8 @@ funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) 
     codigo = codigo + "declare i64 @zen_rt_argc()\n"
     codigo = codigo + "declare ptr @zen_rt_argv(i64)\n"
     codigo = codigo + "declare i64 @zen_rt_run_cmd(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_exit(i64)\n\n"
+    codigo = codigo + "declare i64 @zen_rt_exit(i64)\n"
+    codigo = codigo + "declare i64 @zen_rt_time_ms()\n\n"
     codigo = codigo + "declare ptr @zen_rt_alloc(i64)\n"
     codigo = codigo + "declare ptr @zen_rt_list_new(i64)\n"
     codigo = codigo + "declare i64 @zen_rt_list_len(ptr)\n"

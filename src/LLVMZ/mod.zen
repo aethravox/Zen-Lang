@@ -15,6 +15,7 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
         mostrar texto_rojo("[LLVMZ] Error:") + " no existe el archivo de entrada: " + entrada
         retornar 1
 
+    sea t_ll_ini: entero = tiempo_ms()
     sea mods_final: lista = []
     si longitud(modulos) > 0:
         sea nm: entero = longitud(modulos)
@@ -54,7 +55,8 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
         mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo escribir el archivo LLVM IR: " + dest_ll
         retornar 4
 
-    mostrar texto_verde("  Compilado") + " " + texto_cian(dest_ll) + " (" + entero_a_cadena(longitud(mods_final) + 1) + " archivo(s))"
+    sea dt_ll: entero = tiempo_ms() - t_ll_ini
+    mostrar texto_verde("  Compilado") + " " + texto_cian(dest_ll) + " (" + entero_a_cadena(longitud(mods_final) + 1) + " archivo(s)) en " + formatear_duracion_ms(dt_ll)
     retornar 0
 
 funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:

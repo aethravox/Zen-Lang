@@ -285,6 +285,13 @@ pub(super) fn call_fn(
             state.early_exit = Some(code);
             return Ok(Val::Int(code));
         }
+        "tiempo_ms" | "now_ms" => {
+            let ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            return Ok(Val::Int(ms));
+        }
         "renderizar_ventana" | "render_window" => {
             if let Some(fb) = state.framebuffer.as_ref() {
                 let bytes = fb.to_ppm_bytes();

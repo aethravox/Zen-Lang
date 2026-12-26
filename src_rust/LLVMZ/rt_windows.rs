@@ -26,6 +26,7 @@ declare ptr @GetCommandLineA()
 declare i32 @CreateProcessA(ptr, ptr, ptr, ptr, i32, i32, ptr, ptr, ptr, ptr)
 declare i32 @WaitForSingleObject(ptr, i32)
 declare i32 @GetExitCodeProcess(ptr, ptr)
+declare i64 @GetTickCount64()
 declare void @ExitProcess(i32)
 
 @.nl = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
@@ -70,6 +71,11 @@ define i64 @zen_rt_exit(i64 %code) {{
   %c32 = trunc i64 %code to i32
   call void @ExitProcess(i32 %c32)
   ret i64 0
+}}
+
+define i64 @zen_rt_time_ms() {{
+  %ms = call i64 @GetTickCount64()
+  ret i64 %ms
 }}
 
 define internal void @zen_win_write_stdout(ptr %buf, i64 %len) {{

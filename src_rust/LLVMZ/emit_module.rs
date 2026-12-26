@@ -265,6 +265,7 @@ pub(super) fn emit_module_ir(
     header.push_str("declare ptr @zen_rt_argv(i64)\n");
     header.push_str("declare i64 @zen_rt_run_cmd(ptr)\n");
     header.push_str("declare i64 @zen_rt_exit(i64)\n");
+    header.push_str("declare i64 @zen_rt_time_ms()\n");
     header.push_str("declare i64 @vgz_abrir_ventana(i64, i64, ptr)\n");
     header.push_str("declare i64 @vgz_dibujar_rect(i64, i64, i64, i64, i64, i64, i64)\n");
     header.push_str("declare i64 @vgz_dibujar_texto(i64, i64, ptr, i64, i64, i64, i64)\n");
@@ -402,6 +403,8 @@ pub(super) fn is_builtin_intrinsic(name: &str) -> bool {
             | "create_dir"
             | "borrar_archivo"
             | "delete_file"
+            | "tiempo_ms"
+            | "now_ms"
     )
 }
 

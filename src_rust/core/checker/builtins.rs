@@ -521,5 +521,19 @@ pub fn builtin_fn_sigs() -> HashMap<String, FnSig> {
             ret: ZenType::Int,
         },
     );
+    m.insert(
+        "tiempo_ms".into(),
+        FnSig {
+            params: vec![],
+            ret: ZenType::Int,
+        },
+    );
+    m.insert(
+        "now_ms".into(),
+        FnSig {
+            params: vec![],
+            ret: ZenType::Int,
+        },
+    );
     m
 }

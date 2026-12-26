@@ -59,31 +59,39 @@ funcion revisar_ruta_cli(ruta: texto) -> entero:
         mostrar texto_rojo("[ZenCLI] No existe la ruta:") + " " + ruta
         retornar 1
     si no es_directorio(ruta):
+        mostrar texto_verde(" Verificando") + " " + ruta
         retornar revisar_archivo_vm(ruta)
     sea mz_ruta: texto = unir_ruta(ruta, "Make.mz")
     si existe_archivo(mz_ruta):
         sea cfg_chk: ConfigMakeMz = parsear_make_mz(mz_ruta)
         sea ent_mz: texto = unir_ruta(ruta, cfg_chk.entrada)
         si existe_archivo(ent_mz):
+            mostrar texto_cian("=== HZ · Check: " + cfg_chk.nombre + " v" + cfg_chk.version + " (" + mz_ruta + ") ===")
+            mostrar texto_verde(" Verificando") + " " + cfg_chk.nombre + " v" + cfg_chk.version + " " + texto_tenue("(" + ent_mz + ")")
             retornar revisar_archivo_vm(ent_mz)
     sea main_ruta: texto = unir_ruta(ruta, "Main.zen")
     si existe_archivo(main_ruta):
+        mostrar texto_verde(" Verificando") + " " + main_ruta
         retornar revisar_archivo_vm(main_ruta)
     sea archivos: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta))
     sea n: entero = longitud(archivos)
     si n == 0:
         mostrar texto_rojo("[ZenCLI] No se encontraron archivos .zen en") + " " + ruta
         retornar 1
+    sea t_dir_ini: entero = tiempo_ms()
     sea errores: entero = 0
     sea i: entero = 0
     mientras i < n:
         sea arch: texto = archivos[i]
+        mostrar texto_verde(" Verificando") + " " + arch
         sea rc: entero = revisar_archivo_vm(arch)
         si rc != 0:
             errores = errores + 1
         i = i + 1
+    sea dt_dir: entero = tiempo_ms() - t_dir_ini
     si errores > 0:
         retornar 2
+    mostrar texto_verde("   Terminado") + " `check` · " + entero_a_cadena(n) + " objetivo(s) en " + formatear_duracion_ms(dt_dir)
     retornar 0
 
 funcion principal() -> entero:
@@ -121,8 +129,6 @@ funcion principal() -> entero:
         sea ruta_chk: texto = "."
         si total >= 3:
             ruta_chk = obtener_arg(2)
-        sino si existe_archivo("Make.mz"):
-            ruta_chk = resolver_entrada_cli("")
         retornar revisar_ruta_cli(ruta_chk)
 
     si cmd == "new" o cmd == "nuevo":

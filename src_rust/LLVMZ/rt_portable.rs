@@ -445,6 +445,10 @@ define i64 @zen_rt_run_cmd(ptr %cmd) {{
 define i64 @zen_rt_exit(i64 %code) {{
   ret i64 %code
 }}
+
+define i64 @zen_rt_time_ms() {{
+  ret i64 0
+}}
 "#,
         triple = triple,
         ptr_align = ptr_align,

@@ -91,6 +91,25 @@ define i64 @zen_rt_exit(i64 %code) {{
   ret i64 0
 }}
 
+define i64 @zen_rt_time_ms() {{
+entry:
+  %ts = alloca [2 x i64], align 8
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 228, i64 1, ptr %ts)
+  %ok = icmp eq i64 %r, 0
+  br i1 %ok, label %calc, label %fail
+calc:
+  %psec = getelementptr inbounds [2 x i64], ptr %ts, i64 0, i64 0
+  %pnsec = getelementptr inbounds [2 x i64], ptr %ts, i64 0, i64 1
+  %sec = load i64, ptr %psec, align 8
+  %nsec = load i64, ptr %pnsec, align 8
+  %ms_sec = mul i64 %sec, 1000
+  %ms_nsec = sdiv i64 %nsec, 1000000
+  %tot = add i64 %ms_sec, %ms_nsec
+  ret i64 %tot
+fail:
+  ret i64 0
+}}
+
 define void @zen_rt_init_args(i64 %argc, ptr %argv) {{
 entry:
   store i64 %argc, ptr @zen_saved_argc, align 8

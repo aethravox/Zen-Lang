@@ -319,7 +319,7 @@ funcion inferir_tipo(programa: lista, indice: entero, ambito: entero, simbolos: 
             retornar "booleano"
         si nodo.valor == "listar_dir" o nodo.valor == "list_dir":
             retornar "lista"
-        si nodo.valor == "crear_dir" o nodo.valor == "create_dir" o nodo.valor == "borrar_archivo" o nodo.valor == "delete_file":
+        si nodo.valor == "crear_dir" o nodo.valor == "create_dir" o nodo.valor == "borrar_archivo" o nodo.valor == "delete_file" o nodo.valor == "tiempo_ms" o nodo.valor == "now_ms":
             retornar "entero"
     retornar "desconocido"
 
@@ -401,7 +401,7 @@ funcion inferir_tipo_rapido(programa: lista, indice: entero, ambito: entero, amb
             res = "booleano"
         sino si nodo.valor == "listar_dir" o nodo.valor == "list_dir":
             res = "lista"
-        sino si nodo.valor == "crear_dir" o nodo.valor == "create_dir" o nodo.valor == "borrar_archivo" o nodo.valor == "delete_file":
+        sino si nodo.valor == "crear_dir" o nodo.valor == "create_dir" o nodo.valor == "borrar_archivo" o nodo.valor == "delete_file" o nodo.valor == "tiempo_ms" o nodo.valor == "now_ms":
             res = "entero"
 
     tipos_cod_cache[indice] = codificar_tipo_sem(res, struct_nombres)

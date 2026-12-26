@@ -222,3 +222,19 @@ funcion texto_verde(s: texto) -> texto:
 
 funcion texto_cian(s: texto) -> texto:
     retornar envolver_ansi_fs("1;36", s)
+
+funcion texto_tenue(s: texto) -> texto:
+    retornar envolver_ansi_fs("2", s)
+
+funcion formatear_duracion_ms(ms: entero) -> texto:
+    sea val_ms: entero = ms
+    si val_ms < 0:
+        val_ms = 0
+    si val_ms < 1000:
+        retornar entero_a_cadena(val_ms) + " ms"
+    sea segs: entero = val_ms / 1000
+    sea cent: entero = (val_ms % 1000) / 10
+    sea cent_txt: texto = entero_a_cadena(cent)
+    si cent < 10:
+        cent_txt = "0" + cent_txt
+    retornar entero_a_cadena(segs) + "." + cent_txt + "s"

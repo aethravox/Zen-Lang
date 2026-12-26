@@ -358,7 +358,7 @@ pub(super) fn write_embedded_sysroot(
         .map_err(|e| format!("Error escribiendo sysroot stub: {}", e))?;
 
     if target == TargetPlatform::WindowsX64 {
-        let k32_def = "LIBRARY KERNEL32.dll\nEXPORTS\nExitProcess\nGetStdHandle\nWriteFile\nReadFile\nVirtualAlloc\nVirtualFree\nCreateFileA\nCloseHandle\nGetFileAttributesA\nGetCommandLineA\nCreateProcessA\nWaitForSingleObject\nGetExitCodeProcess\n";
+        let k32_def = "LIBRARY KERNEL32.dll\nEXPORTS\nExitProcess\nGetStdHandle\nWriteFile\nReadFile\nVirtualAlloc\nVirtualFree\nCreateFileA\nCloseHandle\nGetFileAttributesA\nCreateDirectoryA\nDeleteFileA\nRemoveDirectoryA\nGetLastError\nFindFirstFileA\nFindNextFileA\nFindClose\nGetCommandLineA\nCreateProcessA\nWaitForSingleObject\nGetExitCodeProcess\nGetTickCount64\n";
         fs::write(sysroot_dir.join("kernel32.def"), k32_def)
             .map_err(|e| format!("Error escribiendo kernel32.def: {}", e))?;
     }

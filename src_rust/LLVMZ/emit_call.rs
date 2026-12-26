@@ -293,6 +293,11 @@ pub(super) fn emit_expr_call(
             ));
             return (res, IrValKind::I64);
         }
+        "tiempo_ms" | "now_ms" => {
+            let res = ctx.next_tmp();
+            out.push_str(&format!("  {} = call i64 @zen_rt_time_ms()\n", res));
+            return (res, IrValKind::I64);
+        }
         _ => {}
     }
 

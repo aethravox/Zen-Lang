@@ -3,8 +3,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
+use std::time::Instant;
+
 use zen_lang::core::color::{
-    amber_bold, bold, cargo_warn, cyan_bold, dim, green_bold, stderr_color, stdout_color,
+    amber_bold, bold, cargo_status, cargo_warn, cyan_bold, dim, green_bold, stderr_color,
+    stdout_color,
 };
 use zen_lang::hz::apk::build_android_apk_with_manifest;
 use zen_lang::hz::manifest::{emit_platform_manifest, load_or_create_app_manifest};
@@ -30,6 +33,19 @@ pub(crate) fn cmd_apk(args: &[String]) -> Result<(), String> {
 }
 
 pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> {
+    cmd_build_with_summary(args, run_after, true)
+}
+
+pub(crate) fn cmd_build_from_mz(args: &[String], run_after: bool) -> Result<(), String> {
+    cmd_build_with_summary(args, run_after, false)
+}
+
+fn cmd_build_with_summary(
+    args: &[String],
+    run_after: bool,
+    show_summary: bool,
+) -> Result<(), String> {
+    let build_timer = Instant::now();
     let flags = parse_common_flags(args);
     let entry = flags.file.unwrap_or_else(|| {
         find_manifest(Path::new("."))
@@ -237,6 +253,28 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
             report.keystore_fingerprint
         );
         println!("  [DEX] {}", report.dex_mode);
+    }
+
+    if show_summary {
+        let profile_short = if flags.release {
+            "release (optimizado -O3)"
+        } else {
+            "dev (sin optimizar)"
+        };
+        let ms = build_timer.elapsed().as_millis();
+        let elapsed_txt = if ms < 1000 {
+            format!("{} ms", ms)
+        } else {
+            format!("{:.2}s", ms as f64 / 1000.0)
+        };
+        println!(
+            "{}",
+            cargo_status(
+                "Terminado",
+                &format!("`{}` en {}", profile_short, elapsed_txt),
+                color
+            )
+        );
     }
 
     if run_after {

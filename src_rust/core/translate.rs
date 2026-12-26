@@ -110,6 +110,7 @@ fn translate_type_or_builtin(word: &str, target: Lang) -> Option<&'static str> {
             "list_dir" => Some("listar_dir"),
             "create_dir" => Some("crear_dir"),
             "delete_file" => Some("borrar_archivo"),
+            "now_ms" => Some("tiempo_ms"),
             _ => None,
         },
         Lang::English => match word {
@@ -149,6 +150,7 @@ fn translate_type_or_builtin(word: &str, target: Lang) -> Option<&'static str> {
             "listar_dir" => Some("list_dir"),
             "crear_dir" => Some("create_dir"),
             "borrar_archivo" => Some("delete_file"),
+            "tiempo_ms" => Some("now_ms"),
             _ => None,
         },
     }
