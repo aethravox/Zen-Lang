@@ -7,7 +7,6 @@ use super::subst::{mangle_ty, subst_ty, subst_ty_stmt};
 use super::Parser;
 
 pub(super) struct GenericStructTemplate {
-    pub(super) name: String,
     pub(super) type_params: Vec<String>,
     pub(super) trait_bounds: Vec<(String, Vec<String>)>,
     pub(super) fields: Vec<Param>,
@@ -18,7 +17,6 @@ pub(super) struct GenericStructTemplate {
 }
 
 pub(super) struct GenericEnumTemplate {
-    pub(super) name: String,
     pub(super) type_params: Vec<String>,
     pub(super) trait_bounds: Vec<(String, Vec<String>)>,
     pub(super) variants: Vec<(String, i64, Vec<(String, ZenType)>, Span)>,
@@ -28,7 +26,6 @@ pub(super) struct GenericEnumTemplate {
 }
 
 pub(super) struct GenericFnTemplate {
-    pub(super) name: String,
     pub(super) type_params: Vec<String>,
     pub(super) trait_bounds: Vec<(String, Vec<String>)>,
     pub(super) params: Vec<Param>,

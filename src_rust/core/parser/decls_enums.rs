@@ -171,9 +171,8 @@ impl Parser {
 
         if !type_params.is_empty() {
             self.generic_enums.insert(
-                enum_name.clone(),
+                enum_name,
                 GenericEnumTemplate {
-                    name: enum_name,
                     type_params,
                     trait_bounds,
                     variants: parsed_variants,

@@ -286,9 +286,8 @@ impl Parser {
 
         if !type_params.is_empty() {
             self.generic_structs.insert(
-                name.clone(),
+                name,
                 GenericStructTemplate {
-                    name,
                     type_params,
                     trait_bounds,
                     fields,

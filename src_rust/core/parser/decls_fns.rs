@@ -167,9 +167,8 @@ impl Parser {
                 None => name.clone(),
             };
             self.generic_fns.insert(
-                fn_key.clone(),
+                fn_key,
                 GenericFnTemplate {
-                    name: fn_key,
                     type_params,
                     trait_bounds,
                     params,
