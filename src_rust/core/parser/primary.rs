@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use super::super::ast::{Expr, ZenType};
 use super::super::diagnostics::{Diagnostic, Lang};
 use super::super::tokens::TokenKind;
@@ -264,37 +262,12 @@ impl Parser {
                     }
                     if self.generic_fns.contains_key(&name) {
                         let raw_args = self.parse_call_args()?;
-                        let tpl_tp = self.generic_fns.get(&name).unwrap().type_params.clone();
-                        let tpl_params = self.generic_fns.get(&name).unwrap().params.clone();
-                        let mut inferred: HashMap<String, ZenType> = HashMap::new();
-                        for (i, (_, expr)) in raw_args.iter().enumerate() {
-                            if let Some(Some(ZenType::Struct(ref tp_name))) =
-                                tpl_params.get(i).map(|p| &p.ty)
-                            {
-                                if tpl_tp.contains(tp_name) {
-                                    if let Some(aty) = self.infer_expr_ty(expr) {
-                                        inferred.entry(tp_name.clone()).or_insert(aty);
-                                    }
-                                }
-                            }
-                        }
-                        let mut targs = Vec::with_capacity(tpl_tp.len());
-                        for tp in &tpl_tp {
-                            let ty = inferred.get(tp).cloned().ok_or_else(|| {
-                                let msg = match tok.lang_at_token {
-                                    Lang::Spanish => format!(
-                                        "No se pudo inferir el tipo genérico '{}' al llamar a '{}'",
-                                        tp, name
-                                    ),
-                                    Lang::English => format!(
-                                        "Could not infer generic type '{}' when calling '{}'",
-                                        tp, name
-                                    ),
-                                };
-                                Diagnostic::new(tok.span, tok.lang_at_token, msg)
-                            })?;
-                            targs.push(ty);
-                        }
+                        let targs = self.infer_generic_fn_args(
+                            &name,
+                            &raw_args,
+                            tok.span,
+                            tok.lang_at_token,
+                        )?;
                         let mangled =
                             self.instantiate_fn(&name, &targs, tok.span, tok.lang_at_token)?;
                         let args = self.resolve_call_args(

@@ -24,7 +24,7 @@ impl Parser {
                 return Err(Diagnostic::new(name_tok.span, lang, msg));
             }
         };
-        let _ignored_tp = self.parse_type_params()?;
+        let (_ignored_tp, _ignored_bounds) = self.parse_type_params()?;
         let is_brace = self.expect_block_header(
             "Se esperaba ':' o '{' después del nombre del rasgo",
             "Expected ':' or '{' after trait name",
@@ -191,7 +191,7 @@ impl Parser {
                 return Err(Diagnostic::new(name_tok.span, st_tok.lang_at_token, msg));
             }
         };
-        let type_params = self.parse_type_params()?;
+        let (type_params, trait_bounds) = self.parse_type_params()?;
 
         let is_brace = self.expect_block_header(
             "Se esperaba ':' o '{' después del nombre de la estructura",
@@ -286,6 +286,7 @@ impl Parser {
                 GenericStructTemplate {
                     name,
                     type_params,
+                    trait_bounds,
                     fields,
                     span: st_tok.span,
                     lang: st_tok.lang_at_token,

@@ -49,6 +49,79 @@ impl Parser {
                             return Err(Diagnostic::new(mtok.span, ctok.lang_at_token, msg));
                         }
                     };
+                    let is_assoc_turbofish = self.peek().kind == TokenKind::ColonColon
+                        && self
+                            .tokens
+                            .get(self.pos + 1)
+                            .map(|t| t.kind == TokenKind::Lt)
+                            .unwrap_or(false);
+                    let assoc_generic_key = if let Expr::Var(ref tname, _) = expr {
+                        let resolved_raw = if tname == "Self" || tname == "Propia" {
+                            self.current_impl.clone().unwrap_or_else(|| tname.clone())
+                        } else {
+                            tname.clone()
+                        };
+                        let resolved = match self.type_aliases.get(&resolved_raw) {
+                            Some(ZenType::Struct(s)) => s.clone(),
+                            _ => resolved_raw,
+                        };
+                        let candidate = format!("{}__{}", resolved, member);
+                        if self.generic_fns.contains_key(&candidate) {
+                            Some(candidate)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(gkey) = assoc_generic_key {
+                        if is_assoc_turbofish || self.peek().kind == TokenKind::Lt {
+                            if is_assoc_turbofish {
+                                self.advance();
+                            }
+                            let targs = self.parse_type_args()?;
+                            let raw_args = self.parse_call_args()?;
+                            let mangled =
+                                self.instantiate_fn(&gkey, &targs, mtok.span, ctok.lang_at_token)?;
+                            let args = self.resolve_call_args(
+                                &mangled,
+                                raw_args,
+                                mtok.span,
+                                ctok.lang_at_token,
+                            )?;
+                            expr = Expr::Call {
+                                callee: mangled,
+                                args,
+                                span: mtok.span,
+                                lang: ctok.lang_at_token,
+                            };
+                            continue;
+                        }
+                        if self.peek().kind == TokenKind::LParen {
+                            let raw_args = self.parse_call_args()?;
+                            let targs = self.infer_generic_fn_args(
+                                &gkey,
+                                &raw_args,
+                                mtok.span,
+                                ctok.lang_at_token,
+                            )?;
+                            let mangled =
+                                self.instantiate_fn(&gkey, &targs, mtok.span, ctok.lang_at_token)?;
+                            let args = self.resolve_call_args(
+                                &mangled,
+                                raw_args,
+                                mtok.span,
+                                ctok.lang_at_token,
+                            )?;
+                            expr = Expr::Call {
+                                callee: mangled,
+                                args,
+                                span: mtok.span,
+                                lang: ctok.lang_at_token,
+                            };
+                            continue;
+                        }
+                    }
                     if self.peek().kind == TokenKind::LParen {
                         let raw_args = self.parse_call_args()?;
                         if let Expr::Var(ref tname, _) = expr {
@@ -152,6 +225,86 @@ impl Parser {
                             return Err(Diagnostic::new(ftok.span, dtok.lang_at_token, msg));
                         }
                     };
+                    let is_dot_turbofish = self.peek().kind == TokenKind::ColonColon
+                        && self
+                            .tokens
+                            .get(self.pos + 1)
+                            .map(|t| t.kind == TokenKind::Lt)
+                            .unwrap_or(false);
+                    let mut generic_owner: Option<String> = None;
+                    if let Some(ZenType::Struct(sname)) = self.infer_expr_ty(&expr) {
+                        if self
+                            .generic_methods
+                            .get(&sname)
+                            .map(|m| m.contains(&field))
+                            .unwrap_or(false)
+                        {
+                            generic_owner = Some(sname);
+                        }
+                    }
+                    if generic_owner.is_none() {
+                        let mut gmatches = Vec::new();
+                        for (sname, gset) in &self.generic_methods {
+                            if gset.contains(&field) {
+                                gmatches.push(sname.clone());
+                            }
+                        }
+                        if gmatches.len() == 1 {
+                            generic_owner = gmatches.pop();
+                        }
+                    }
+                    if let Some(sname) = generic_owner {
+                        if is_dot_turbofish || self.peek().kind == TokenKind::Lt {
+                            if is_dot_turbofish {
+                                self.advance();
+                            }
+                            let gkey = format!("{}__{}", sname, field);
+                            let targs = self.parse_type_args()?;
+                            let mut args = self.parse_call_args()?;
+                            args.insert(0, (None, expr));
+                            let mangled =
+                                self.instantiate_fn(&gkey, &targs, ftok.span, dtok.lang_at_token)?;
+                            let args = self.resolve_call_args(
+                                &mangled,
+                                args,
+                                ftok.span,
+                                dtok.lang_at_token,
+                            )?;
+                            expr = Expr::Call {
+                                callee: mangled,
+                                args,
+                                span: ftok.span,
+                                lang: dtok.lang_at_token,
+                            };
+                            continue;
+                        }
+                        if self.peek().kind == TokenKind::LParen {
+                            let gkey = format!("{}__{}", sname, field);
+                            let mut args = self.parse_call_args()?;
+                            args.insert(0, (None, expr));
+                            let targs = self.infer_generic_fn_args(
+                                &gkey,
+                                &args,
+                                ftok.span,
+                                dtok.lang_at_token,
+                            )?;
+                            let mangled =
+                                self.instantiate_fn(&gkey, &targs, ftok.span, dtok.lang_at_token)?;
+                            let args = self.resolve_call_args(
+                                &mangled,
+                                args,
+                                ftok.span,
+                                dtok.lang_at_token,
+                            )?;
+                            expr = Expr::Call {
+                                callee: mangled,
+                                args,
+                                span: ftok.span,
+                                lang: dtok.lang_at_token,
+                            };
+                            continue;
+                        }
+                    }
                     if self.peek().kind == TokenKind::LParen {
                         let mut args = self.parse_call_args()?;
                         let mut owner: Option<String> = None;

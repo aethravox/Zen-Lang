@@ -24,7 +24,11 @@ impl Parser {
                 return Err(Diagnostic::new(name_tok.span, fn_tok.lang_at_token, msg));
             }
         };
-        let type_params = self.parse_type_params()?;
+        let (type_params, trait_bounds) = self.parse_type_params()?;
+        let saved_active_tp = self.active_type_params.clone();
+        for tp in &type_params {
+            self.active_type_params.insert(tp.clone());
+        }
 
         self.expect(
             TokenKind::LParen,
@@ -146,15 +150,28 @@ impl Parser {
             }
         }
 
-        let body = self.parse_block_body(is_brace)?;
+        let body_res = self.parse_block_body(is_brace);
         self.local_types = saved_types;
         self.local_enums = saved_enums;
+        self.active_type_params = saved_active_tp;
+        let body = body_res?;
         if !type_params.is_empty() {
+            let fn_key = match self.current_impl {
+                Some(ref target) => {
+                    self.generic_methods
+                        .entry(target.clone())
+                        .or_default()
+                        .insert(name.clone());
+                    format!("{}__{}", target, name)
+                }
+                None => name.clone(),
+            };
             self.generic_fns.insert(
-                name.clone(),
+                fn_key.clone(),
                 GenericFnTemplate {
-                    name,
+                    name: fn_key,
                     type_params,
+                    trait_bounds,
                     params,
                     return_type,
                     body,

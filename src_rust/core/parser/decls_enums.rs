@@ -24,7 +24,7 @@ impl Parser {
                 return Err(Diagnostic::new(name_tok.span, enum_tok.lang_at_token, msg));
             }
         };
-        let type_params = self.parse_type_params()?;
+        let (type_params, trait_bounds) = self.parse_type_params()?;
 
         let is_brace = self.expect_block_header(
             "Se esperaba ':' o '{' después del nombre de la enumeración",
@@ -175,6 +175,7 @@ impl Parser {
                 GenericEnumTemplate {
                     name: enum_name,
                     type_params,
+                    trait_bounds,
                     variants: parsed_variants,
                     span: enum_tok.span,
                     lang: enum_tok.lang_at_token,

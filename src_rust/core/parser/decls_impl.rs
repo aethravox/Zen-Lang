@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use super::super::ast::{FunctionDecl, ZenType};
 use super::super::diagnostics::{Diagnostic, Lang};
 use super::super::tokens::TokenKind;
+use super::generics::canonical_primitive_alias;
 use super::Parser;
 
 impl Parser {
@@ -219,6 +220,16 @@ impl Parser {
                     self.current_impl = prev_impl;
                     return Err(Diagnostic::new(impl_tok.span, impl_tok.lang_at_token, msg));
                 }
+            }
+            self.trait_impls
+                .entry(target_name.clone())
+                .or_default()
+                .insert(tname.clone());
+            if let Some(canon) = canonical_primitive_alias(&target_name) {
+                self.trait_impls
+                    .entry(canon.to_string())
+                    .or_default()
+                    .insert(tname);
             }
         }
 

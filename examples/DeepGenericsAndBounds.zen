@@ -1,0 +1,71 @@
+Lenguaje "español"
+
+rasgo Descriptible {
+    funcion etiqueta(propio) -> texto;
+}
+
+rasgo ConId {
+    funcion codigo(propio) -> i64;
+}
+
+estructura Item {
+    id: i64,
+    nombre: texto,
+}
+
+implementar Descriptible para Item {
+    funcion etiqueta(propio) -> texto {
+        retornar propio.nombre;
+    }
+}
+
+implementar ConId para Item {
+    funcion codigo(propio) -> i64 {
+        retornar propio.id;
+    }
+}
+
+estructura Caja<T> {
+    valor: T,
+}
+
+enumeracion Res<T, E> {
+    Ok(T),
+    Err(E),
+}
+
+estructura Empaque {
+    base: i64,
+}
+
+implementar Empaque {
+    funcion combinar<U>(propio, extra: U) -> U {
+        retornar extra;
+    }
+}
+
+funcion mostrar_item<T: Descriptible + ConId>(item: T) -> texto {
+    retornar item.etiqueta();
+}
+
+funcion leer_caja_res(c: Caja<Res<i64, texto>>) -> i64 {
+    elegir c.valor {
+        Res<i64, texto>::Ok(n) => retornar n,
+        Res<i64, texto>::Err(_) => retornar -1,
+    }
+}
+
+funcion principal() -> i64 {
+    sea item: Item = Item(7, "zen");
+    mostrar mostrar_item<Item>(item);
+
+    sea emp: Empaque = Empaque(10);
+    mostrar emp.combinar<texto>("hola");
+    mostrar emp.combinar::<i64>(99);
+    mostrar emp.combinar(42);
+
+    sea ok: Res<i64, texto> = Res<i64, texto>::Ok(123);
+    sea caja: Caja<Res<i64, texto>> = Caja<Res<i64, texto>>(ok);
+    mostrar leer_caja_res(caja);
+    retornar 0;
+}
