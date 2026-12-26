@@ -336,7 +336,8 @@ impl Parser {
                 let mangled = self.instantiate_enum(&name, &targs, tok.span, tok.lang_at_token)?;
                 return Ok((ZenType::Struct(mangled.clone()), Some(mangled)));
             }
-            if let Some(aliased) = self.type_aliases.get(&name) {
+            let aliased_opt = self.type_aliases.get(&name).cloned();
+            if let Some(aliased) = aliased_opt {
                 self.advance();
                 let enum_ref = if let ZenType::Struct(ref s) = aliased {
                     if self.data_enums.contains_key(s) {
@@ -347,7 +348,7 @@ impl Parser {
                 } else {
                     None
                 };
-                return Ok((aliased.clone(), enum_ref));
+                return Ok((aliased, enum_ref));
             }
             if self.enums.contains_key(&name) {
                 self.advance();
