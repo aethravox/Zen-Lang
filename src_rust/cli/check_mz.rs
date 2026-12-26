@@ -297,16 +297,6 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
             if !extra_targets.is_empty() {
                 build_args.push("--target".to_string());
                 build_args.push(extra_targets.join(","));
-            } else {
-                let plats = member_cfg
-                    .as_ref()
-                    .filter(|c| !c.platforms.is_empty())
-                    .map(|c| c.platforms.clone())
-                    .unwrap_or_else(|| cfg.platforms.clone());
-                if !plats.is_empty() {
-                    build_args.push("--target".to_string());
-                    build_args.push(plats.join(","));
-                }
             }
             if let Some(j) = extra_jobs
                 .or_else(|| member_cfg.as_ref().and_then(|c| c.jobs))
@@ -338,9 +328,6 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
     if !extra_targets.is_empty() {
         build_args.push("--target".to_string());
         build_args.push(extra_targets.join(","));
-    } else if !cfg.platforms.is_empty() {
-        build_args.push("--target".to_string());
-        build_args.push(cfg.platforms.join(","));
     }
     if let Some(j) = extra_jobs.or(cfg.jobs) {
         build_args.push("-j".to_string());

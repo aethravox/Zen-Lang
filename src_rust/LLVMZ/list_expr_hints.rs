@@ -103,6 +103,10 @@ pub(super) fn infer_expr_type_strict(
             Expr::Call { callee, .. } => fn_ret_list_elems
                 .get(callee)
                 .cloned()
+                .or_else(|| match all_sigs.get(callee).map(|s| &s.ret) {
+                    Some(ZenType::ListOf(elem)) => Some((**elem).clone()),
+                    _ => None,
+                })
                 .unwrap_or(ZenType::Unknown),
             _ => ZenType::Unknown,
         },

@@ -465,5 +465,61 @@ pub fn builtin_fn_sigs() -> HashMap<String, FnSig> {
             ret: ZenType::Int,
         },
     );
+    m.insert(
+        "es_directorio".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Bool,
+        },
+    );
+    m.insert(
+        "is_dir".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Bool,
+        },
+    );
+    m.insert(
+        "listar_dir".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::ListOf(Box::new(ZenType::Str)),
+        },
+    );
+    m.insert(
+        "list_dir".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::ListOf(Box::new(ZenType::Str)),
+        },
+    );
+    m.insert(
+        "crear_dir".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Int,
+        },
+    );
+    m.insert(
+        "create_dir".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Int,
+        },
+    );
+    m.insert(
+        "borrar_archivo".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Int,
+        },
+    );
+    m.insert(
+        "delete_file".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Int,
+        },
+    );
     m
 }

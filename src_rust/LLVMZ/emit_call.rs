@@ -163,6 +163,42 @@ pub(super) fn emit_expr_call(
             ));
             return (res, IrValKind::I64);
         }
+        "es_directorio" | "is_dir" => {
+            let p = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
+            let res = ctx.next_tmp();
+            out.push_str(&format!(
+                "  {} = call i64 @zen_rt_is_dir(ptr {})\n",
+                res, p
+            ));
+            return (res, IrValKind::I64);
+        }
+        "listar_dir" | "list_dir" => {
+            let p = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
+            let res = ctx.next_tmp();
+            out.push_str(&format!(
+                "  {} = call ptr @zen_rt_list_dir(ptr {})\n",
+                res, p
+            ));
+            return (res, IrValKind::Ptr);
+        }
+        "crear_dir" | "create_dir" => {
+            let p = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
+            let res = ctx.next_tmp();
+            out.push_str(&format!(
+                "  {} = call i64 @zen_rt_create_dir(ptr {})\n",
+                res, p
+            ));
+            return (res, IrValKind::I64);
+        }
+        "borrar_archivo" | "delete_file" => {
+            let p = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
+            let res = ctx.next_tmp();
+            out.push_str(&format!(
+                "  {} = call i64 @zen_rt_delete_file(ptr {})\n",
+                res, p
+            ));
+            return (res, IrValKind::I64);
+        }
         "caracter_en" | "char_at" => {
             let s = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
             let idx = arg_as(&arg_regs, 1, IrValKind::I64, out, ctx);

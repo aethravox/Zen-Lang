@@ -44,6 +44,31 @@ define i64 @zen_rt_sys_access(ptr %path, i64 %mode) {{
   ret i64 %r
 }}
 
+define i64 @zen_rt_sys_stat(ptr %path, ptr %statbuf) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 4, ptr %path, ptr %statbuf)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_mkdir(ptr %path, i64 %mode) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 83, ptr %path, i64 %mode)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_rmdir(ptr %path) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 84, ptr %path)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_unlink(ptr %path) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 87, ptr %path)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_getdents64(i64 %fd, ptr %buf, i64 %count) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},~{{rcx}},~{{r11}},~{{memory}}"(i64 217, i64 %fd, ptr %buf, i64 %count)
+  ret i64 %r
+}}
+
 define i64 @zen_rt_sys_fork() {{
   %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},~{{rcx}},~{{r11}},~{{memory}}"(i64 57)
   ret i64 %r
@@ -340,6 +365,217 @@ chk:
   %z = zext i1 %ok to i64
   ret i64 %z
 no:
+  ret i64 0
+}}
+
+define i64 @zen_rt_is_dir(ptr %path) {{
+entry:
+  %st = alloca [144 x i8], align 8
+  %pnull = icmp eq ptr %path, null
+  br i1 %pnull, label %no, label %do_stat
+do_stat:
+  %r = call i64 @zen_rt_sys_stat(ptr %path, ptr %st)
+  %bad = icmp slt i64 %r, 0
+  br i1 %bad, label %no, label %chk_mode
+chk_mode:
+  %mp = getelementptr inbounds i8, ptr %st, i64 24
+  %mode = load i32, ptr %mp, align 4
+  %fmt = and i32 %mode, 61440
+  %is_d = icmp eq i32 %fmt, 16384
+  %res = zext i1 %is_d to i64
+  ret i64 %res
+no:
+  ret i64 0
+}}
+
+define ptr @zen_rt_list_dir(ptr %path) {{
+entry:
+  %dbuf = alloca [4096 x i8], align 8
+  %off = alloca i64, align 8
+  %ci = alloca i64, align 8
+  %list = call ptr @zen_rt_list_new(i64 16)
+  %lnull = icmp eq ptr %list, null
+  %pnull = icmp eq ptr %path, null
+  %bad_in = or i1 %lnull, %pnull
+  br i1 %bad_in, label %ret_list, label %open_d
+open_d:
+  %fd = call i64 @zen_rt_sys_open(ptr %path, i64 65536, i64 0)
+  %bad_fd = icmp slt i64 %fd, 0
+  br i1 %bad_fd, label %ret_list, label %read_loop
+read_loop:
+  %nread = call i64 @zen_rt_sys_getdents64(i64 %fd, ptr %dbuf, i64 4096)
+  %done_r = icmp sle i64 %nread, 0
+  br i1 %done_r, label %close_d, label %init_off
+init_off:
+  store i64 0, ptr %off, align 8
+  br label %entry_loop
+entry_loop:
+  %cur = load i64, ptr %off, align 8
+  %more = icmp slt i64 %cur, %nread
+  br i1 %more, label %parse_entry, label %read_loop
+parse_entry:
+  %ent = getelementptr inbounds i8, ptr %dbuf, i64 %cur
+  %rp = getelementptr inbounds i8, ptr %ent, i64 16
+  %r16 = load i16, ptr %rp, align 2
+  %reclen = zext i16 %r16 to i64
+  %bad_rec = icmp sle i64 %reclen, 0
+  br i1 %bad_rec, label %close_d, label %chk_dots
+chk_dots:
+  %dname = getelementptr inbounds i8, ptr %ent, i64 19
+  %c0 = load i8, ptr %dname, align 1
+  %dot0 = icmp eq i8 %c0, 46
+  br i1 %dot0, label %chk_dot1, label %copy_name
+chk_dot1:
+  %p1 = getelementptr inbounds i8, ptr %dname, i64 1
+  %c1 = load i8, ptr %p1, align 1
+  %is_cur = icmp eq i8 %c1, 0
+  br i1 %is_cur, label %adv_entry, label %chk_dot2
+chk_dot2:
+  %dot1 = icmp eq i8 %c1, 46
+  br i1 %dot1, label %chk_dot2_end, label %copy_name
+chk_dot2_end:
+  %p2 = getelementptr inbounds i8, ptr %dname, i64 2
+  %c2 = load i8, ptr %p2, align 1
+  %is_parent = icmp eq i8 %c2, 0
+  br i1 %is_parent, label %adv_entry, label %copy_name
+copy_name:
+  %nlen = call i64 @zen_rt_strlen(ptr %dname)
+  %alloc_sz = add i64 %nlen, 1
+  %copy = call ptr @zen_rt_alloc(i64 %alloc_sz)
+  %cnull = icmp eq ptr %copy, null
+  br i1 %cnull, label %adv_entry, label %copy_init
+copy_init:
+  store i64 0, ptr %ci, align 8
+  br label %copy_loop
+copy_loop:
+  %cci = load i64, ptr %ci, align 8
+  %cle = icmp sle i64 %cci, %nlen
+  br i1 %cle, label %copy_step, label %copy_done
+copy_step:
+  %sp = getelementptr inbounds i8, ptr %dname, i64 %cci
+  %bv = load i8, ptr %sp, align 1
+  %dp = getelementptr inbounds i8, ptr %copy, i64 %cci
+  store i8 %bv, ptr %dp, align 1
+  %nci = add i64 %cci, 1
+  store i64 %nci, ptr %ci, align 8
+  br label %copy_loop
+copy_done:
+  %pv = ptrtoint ptr %copy to i64
+  %ign = call i64 @zen_rt_list_push(ptr %list, i64 %pv)
+  br label %adv_entry
+adv_entry:
+  %next = add i64 %cur, %reclen
+  store i64 %next, ptr %off, align 8
+  br label %entry_loop
+close_d:
+  %c_res = call i64 @zen_rt_sys_close(i64 %fd)
+  br label %ret_list
+ret_list:
+  ret ptr %list
+}}
+
+define i64 @zen_rt_create_dir(ptr %path) {{
+entry:
+  %ci = alloca i64, align 8
+  %idx = alloca i64, align 8
+  %saved = alloca i8, align 1
+  %pnull = icmp eq ptr %path, null
+  br i1 %pnull, label %fail, label %chk_len
+chk_len:
+  %len = call i64 @zen_rt_strlen(ptr %path)
+  %empty = icmp sle i64 %len, 0
+  br i1 %empty, label %fail, label %alloc_buf
+alloc_buf:
+  %asz = add i64 %len, 1
+  %buf = call ptr @zen_rt_alloc(i64 %asz)
+  %bnull = icmp eq ptr %buf, null
+  br i1 %bnull, label %fail, label %copy_init
+copy_init:
+  store i64 0, ptr %ci, align 8
+  br label %copy_loop
+copy_loop:
+  %cci = load i64, ptr %ci, align 8
+  %cle = icmp sle i64 %cci, %len
+  br i1 %cle, label %copy_step, label %mk_init
+copy_step:
+  %sp = getelementptr inbounds i8, ptr %path, i64 %cci
+  %bv = load i8, ptr %sp, align 1
+  %dp = getelementptr inbounds i8, ptr %buf, i64 %cci
+  store i8 %bv, ptr %dp, align 1
+  %nci = add i64 %cci, 1
+  store i64 %nci, ptr %ci, align 8
+  br label %copy_loop
+mk_init:
+  store i64 1, ptr %idx, align 8
+  br label %mk_loop
+mk_loop:
+  %i = load i64, ptr %idx, align 8
+  %more = icmp sle i64 %i, %len
+  br i1 %more, label %mk_chk, label %done_ok
+mk_chk:
+  %at_end = icmp eq i64 %i, %len
+  br i1 %at_end, label %mk_prev_chk, label %mk_mid_chk
+mk_mid_chk:
+  %cp = getelementptr inbounds i8, ptr %buf, i64 %i
+  %ch = load i8, ptr %cp, align 1
+  %is_sl = icmp eq i8 %ch, 47
+  br i1 %is_sl, label %mk_prev_chk, label %mk_next
+mk_prev_chk:
+  %im1 = sub i64 %i, 1
+  %pp = getelementptr inbounds i8, ptr %buf, i64 %im1
+  %pch = load i8, ptr %pp, align 1
+  %prev_sl = icmp eq i8 %pch, 47
+  br i1 %prev_sl, label %mk_next, label %mk_do
+mk_do:
+  %mp = getelementptr inbounds i8, ptr %buf, i64 %i
+  %sv = load i8, ptr %mp, align 1
+  store i8 %sv, ptr %saved, align 1
+  store i8 0, ptr %mp, align 1
+  %mr = call i64 @zen_rt_sys_mkdir(ptr %buf, i64 493)
+  %s_val = load i8, ptr %saved, align 1
+  store i8 %s_val, ptr %mp, align 1
+  %ok0 = icmp eq i64 %mr, 0
+  br i1 %ok0, label %mk_next, label %mk_err
+mk_err:
+  %eexist = icmp eq i64 %mr, -17
+  br i1 %eexist, label %chk_existing, label %done_fail
+chk_existing:
+  %saved_c = load i8, ptr %saved, align 1
+  store i8 0, ptr %mp, align 1
+  %isdir = call i64 @zen_rt_is_dir(ptr %buf)
+  store i8 %saved_c, ptr %mp, align 1
+  %d_ok = icmp ne i64 %isdir, 0
+  br i1 %d_ok, label %mk_next, label %done_fail
+mk_next:
+  %ni = add i64 %i, 1
+  store i64 %ni, ptr %idx, align 8
+  br label %mk_loop
+done_ok:
+  call void @zen_rt_free(ptr %buf)
+  ret i64 1
+done_fail:
+  call void @zen_rt_free(ptr %buf)
+  ret i64 0
+fail:
+  ret i64 0
+}}
+
+define i64 @zen_rt_delete_file(ptr %path) {{
+entry:
+  %pnull = icmp eq ptr %path, null
+  br i1 %pnull, label %fail, label %try_unlink
+try_unlink:
+  %ru = call i64 @zen_rt_sys_unlink(ptr %path)
+  %uok = icmp eq i64 %ru, 0
+  br i1 %uok, label %ok, label %try_rmdir
+try_rmdir:
+  %rr = call i64 @zen_rt_sys_rmdir(ptr %path)
+  %rok = icmp eq i64 %rr, 0
+  %res = zext i1 %rok to i64
+  ret i64 %res
+ok:
+  ret i64 1
+fail:
   ret i64 0
 }}
 

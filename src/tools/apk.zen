@@ -1,0 +1,39 @@
+Lenguaje "español"
+Registrar "ZenAPK"
+importar "ZenFS"
+importar "ZenManifest"
+
+# ZenAPK — Herramienta APK integrada dentro de Zen (src/tools/).
+# Valida la entrada .zen, lee Manifest.zm y coordina el empaquetado/firma APK v2.
+
+estructura InfoApk:
+    entrada: texto
+    manifest_ruta: texto
+    nombre: texto
+    paquete: texto
+    version: texto
+    codigo_version: entero
+    ok: booleano
+
+funcion preparar_apk_zen(entrada: texto) -> InfoApk:
+    si no existe_archivo(entrada):
+        retornar InfoApk(entrada, "Manifest.zm", "zen_app", "com.zen.app", "1.0", 1, falso)
+    sea dir_ent: texto = directorio_padre(entrada)
+    sea mf_ruta: texto = unir_ruta(dir_ent, "Manifest.zm")
+    si no existe_archivo(mf_ruta):
+        mf_ruta = "Manifest.zm"
+    sea base_nom: texto = nombre_base_sin_ext(entrada)
+    sea mf: ConfigManifestZm = parsear_manifest_zm(mf_ruta, base_nom)
+    retornar InfoApk(entrada, mf_ruta, mf.nombre, mf.paquete, mf.version, mf.codigo_version, verdadero)
+
+funcion ejecutar_apk_zen(entrada: texto, keystore: texto) -> entero:
+    sea info: InfoApk = preparar_apk_zen(entrada)
+    si no info.ok:
+        mostrar "[ZenAPK] Error: no existe el archivo de entrada: " + entrada
+        retornar 1
+
+    mostrar "[ZenAPK] Preparando paquete Android: " + info.nombre + " (" + info.paquete + ") v" + info.version
+    sea cmd: texto = "zen apk " + escapar_sh_simple(entrada)
+    si longitud_cadena(keystore) > 0:
+        cmd = cmd + " --keystore " + escapar_sh_simple(keystore)
+    retornar ejecutar_comando(cmd)

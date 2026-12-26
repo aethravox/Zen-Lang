@@ -1,0 +1,234 @@
+Lenguaje "español"
+Registrar "ZenCZL"
+importar "ZenFS"
+
+# ZenCZL — Módulo reutilizable de análisis de líneas y tokens ES/EN integrado en src/tools/.
+
+estructura ReporteCzl:
+    ruta: texto
+    lineas_totales: entero
+    lineas_codigo: entero
+    lineas_comentario: entero
+    lineas_blancas: entero
+    tokens_es: entero
+    tokens_en: entero
+    cambios_idioma: entero
+    funciones: entero
+
+funcion czl_es_digito(c: entero) -> booleano:
+    retornar c >= 48 y c <= 57
+
+funcion czl_es_inicio_ident(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95 o c >= 128
+
+funcion czl_es_cont_ident(c: entero) -> booleano:
+    retornar czl_es_inicio_ident(c) o czl_es_digito(c)
+
+funcion czl_es_espacio(c: entero) -> booleano:
+    retornar c == 32 o c == 9
+
+funcion czl_normalizar_idioma(valor: texto) -> entero:
+    si valor == "español" o valor == "Español" o valor == "espanol" o valor == "es" o valor == "spanish":
+        retornar 0
+    si valor == "inglés" o valor == "ingles" o valor == "en" o valor == "english" o valor == "English":
+        retornar 1
+    retornar -1
+
+funcion czl_es_fn(palabra: texto, idioma: entero) -> booleano:
+    si idioma == 0:
+        retornar palabra == "funcion" o palabra == "función"
+    retornar palabra == "fn" o palabra == "function" o palabra == "def"
+
+funcion analizar_archivo_czl(ruta: texto, contenido: texto) -> ReporteCzl:
+    sea n: entero = longitud_cadena(contenido)
+    si n == 0:
+        retornar ReporteCzl(ruta, 0, 0, 0, 0, 0, 0, 0, 0)
+
+    sea totales: entero = 0
+    sea codigo: entero = 0
+    sea comentarios: entero = 0
+    sea blancas: entero = 0
+    sea tokens_es: entero = 0
+    sea tokens_en: entero = 0
+    sea cambios: entero = 0
+    sea funciones: entero = 0
+    sea idioma: entero = 0
+    sea prof_blk: entero = 0
+    sea inicio: entero = 0
+    sea seguir: booleano = verdadero
+
+    mientras seguir:
+        sea fin: entero = inicio
+        mientras fin < n y caracter_en(contenido, fin) != 10:
+            fin = fin + 1
+        totales = totales + 1
+        sea sig: entero = fin + 1
+        si sig >= n:
+            seguir = falso
+
+        sea tf: entero = fin
+        si tf > inicio y caracter_en(contenido, tf - 1) == 13:
+            tf = tf - 1
+        mientras tf > inicio y czl_es_espacio(caracter_en(contenido, tf - 1)):
+            tf = tf - 1
+        sea ti: entero = inicio
+        mientras ti < tf y czl_es_espacio(caracter_en(contenido, ti)):
+            ti = ti + 1
+
+        si ti >= tf:
+            si prof_blk > 0:
+                comentarios = comentarios + 1
+            sino:
+                blancas = blancas + 1
+        sino si prof_blk == 0 y (caracter_en(contenido, ti) == 35 o (caracter_en(contenido, ti) == 47 y ti + 1 < tf y caracter_en(contenido, ti + 1) == 47)):
+            comentarios = comentarios + 1
+        sino:
+            sea pos: entero = ti
+            sea vio_cod: booleano = falso
+            sea vio_com: booleano = prof_blk > 0
+            sea es_lang: booleano = falso
+            sea idx_tok: entero = 0
+            sea val_dir: texto = ""
+            mientras pos < tf:
+                si prof_blk > 0:
+                    vio_com = verdadero
+                    sea cb: entero = caracter_en(contenido, pos)
+                    si pos + 1 < tf y cb == 47 y caracter_en(contenido, pos + 1) == 42:
+                        prof_blk = prof_blk + 1
+                        pos = pos + 2
+                    sino si pos + 1 < tf y cb == 42 y caracter_en(contenido, pos + 1) == 47:
+                        prof_blk = prof_blk - 1
+                        pos = pos + 2
+                    sino:
+                        pos = pos + 1
+                    continuar
+                sea ch: entero = caracter_en(contenido, pos)
+                si czl_es_espacio(ch):
+                    pos = pos + 1
+                    continuar
+                si ch == 47 y pos + 1 < tf y caracter_en(contenido, pos + 1) == 42:
+                    prof_blk = prof_blk + 1
+                    vio_com = verdadero
+                    pos = pos + 2
+                    continuar
+                si ch == 35 o (ch == 47 y pos + 1 < tf y caracter_en(contenido, pos + 1) == 47):
+                    vio_com = verdadero
+                    romper
+                si ch == 34 o ch == 39:
+                    sea q: entero = ch
+                    pos = pos + 1
+                    sea si0: entero = pos
+                    mientras pos < tf:
+                        sea cs: entero = caracter_en(contenido, pos)
+                        si cs == 92 y pos + 1 < tf:
+                            pos = pos + 2
+                            continuar
+                        si cs == q:
+                            romper
+                        pos = pos + 1
+                    si idx_tok == 1 y es_lang:
+                        val_dir = subcadena(contenido, si0, pos)
+                    si pos < tf y caracter_en(contenido, pos) == q:
+                        pos = pos + 1
+                    vio_cod = verdadero
+                    idx_tok = idx_tok + 1
+                    continuar
+                si czl_es_inicio_ident(ch):
+                    sea id0: entero = pos
+                    mientras pos < tf y czl_es_cont_ident(caracter_en(contenido, pos)):
+                        pos = pos + 1
+                    sea pal: texto = subcadena(contenido, id0, pos)
+                    si idioma == 0:
+                        tokens_es = tokens_es + 1
+                    sino:
+                        tokens_en = tokens_en + 1
+                    si idx_tok == 0 y (pal == "Lenguaje" o pal == "lenguaje" o pal == "Language" o pal == "language"):
+                        es_lang = verdadero
+                    si czl_es_fn(pal, idioma):
+                        funciones = funciones + 1
+                    vio_cod = verdadero
+                    idx_tok = idx_tok + 1
+                    continuar
+                vio_cod = verdadero
+                idx_tok = idx_tok + 1
+                pos = pos + 1
+
+            si es_lang y longitud_cadena(val_dir) > 0:
+                sea nuevo: entero = czl_normalizar_idioma(val_dir)
+                si nuevo != -1:
+                    si nuevo != idioma:
+                        cambios = cambios + 1
+                    idioma = nuevo
+            si vio_cod:
+                codigo = codigo + 1
+            sino si vio_com:
+                comentarios = comentarios + 1
+        inicio = sig
+
+    retornar ReporteCzl(ruta, totales, codigo, comentarios, blancas, tokens_es, tokens_en, cambios, funciones)
+
+funcion imprimir_reporte_czl(r: ReporteCzl) -> entero:
+    mostrar r.ruta + " | total: " + entero_a_cadena(r.lineas_totales) + " | código: " + entero_a_cadena(r.lineas_codigo) + " | comentarios: " + entero_a_cadena(r.lineas_comentario) + " | blancas: " + entero_a_cadena(r.lineas_blancas) + " | funciones: " + entero_a_cadena(r.funciones) + " | ES:" + entero_a_cadena(r.tokens_es) + " / EN:" + entero_a_cadena(r.tokens_en) + " (cambios: " + entero_a_cadena(r.cambios_idioma) + ")"
+    retornar 0
+
+funcion recolectar_zen_dir_czl(ruta: texto) -> lista:
+    sea salida: lista = []
+    sea nombres: lista = listar_dir(ruta)
+    sea n: entero = longitud(nombres)
+    sea i: entero = 0
+    mientras i < n:
+        sea nombre: texto = nombres[i]
+        si no es_carpeta_omitida_fs(nombre):
+            sea subruta: texto = unir_ruta(ruta, nombre)
+            si es_directorio(subruta):
+                sea sub: lista = recolectar_zen_dir_czl(subruta)
+                sea m: entero = longitud(sub)
+                sea j: entero = 0
+                mientras j < m:
+                    sea item: texto = sub[j]
+                    agregar_elemento(salida, item)
+                    j = j + 1
+            sino si terminar_con_zen(nombre):
+                agregar_elemento(salida, subruta)
+        i = i + 1
+    retornar salida
+
+funcion ejecutar_czl_ruta(ruta: texto) -> entero:
+    si no existe_archivo(ruta):
+        mostrar "[ZenCZL] No existe: " + ruta
+        retornar 1
+
+    si no es_directorio(ruta):
+        sea rep: ReporteCzl = analizar_archivo_czl(ruta, leer_archivo(ruta))
+        imprimir_reporte_czl(rep)
+        retornar 0
+
+    sea encontrados: lista = recolectar_zen_dir_czl(ruta)
+    sea ordenados: lista = ordenar_textos_asc_fs(encontrados)
+    sea total_archivos: entero = longitud(ordenados)
+    sea i: entero = 0
+    sea archivos: entero = 0
+    sea st: entero = 0
+    sea sc: entero = 0
+    sea sm: entero = 0
+    sea sb: entero = 0
+    sea sf: entero = 0
+    sea ses: entero = 0
+    sea sen: entero = 0
+
+    mientras i < total_archivos:
+        sea arch: texto = ordenados[i]
+        sea r: ReporteCzl = analizar_archivo_czl(arch, leer_archivo(arch))
+        imprimir_reporte_czl(r)
+        archivos = archivos + 1
+        st = st + r.lineas_totales
+        sc = sc + r.lineas_codigo
+        sm = sm + r.lineas_comentario
+        sb = sb + r.lineas_blancas
+        sf = sf + r.funciones
+        ses = ses + r.tokens_es
+        sen = sen + r.tokens_en
+        i = i + 1
+
+    mostrar "TOTAL (" + entero_a_cadena(archivos) + " archivos): " + entero_a_cadena(st) + " líneas (" + entero_a_cadena(sc) + " código, " + entero_a_cadena(sm) + " comentarios, " + entero_a_cadena(sb) + " blancas) | " + entero_a_cadena(sf) + " funciones | ES:" + entero_a_cadena(ses) + " / EN:" + entero_a_cadena(sen)
+    retornar 0

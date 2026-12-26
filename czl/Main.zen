@@ -248,11 +248,104 @@ funcion imprimir_reporte(r: ReporteCzl) -> entero:
         mostrar "  Plataformas: " + r.plataformas
     retornar 0
 
+funcion es_carpeta_omitida(nombre: texto) -> booleano:
+    si nombre == "" o nombre == "." o nombre == "..":
+        retornar verdadero
+    si caracter_en(nombre, 0) == 46:
+        retornar verdadero
+    retornar nombre == "zentarget" o nombre == "target" o nombre == "node_modules"
+
+funcion unir_ruta_czl(base: texto, hijo: texto) -> texto:
+    sea nb: entero = longitud_cadena(base)
+    si nb == 0 o base == ".":
+        retornar hijo
+    si caracter_en(base, nb - 1) == 47:
+        retornar base + hijo
+    retornar base + "/" + hijo
+
+funcion comparar_texto_asc(a: texto, b: texto) -> entero:
+    sea na: entero = longitud_cadena(a)
+    sea nb: entero = longitud_cadena(b)
+    sea min_n: entero = na
+    si nb < min_n:
+        min_n = nb
+    sea i: entero = 0
+    mientras i < min_n:
+        sea ca: entero = caracter_en(a, i)
+        sea cb: entero = caracter_en(b, i)
+        si ca < cb:
+            retornar -1
+        si ca > cb:
+            retornar 1
+        i = i + 1
+    si na < nb:
+        retornar -1
+    si na > nb:
+        retornar 1
+    retornar 0
+
+funcion ordenar_textos_asc(items: lista) -> lista:
+    sea n: entero = longitud(items)
+    sea usados: lista = []
+    sea k: entero = 0
+    mientras k < n:
+        agregar_elemento(usados, 0)
+        k = k + 1
+    sea ordenados: lista = []
+    sea paso: entero = 0
+    mientras paso < n:
+        sea idx_mejor: entero = -1
+        sea mejor: texto = ""
+        sea j: entero = 0
+        mientras j < n:
+            si usados[j] == 0:
+                sea cand: texto = items[j]
+                si idx_mejor < 0:
+                    idx_mejor = j
+                    mejor = cand
+                sino si comparar_texto_asc(cand, mejor) < 0:
+                    idx_mejor = j
+                    mejor = cand
+            j = j + 1
+        si idx_mejor >= 0:
+            usados[idx_mejor] = 1
+            si longitud(ordenados) == 0:
+                agregar_elemento(ordenados, mejor)
+            sino:
+                sea ultimo: texto = ordenados[longitud(ordenados) - 1]
+                si comparar_texto_asc(mejor, ultimo) != 0:
+                    agregar_elemento(ordenados, mejor)
+        paso = paso + 1
+    retornar ordenados
+
+funcion recolectar_zen_dir(ruta: texto) -> lista:
+    sea salida: lista = []
+    sea nombres: lista = listar_dir(ruta)
+    sea total: entero = longitud(nombres)
+    sea i: entero = 0
+    mientras i < total:
+        sea nombre: texto = nombres[i]
+        si no es_carpeta_omitida(nombre):
+            sea subruta: texto = unir_ruta_czl(ruta, nombre)
+            si es_directorio(subruta):
+                sea sub: lista = recolectar_zen_dir(subruta)
+                sea n_sub: entero = longitud(sub)
+                sea j: entero = 0
+                mientras j < n_sub:
+                    sea item: texto = sub[j]
+                    agregar_elemento(salida, item)
+                    j = j + 1
+            sino si terminar_con_zen(nombre):
+                agregar_elemento(salida, subruta)
+        i = i + 1
+    retornar salida
+
 funcion mostrar_uso() -> entero:
     mostrar "CZL — Contador de Líneas de Zen (ES/EN)"
     mostrar "Uso:"
-    mostrar "  zen ejecutar czl/Main.zen -- <archivo1.zen> [archivo2.zen ...]"
-    mostrar "  zen vm czl/Main.zen -- <archivo1.zen> [archivo2.zen ...]"
+    mostrar "  czl <archivo_o_carpeta> [archivo_o_carpeta ...]"
+    mostrar "  mazen run --release -- ."
+    mostrar "  zen vm czl/Main.zen -- examples/"
     mostrar "Opciones:"
     mostrar "  -h, --ayuda, --help    Muestra esta ayuda"
     retornar 0
@@ -289,8 +382,31 @@ funcion principal() -> entero:
             retornar 0
 
         si no existe_archivo(ruta):
-            mostrar "Aviso: no se encontró el archivo: " + ruta
+            mostrar "Aviso: no se encontró la ruta: " + ruta
             archivos_err = archivos_err + 1
+            i = i + 1
+            continuar
+
+        si es_directorio(ruta):
+            sea encontrados: lista = recolectar_zen_dir(ruta)
+            sea archivos_dir: lista = ordenar_textos_asc(encontrados)
+            sea total_dir: entero = longitud(archivos_dir)
+            sea idx_dir: entero = 0
+            mientras idx_dir < total_dir:
+                sea arch: texto = archivos_dir[idx_dir]
+                sea cont_dir: texto = leer_archivo(arch)
+                sea rep_dir: ReporteCzl = analizar_archivo(arch, cont_dir)
+                imprimir_reporte(rep_dir)
+                archivos_ok = archivos_ok + 1
+                sum_total = sum_total + rep_dir.lineas_totales
+                sum_codigo = sum_codigo + rep_dir.lineas_codigo
+                sum_comentarios = sum_comentarios + rep_dir.lineas_comentario
+                sum_blancas = sum_blancas + rep_dir.lineas_blancas
+                sum_funciones = sum_funciones + rep_dir.funciones
+                sum_es = sum_es + rep_dir.tokens_es
+                sum_en = sum_en + rep_dir.tokens_en
+                sum_cambios = sum_cambios + rep_dir.cambios_idioma
+                idx_dir = idx_dir + 1
             i = i + 1
             continuar
 

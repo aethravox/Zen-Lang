@@ -1,0 +1,220 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+
+importar "ZenFS"
+importar "ZenLoader"
+importar "ZenManifest"
+importar "ZenProyecto"
+importar "ZenCZL"
+importar "ZenAPK"
+importar "ZenVM"
+importar "ZenLLVMZ"
+
+# CLI principal de Zen escrito en Zen (src/cli/Main.zen).
+# Agrupa el compilador (src/core/), la VM (src/VMZ/), el backend (src/LLVMZ/)
+# y las herramientas integradas dentro de Zen (src/tools/: apk, czl, loader, manifest, proyecto).
+# Las herramientas externas como `mazen` viven fuera de src/ y llaman a `zen`.
+
+funcion zen_ayuda() -> entero:
+    mostrar "Zen Lang (versión modular escrita en Zen) — CLI"
+    mostrar "Uso:"
+    mostrar "  zen_zen build|compilar [entrada.zen] [--release]   Verifica, genera IR y compila binario nativo"
+    mostrar "  zen_zen llvm <entrada.zen> [salida.ll] [mod...]    Genera LLVM IR (autodescubre módulos)"
+    mostrar "  zen_zen vm <entrada.zen> [-- args...]              Ejecuta el proyecto en ZenVM (src/VMZ/)"
+    mostrar "  zen_zen run|ejecutar <entrada.zen> [-- args...]    Ejecuta en ZenVM (o con --compilar)"
+    mostrar "  zen_zen check|revisar [archivo.zen | carpeta]      Revisa sintaxis y semántica modular"
+    mostrar "  zen_zen apk [Main.zen] [--keystore ruta]           Empaqueta APK Android (src/tools/apk.zen)"
+    mostrar "  zen_zen czl [archivo_o_carpeta]                    Contador de Líneas ES/EN (src/tools/czl.zen)"
+    mostrar "  zen_zen manifest [Make.mz]                         Muestra configuración de Make.mz"
+    mostrar "  zen_zen new|nuevo <carpeta>                        Crea estructura base de proyecto Zen"
+    mostrar "  zen_zen clean|limpiar [ruta]                       Elimina zentarget o carpeta indicada"
+    mostrar "  zen_zen version                                    Muestra estado de módulos"
+    retornar 0
+
+funcion resolver_entrada_cli(posible: texto) -> texto:
+    si longitud_cadena(posible) > 0:
+        si es_directorio(posible):
+            sea mz_dir: texto = unir_ruta(posible, "Make.mz")
+            si existe_archivo(mz_dir):
+                sea cfg_dir: ConfigMakeMz = parsear_make_mz(mz_dir)
+                sea ent_dir: texto = unir_ruta(posible, cfg_dir.entrada)
+                si existe_archivo(ent_dir):
+                    retornar ent_dir
+            sea main_dir: texto = unir_ruta(posible, "Main.zen")
+            si existe_archivo(main_dir):
+                retornar main_dir
+        retornar posible
+    si existe_archivo("Make.mz"):
+        sea cfg: ConfigMakeMz = parsear_make_mz("Make.mz")
+        si existe_archivo(cfg.entrada):
+            retornar cfg.entrada
+    si existe_archivo("Main.zen"):
+        retornar "Main.zen"
+    si existe_archivo("main.zen"):
+        retornar "main.zen"
+    retornar "Main.zen"
+
+funcion revisar_ruta_cli(ruta: texto) -> entero:
+    si no existe_archivo(ruta):
+        mostrar "[ZenCLI] No existe la ruta: " + ruta
+        retornar 1
+    si no es_directorio(ruta):
+        retornar revisar_archivo_vm(ruta)
+    sea archivos: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta))
+    sea n: entero = longitud(archivos)
+    si n == 0:
+        mostrar "[ZenCLI] No se encontraron archivos .zen en " + ruta
+        retornar 1
+    sea errores: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        sea arch: texto = archivos[i]
+        sea rc: entero = revisar_archivo_vm(arch)
+        si rc != 0:
+            errores = errores + 1
+        i = i + 1
+    si errores > 0:
+        retornar 2
+    retornar 0
+
+funcion principal() -> entero:
+    sea total: entero = cantidad_args()
+    si total < 2:
+        zen_ayuda()
+        retornar 0
+
+    sea cmd: texto = obtener_arg(1)
+    si cmd == "--help" o cmd == "-h" o cmd == "ayuda" o cmd == "help":
+        zen_ayuda()
+        retornar 0
+
+    si cmd == "version" o cmd == "--version" o cmd == "-V":
+        mostrar "Zen Lang (self-hosted modular) 0.1.0"
+        info_vm()
+        info_llvm()
+        retornar 0
+
+    si cmd == "czl" o cmd == "contar":
+        sea ruta_czl: texto = "."
+        si total >= 3:
+            ruta_czl = obtener_arg(2)
+        retornar ejecutar_czl_ruta(ruta_czl)
+
+    si cmd == "manifest":
+        sea mf_ruta: texto = "Make.mz"
+        si total >= 3:
+            mf_ruta = obtener_arg(2)
+        sea cfg: ConfigMakeMz = parsear_make_mz(mf_ruta)
+        mostrar "[Make.mz] " + cfg.nombre + " v" + cfg.version + " | entrada: " + cfg.entrada + " | plataforma: " + cfg.plataforma
+        retornar 0
+
+    si cmd == "check" o cmd == "revisar" o cmd == "verificar" o cmd == "comprobar":
+        sea ruta_chk: texto = "."
+        si total >= 3:
+            ruta_chk = obtener_arg(2)
+        sino si existe_archivo("Make.mz"):
+            ruta_chk = resolver_entrada_cli("")
+        retornar revisar_ruta_cli(ruta_chk)
+
+    si cmd == "new" o cmd == "nuevo":
+        si total < 3:
+            mostrar "Uso: zen_zen new <carpeta>"
+            retornar 2
+        retornar crear_proyecto_zen(obtener_arg(2))
+
+    si cmd == "clean" o cmd == "limpiar":
+        sea ruta_cln: texto = "zentarget"
+        si total >= 3:
+            ruta_cln = obtener_arg(2)
+        retornar limpiar_proyecto_zen(ruta_cln)
+
+    si cmd == "apk":
+        sea entrada_apk: texto = ""
+        sea ks: texto = ""
+        sea ai: entero = 2
+        mientras ai < total:
+            sea a_apk: texto = obtener_arg(ai)
+            si a_apk == "--keystore" y ai + 1 < total:
+                ks = obtener_arg(ai + 1)
+                ai = ai + 2
+                continuar
+            si longitud_cadena(entrada_apk) == 0 y no empieza_con(a_apk, "-"):
+                entrada_apk = a_apk
+            ai = ai + 1
+        entrada_apk = resolver_entrada_cli(entrada_apk)
+        retornar ejecutar_apk_zen(entrada_apk, ks)
+
+    si cmd == "llvm":
+        si total < 3:
+            mostrar "Uso: zen_zen llvm <entrada.zen> [salida.ll] [modulo.zen...]"
+            retornar 2
+        sea entrada_ll: texto = resolver_entrada_cli(obtener_arg(2))
+        sea salida_ll: texto = ""
+        sea modulos: lista = []
+        sea idx: entero = 3
+        si total >= 4:
+            sea cand_sal: texto = obtener_arg(3)
+            si termina_en(cand_sal, ".ll") o termina_en(cand_sal, ".ir"):
+                salida_ll = cand_sal
+                idx = 4
+        mientras idx < total:
+            agregar_elemento(modulos, obtener_arg(idx))
+            idx = idx + 1
+        retornar compilar_proyecto_ir(entrada_ll, salida_ll, modulos)
+
+    si cmd == "vm" o cmd == "run" o cmd == "ejecutar":
+        sea entrada_vm: texto = ""
+        sea args_vm: lista = []
+        sea usar_compilar: booleano = falso
+        sea en_prog_args: booleano = falso
+        sea vi: entero = 2
+        mientras vi < total:
+            sea av: texto = obtener_arg(vi)
+            si en_prog_args:
+                agregar_elemento(args_vm, av)
+            sino si av == "--":
+                en_prog_args = verdadero
+            sino si av == "--compilar" o av == "--build":
+                usar_compilar = verdadero
+            sino si longitud_cadena(entrada_vm) == 0 y no empieza_con(av, "-"):
+                entrada_vm = av
+            sino:
+                agregar_elemento(args_vm, av)
+            vi = vi + 1
+        entrada_vm = resolver_entrada_cli(entrada_vm)
+        si usar_compilar:
+            retornar compilar_binario_llvmz(entrada_vm, falso, verdadero, "")
+        retornar ejecutar_archivo_vm(entrada_vm, args_vm)
+
+    si cmd == "build" o cmd == "compilar":
+        sea entrada_b: texto = ""
+        sea es_rel: booleano = falso
+        sea extra: texto = ""
+        sea bi: entero = 2
+        mientras bi < total:
+            sea ab: texto = obtener_arg(bi)
+            si ab == "--release" o ab == "-r":
+                es_rel = verdadero
+            sino si longitud_cadena(entrada_b) == 0 y no empieza_con(ab, "-"):
+                entrada_b = ab
+            sino:
+                si longitud_cadena(extra) > 0:
+                    extra = extra + " "
+                extra = extra + escapar_sh_simple(ab)
+            bi = bi + 1
+        entrada_b = resolver_entrada_cli(entrada_b)
+        retornar compilar_binario_llvmz(entrada_b, es_rel, falso, extra)
+
+    si termina_en(cmd, ".zen") y existe_archivo(cmd):
+        sea args_dir: lista = []
+        sea di: entero = 2
+        mientras di < total:
+            sea ad: texto = obtener_arg(di)
+            si ad != "--":
+                agregar_elemento(args_dir, ad)
+            di = di + 1
+        retornar ejecutar_archivo_vm(cmd, args_dir)
+
+    mostrar "Subcomando desconocido: " + cmd
+    zen_ayuda()
+    retornar 1

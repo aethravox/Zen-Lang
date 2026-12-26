@@ -257,6 +257,10 @@ pub(super) fn emit_module_ir(
     header.push_str("declare ptr @zen_rt_read_file(ptr)\n");
     header.push_str("declare i64 @zen_rt_write_file(ptr, ptr)\n");
     header.push_str("declare i64 @zen_rt_file_exists(ptr)\n");
+    header.push_str("declare i64 @zen_rt_is_dir(ptr)\n");
+    header.push_str("declare ptr @zen_rt_list_dir(ptr)\n");
+    header.push_str("declare i64 @zen_rt_create_dir(ptr)\n");
+    header.push_str("declare i64 @zen_rt_delete_file(ptr)\n");
     header.push_str("declare i64 @zen_rt_argc()\n");
     header.push_str("declare ptr @zen_rt_argv(i64)\n");
     header.push_str("declare i64 @zen_rt_run_cmd(ptr)\n");
@@ -390,6 +394,14 @@ pub(super) fn is_builtin_intrinsic(name: &str) -> bool {
             | "run_command"
             | "salir"
             | "exit_process"
+            | "es_directorio"
+            | "is_dir"
+            | "listar_dir"
+            | "list_dir"
+            | "crear_dir"
+            | "create_dir"
+            | "borrar_archivo"
+            | "delete_file"
     )
 }
 

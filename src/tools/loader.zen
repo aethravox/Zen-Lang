@@ -1,0 +1,324 @@
+Lenguaje "español"
+Registrar "ZenLoader"
+importar "ZenFS"
+importar "ZenLexer"
+importar "ZenParser"
+
+# ZenLoader — Descubrimiento modular de archivos y dependencias en Zen puro.
+# Escanea carpetas del proyecto con listar_dir/es_directorio y resuelve Registrar / importar.
+
+funcion indice_texto_en_lista(items: lista, objetivo: texto) -> entero:
+    sea n: entero = longitud(items)
+    sea i: entero = 0
+    mientras i < n:
+        sea cur: texto = items[i]
+        si cur == objetivo:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion agregar_texto_unico(items: lista, valor: texto) -> entero:
+    si indice_texto_en_lista(items, valor) >= 0:
+        retornar 0
+    agregar_elemento(items, valor)
+    retornar 1
+
+funcion extraer_comillas_linea(texto_restante: texto) -> texto:
+    sea t: texto = recortar_espacios(texto_restante)
+    sea n: entero = longitud_cadena(t)
+    si n < 2:
+        retornar ""
+    sea q: entero = caracter_en(t, 0)
+    si q != 34 y q != 39:
+        retornar ""
+    sea i: entero = 1
+    mientras i < n:
+        sea ch: entero = caracter_en(t, i)
+        si ch == 92 y i + 1 < n:
+            i = i + 2
+            continuar
+        si ch == q:
+            retornar subcadena(t, 1, i)
+        i = i + 1
+    retornar ""
+
+funcion coincide_directiva(linea: texto, prefijo: texto) -> texto:
+    sea np: entero = longitud_cadena(prefijo)
+    sea nl: entero = longitud_cadena(linea)
+    si nl <= np:
+        retornar ""
+    si subcadena(linea, 0, np) != prefijo:
+        retornar ""
+    sea sig: entero = caracter_en(linea, np)
+    si sig != 32 y sig != 9 y sig != 34 y sig != 39:
+        retornar ""
+    retornar extraer_comillas_linea(subcadena(linea, np, nl))
+
+funcion es_cabecera_archivo_loader(linea: texto) -> booleano:
+    si longitud_cadena(coincide_directiva(linea, "Lenguaje")) > 0 o longitud_cadena(coincide_directiva(linea, "lenguaje")) > 0 o longitud_cadena(coincide_directiva(linea, "Language")) > 0 o longitud_cadena(coincide_directiva(linea, "language")) > 0:
+        retornar verdadero
+    si longitud_cadena(coincide_directiva(linea, "Plataforma")) > 0 o longitud_cadena(coincide_directiva(linea, "plataforma")) > 0 o longitud_cadena(coincide_directiva(linea, "Platform")) > 0 o longitud_cadena(coincide_directiva(linea, "platform")) > 0:
+        retornar verdadero
+    si longitud_cadena(coincide_directiva(linea, "Memoria")) > 0 o longitud_cadena(coincide_directiva(linea, "memoria")) > 0 o longitud_cadena(coincide_directiva(linea, "Memory")) > 0 o longitud_cadena(coincide_directiva(linea, "memory")) > 0:
+        retornar verdadero
+    si longitud_cadena(coincide_directiva(linea, "Registrar")) > 0 o longitud_cadena(coincide_directiva(linea, "registrar")) > 0 o longitud_cadena(coincide_directiva(linea, "Register")) > 0 o longitud_cadena(coincide_directiva(linea, "register")) > 0:
+        retornar verdadero
+    si longitud_cadena(coincide_directiva(linea, "importar")) > 0 o longitud_cadena(coincide_directiva(linea, "import")) > 0 o longitud_cadena(coincide_directiva(linea, "incluye")) > 0 o longitud_cadena(coincide_directiva(linea, "incluir")) > 0 o longitud_cadena(coincide_directiva(linea, "include")) > 0:
+        retornar verdadero
+    retornar falso
+
+funcion leer_alias_registrado_fuente(fuente: texto) -> texto:
+    sea n: entero = longitud_cadena(fuente)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea fin: entero = ini
+        mientras fin < n y caracter_en(fuente, fin) != 10:
+            fin = fin + 1
+        sea linea: texto = recortar_espacios(subcadena(fuente, ini, fin))
+        ini = fin + 1
+        si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
+            continuar
+        sea r1: texto = coincide_directiva(linea, "Registrar")
+        si longitud_cadena(r1) > 0:
+            retornar r1
+        sea r2: texto = coincide_directiva(linea, "registrar")
+        si longitud_cadena(r2) > 0:
+            retornar r2
+        sea r3: texto = coincide_directiva(linea, "Register")
+        si longitud_cadena(r3) > 0:
+            retornar r3
+        sea r4: texto = coincide_directiva(linea, "register")
+        si longitud_cadena(r4) > 0:
+            retornar r4
+        si no es_cabecera_archivo_loader(linea):
+            romper
+    retornar ""
+
+funcion extraer_imports_fuente(fuente: texto) -> lista:
+    sea imports: lista = []
+    sea n: entero = longitud_cadena(fuente)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea fin: entero = ini
+        mientras fin < n y caracter_en(fuente, fin) != 10:
+            fin = fin + 1
+        sea linea: texto = recortar_espacios(subcadena(fuente, ini, fin))
+        ini = fin + 1
+        si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
+            continuar
+        sea imp: texto = coincide_directiva(linea, "importar")
+        si longitud_cadena(imp) == 0:
+            imp = coincide_directiva(linea, "import")
+        si longitud_cadena(imp) == 0:
+            imp = coincide_directiva(linea, "incluye")
+        si longitud_cadena(imp) == 0:
+            imp = coincide_directiva(linea, "incluir")
+        si longitud_cadena(imp) == 0:
+            imp = coincide_directiva(linea, "include")
+        si longitud_cadena(imp) > 0:
+            si indice_texto_en_lista(imports, imp) < 0:
+                agregar_elemento(imports, imp)
+        sino si no es_cabecera_archivo_loader(linea):
+            romper
+    retornar imports
+
+funcion recolectar_zen_en_dir(raiz: texto) -> lista:
+    sea salida: lista = []
+    si no es_directorio(raiz):
+        retornar salida
+    sea nombres: lista = listar_dir(raiz)
+    sea n: entero = longitud(nombres)
+    sea i: entero = 0
+    mientras i < n:
+        sea nom: texto = nombres[i]
+        si no es_carpeta_omitida_fs(nom):
+            sea subruta: texto = unir_ruta(raiz, nom)
+            si es_directorio(subruta):
+                sea sub: lista = recolectar_zen_en_dir(subruta)
+                sea m: entero = longitud(sub)
+                sea j: entero = 0
+                mientras j < m:
+                    sea item: texto = sub[j]
+                    agregar_elemento(salida, item)
+                    j = j + 1
+            sino si terminar_con_zen(nom):
+                agregar_elemento(salida, subruta)
+        i = i + 1
+    retornar salida
+
+funcion recolectar_raices_busqueda(entrada: texto) -> lista:
+    sea raices: lista = []
+    sea dir_entrada: texto = directorio_padre(entrada)
+    agregar_elemento(raices, dir_entrada)
+
+    sea p1: texto = directorio_padre(dir_entrada)
+    si dir_entrada == ".":
+        p1 = ".."
+    si p1 != dir_entrada y es_directorio(p1):
+        si existe_archivo(unir_ruta(p1, "Make.mz")) o es_directorio(unir_ruta(p1, "core")) o es_directorio(unir_ruta(p1, "tools")):
+            si indice_texto_en_lista(raices, p1) < 0:
+                agregar_elemento(raices, p1)
+
+    sea p2: texto = directorio_padre(p1)
+    si p1 == "..":
+        p2 = "../.."
+    si p2 != p1 y es_directorio(p2):
+        si existe_archivo(unir_ruta(p2, "Make.mz")):
+            si indice_texto_en_lista(raices, p2) < 0:
+                agregar_elemento(raices, p2)
+
+    si es_directorio("src") y indice_texto_en_lista(raices, "src") < 0:
+        agregar_elemento(raices, "src")
+    si es_directorio("../src") y indice_texto_en_lista(raices, "../src") < 0:
+        agregar_elemento(raices, "../src")
+
+    sea src_rel: texto = unir_ruta(p1, "src")
+    si es_directorio(src_rel) y indice_texto_en_lista(raices, src_rel) < 0:
+        agregar_elemento(raices, src_rel)
+    retornar raices
+
+funcion resolver_ruta_relativa(base_dir: texto, spec: texto) -> texto:
+    sea c1: texto = unir_ruta(base_dir, spec)
+    si existe_archivo(c1) y no es_directorio(c1):
+        retornar c1
+    sea c2: texto = unir_ruta(base_dir, spec + ".zen")
+    si existe_archivo(c2) y no es_directorio(c2):
+        retornar c2
+    sea c3: texto = unir_ruta(unir_ruta(base_dir, spec), "mod.zen")
+    si existe_archivo(c3) y no es_directorio(c3):
+        retornar c3
+    retornar ""
+
+funcion resolver_especificacion_import(spec: texto, dir_actual: texto, raices: lista, alias_reg: lista, rutas_reg: lista) -> texto:
+    sea local: texto = resolver_ruta_relativa(dir_actual, spec)
+    si longitud_cadena(local) > 0:
+        retornar local
+
+    sea idx_reg: entero = indice_texto_en_lista(alias_reg, spec)
+    si idx_reg >= 0:
+        retornar rutas_reg[idx_reg]
+
+    sea nr: entero = longitud(raices)
+    sea i: entero = 0
+    mientras i < nr:
+        sea root: texto = raices[i]
+        sea rel_r: texto = resolver_ruta_relativa(root, spec)
+        si longitud_cadena(rel_r) > 0:
+            retornar rel_r
+        i = i + 1
+    retornar ""
+
+funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
+    sea modulos: lista = []
+    si no existe_archivo(entrada):
+        retornar modulos
+
+    sea raices: lista = recolectar_raices_busqueda(entrada)
+    sea todos_zen: lista = []
+    sea nr: entero = longitud(raices)
+    sea ri: entero = 0
+    mientras ri < nr:
+        sea lista_r: lista = recolectar_zen_en_dir(raices[ri])
+        sea nl: entero = longitud(lista_r)
+        sea li: entero = 0
+        mientras li < nl:
+            sea r_archivo: texto = lista_r[li]
+            si indice_texto_en_lista(todos_zen, r_archivo) < 0:
+                agregar_elemento(todos_zen, r_archivo)
+            li = li + 1
+        ri = ri + 1
+
+    sea alias_reg: lista = []
+    sea rutas_reg: lista = []
+    sea nt: entero = longitud(todos_zen)
+    sea ti: entero = 0
+    mientras ti < nt:
+        sea f_ruta: texto = todos_zen[ti]
+        sea src_f: texto = leer_archivo(f_ruta)
+        sea reg: texto = leer_alias_registrado_fuente(src_f)
+        si longitud_cadena(reg) > 0 y indice_texto_en_lista(alias_reg, reg) < 0:
+            agregar_elemento(alias_reg, reg)
+            agregar_elemento(rutas_reg, f_ruta)
+        ti = ti + 1
+
+    sea cola: lista = [entrada]
+    sea visitados: lista = []
+    sea cursor: entero = 0
+    mientras cursor < longitud(cola):
+        sea actual: texto = cola[cursor]
+        cursor = cursor + 1
+        si indice_texto_en_lista(visitados, actual) >= 0:
+            continuar
+        agregar_elemento(visitados, actual)
+        si actual != entrada y indice_texto_en_lista(modulos, actual) < 0:
+            agregar_elemento(modulos, actual)
+
+        sea dir_act: texto = directorio_padre(actual)
+        sea imps: lista = extraer_imports_fuente(leer_archivo(actual))
+        sea ni: entero = longitud(imps)
+        sea ii: entero = 0
+        mientras ii < ni:
+            sea spec: texto = imps[ii]
+            sea resuelto: texto = resolver_especificacion_import(spec, dir_act, raices, alias_reg, rutas_reg)
+            si longitud_cadena(resuelto) > 0 y indice_texto_en_lista(visitados, resuelto) < 0:
+                agregar_elemento(cola, resuelto)
+            ii = ii + 1
+
+    retornar modulos
+
+funcion es_directiva_registrar_loader(nodo: NodoAST) -> booleano:
+    retornar nodo.tipo == 22 y (nodo.valor == "Registrar" o nodo.valor == "registrar" o nodo.valor == "Register" o nodo.valor == "register")
+
+funcion anexar_ast_modulo_loader(destino: lista, modulo: lista) -> lista:
+    sea indices_nuevos: lista = []
+    sea sig_idx: entero = longitud(destino)
+    sea nm: entero = longitud(modulo)
+    sea i: entero = 0
+    mientras i < nm:
+        sea nodo: NodoAST = modulo[i]
+        si nodo.tipo == 23 o es_directiva_registrar_loader(nodo):
+            agregar_elemento(indices_nuevos, -1)
+        sino:
+            agregar_elemento(indices_nuevos, sig_idx)
+            sig_idx = sig_idx + 1
+        i = i + 1
+
+    i = 0
+    mientras i < nm:
+        sea nodo_cp: NodoAST = modulo[i]
+        si nodo_cp.tipo != 23 y no es_directiva_registrar_loader(nodo_cp):
+            si nodo_cp.izquierda >= 0:
+                nodo_cp.izquierda = indices_nuevos[nodo_cp.izquierda]
+            si nodo_cp.derecha >= 0:
+                nodo_cp.derecha = indices_nuevos[nodo_cp.derecha]
+            si nodo_cp.padre >= 0:
+                nodo_cp.padre = indices_nuevos[nodo_cp.padre]
+            agregar_elemento(destino, nodo_cp)
+        i = i + 1
+    retornar destino
+
+funcion cargar_programa_combinado_zen(entrada: texto) -> lista:
+    sea errores: lista = []
+    si no existe_archivo(entrada):
+        agregar_elemento(errores, NodoAST(0, entrada, -1, -1, 0, "no existe el archivo de entrada", -1))
+        retornar errores
+
+    sea prog_entrada: lista = parsear_sentencias(tokenizar(leer_archivo(entrada)))
+    si longitud(prog_entrada) > 0 y prog_entrada[0].tipo == 0:
+        retornar prog_entrada
+
+    sea modulos: lista = descubrir_modulos_proyecto(entrada)
+    sea total: lista = []
+    total = anexar_ast_modulo_loader(total, prog_entrada)
+
+    sea nmod: entero = longitud(modulos)
+    sea m: entero = 0
+    mientras m < nmod:
+        sea mod_ruta: texto = modulos[m]
+        sea prog_mod: lista = parsear_sentencias(tokenizar(leer_archivo(mod_ruta)))
+        si longitud(prog_mod) > 0 y prog_mod[0].tipo == 0:
+            retornar prog_mod
+        total = anexar_ast_modulo_loader(total, prog_mod)
+        m = m + 1
+
+    retornar total

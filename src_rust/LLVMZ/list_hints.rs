@@ -74,7 +74,14 @@ fn scan_stmts_list_hints(
                             }
                         }),
                         Expr::Var(src, _) => list_elems.get(src).cloned(),
-                        Expr::Call { callee, .. } => fn_ret_list_elems.get(callee).cloned(),
+                        Expr::Call { callee, .. } => {
+                            fn_ret_list_elems.get(callee).cloned().or_else(|| {
+                                match all_sigs.get(callee).map(|s| &s.ret) {
+                                    Some(ZenType::ListOf(elem)) => Some((**elem).clone()),
+                                    _ => None,
+                                }
+                            })
+                        }
                         _ => None,
                     }
                 };
@@ -169,7 +176,14 @@ fn scan_stmts_list_hints(
                 if let Some(fname) = fn_name {
                     let ret_elem = match val {
                         Expr::Var(lname, _) => list_elems.get(lname).cloned(),
-                        Expr::Call { callee, .. } => fn_ret_list_elems.get(callee).cloned(),
+                        Expr::Call { callee, .. } => {
+                            fn_ret_list_elems.get(callee).cloned().or_else(|| {
+                                match all_sigs.get(callee).map(|s| &s.ret) {
+                                    Some(ZenType::ListOf(elem)) => Some((**elem).clone()),
+                                    _ => None,
+                                }
+                            })
+                        }
                         Expr::ListLit(items, _) => items.first().and_then(|it| {
                             let t = infer_expr_type_strict(
                                 it,

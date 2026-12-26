@@ -167,6 +167,12 @@ funcion inferir_tipo(programa: lista, indice: entero, ambito: entero, simbolos: 
         si indice_firma >= 0:
             sea firma: FirmaZen = firmas[indice_firma]
             retornar firma.retorno
+        si nodo.valor == "existe_archivo" o nodo.valor == "file_exists" o nodo.valor == "es_directorio" o nodo.valor == "is_dir":
+            retornar "booleano"
+        si nodo.valor == "listar_dir" o nodo.valor == "list_dir":
+            retornar "lista"
+        si nodo.valor == "crear_dir" o nodo.valor == "create_dir" o nodo.valor == "borrar_archivo" o nodo.valor == "delete_file":
+            retornar "entero"
     retornar "desconocido"
 
 funcion agregar_errores(errores: lista, nuevos: lista) -> lista:

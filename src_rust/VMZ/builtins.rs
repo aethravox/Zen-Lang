@@ -152,6 +152,44 @@ pub(super) fn call_fn(
             let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
             return Ok(Val::Bool(Path::new(&path_str).exists()));
         }
+        "es_directorio" | "is_dir" => {
+            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            return Ok(Val::Bool(Path::new(&path_str).is_dir()));
+        }
+        "listar_dir" | "list_dir" => {
+            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            let mut names: Vec<String> = Vec::new();
+            if let Ok(entries) = std::fs::read_dir(&path_str) {
+                for entry in entries.flatten() {
+                    if let Some(name) = entry.file_name().to_str() {
+                        names.push(name.to_string());
+                    }
+                }
+            }
+            names.sort();
+            let vals: Vec<Val> = names.into_iter().map(Val::Str).collect();
+            return Ok(Val::List(Rc::new(RefCell::new(vals))));
+        }
+        "crear_dir" | "create_dir" => {
+            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            if path_str.is_empty() {
+                return Ok(Val::Int(0));
+            }
+            match std::fs::create_dir_all(&path_str) {
+                Ok(_) => return Ok(Val::Int(1)),
+                Err(_) => return Ok(Val::Int(0)),
+            }
+        }
+        "borrar_archivo" | "delete_file" => {
+            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            let p = Path::new(&path_str);
+            let ok = if p.is_dir() {
+                std::fs::remove_dir(p).is_ok()
+            } else {
+                std::fs::remove_file(p).is_ok()
+            };
+            return Ok(Val::Int(if ok { 1 } else { 0 }));
+        }
         "caracter_en" | "char_at" => {
             let s = args.get(0).map(|v| v.display_str()).unwrap_or_default();
             let idx = args.get(1).map(|v| v.as_i64()).unwrap_or(-1);

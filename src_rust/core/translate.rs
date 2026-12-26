@@ -106,6 +106,10 @@ fn translate_type_or_builtin(word: &str, target: Lang) -> Option<&'static str> {
             "argv" => Some("obtener_arg"),
             "run_command" => Some("ejecutar_comando"),
             "exit_process" => Some("salir"),
+            "is_dir" => Some("es_directorio"),
+            "list_dir" => Some("listar_dir"),
+            "create_dir" => Some("crear_dir"),
+            "delete_file" => Some("borrar_archivo"),
             _ => None,
         },
         Lang::English => match word {
@@ -141,6 +145,10 @@ fn translate_type_or_builtin(word: &str, target: Lang) -> Option<&'static str> {
             "obtener_arg" => Some("argv"),
             "ejecutar_comando" => Some("run_command"),
             "salir" => Some("exit_process"),
+            "es_directorio" => Some("is_dir"),
+            "listar_dir" => Some("list_dir"),
+            "crear_dir" => Some("create_dir"),
+            "borrar_archivo" => Some("delete_file"),
             _ => None,
         },
     }

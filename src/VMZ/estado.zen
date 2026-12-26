@@ -1,0 +1,198 @@
+Lenguaje "español"
+Registrar "ZenVMEstado"
+
+# ZenVMEstado — Tipos de valor y utilidades de estado para la VM escrita en Zen.
+# Representa valores mediante (tipo, num) sobre pools planos compatibles con no_std.
+# Tipos: 0 = entero, 1 = booleano, 2 = texto, 3 = lista, 4 = estructura, -1 = vacio.
+# Indices ctrl:
+#  0: flujo (0=normal, 1=retornar, 2=romper, 3=continuar, 4=error)
+#  1: ret_tipo, 2: ret_num, 3: pasos, 4: max_pasos,
+#  5: salir_codigo, 6: salio (0/1), 7: marco_actual,
+#  8: sig_lista, 9: sig_inst, 10: err_txt_id, 11: sig_marco
+
+estructura ValorVM:
+    tipo: entero
+    num: entero
+
+funcion vm_crear_ctrl(max_pasos: entero) -> lista:
+    sea ctrl: lista = []
+    agregar_elemento(ctrl, 0)
+    agregar_elemento(ctrl, -1)
+    agregar_elemento(ctrl, 0)
+    agregar_elemento(ctrl, 0)
+    agregar_elemento(ctrl, max_pasos)
+    agregar_elemento(ctrl, 0)
+    agregar_elemento(ctrl, 0)
+    agregar_elemento(ctrl, 1)
+    agregar_elemento(ctrl, 1)
+    agregar_elemento(ctrl, 1)
+    agregar_elemento(ctrl, 0)
+    agregar_elemento(ctrl, 2)
+    retornar ctrl
+
+funcion vm_internar_texto(pool_txt: lista, s: texto) -> entero:
+    si longitud_cadena(s) == 0:
+        retornar 0
+    agregar_elemento(pool_txt, s)
+    retornar longitud(pool_txt) - 1
+
+funcion vm_obtener_texto(pool_txt: lista, id: entero) -> texto:
+    si id < 0 o id >= longitud(pool_txt):
+        retornar ""
+    retornar pool_txt[id]
+
+funcion vm_a_entero(v: ValorVM, pool_txt: lista) -> entero:
+    si v.tipo == 2:
+        retornar convertir_entero(vm_obtener_texto(pool_txt, v.num))
+    retornar v.num
+
+funcion vm_es_verdad(v: ValorVM, pool_txt: lista) -> booleano:
+    si v.tipo == 2:
+        retornar longitud_cadena(vm_obtener_texto(pool_txt, v.num)) > 0
+    retornar v.num != 0
+
+funcion vm_a_texto(v: ValorVM, pool_txt: lista) -> texto:
+    si v.tipo == 2:
+        retornar vm_obtener_texto(pool_txt, v.num)
+    si v.tipo == 1:
+        si v.num != 0:
+            retornar "verdadero"
+        retornar "falso"
+    si v.tipo == 0:
+        retornar entero_a_cadena(v.num)
+    si v.tipo == 3:
+        retornar "[lista]"
+    si v.tipo == 4:
+        retornar "[estructura]"
+    retornar ""
+
+funcion vm_registrar_error(ctrl: lista, pool_txt: lista, msg: texto) -> entero:
+    ctrl[0] = 4
+    ctrl[10] = vm_internar_texto(pool_txt, msg)
+    retornar -1
+
+funcion vm_buscar_var(var_nom: lista, var_marco: lista, var_act: lista, nombre: texto, marco: entero) -> entero:
+    sea i: entero = longitud(var_nom) - 1
+    mientras i >= 0:
+        si var_act[i] == 1 y var_marco[i] == marco:
+            sea nom_i: texto = var_nom[i]
+            si nom_i == nombre:
+                retornar i
+        i = i - 1
+    retornar -1
+
+funcion vm_guardar_var(var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, nombre: texto, marco: entero, val: ValorVM, es_decl: booleano) -> entero:
+    si no es_decl:
+        sea idx: entero = vm_buscar_var(var_nom, var_marco, var_act, nombre, marco)
+        si idx >= 0:
+            var_tipo[idx] = val.tipo
+            var_num[idx] = val.num
+            retornar idx
+    agregar_elemento(var_nom, nombre)
+    agregar_elemento(var_marco, marco)
+    agregar_elemento(var_act, 1)
+    agregar_elemento(var_tipo, val.tipo)
+    agregar_elemento(var_num, val.num)
+    retornar longitud(var_nom) - 1
+
+funcion vm_limpiar_marco(var_act: lista, desde: entero) -> entero:
+    sea n: entero = longitud(var_act)
+    sea i: entero = desde
+    mientras i < n:
+        var_act[i] = 0
+        i = i + 1
+    retornar 0
+
+funcion vm_nueva_lista(ctrl: lista) -> entero:
+    sea lid: entero = ctrl[8]
+    ctrl[8] = lid + 1
+    retornar lid
+
+funcion vm_lista_push(l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, lid: entero, val: ValorVM) -> entero:
+    agregar_elemento(l_id, lid)
+    agregar_elemento(l_tipo, val.tipo)
+    agregar_elemento(l_num, val.num)
+    agregar_elemento(l_act, 1)
+    sea cnt: entero = 0
+    sea n: entero = longitud(l_id)
+    sea i: entero = 0
+    mientras i < n:
+        si l_id[i] == lid y l_act[i] == 1:
+            cnt = cnt + 1
+        i = i + 1
+    retornar cnt
+
+funcion vm_lista_len(l_id: lista, l_act: lista, lid: entero) -> entero:
+    sea cnt: entero = 0
+    sea n: entero = longitud(l_id)
+    sea i: entero = 0
+    mientras i < n:
+        si l_id[i] == lid y l_act[i] == 1:
+            cnt = cnt + 1
+        i = i + 1
+    retornar cnt
+
+funcion vm_lista_get(l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, lid: entero, pos: entero) -> ValorVM:
+    si pos < 0:
+        retornar ValorVM(0, 0)
+    sea cur: entero = 0
+    sea n: entero = longitud(l_id)
+    sea i: entero = 0
+    mientras i < n:
+        si l_id[i] == lid y l_act[i] == 1:
+            si cur == pos:
+                retornar ValorVM(l_tipo[i], l_num[i])
+            cur = cur + 1
+        i = i + 1
+    retornar ValorVM(0, 0)
+
+funcion vm_lista_set(l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, lid: entero, pos: entero, val: ValorVM) -> entero:
+    si pos < 0:
+        retornar 0
+    sea cur: entero = 0
+    sea n: entero = longitud(l_id)
+    sea i: entero = 0
+    mientras i < n:
+        si l_id[i] == lid y l_act[i] == 1:
+            si cur == pos:
+                l_tipo[i] = val.tipo
+                l_num[i] = val.num
+                retornar 1
+            cur = cur + 1
+        i = i + 1
+    retornar 0
+
+funcion vm_lista_pop(l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, lid: entero) -> ValorVM:
+    sea i: entero = longitud(l_id) - 1
+    mientras i >= 0:
+        si l_id[i] == lid y l_act[i] == 1:
+            l_act[i] = 0
+            retornar ValorVM(l_tipo[i], l_num[i])
+        i = i - 1
+    retornar ValorVM(0, 0)
+
+funcion vm_struct_set(s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, sid: entero, campo: texto, val: ValorVM) -> entero:
+    sea i: entero = longitud(s_id) - 1
+    mientras i >= 0:
+        si s_id[i] == sid:
+            sea cname: texto = s_camp[i]
+            si cname == campo:
+                s_tipo[i] = val.tipo
+                s_num[i] = val.num
+                retornar 1
+        i = i - 1
+    agregar_elemento(s_id, sid)
+    agregar_elemento(s_camp, campo)
+    agregar_elemento(s_tipo, val.tipo)
+    agregar_elemento(s_num, val.num)
+    retornar 1
+
+funcion vm_struct_get(s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, sid: entero, campo: texto) -> ValorVM:
+    sea i: entero = longitud(s_id) - 1
+    mientras i >= 0:
+        si s_id[i] == sid:
+            sea cname: texto = s_camp[i]
+            si cname == campo:
+                retornar ValorVM(s_tipo[i], s_num[i])
+        i = i - 1
+    retornar ValorVM(0, 0)

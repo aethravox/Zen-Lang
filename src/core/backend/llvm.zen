@@ -177,6 +177,8 @@ funcion inferir_codigo_elem_lista_inf_llvm(programa: lista, tipos_listas: lista,
         retornar -1
     si nodo.tipo == 6:
         sea callee: texto = nombre_llamada_ast_llvm(programa, nodo)
+        si callee == "listar_dir" o callee == "list_dir":
+            retornar -5
         sea fn_idx: entero = buscar_funcion_llvm(programa, callee)
         si fn_idx >= 0 y fn_idx < longitud(tipos_listas):
             retornar tipos_listas[fn_idx]
@@ -243,9 +245,11 @@ funcion inferir_codigo_tipo_expr_inf_llvm(programa: lista, tipos_listas: lista, 
         sea fn_idx: entero = buscar_funcion_llvm(programa, callee)
         si fn_idx >= 0:
             retornar texto_a_codigo_tipo_llvm(programa, programa[fn_idx].detalle)
+        si callee == "listar_dir" o callee == "list_dir":
+            retornar -6
         si retorno_texto_builtin_cadena_llvm(callee):
             retornar -5
-        si callee == "existe_archivo" o callee == "file_exists":
+        si callee == "existe_archivo" o callee == "file_exists" o callee == "es_directorio" o callee == "is_dir":
             retornar -3
         si es_builtin_runtime_llvm(callee):
             retornar -2
@@ -530,7 +534,9 @@ funcion es_builtin_runtime_llvm(nombre: texto) -> booleano:
     cadena = cadena o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "entero_a_cadena" o nombre == "int_to_str"
     cadena = cadena o nombre == "convertir_entero" o nombre == "parse_int" o nombre == "buscar_cadena" o nombre == "str_find"
     sea archivos: booleano = nombre == "leer_archivo" o nombre == "read_file" o nombre == "escribir_archivo" o nombre == "write_file"
-    archivos = archivos o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "ejecutar_comando" o nombre == "run_command"
+    archivos = archivos o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir"
+    archivos = archivos o nombre == "listar_dir" o nombre == "list_dir" o nombre == "crear_dir" o nombre == "create_dir"
+    archivos = archivos o nombre == "borrar_archivo" o nombre == "delete_file" o nombre == "ejecutar_comando" o nombre == "run_command"
     sea cli: booleano = nombre == "cantidad_args" o nombre == "argc" o nombre == "obtener_arg" o nombre == "argv" o nombre == "salir" o nombre == "exit_process"
     sea listas: booleano = nombre == "longitud" o nombre == "len" o nombre == "agregar_elemento" o nombre == "list_push"
     listas = listas o nombre == "sacar_elemento" o nombre == "list_pop"
@@ -551,12 +557,12 @@ funcion cantidad_argumentos_builtin_cadena_llvm(nombre: texto) -> entero:
         retornar 1
     si nombre == "agregar_elemento" o nombre == "list_push":
         retornar 2
-    si nombre == "leer_archivo" o nombre == "read_file" o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "obtener_arg" o nombre == "argv" o nombre == "salir" o nombre == "exit_process":
+    si nombre == "leer_archivo" o nombre == "read_file" o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir" o nombre == "listar_dir" o nombre == "list_dir" o nombre == "crear_dir" o nombre == "create_dir" o nombre == "borrar_archivo" o nombre == "delete_file" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "obtener_arg" o nombre == "argv" o nombre == "salir" o nombre == "exit_process":
         retornar 1
     retornar -1
 
 funcion argumento_texto_builtin_cadena_llvm(nombre: texto, posicion: entero) -> booleano:
-    si nombre == "longitud_cadena" o nombre == "string_len" o nombre == "convertir_entero" o nombre == "parse_int" o nombre == "leer_archivo" o nombre == "read_file" o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "ejecutar_comando" o nombre == "run_command":
+    si nombre == "longitud_cadena" o nombre == "string_len" o nombre == "convertir_entero" o nombre == "parse_int" o nombre == "leer_archivo" o nombre == "read_file" o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir" o nombre == "listar_dir" o nombre == "list_dir" o nombre == "crear_dir" o nombre == "create_dir" o nombre == "borrar_archivo" o nombre == "delete_file" o nombre == "ejecutar_comando" o nombre == "run_command":
         retornar posicion == 0
     si nombre == "escribir_archivo" o nombre == "write_file":
         retornar posicion == 0 o posicion == 1
@@ -603,6 +609,8 @@ funcion tipo_elemento_lista_llvm(programa: lista, indice: entero, funcion_actual
         retornar tipo_elemento_lista_llvm(programa, lista_ast.izquierda, funcion_actual, ambito_actual, limite)
     si lista_ast.tipo == 6:
         sea callee_lista: texto = nombre_llamada_ast_llvm(programa, lista_ast)
+        si callee_lista == "listar_dir" o callee_lista == "list_dir":
+            retornar "texto"
         sea fn_lista: entero = buscar_funcion_llvm(programa, callee_lista)
         si fn_lista >= 0:
             sea ret_lista: texto = buscar_tipo_lista_indice_llvm(programa, fn_lista)
@@ -672,6 +680,8 @@ funcion expresion_es_lista_llvm(programa: lista, indice: entero, funcion_actual:
             retornar declaracion_es_lista_llvm(programa, declaracion, funcion_actual)
     si nodo.tipo == 6:
         sea nombre_llamada: texto = nombre_llamada_ast_llvm(programa, nodo)
+        si nombre_llamada == "listar_dir" o nombre_llamada == "list_dir":
+            retornar verdadero
         si (nombre_llamada == "sacar_elemento" o nombre_llamada == "list_pop") y nodo.derecha >= 0 y nodo.derecha < longitud(programa):
             sea arg0: NodoAST = programa[nodo.derecha]
             retornar tipo_elemento_lista_llvm(programa, arg0.izquierda, funcion_actual, ambito_actual, limite) == "lista"
@@ -877,10 +887,11 @@ funcion expresion_es_booleano_llvm(programa: lista, indice: entero, funcion_actu
         si indice_campo >= 0:
             retornar tipo_canonico(programa[indice_campo].detalle) == "booleano"
     si nodo.tipo == 6:
-        sea funcion_llamada: entero = buscar_funcion_llvm(programa, nodo.valor)
+        sea nombre_bool: texto = nombre_llamada_ast_llvm(programa, nodo)
+        sea funcion_llamada: entero = buscar_funcion_llvm(programa, nombre_bool)
         si funcion_llamada >= 0:
             retornar tipo_canonico(programa[funcion_llamada].detalle) == "booleano"
-        retornar nodo.valor == "existe_archivo" o nodo.valor == "file_exists"
+        retornar nombre_bool == "existe_archivo" o nombre_bool == "file_exists" o nombre_bool == "es_directorio" o nombre_bool == "is_dir"
     retornar falso
 
 funcion expresion_es_flotante_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> booleano:
@@ -1212,6 +1223,15 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
                 simbolo_builtin = "@zen_rt_write_file"
             sino si nombre.valor == "existe_archivo" o nombre.valor == "file_exists":
                 simbolo_builtin = "@zen_rt_file_exists"
+            sino si nombre.valor == "es_directorio" o nombre.valor == "is_dir":
+                simbolo_builtin = "@zen_rt_is_dir"
+            sino si nombre.valor == "listar_dir" o nombre.valor == "list_dir":
+                simbolo_builtin = "@zen_rt_list_dir"
+                tipo_retorno_builtin = "ptr"
+            sino si nombre.valor == "crear_dir" o nombre.valor == "create_dir":
+                simbolo_builtin = "@zen_rt_create_dir"
+            sino si nombre.valor == "borrar_archivo" o nombre.valor == "delete_file":
+                simbolo_builtin = "@zen_rt_delete_file"
             sino si nombre.valor == "cantidad_args" o nombre.valor == "argc":
                 simbolo_builtin = "@zen_rt_argc"
             sino si nombre.valor == "obtener_arg" o nombre.valor == "argv":
@@ -1940,6 +1960,10 @@ funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) 
     codigo = codigo + "declare ptr @zen_rt_read_file(ptr)\n"
     codigo = codigo + "declare i64 @zen_rt_write_file(ptr, ptr)\n"
     codigo = codigo + "declare i64 @zen_rt_file_exists(ptr)\n"
+    codigo = codigo + "declare i64 @zen_rt_is_dir(ptr)\n"
+    codigo = codigo + "declare ptr @zen_rt_list_dir(ptr)\n"
+    codigo = codigo + "declare i64 @zen_rt_create_dir(ptr)\n"
+    codigo = codigo + "declare i64 @zen_rt_delete_file(ptr)\n"
     codigo = codigo + "declare i64 @zen_rt_argc()\n"
     codigo = codigo + "declare ptr @zen_rt_argv(i64)\n"
     codigo = codigo + "declare i64 @zen_rt_run_cmd(ptr)\n"

@@ -24,11 +24,11 @@ mazen build --release
 mazen run -- Main.zen
 
 # Ejecutar en la máquina virtual integrada (VMZ, no requiere llc-23/llc)
-zen vm czl/Main.zen -- examples/Main.zen examples/Lexer.zen
+zen vm czl/Main.zen -- examples/
 ```
 
 Opciones: `-h`, `--ayuda`, `--help`.
 
-## Limitación actual
+## Nota
 
-Zen aún no incluye una función integrada para listar directorios (`listar_dir`), por lo que las rutas de los archivos `.zen` deben pasarse explícitamente como argumentos de línea de comandos.
+Al pasar directorios (por ejemplo `./app_zen ../../..` o `mazen run --release -- .`), CZL escanea recursivamente todos los `.zen` omitiendo carpetas ocultas (como `.git`, `.zen`), `zentarget`, `target` y `node_modules` de forma 100% nativa (`no_std`, usando `es_directorio` y `listar_dir` sin invocar `ejecutar_comando`).

@@ -1,0 +1,49 @@
+Lenguaje "español"
+Registrar "ZenProyecto"
+importar "ZenFS"
+
+# ZenProyecto — Creación y limpieza de proyectos Zen sin depender de comandos de shell.
+
+funcion crear_proyecto_zen(carpeta: texto) -> entero:
+    si longitud_cadena(carpeta) == 0:
+        mostrar "[ZenProyecto] Indica el nombre de la carpeta."
+        retornar 2
+
+    si crear_dir(carpeta) != 1:
+        mostrar "[ZenProyecto] No se pudo crear la carpeta: " + carpeta
+        retornar 1
+
+    sea nombre: texto = nombre_archivo_ruta(carpeta)
+    si nombre == "." o nombre == "/" o longitud_cadena(nombre) == 0:
+        nombre = "zen_app"
+
+    sea main_path: texto = unir_ruta(carpeta, "Main.zen")
+    sea make_path: texto = unir_ruta(carpeta, "Make.mz")
+    sea zm_path: texto = unir_ruta(carpeta, "Manifest.zm")
+
+    sea main_code: texto = "Lenguaje \"español\"\nPlataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfuncion principal() -> entero:\n    mostrar \"Hola desde " + nombre + " en Zen Lang!\"\n    retornar 0\n"
+    sea make_code: texto = "# Make Zen (MZ)\nnombre \"" + nombre + "\"\nversion \"0.1.0\"\nentrada \"Main.zen\"\nplataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\nejecutar si\nczl si\n"
+    sea zm_code: texto = "# Manifest.zm — Metadatos de aplicación\nnombre \"" + nombre + "\"\npaquete \"com.zen." + nombre + "\"\nversion \"1.0\"\ncodigo_version 1\norientacion \"auto\"\n"
+
+    si no existe_archivo(main_path):
+        escribir_archivo(main_path, main_code)
+    si no existe_archivo(make_path):
+        escribir_archivo(make_path, make_code)
+    si no existe_archivo(zm_path):
+        escribir_archivo(zm_path, zm_code)
+
+    mostrar "[ZenProyecto] Proyecto '" + nombre + "' creado en " + carpeta
+    retornar 0
+
+funcion limpiar_proyecto_zen(ruta: texto) -> entero:
+    sea objetivo: texto = ruta
+    si longitud_cadena(objetivo) == 0:
+        objetivo = "zentarget"
+    si no existe_archivo(objetivo):
+        mostrar "[ZenProyecto] No existe: " + objetivo
+        retornar 0
+    si limpiar_directorio_recursivo(objetivo) == 1:
+        mostrar "[ZenProyecto] Eliminado: " + objetivo
+        retornar 0
+    mostrar "[ZenProyecto] No se pudo eliminar completamente: " + objetivo
+    retornar 1

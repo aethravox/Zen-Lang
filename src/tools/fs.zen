@@ -1,0 +1,200 @@
+Lenguaje "español"
+Registrar "ZenFS"
+
+# ZenFS — Utilidades de rutas, texto y sistema de archivos compartidas por src/tools/, src/LLVMZ/ y src/cli/.
+
+funcion es_espacio_fs(c: entero) -> booleano:
+    retornar c == 32 o c == 9 o c == 13
+
+funcion termina_en(s: texto, sufijo: texto) -> booleano:
+    sea ns: entero = longitud_cadena(s)
+    sea nf: entero = longitud_cadena(sufijo)
+    si nf > ns:
+        retornar falso
+    retornar subcadena(s, ns - nf, ns) == sufijo
+
+funcion empieza_con(s: texto, prefijo: texto) -> booleano:
+    sea ns: entero = longitud_cadena(s)
+    sea np: entero = longitud_cadena(prefijo)
+    si np > ns:
+        retornar falso
+    retornar subcadena(s, 0, np) == prefijo
+
+funcion recortar_espacios(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    mientras ini < n y es_espacio_fs(caracter_en(s, ini)):
+        ini = ini + 1
+    sea fin: entero = n
+    mientras fin > ini y es_espacio_fs(caracter_en(s, fin - 1)):
+        fin = fin - 1
+    retornar subcadena(s, ini, fin)
+
+funcion quitar_comillas(s: texto) -> texto:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n >= 2:
+        sea primero: entero = caracter_en(t, 0)
+        sea ultimo: entero = caracter_en(t, n - 1)
+        si (primero == 34 y ultimo == 34) o (primero == 39 y ultimo == 39):
+            retornar subcadena(t, 1, n - 1)
+    retornar t
+
+funcion escapar_sh_simple(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea sq: texto = codigo_a_cadena(39)
+    sea bs: texto = codigo_a_cadena(92)
+    sea out: texto = sq
+    sea inicio: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        si caracter_en(s, i) == 39:
+            si i > inicio:
+                out = out + subcadena(s, inicio, i)
+            out = out + sq + bs + sq + sq
+            inicio = i + 1
+        i = i + 1
+    si inicio < n:
+        out = out + subcadena(s, inicio, n)
+    retornar out + sq
+
+funcion terminar_con_zen(ruta: texto) -> booleano:
+    retornar termina_en(ruta, ".zen")
+
+funcion es_carpeta_omitida_fs(nombre: texto) -> booleano:
+    si nombre == "" o nombre == "." o nombre == "..":
+        retornar verdadero
+    si empieza_con(nombre, "."):
+        retornar verdadero
+    retornar nombre == "zentarget" o nombre == "target" o nombre == "node_modules"
+
+funcion comparar_texto_asc_fs(a: texto, b: texto) -> entero:
+    sea na: entero = longitud_cadena(a)
+    sea nb: entero = longitud_cadena(b)
+    sea min_n: entero = na
+    si nb < min_n:
+        min_n = nb
+    sea i: entero = 0
+    mientras i < min_n:
+        sea ca: entero = caracter_en(a, i)
+        sea cb: entero = caracter_en(b, i)
+        si ca < cb:
+            retornar -1
+        si ca > cb:
+            retornar 1
+        i = i + 1
+    si na < nb:
+        retornar -1
+    si na > nb:
+        retornar 1
+    retornar 0
+
+funcion ordenar_textos_asc_fs(items: lista) -> lista:
+    sea n: entero = longitud(items)
+    sea usados: lista = []
+    sea k: entero = 0
+    mientras k < n:
+        agregar_elemento(usados, 0)
+        k = k + 1
+    sea ordenados: lista = []
+    sea paso: entero = 0
+    mientras paso < n:
+        sea idx_mejor: entero = -1
+        sea mejor: texto = ""
+        sea j: entero = 0
+        mientras j < n:
+            si usados[j] == 0:
+                sea cand: texto = items[j]
+                si idx_mejor < 0:
+                    idx_mejor = j
+                    mejor = cand
+                sino si comparar_texto_asc_fs(cand, mejor) < 0:
+                    idx_mejor = j
+                    mejor = cand
+            j = j + 1
+        si idx_mejor >= 0:
+            usados[idx_mejor] = 1
+            si longitud(ordenados) == 0:
+                agregar_elemento(ordenados, mejor)
+            sino:
+                sea ultimo: texto = ordenados[longitud(ordenados) - 1]
+                si comparar_texto_asc_fs(mejor, ultimo) != 0:
+                    agregar_elemento(ordenados, mejor)
+        paso = paso + 1
+    retornar ordenados
+
+funcion unir_ruta(base: texto, hijo: texto) -> texto:
+    sea nb: entero = longitud_cadena(base)
+    si nb == 0 o base == ".":
+        retornar hijo
+    si caracter_en(base, nb - 1) == 47:
+        retornar base + hijo
+    retornar base + "/" + hijo
+
+funcion normalizar_ruta_fs(ruta: texto) -> texto:
+    sea n: entero = longitud_cadena(ruta)
+    si n == 0:
+        retornar "."
+    mientras n > 1 y (caracter_en(ruta, n - 1) == 47 o caracter_en(ruta, n - 1) == 92):
+        n = n - 1
+    retornar subcadena(ruta, 0, n)
+
+funcion directorio_padre(ruta: texto) -> texto:
+    sea limpia: texto = normalizar_ruta_fs(ruta)
+    sea n: entero = longitud_cadena(limpia)
+    si limpia == "." o limpia == "/":
+        retornar limpia
+    sea i: entero = n - 1
+    mientras i >= 0:
+        sea c: entero = caracter_en(limpia, i)
+        si c == 47 o c == 92:
+            si i == 0:
+                retornar "/"
+            retornar subcadena(limpia, 0, i)
+        i = i - 1
+    retornar "."
+
+funcion nombre_archivo_ruta(ruta: texto) -> texto:
+    sea limpia: texto = normalizar_ruta_fs(ruta)
+    sea n: entero = longitud_cadena(limpia)
+    sea i: entero = n - 1
+    mientras i >= 0:
+        sea c: entero = caracter_en(limpia, i)
+        si c == 47 o c == 92:
+            retornar subcadena(limpia, i + 1, n)
+        i = i - 1
+    retornar limpia
+
+funcion nombre_base_sin_ext(ruta: texto) -> texto:
+    sea base: texto = nombre_archivo_ruta(ruta)
+    sea n: entero = longitud_cadena(base)
+    si termina_en(base, ".zen") y n > 4:
+        retornar subcadena(base, 0, n - 4)
+    retornar base
+
+funcion limpiar_directorio_recursivo(ruta: texto) -> entero:
+    si no existe_archivo(ruta):
+        retornar 0
+    si es_directorio(ruta):
+        sea entradas: lista = listar_dir(ruta)
+        sea total: entero = longitud(entradas)
+        sea i: entero = 0
+        mientras i < total:
+            sea nom: texto = entradas[i]
+            si nom != "." y nom != "..":
+                sea sub: texto = unir_ruta(ruta, nom)
+                limpiar_directorio_recursivo(sub)
+            i = i + 1
+    retornar borrar_archivo(ruta)
+
+funcion obtener_valor_tras_espacio(linea: texto, clave: texto) -> texto:
+    sea t: texto = recortar_espacios(linea)
+    sea nk: entero = longitud_cadena(clave)
+    si longitud_cadena(t) <= nk:
+        retornar ""
+    si subcadena(t, 0, nk) != clave:
+        retornar ""
+    sea sep: entero = caracter_en(t, nk)
+    si sep != 32 y sep != 9:
+        retornar ""
+    retornar quitar_comillas(subcadena(t, nk + 1, longitud_cadena(t)))

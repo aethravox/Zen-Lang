@@ -12,7 +12,13 @@ pub fn lex(file_id: FileId, source: &str) -> Result<(Vec<Token>, LexStats), Diag
     let mut indent_stack: Vec<usize> = vec![0];
     let mut block_comment_depth: usize = 0;
 
-    let raw_lines: Vec<&str> = source.split('\n').collect();
+    let raw_lines: Vec<&str> = if source.is_empty() {
+        Vec::new()
+    } else if let Some(stripped) = source.strip_suffix('\n') {
+        stripped.split('\n').collect()
+    } else {
+        source.split('\n').collect()
+    };
     for (idx, raw_line) in raw_lines.iter().enumerate() {
         let line_no = idx + 1;
         let line = raw_line.trim_end_matches('\r');

@@ -1,0 +1,134 @@
+Lenguaje "español"
+Registrar "ZenManifest"
+importar "ZenFS"
+
+# ZenManifest — Lector nativo en Zen de manifiestos Make.mz y Manifest.zm.
+
+estructura ConfigMakeMz:
+    nombre: texto
+    version: texto
+    entrada: texto
+    plataforma: texto
+    ejecutar: booleano
+    czl: booleano
+
+estructura ConfigManifestZm:
+    nombre: texto
+    paquete: texto
+    version: texto
+    codigo_version: entero
+    orientacion: texto
+    permisos: entero
+
+funcion es_si_booleano(valor: texto) -> booleano:
+    retornar valor == "si" o valor == "sí" o valor == "true" o valor == "1"
+
+funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
+    sea nombre: texto = "zen_app"
+    sea version: texto = "0.1.0"
+    sea entrada: texto = "Main.zen"
+    sea plataforma: texto = "Linux"
+    sea ejecutar: booleano = falso
+    sea czl: booleano = falso
+
+    si no existe_archivo(ruta):
+        retornar ConfigMakeMz(nombre, version, entrada, plataforma, ejecutar, czl)
+
+    sea contenido: texto = leer_archivo(ruta)
+    sea n: entero = longitud_cadena(contenido)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea fin: entero = ini
+        mientras fin < n y caracter_en(contenido, fin) != 10:
+            fin = fin + 1
+        sea linea: texto = recortar_espacios(subcadena(contenido, ini, fin))
+        ini = fin + 1
+        si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
+            continuar
+        si empieza_con(linea, "["):
+            romper
+        sea v_nom: texto = obtener_valor_tras_espacio(linea, "nombre")
+        si longitud_cadena(v_nom) > 0:
+            nombre = v_nom
+            continuar
+        sea v_ver: texto = obtener_valor_tras_espacio(linea, "version")
+        si longitud_cadena(v_ver) > 0:
+            version = v_ver
+            continuar
+        sea v_ent: texto = obtener_valor_tras_espacio(linea, "entrada")
+        si longitud_cadena(v_ent) > 0:
+            entrada = v_ent
+            continuar
+        sea v_plat: texto = obtener_valor_tras_espacio(linea, "plataforma")
+        si longitud_cadena(v_plat) > 0:
+            plataforma = v_plat
+            continuar
+        sea v_ejec: texto = obtener_valor_tras_espacio(linea, "ejecutar")
+        si longitud_cadena(v_ejec) > 0:
+            ejecutar = es_si_booleano(v_ejec)
+            continuar
+        sea v_czl: texto = obtener_valor_tras_espacio(linea, "czl")
+        si longitud_cadena(v_czl) > 0:
+            czl = es_si_booleano(v_czl)
+            continuar
+
+    retornar ConfigMakeMz(nombre, version, entrada, plataforma, ejecutar, czl)
+
+funcion parsear_manifest_zm(ruta: texto, nombre_defecto: texto) -> ConfigManifestZm:
+    sea nombre: texto = nombre_defecto
+    sea paquete: texto = "com.zen." + nombre_defecto
+    sea version: texto = "1.0"
+    sea codigo_version: entero = 1
+    sea orientacion: texto = "auto"
+    sea permisos: entero = 0
+
+    si no existe_archivo(ruta):
+        retornar ConfigManifestZm(nombre, paquete, version, codigo_version, orientacion, permisos)
+
+    sea contenido: texto = leer_archivo(ruta)
+    sea n: entero = longitud_cadena(contenido)
+    sea en_permisos: booleano = falso
+    sea ini: entero = 0
+    mientras ini < n:
+        sea fin: entero = ini
+        mientras fin < n y caracter_en(contenido, fin) != 10:
+            fin = fin + 1
+        sea linea: texto = recortar_espacios(subcadena(contenido, ini, fin))
+        ini = fin + 1
+        si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
+            continuar
+        si linea == "[permisos]":
+            en_permisos = verdadero
+            continuar
+        si empieza_con(linea, "["):
+            en_permisos = falso
+            continuar
+        si en_permisos:
+            permisos = permisos + 1
+            continuar
+        sea v_nom: texto = obtener_valor_tras_espacio(linea, "nombre")
+        si longitud_cadena(v_nom) > 0:
+            nombre = v_nom
+            continuar
+        sea v_paq: texto = obtener_valor_tras_espacio(linea, "paquete")
+        si longitud_cadena(v_paq) > 0:
+            paquete = v_paq
+            continuar
+        sea v_ver: texto = obtener_valor_tras_espacio(linea, "version")
+        si longitud_cadena(v_ver) > 0:
+            version = v_ver
+            continuar
+        sea v_cv: texto = obtener_valor_tras_espacio(linea, "codigo_version")
+        si longitud_cadena(v_cv) > 0:
+            codigo_version = convertir_entero(v_cv)
+            continuar
+        sea v_ori: texto = obtener_valor_tras_espacio(linea, "orientacion")
+        si longitud_cadena(v_ori) > 0:
+            orientacion = v_ori
+            continuar
+
+    retornar ConfigManifestZm(nombre, paquete, version, codigo_version, orientacion, permisos)
+
+funcion mostrar_resumen_manifest(cfg: ConfigManifestZm) -> entero:
+    mostrar "[Manifest.zm] App: " + cfg.nombre + " (" + cfg.paquete + ") | v" + cfg.version + " (" + entero_a_cadena(cfg.codigo_version) + ") | Orientación: " + cfg.orientacion + " | Permisos: " + entero_a_cadena(cfg.permisos)
+    retornar 0

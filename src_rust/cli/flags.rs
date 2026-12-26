@@ -52,42 +52,11 @@ Uso:\n\
 \n\
 Opciones:\n\
   -j <N>             Núcleos paralelos (ej: -j1, -j4). Si se omite, usa todos ({} disponibles).\n\
-  --target           linux, android, android64, android32, android86_64, windows, macos, wasm, all\n\
+  --target           linux, android, android64, android32, android86_64, windows, macos, wasm, declared, all\n\
   --local            (en `zen install target-X`) Activa el target usando LLVM local del sistema\n\
   --keystore         Ruta explícita a un .keystore o .jks\n\
   --keystore-pass    Contraseña del keystore (por defecto prueba 'android' o vacía)\n\
   --no-apk           Solo compila los .so de Android sin empaquetar .apk",
-        detect_jobs(None)
-    );
-}
-
-#[allow(dead_code)]
-pub(crate) fn print_mazen_help() {
-    println!(
-        "MaZen (mazen) — Gestor de proyectos y compilador estilo Cargo para Zen Lang\n\
-\n\
-Uso:\n\
-  mazen build [--release] [--target <lista>] [-j <N>] [--rebuild]\n\
-  mazen run [--release] [-- <args...>]     Compila y ejecuta (usa VMZ si falta llc-23/llc)\n\
-  mazen check [ruta]                       Revisa sintaxis, imports y tipos al instante\n\
-  mazen new <carpeta>                      Crea un proyecto Zen con Main.zen, Make.mz y Manifest.zm\n\
-  mazen add <nombre> <ruta|git|version>    Declara dependencia en Make.mz y la instala\n\
-  mazen install [<paquete> | target-X]     Instala deps de Make.mz, paquete global o target\n\
-  mazen uninstall <paquete | target-X>     Desinstala paquete global o target\n\
-  mazen list                               Lista targets, módulos y binarios instalados\n\
-  mazen clean                              Elimina la carpeta zentarget/\n\
-  mazen czl [ruta]                         Contador de Líneas de Zen (ES/EN)\n\
-  mazen apk [Main.zen] [--keystore <ruta>] Compila y firma APK Android\n\
-  mazen vm <Main.zen>                      Ejecuta al instante en la VM integrada\n\
-  mazen shader [wgsl|glsl]                 Transpila shader de Zen a WGSL o GLSL\n\
-  mazen system [--user] [--remove]         Instala `mazen` globalmente en /usr/local/bin/ (o ~/.local/bin)\n\
-  mazen login | logout | registry | publish | search\n\
-\n\
-Opciones:\n\
-  --release          Compila en modo optimizado (-O3) en zentarget/release/\n\
-  --rebuild          Recompila todos los módulos ignorando la caché\n\
-  -j <N>             Núcleos paralelos (ej: -j1, -j4). Disponibles: {}.\n\
-  --target <lista>   linux, android, windows, macos, wasm, all",
         detect_jobs(None)
     );
 }

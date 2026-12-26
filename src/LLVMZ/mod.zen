@@ -1,7 +1,73 @@
 Lenguaje "español"
-# Módulo LLVMZ — Backend nativo sobre LLVM 23
-# Emisión de IR por módulo, caché incremental en zentarget/ y compilación paralela (-j)
+Registrar "ZenLLVMZ"
+importar "ZenLLVM"
+importar "ZenLoader"
+importar "ZenFS"
 
-funcion info_llvm():
-    mostrar "[LLVMZ] Backend LLVM 23 activo"
+# ZenLLVMZ — Módulo driver de backend LLVM escrito en Zen (vive en src/LLVMZ/).
+
+funcion info_llvm() -> entero:
+    mostrar "[LLVMZ] Backend LLVM en Zen activo"
     retornar 23
+
+funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -> entero:
+    si no existe_archivo(entrada):
+        mostrar "[LLVMZ] Error: no existe el archivo de entrada: " + entrada
+        retornar 1
+
+    sea mods_final: lista = []
+    si longitud(modulos) > 0:
+        sea nm: entero = longitud(modulos)
+        sea mi: entero = 0
+        mientras mi < nm:
+            sea mp: texto = modulos[mi]
+            agregar_elemento(mods_final, mp)
+            mi = mi + 1
+    sino:
+        sea auto_mods: lista = descubrir_modulos_proyecto(entrada)
+        sea na: entero = longitud(auto_mods)
+        sea ai: entero = 0
+        mientras ai < na:
+            sea ap: texto = auto_mods[ai]
+            agregar_elemento(mods_final, ap)
+            ai = ai + 1
+
+    sea dest_ll: texto = salida_ll
+    si longitud_cadena(dest_ll) == 0:
+        dest_ll = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
+
+    sea dir_sal: texto = directorio_padre(dest_ll)
+    si dir_sal != "" y dir_sal != "." y dir_sal != "/":
+        crear_dir(dir_sal)
+
+    sea resultado: lista = compilar_archivos_proyecto_llvm(entrada, mods_final)
+    si longitud(resultado) != 1:
+        mostrar "[LLVMZ] Error: el backend Zen no devolvió un resultado"
+        retornar 2
+
+    sea nodo: NodoAST = resultado[0]
+    si nodo.tipo != 21:
+        mostrar "[LLVMZ] Error de compilación: " + nodo.detalle
+        retornar 3
+
+    si escribir_archivo(dest_ll, nodo.valor) != 1:
+        mostrar "[LLVMZ] Error: no se pudo escribir el archivo LLVM IR: " + dest_ll
+        retornar 4
+
+    mostrar "[LLVMZ] LLVM IR generado en: " + dest_ll + " (" + entero_a_cadena(longitud(mods_final) + 1) + " archivo(s))"
+    retornar 0
+
+funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
+    sea rc_ir: entero = compilar_proyecto_ir(entrada, "", [])
+    si rc_ir != 0:
+        retornar rc_ir
+
+    sea subcmd: texto = "compilar"
+    si ejecutar_despues:
+        subcmd = "ejecutar"
+    sea cmd: texto = "zen " + subcmd + " " + escapar_sh_simple(entrada)
+    si es_release:
+        cmd = cmd + " --release"
+    si longitud_cadena(extra_args) > 0:
+        cmd = cmd + " " + extra_args
+    retornar ejecutar_comando(cmd)

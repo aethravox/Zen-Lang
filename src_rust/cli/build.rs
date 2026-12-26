@@ -74,9 +74,29 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
     );
 
     let target_strings = if !flags.targets.is_empty() {
-        flags.targets
-    } else if !project.platforms.is_empty() {
-        project.platforms.clone()
+        let mut expanded = Vec::new();
+        for t in &flags.targets {
+            let norm = t.trim().to_lowercase();
+            if matches!(
+                norm.as_str(),
+                "declared" | "declaradas" | "declarados" | "manifiesto" | "manifest"
+            ) {
+                if !project.platforms.is_empty() {
+                    expanded.extend(project.platforms.clone());
+                } else if let Some(ref cfg) = manifest_cfg {
+                    if !cfg.platforms.is_empty() {
+                        expanded.extend(cfg.platforms.clone());
+                    } else {
+                        expanded.push(TargetPlatform::host_default().name().to_string());
+                    }
+                } else {
+                    expanded.push(TargetPlatform::host_default().name().to_string());
+                }
+            } else {
+                expanded.push(t.clone());
+            }
+        }
+        expanded
     } else {
         vec![TargetPlatform::host_default().name().to_string()]
     };

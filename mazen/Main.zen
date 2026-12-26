@@ -1,0 +1,84 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+
+# MaZen (mazen) escrito en Zen — Herramienta externa (fuera de src/).
+# No contiene el compilador ni libLLVM: lee Make.mz y delega todo en `zen`.
+
+funcion escapar_arg_sh(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea sq: texto = codigo_a_cadena(39)
+    sea bs: texto = codigo_a_cadena(92)
+    sea out: texto = sq
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        si caracter_en(s, i) == 39:
+            si i > ini:
+                out = out + subcadena(s, ini, i)
+            out = out + sq + bs + sq + sq
+            ini = i + 1
+        i = i + 1
+    si ini < n:
+        out = out + subcadena(s, ini, n)
+    retornar out + sq
+
+funcion mostrar_ayuda_mazen() -> entero:
+    mostrar "MaZen (en Zen) — Gestor de proyectos estilo Cargo"
+    mostrar "(Herramienta externa que llama a `zen`)"
+    mostrar "Uso:"
+    mostrar "  mazen build [--release] [--target <lista>] [-j <N>]"
+    mostrar "  mazen run [--release] [-- <args...>]"
+    mostrar "  mazen check [ruta]"
+    mostrar "  mazen apk [Main.zen] [--keystore <ruta>]"
+    mostrar "  mazen czl [ruta]"
+    mostrar "  mazen new <carpeta> | add | install | uninstall | list | clean"
+    mostrar "  mazen version | --help"
+    retornar 0
+
+funcion es_comando_valido(cmd: texto) -> booleano:
+    si cmd == "build" o cmd == "compilar" o cmd == "run" o cmd == "ejecutar":
+        retornar verdadero
+    si cmd == "check" o cmd == "revisar" o cmd == "verificar" o cmd == "comprobar":
+        retornar verdadero
+    si cmd == "apk" o cmd == "vm" o cmd == "czl" o cmd == "contar" o cmd == "shader" o cmd == "sz" o cmd == "mz" o cmd == "make" o cmd == "llvm-zen" o cmd == "backend-zen":
+        retornar verdadero
+    si cmd == "new" o cmd == "nuevo" o cmd == "add" o cmd == "agregar":
+        retornar verdadero
+    si cmd == "install" o cmd == "instalar" o cmd == "uninstall" o cmd == "desinstalar":
+        retornar verdadero
+    si cmd == "list" o cmd == "instalados" o cmd == "clean" o cmd == "limpiar":
+        retornar verdadero
+    si cmd == "target" o cmd == "targets" o cmd == "plataforma":
+        retornar verdadero
+    si cmd == "login" o cmd == "logout" o cmd == "registry" o cmd == "registro" o cmd == "publish" o cmd == "publicar" o cmd == "search" o cmd == "buscar":
+        retornar verdadero
+    retornar falso
+
+funcion principal() -> entero:
+    sea total: entero = cantidad_args()
+    si total < 2:
+        mostrar_ayuda_mazen()
+        retornar 0
+
+    sea cmd: texto = obtener_arg(1)
+    si cmd == "-h" o cmd == "--help" o cmd == "ayuda":
+        mostrar_ayuda_mazen()
+        retornar 0
+
+    si cmd == "version" o cmd == "--version" o cmd == "-V":
+        mostrar "MaZen (en Zen) 0.1.0 -> delega en `zen`"
+        retornar ejecutar_comando("zen --version")
+
+    si no es_comando_valido(cmd):
+        mostrar "Subcomando desconocido: " + cmd
+        mostrar_ayuda_mazen()
+        retornar 1
+
+    # Nota: `apk` y demás comandos de compilación viven dentro de `zen`
+    sea invocacion: texto = "zen"
+    sea i: entero = 1
+    mientras i < total:
+        invocacion = invocacion + " " + escapar_arg_sh(obtener_arg(i))
+        i = i + 1
+
+    retornar ejecutar_comando(invocacion)

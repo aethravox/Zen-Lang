@@ -413,6 +413,23 @@ define i64 @zen_rt_file_exists(ptr %path) {{
   ret i64 0
 }}
 
+define i64 @zen_rt_is_dir(ptr %path) {{
+  ret i64 0
+}}
+
+define ptr @zen_rt_list_dir(ptr %path) {{
+  %l = call ptr @zen_rt_list_new(i64 0)
+  ret ptr %l
+}}
+
+define i64 @zen_rt_create_dir(ptr %path) {{
+  ret i64 0
+}}
+
+define i64 @zen_rt_delete_file(ptr %path) {{
+  ret i64 0
+}}
+
 define i64 @zen_rt_argc() {{
   ret i64 0
 }}
