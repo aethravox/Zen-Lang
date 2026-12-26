@@ -154,6 +154,7 @@ fn rewrite_block(
                     _ => None,
                 };
                 let drops = collect_live_drops(scopes, freed, moved_var);
+                let is_moved_var = moved_var.is_some();
                 if drops.is_empty() {
                     out.push(Stmt::Return {
                         value,
@@ -161,7 +162,7 @@ fn rewrite_block(
                         lang: s_lang,
                     });
                 } else if let Some(expr) = value {
-                    if moved_var.is_some() || is_trivial_return_expr(&expr) {
+                    if is_moved_var || is_trivial_return_expr(&expr) {
                         for (v, dtor) in drops {
                             out.push(make_drop_stmt(&v, &dtor, span, s_lang));
                         }

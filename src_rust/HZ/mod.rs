@@ -12,8 +12,6 @@ pub mod registry;
 mod workspace;
 
 pub use czl::*;
-pub(crate) use czl::collect_zen_files;
 pub use deps::*;
-pub(crate) use deps::sanitize_pkg_name;
 pub use mz_parse::*;
 pub use workspace::*;

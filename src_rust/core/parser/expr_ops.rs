@@ -1,5 +1,5 @@
 use super::super::ast::{BinOp, Expr, UnaryOp};
-use super::super::diagnostics::{Diagnostic, Lang, Span};
+use super::super::diagnostics::{Diagnostic, Span};
 use super::super::tokens::TokenKind;
 use super::Parser;
 

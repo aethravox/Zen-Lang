@@ -264,7 +264,6 @@ impl Parser {
                     inner: Box::new(inner),
                 })
             }
-            _ => None,
         }
     }
 }

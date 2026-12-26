@@ -25,7 +25,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::core::{
-    builtin_fn_sigs, lex, parse, CheckedInfo, FnSig, Program, SourceMap, ZenType,
+    builtin_fn_sigs, CheckedInfo, FnSig, Program, SourceMap, ZenType,
 };
 
 use project_loader::{index_registered_modules, load_file_recursive};

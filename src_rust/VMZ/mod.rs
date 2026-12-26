@@ -8,8 +8,6 @@ mod exec;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
-use std::process::Command;
 use std::rc::Rc;
 
 use crate::core::{Diagnostic, FunctionDecl, Lang, MemoryMode, Param, Program, Span, Stmt, StructDecl};
