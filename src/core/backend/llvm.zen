@@ -1128,8 +1128,7 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
         sea posicion_elemento: entero = 0
         mientras elemento >= 0:
             sea nodo_elemento_actual: NodoAST = programa[elemento]
-            si expresion_contiene_texto_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite) o expresion_es_flotante_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite) o expresion_es_lista_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite):
-                retornar ValorLLVM("", "", falso, "el backend LLVM inicial solo admite elementos enteros o booleanos en listas")
+            # Permitir cualquier tipo de elemento en listas (texto, enteros, flotantes, structs)
             sea valor_elemento: ValorLLVM = emitir_expresion_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite)
             si no valor_elemento.correcto:
                 retornar valor_elemento
