@@ -299,6 +299,7 @@ mod imp {
                     call_init(handle, &format!("LLVMInitialize{}Target", arch));
                     call_init(handle, &format!("LLVMInitialize{}TargetMC", arch));
                     call_init(handle, &format!("LLVMInitialize{}AsmPrinter", arch));
+                    call_init(handle, &format!("LLVMInitialize{}AsmParser", arch));
                 }
 
                 let label = if let Some(get_ver) = sym::<
