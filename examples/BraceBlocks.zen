@@ -1,0 +1,38 @@
+Lenguaje "español"
+
+enumeracion Modo { Inicio, Activo = 5, Fin }
+
+estructura Contador {
+    valor: i64,
+}
+
+implementar Contador {
+    funcion nuevo(valor: i64 = 0) -> Contador {
+        retornar Contador(valor);
+    }
+
+    funcion sumar(propio, delta: i64) -> i64 {
+        retornar propio.valor + delta;
+    }
+}
+
+funcion principal() -> i32 {
+    sea c: Contador = Contador::nuevo(10);
+    sea suma: i64 = 0;
+    para (sea i: i64 = 1; i <= 4; i++) {
+        si i % 2 == 0 {
+            suma += i;
+        } sino {
+            suma += 1;
+        }
+    }
+    sea m: Modo = Modo::Activo;
+    sea etiqueta: texto = elegir m {
+        Modo::Inicio => "inicio",
+        Modo::Activo => "activo",
+        _ => "otro",
+    };
+    mostrar c.sumar(suma);
+    mostrar etiqueta;
+    retornar 0;
+}

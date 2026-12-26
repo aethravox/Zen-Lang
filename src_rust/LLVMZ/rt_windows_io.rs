@@ -1,0 +1,250 @@
+pub(super) fn emit_windows_io_ir() -> &'static str {
+    r#"define ptr @zen_rt_read_file(ptr %path) {
+entry:
+  %pnull = icmp eq ptr %path, null
+  br i1 %pnull, label %empty, label %open_f
+open_f:
+  %hfile = call ptr @CreateFileA(ptr %path, i32 -2147483648, i32 1, ptr null, i32 3, i32 128, ptr null)
+  %bad1 = icmp eq ptr %hfile, null
+  %bad2 = icmp eq ptr %hfile, inttoptr (i64 -1 to ptr)
+  %bad = or i1 %bad1, %bad2
+  br i1 %bad, label %empty, label %init_buf
+init_buf:
+  %cap = alloca i64, align 8
+  %len = alloca i64, align 8
+  %bufp = alloca ptr, align 8
+  %nread = alloca i32, align 4
+  %b0 = call ptr @zen_rt_alloc(i64 4096)
+  %b0null = icmp eq ptr %b0, null
+  br i1 %b0null, label %close_empty, label %setup
+setup:
+  store i64 4096, ptr %cap, align 8
+  store i64 0, ptr %len, align 8
+  store ptr %b0, ptr %bufp, align 8
+  br label %read_check
+read_check:
+  %ccap = load i64, ptr %cap, align 8
+  %clen = load i64, ptr %len, align 8
+  %used1 = add i64 %clen, 1025
+  %need_grow = icmp sgt i64 %used1, %ccap
+  br i1 %need_grow, label %grow, label %do_read
+grow:
+  %ncap = mul i64 %ccap, 2
+  %old = load ptr, ptr %bufp, align 8
+  %nbuf = call ptr @zen_rt_alloc(i64 %ncap)
+  %nnull = icmp eq ptr %nbuf, null
+  br i1 %nnull, label %finish_close, label %copy_init
+copy_init:
+  %ci = alloca i64, align 8
+  store i64 0, ptr %ci, align 8
+  br label %copy_loop
+copy_loop:
+  %idx = load i64, ptr %ci, align 8
+  %cok = icmp slt i64 %idx, %clen
+  br i1 %cok, label %copy_step, label %copy_done
+copy_step:
+  %sp = getelementptr inbounds i8, ptr %old, i64 %idx
+  %bv = load i8, ptr %sp, align 1
+  %dp = getelementptr inbounds i8, ptr %nbuf, i64 %idx
+  store i8 %bv, ptr %dp, align 1
+  %nidx = add i64 %idx, 1
+  store i64 %nidx, ptr %ci, align 8
+  br label %copy_loop
+copy_done:
+  call void @zen_rt_free(ptr %old)
+  store ptr %nbuf, ptr %bufp, align 8
+  store i64 %ncap, ptr %cap, align 8
+  br label %do_read
+do_read:
+  %cur_cap = load i64, ptr %cap, align 8
+  %cur_len = load i64, ptr %len, align 8
+  %cur_buf = load ptr, ptr %bufp, align 8
+  %max_r = sub i64 %cur_cap, 1
+  %avail = sub i64 %max_r, %cur_len
+  %avail32 = trunc i64 %avail to i32
+  %dst = getelementptr inbounds i8, ptr %cur_buf, i64 %cur_len
+  store i32 0, ptr %nread, align 4
+  %ok = call i32 @ReadFile(ptr %hfile, ptr %dst, i32 %avail32, ptr %nread, ptr null)
+  %is_fail = icmp eq i32 %ok, 0
+  br i1 %is_fail, label %finish_close, label %check_n
+check_n:
+  %nr32 = load i32, ptr %nread, align 4
+  %nr = zext i32 %nr32 to i64
+  %more = icmp sgt i64 %nr, 0
+  br i1 %more, label %adv, label %finish_close
+adv:
+  %nlen = add i64 %cur_len, %nr
+  store i64 %nlen, ptr %len, align 8
+  br label %read_check
+finish_close:
+  %c1 = call i32 @CloseHandle(ptr %hfile)
+  %flen = load i64, ptr %len, align 8
+  %fbuf = load ptr, ptr %bufp, align 8
+  %zp = getelementptr inbounds i8, ptr %fbuf, i64 %flen
+  store i8 0, ptr %zp, align 1
+  ret ptr %fbuf
+close_empty:
+  %c2 = call i32 @CloseHandle(ptr %hfile)
+  br label %empty
+empty:
+  ret ptr @zen_rt_empty_str
+}
+
+define i64 @zen_rt_write_file(ptr %path, ptr %content) {
+entry:
+  %pnull = icmp eq ptr %path, null
+  br i1 %pnull, label %fail, label %open_f
+open_f:
+  %hfile = call ptr @CreateFileA(ptr %path, i32 1073741824, i32 0, ptr null, i32 2, i32 128, ptr null)
+  %bad1 = icmp eq ptr %hfile, null
+  %bad2 = icmp eq ptr %hfile, inttoptr (i64 -1 to ptr)
+  %bad = or i1 %bad1, %bad2
+  br i1 %bad, label %fail, label %check_c
+check_c:
+  %cnull = icmp eq ptr %content, null
+  br i1 %cnull, label %close_ok, label %do_write
+do_write:
+  %tot = call i64 @zen_rt_strlen(ptr %content)
+  %tot32 = trunc i64 %tot to i32
+  %written = alloca i32, align 4
+  %ok = call i32 @WriteFile(ptr %hfile, ptr %content, i32 %tot32, ptr %written, ptr null)
+  %c1 = call i32 @CloseHandle(ptr %hfile)
+  %wok = icmp ne i32 %ok, 0
+  %res = zext i1 %wok to i64
+  ret i64 %res
+close_ok:
+  %c2 = call i32 @CloseHandle(ptr %hfile)
+  ret i64 1
+fail:
+  ret i64 0
+}
+
+define i64 @zen_rt_file_exists(ptr %path) {
+entry:
+  %pnull = icmp eq ptr %path, null
+  br i1 %pnull, label %no, label %chk
+chk:
+  %attr = call i32 @GetFileAttributesA(ptr %path)
+  %ok = icmp ne i32 %attr, -1
+  %res = zext i1 %ok to i64
+  ret i64 %res
+no:
+  ret i64 0
+}
+
+define i64 @zen_rt_run_cmd(ptr %cmd) {
+entry:
+  %cnull = icmp eq ptr %cmd, null
+  br i1 %cnull, label %fail, label %build_cmd
+build_cmd:
+  %full = call ptr @zen_rt_strcat(ptr @.zen_cmd_prefix, ptr %cmd)
+  %si = alloca [104 x i8], align 8
+  %pi = alloca [24 x i8], align 8
+  %zi = alloca i64, align 8
+  store i64 0, ptr %zi, align 8
+  br label %z_loop
+z_loop:
+  %ci = load i64, ptr %zi, align 8
+  %zok = icmp slt i64 %ci, 104
+  br i1 %zok, label %z_step, label %z_done
+z_step:
+  %sp = getelementptr inbounds [104 x i8], ptr %si, i64 0, i64 %ci
+  store i8 0, ptr %sp, align 1
+  %ni = add i64 %ci, 1
+  store i64 %ni, ptr %zi, align 8
+  br label %z_loop
+z_done:
+  store i32 104, ptr %si, align 4
+  store i64 0, ptr %pi, align 8
+  %pi1 = getelementptr inbounds i64, ptr %pi, i64 1
+  store i64 0, ptr %pi1, align 8
+  %pi2 = getelementptr inbounds i64, ptr %pi, i64 2
+  store i64 0, ptr %pi2, align 8
+  %created = call i32 @CreateProcessA(ptr null, ptr %full, ptr null, ptr null, i32 0, i32 0, ptr null, ptr null, ptr %si, ptr %pi)
+  %ok = icmp ne i32 %created, 0
+  br i1 %ok, label %wait_proc, label %fail
+wait_proc:
+  %hproc = load ptr, ptr %pi, align 8
+  %hthr = load ptr, ptr %pi1, align 8
+  %w = call i32 @WaitForSingleObject(ptr %hproc, i32 -1)
+  %code32 = alloca i32, align 4
+  store i32 -1, ptr %code32, align 4
+  %got = call i32 @GetExitCodeProcess(ptr %hproc, ptr %code32)
+  %c1 = call i32 @CloseHandle(ptr %hthr)
+  %c2 = call i32 @CloseHandle(ptr %hproc)
+  %res32 = load i32, ptr %code32, align 4
+  %res64 = sext i32 %res32 to i64
+  ret i64 %res64
+fail:
+  ret i64 -1
+}
+
+define i64 @vgz_renderizar_ventana() {
+entry:
+  %fb = load ptr, ptr @vgz_fb_ptr, align 8
+  %is_null = icmp eq ptr %fb, null
+  br i1 %is_null, label %done, label %write_ppm
+write_ppm:
+  %fw = load i64, ptr @vgz_fb_w, align 8
+  %fh = load i64, ptr @vgz_fb_h, align 8
+  %hdr = alloca [64 x i8], align 1
+  %h0 = getelementptr inbounds i8, ptr %hdr, i64 0
+  store i8 80, ptr %h0, align 1
+  %h1 = getelementptr inbounds i8, ptr %hdr, i64 1
+  store i8 54, ptr %h1, align 1
+  %h2 = getelementptr inbounds i8, ptr %hdr, i64 2
+  store i8 10, ptr %h2, align 1
+  %pos1 = call i64 @zen_append_uint(ptr %hdr, i64 3, i64 %fw)
+  %sp = getelementptr inbounds i8, ptr %hdr, i64 %pos1
+  store i8 32, ptr %sp, align 1
+  %pos2_in = add i64 %pos1, 1
+  %pos2 = call i64 @zen_append_uint(ptr %hdr, i64 %pos2_in, i64 %fh)
+  %nl1 = getelementptr inbounds i8, ptr %hdr, i64 %pos2
+  store i8 10, ptr %nl1, align 1
+  %p255_0 = add i64 %pos2, 1
+  %s2 = getelementptr inbounds i8, ptr %hdr, i64 %p255_0
+  store i8 50, ptr %s2, align 1
+  %p255_1 = add i64 %pos2, 2
+  %s5a = getelementptr inbounds i8, ptr %hdr, i64 %p255_1
+  store i8 53, ptr %s5a, align 1
+  %p255_2 = add i64 %pos2, 3
+  %s5b = getelementptr inbounds i8, ptr %hdr, i64 %p255_2
+  store i8 53, ptr %s5b, align 1
+  %p255_3 = add i64 %pos2, 4
+  %nl2 = getelementptr inbounds i8, ptr %hdr, i64 %p255_3
+  store i8 10, ptr %nl2, align 1
+  %hdr_len = add i64 %pos2, 5
+
+  %hfile = call ptr @CreateFileA(ptr @.vgz_ppm_path, i32 1073741824, i32 0, ptr null, i32 2, i32 128, ptr null)
+  %bad1 = icmp eq ptr %hfile, null
+  %bad2 = icmp eq ptr %hfile, inttoptr (i64 -1 to ptr)
+  %bad = or i1 %bad1, %bad2
+  br i1 %bad, label %done, label %do_write
+do_write:
+  %written = alloca i32, align 4
+  %hdr32 = trunc i64 %hdr_len to i32
+  %w1 = call i32 @WriteFile(ptr %hfile, ptr %hdr, i32 %hdr32, ptr %written, ptr null)
+  %px = mul i64 %fw, %fh
+  %fb_bytes = mul i64 %px, 3
+  %fb32 = trunc i64 %fb_bytes to i32
+  %w2 = call i32 @WriteFile(ptr %hfile, ptr %fb, i32 %fb32, ptr %written, ptr null)
+  %c = call i32 @CloseHandle(ptr %hfile)
+  br label %done
+done:
+  ret i64 1
+}
+
+define i32 @mainCRTStartup() {
+  %rc = call i32 @main()
+  call void @ExitProcess(i32 %rc)
+  ret i32 %rc
+}
+
+define void @__chkstk() #0 {
+  call void asm sideeffect "ret", ""()
+  unreachable
+}
+
+attributes #0 = { naked }
+"#
+}

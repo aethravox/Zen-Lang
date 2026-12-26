@@ -33,6 +33,10 @@ fn keyword_to_target(kind: &TokenKind, target: Lang) -> Option<&'static str> {
             TokenKind::Break => Some("romper"),
             TokenKind::Continue => Some("continuar"),
             TokenKind::End => Some("fin"),
+            TokenKind::Enum => Some("enumeracion"),
+            TokenKind::Match => Some("elegir"),
+            TokenKind::Const => Some("constante"),
+            TokenKind::Impl => Some("implementar"),
             _ => None,
         },
         Lang::English => match kind {
@@ -58,6 +62,10 @@ fn keyword_to_target(kind: &TokenKind, target: Lang) -> Option<&'static str> {
             TokenKind::Break => Some("break"),
             TokenKind::Continue => Some("continue"),
             TokenKind::End => Some("end"),
+            TokenKind::Enum => Some("enum"),
+            TokenKind::Match => Some("match"),
+            TokenKind::Const => Some("const"),
+            TokenKind::Impl => Some("impl"),
             _ => None,
         },
     }

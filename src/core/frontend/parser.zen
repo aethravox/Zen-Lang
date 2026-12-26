@@ -12,30 +12,36 @@ estructura NodoAST:
     padre: entero
 
 funcion prioridad_operador(operador: texto) -> entero:
-    si operador == "o" o operador == "or":
+    si operador == "o" o operador == "or" o operador == "||":
         retornar 1
-    si operador == "y" o operador == "and":
+    si operador == "y" o operador == "and" o operador == "&&":
         retornar 2
     si operador == "==" o operador == "!=" o operador == "<" o operador == "<=" o operador == ">" o operador == ">=":
         retornar 3
-    si operador == "+" o operador == "-":
+    si operador == "|":
         retornar 4
-    si operador == "*" o operador == "/" o operador == "%":
+    si operador == "&":
         retornar 5
-    si operador == "u-" o operador == "u+" o operador == "no":
+    si operador == "<<" o operador == ">>":
         retornar 6
-    si operador == "^":
+    si operador == "+" o operador == "-":
         retornar 7
+    si operador == "*" o operador == "/" o operador == "%":
+        retornar 8
+    si operador == "u-" o operador == "u+" o operador == "no" o operador == "not" o operador == "~" o operador == "!":
+        retornar 9
+    si operador == "^":
+        retornar 10
     retornar 0
 
 funcion es_operador(token: Token) -> booleano:
     sea resultado: booleano = token.tipo == 4 o token.lexema == "y"
     resultado = resultado o token.lexema == "o" o token.lexema == "and"
-    resultado = resultado o token.lexema == "or" o token.lexema == "no"
+    resultado = resultado o token.lexema == "or" o token.lexema == "no" o token.lexema == "not"
     retornar resultado
 
 funcion es_asociativo_derecha(operador: texto) -> booleano:
-    retornar operador == "^" o operador == "u-" o operador == "u+" o operador == "no"
+    retornar operador == "^" o operador == "u-" o operador == "u+" o operador == "no" o operador == "not" o operador == "~" o operador == "!"
 
 funcion crear_error_ast() -> lista:
     sea nodos: lista = []
@@ -62,7 +68,7 @@ funcion parsear_expresion(tokens: lista) -> lista:
         sea token: Token = tokens[i]
         sea es_logico: booleano = token.tipo == 2 y (token.lexema == "y" o token.lexema == "o")
         es_logico = es_logico o (token.tipo == 2 y (token.lexema == "and" o token.lexema == "or"))
-        es_logico = es_logico o (token.tipo == 2 y token.lexema == "no")
+        es_logico = es_logico o (token.tipo == 2 y (token.lexema == "no" o token.lexema == "not"))
 
         si (token.tipo == 1 o token.tipo == 2 o token.tipo == 3) y no es_logico:
             si no esperando_valor:
@@ -220,9 +226,9 @@ funcion parsear_expresion(tokens: lista) -> lista:
                     operador = "u-"
                 sino si operador == "+":
                     operador = "u+"
-                sino si operador != "no":
+                sino si operador != "no" y operador != "not" y operador != "~" y operador != "!":
                     retornar crear_error_en(token, "operador sin operando izquierdo")
-            sino si operador == "no":
+            sino si operador == "no" o operador == "not" o operador == "~" o operador == "!":
                 retornar crear_error_en(token, "operador unario en posición inválida")
 
             sea nuevo_operador: Token = Token(4, operador, token.linea, token.columna, token.indentacion)
@@ -328,7 +334,7 @@ funcion parsear_expresion(tokens: lista) -> lista:
             agregar_elemento(nodos, NodoAST(29, actual.lexema, raiz_objeto, -1, actual.linea, "", -1))
             agregar_elemento(pila, indice_campo)
         sino si actual.tipo == 4:
-            si actual.lexema == "u-" o actual.lexema == "u+" o actual.lexema == "no":
+            si actual.lexema == "u-" o actual.lexema == "u+" o actual.lexema == "no" o actual.lexema == "not" o actual.lexema == "~" o actual.lexema == "!":
                 si longitud(pila) < 1:
                     retornar crear_error_en(actual, "falta un operando para el operador unario")
                 sea hijo: entero = pila[longitud(pila) - 1]
@@ -364,7 +370,23 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         sea vacio: lista = []
         retornar vacio
 
+    sea primera_lex: texto = tokens[0].lexema
+    sea es_visibilidad: booleano = primera_lex == "pub" o primera_lex == "publico" o primera_lex == "public" o primera_lex == "priv" o primera_lex == "privado" o primera_lex == "private"
+    si es_visibilidad y longitud(tokens) > 1:
+        sea segunda_lex: texto = tokens[1].lexema
+        sea es_decl: booleano = segunda_lex == "funcion" o segunda_lex == "fn" o segunda_lex == "function" o segunda_lex == "estructura" o segunda_lex == "struct" o segunda_lex == "sea" o segunda_lex == "let" o segunda_lex == "constante" o segunda_lex == "const"
+        si es_decl o (longitud(tokens) == 4 y tokens[1].tipo == 2 y tokens[2].lexema == ":" y tokens[3].tipo == 2):
+            sea tokens_sin_vis: lista = []
+            para k en 1..longitud(tokens):
+                agregar_elemento(tokens_sin_vis, tokens[k])
+            tokens = tokens_sin_vis
+
     sea primero: Token = tokens[0]
+    si (primero.lexema == "bucle" o primero.lexema == "loop") y longitud(tokens) == 2 y (tokens[1].lexema == ":" o tokens[1].lexema == "{"):
+        sea linea_bucle: lista = []
+        agregar_elemento(linea_bucle, NodoAST(2, "verdadero", -1, -1, primero.linea, "", -1))
+        agregar_elemento(linea_bucle, NodoAST(15, primero.lexema, 0, -1, primero.linea, "", -1))
+        retornar linea_bucle
     si (primero.lexema == "continuar" o primero.lexema == "continue") y longitud(tokens) == 1:
         sea linea_continuar: lista = []
         agregar_elemento(linea_continuar, NodoAST(31, primero.lexema, -1, -1, primero.linea, "", -1))
@@ -405,7 +427,7 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         retornar linea_asignacion_campo
 
     si primero.lexema == "estructura" o primero.lexema == "struct":
-        si longitud(tokens) != 3 o tokens[1].tipo != 2 o tokens[2].lexema != ":":
+        si longitud(tokens) != 3 o tokens[1].tipo != 2 o (tokens[2].lexema != ":" y tokens[2].lexema != "{"):
             retornar crear_error_en(primero, "se esperaba 'estructura Nombre:'")
         sea linea_estructura: lista = []
         agregar_elemento(linea_estructura, NodoAST(27, tokens[1].lexema, -1, -1, primero.linea, "", -1))
@@ -490,8 +512,8 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
             si longitud(tokens) < 4:
                 retornar crear_error_en(primero, "falta la condición de 'sino si'")
             sea ultimo_token: Token = tokens[longitud(tokens) - 1]
-            si ultimo_token.lexema != ":":
-                retornar crear_error_en(ultimo_token, "se esperaba ':' después de la condición")
+            si ultimo_token.lexema != ":" y ultimo_token.lexema != "{":
+                retornar crear_error_en(ultimo_token, "se esperaba ':' o '{' después de la condición")
             sea tokens_condicion: lista = []
             para i en 2..longitud(tokens) - 1:
                 agregar_elemento(tokens_condicion, tokens[i])
@@ -511,8 +533,8 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
             retornar linea_sino_si
         si longitud(tokens) != 2:
             retornar crear_error_en(primero, "se esperaba 'sino:' sin una condición")
-        si tokens[1].lexema != ":":
-            retornar crear_error_en(tokens[1], "se esperaba ':' después de 'sino'")
+        si tokens[1].lexema != ":" y tokens[1].lexema != "{":
+            retornar crear_error_en(tokens[1], "se esperaba ':' o '{' después de 'sino'")
         sea linea_else: lista = []
         sea nodo_else: NodoAST = NodoAST(17, primero.lexema, -1, -1, primero.linea, "", -1)
         agregar_elemento(linea_else, nodo_else)
@@ -524,8 +546,8 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         si tokens[2].lexema != "(":
             retornar crear_error_en(tokens[2], "se esperaba '(' después del nombre de función")
         sea ultimo_token_funcion: Token = tokens[longitud(tokens) - 1]
-        si ultimo_token_funcion.lexema != ":":
-            retornar crear_error_en(ultimo_token_funcion, "se esperaba ':' al final de la firma")
+        si ultimo_token_funcion.lexema != ":" y ultimo_token_funcion.lexema != "{":
+            retornar crear_error_en(ultimo_token_funcion, "se esperaba ':' o '{' al final de la firma")
         sea cierre: entero = 3
         mientras cierre < longitud(tokens) y tokens[cierre].lexema != ")":
             cierre = cierre + 1
@@ -572,13 +594,13 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         si longitud(tokens) < 7:
             retornar crear_error_en(primero, "rango 'para' incompleto")
         sea ultimo_token_para: Token = tokens[longitud(tokens) - 1]
-        si ultimo_token_para.lexema != ":":
-            retornar crear_error_en(ultimo_token_para, "se esperaba ':' al final del rango")
+        si ultimo_token_para.lexema != ":" y ultimo_token_para.lexema != "{":
+            retornar crear_error_en(ultimo_token_para, "se esperaba ':' o '{' al final del rango")
         si tokens[2].lexema != "en" y tokens[2].lexema != "in":
             retornar crear_error_en(tokens[2], "se esperaba 'en' antes del rango")
 
         sea separador_rango: entero = 3
-        mientras separador_rango < longitud(tokens) - 1 y tokens[separador_rango].lexema != "..":
+        mientras separador_rango < longitud(tokens) - 1 y tokens[separador_rango].lexema != ".." y tokens[separador_rango].lexema != "..=":
             separador_rango = separador_rango + 1
         si separador_rango <= 3 o separador_rango >= longitud(tokens) - 2:
             retornar crear_error_en(tokens[separador_rango], "se esperaba '..' entre los límites del rango")
@@ -622,8 +644,8 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         si longitud(tokens) < 3:
             retornar crear_error_en(primero, "falta la condición de la sentencia")
         sea ultimo_token_control: Token = tokens[longitud(tokens) - 1]
-        si ultimo_token_control.lexema != ":":
-            retornar crear_error_en(ultimo_token_control, "se esperaba ':' después de la condición")
+        si ultimo_token_control.lexema != ":" y ultimo_token_control.lexema != "{":
+            retornar crear_error_en(ultimo_token_control, "se esperaba ':' o '{' después de la condición")
         si primero.lexema == "si" o primero.lexema == "if":
             tipo_sentencia = 14
         sino:
@@ -642,7 +664,19 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
             sea retorno_vacio: lista = []
             agregar_elemento(retorno_vacio, NodoAST(12, nombre, -1, -1, primero.linea, "", -1))
             retornar retorno_vacio
-    sino si primero.lexema == "sea":
+    sino si primero.lexema == "romper" o primero.lexema == "detener" o primero.lexema == "break":
+        sea linea_break: lista = []
+        agregar_elemento(linea_break, NodoAST(37, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_break
+    sino si primero.lexema == "continuar" o primero.lexema == "seguir" o primero.lexema == "continue":
+        sea linea_continue: lista = []
+        agregar_elemento(linea_continue, NodoAST(38, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_continue
+    sino si primero.lexema == "fin" o primero.lexema == "end" o primero.lexema == "}":
+        sea linea_end: lista = []
+        agregar_elemento(linea_end, NodoAST(39, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_end
+    sino si primero.lexema == "sea" o primero.lexema == "let" o primero.lexema == "constante" o primero.lexema == "const":
         si longitud(tokens) < 4:
             retornar crear_error_en(primero, "declaración incompleta: se esperaba un valor")
         tipo_sentencia = 10

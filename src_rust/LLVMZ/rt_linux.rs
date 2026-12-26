@@ -1,0 +1,459 @@
+use super::vgz_ir::emit_common_vgz_helpers_ir;
+
+pub(super) fn emit_linux_x64_nostd_rt_ir() -> String {
+    format!(
+        r#"; Zen Lang Pure no_std Runtime (Linux x86_64 syscalls + Self-Hosting + VGZ Framebuffer)
+target triple = "x86_64-unknown-linux-gnu"
+
+declare i32 @main()
+
+@.nl = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
+@.vgz_ppm_path = private unnamed_addr constant [14 x i8] c"vgz_frame.ppm\00", align 1
+@.zen_sh_path = private unnamed_addr constant [8 x i8] c"/bin/sh\00", align 1
+@.zen_sh_c = private unnamed_addr constant [3 x i8] c"-c\00", align 1
+
+@vgz_fb_ptr = internal global ptr null, align 8
+@vgz_fb_w = internal global i64 0, align 8
+@vgz_fb_h = internal global i64 0, align 8
+@zen_saved_argc = internal global i64 0, align 8
+@zen_saved_argv = internal global ptr null, align 8
+@zen_saved_envp = internal global ptr null, align 8
+
+define i64 @zen_rt_sys_read(i64 %fd, ptr %buf, i64 %len) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},~{{rcx}},~{{r11}},~{{memory}}"(i64 0, i64 %fd, ptr %buf, i64 %len)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_write(i64 %fd, ptr %buf, i64 %len) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},~{{rcx}},~{{r11}},~{{memory}}"(i64 1, i64 %fd, ptr %buf, i64 %len)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_open(ptr %path, i64 %flags, i64 %mode) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},~{{rcx}},~{{r11}},~{{memory}}"(i64 2, ptr %path, i64 %flags, i64 %mode)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_close(i64 %fd) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 3, i64 %fd)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_access(ptr %path, i64 %mode) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 21, ptr %path, i64 %mode)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_fork() {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},~{{rcx}},~{{r11}},~{{memory}}"(i64 57)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_execve(ptr %path, ptr %argv, ptr %envp) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},~{{rcx}},~{{r11}},~{{memory}}"(i64 59, ptr %path, ptr %argv, ptr %envp)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_sys_wait4(i64 %pid, ptr %status, i64 %opts, ptr %rusage) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},{{r10}},~{{rcx}},~{{r11}},~{{memory}}"(i64 61, i64 %pid, ptr %status, i64 %opts, ptr %rusage)
+  ret i64 %r
+}}
+
+define i64 @zen_rt_exit(i64 %code) {{
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 60, i64 %code)
+  ret i64 0
+}}
+
+define void @zen_rt_init_args(i64 %argc, ptr %argv) {{
+entry:
+  store i64 %argc, ptr @zen_saved_argc, align 8
+  store ptr %argv, ptr @zen_saved_argv, align 8
+  %env_off = add i64 %argc, 1
+  %envp = getelementptr inbounds ptr, ptr %argv, i64 %env_off
+  store ptr %envp, ptr @zen_saved_envp, align 8
+  ret void
+}}
+
+define i64 @zen_rt_argc() {{
+  %c = load i64, ptr @zen_saved_argc, align 8
+  ret i64 %c
+}}
+
+define ptr @zen_rt_argv(i64 %idx) {{
+entry:
+  %c = load i64, ptr @zen_saved_argc, align 8
+  %neg = icmp slt i64 %idx, 0
+  %oob = icmp sge i64 %idx, %c
+  %bad = or i1 %neg, %oob
+  br i1 %bad, label %empty, label %load_arr
+load_arr:
+  %arr = load ptr, ptr @zen_saved_argv, align 8
+  %null_arr = icmp eq ptr %arr, null
+  br i1 %null_arr, label %empty, label %load_p
+load_p:
+  %pp = getelementptr inbounds ptr, ptr %arr, i64 %idx
+  %s = load ptr, ptr %pp, align 8
+  %null_s = icmp eq ptr %s, null
+  br i1 %null_s, label %empty, label %ok
+ok:
+  ret ptr %s
+empty:
+  ret ptr @zen_rt_empty_str
+}}
+
+define ptr @zen_rt_alloc(i64 %size) {{
+  %raw_sz = add i64 %size, 16
+  %addr = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},{{r10}},{{r8}},{{r9}},~{{rcx}},~{{r11}},~{{memory}}"(i64 9, i64 0, i64 %raw_sz, i64 3, i64 34, i64 -1, i64 0)
+  %is_err = icmp slt i64 %addr, 0
+  br i1 %is_err, label %fail, label %ok
+fail:
+  ret ptr null
+ok:
+  %base = inttoptr i64 %addr to ptr
+  store i64 %raw_sz, ptr %base, align 8
+  %user = getelementptr inbounds i8, ptr %base, i64 16
+  ret ptr %user
+}}
+
+define void @zen_rt_free(ptr %user_ptr) {{
+  %is_null = icmp eq ptr %user_ptr, null
+  br i1 %is_null, label %done, label %do_unmap
+do_unmap:
+  %base = getelementptr inbounds i8, ptr %user_ptr, i64 -16
+  %raw_sz = load i64, ptr %base, align 8
+  %addr = ptrtoint ptr %base to i64
+  %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 11, i64 %addr, i64 %raw_sz)
+  br label %done
+done:
+  ret void
+}}
+
+define void @zen_rt_print_str(ptr %s) {{
+entry:
+  %len = call i64 @zen_rt_strlen(ptr %s)
+  %w1 = call i64 @zen_rt_sys_write(i64 1, ptr %s, i64 %len)
+  %w2 = call i64 @zen_rt_sys_write(i64 1, ptr @.nl, i64 1)
+  ret void
+}}
+
+define void @zen_rt_print_i64(i64 %n) {{
+entry:
+  %buf = alloca [32 x i8], align 1
+  %pos = alloca i64, align 8
+  %cur = alloca i64, align 8
+  %neg = alloca i1, align 1
+  %nl_p = getelementptr inbounds i8, ptr %buf, i64 31
+  store i8 10, ptr %nl_p, align 1
+  store i64 31, ptr %pos, align 8
+
+  %is_zero = icmp eq i64 %n, 0
+  br i1 %is_zero, label %emit_zero, label %check_neg
+
+emit_zero:
+  %z_p = getelementptr inbounds i8, ptr %buf, i64 30
+  store i8 48, ptr %z_p, align 1
+  store i64 30, ptr %pos, align 8
+  br label %flush
+
+check_neg:
+  %is_neg = icmp slt i64 %n, 0
+  store i1 %is_neg, ptr %neg, align 1
+  %abs_n = sub i64 0, %n
+  %start_val = select i1 %is_neg, i64 %abs_n, i64 %n
+  store i64 %start_val, ptr %cur, align 8
+  br label %digits_loop
+
+digits_loop:
+  %v = load i64, ptr %cur, align 8
+  %v_zero = icmp eq i64 %v, 0
+  br i1 %v_zero, label %maybe_sign, label %emit_digit
+
+emit_digit:
+  %rem = urem i64 %v, 10
+  %div = udiv i64 %v, 10
+  store i64 %div, ptr %cur, align 8
+  %ascii = add i64 %rem, 48
+  %ch = trunc i64 %ascii to i8
+  %p_cur = load i64, ptr %pos, align 8
+  %p_next = sub i64 %p_cur, 1
+  store i64 %p_next, ptr %pos, align 8
+  %slot = getelementptr inbounds i8, ptr %buf, i64 %p_next
+  store i8 %ch, ptr %slot, align 1
+  br label %digits_loop
+
+maybe_sign:
+  %was_neg = load i1, ptr %neg, align 1
+  br i1 %was_neg, label %emit_minus, label %flush
+
+emit_minus:
+  %p_m = load i64, ptr %pos, align 8
+  %p_mnext = sub i64 %p_m, 1
+  store i64 %p_mnext, ptr %pos, align 8
+  %m_slot = getelementptr inbounds i8, ptr %buf, i64 %p_mnext
+  store i8 45, ptr %m_slot, align 1
+  br label %flush
+
+flush:
+  %start_idx = load i64, ptr %pos, align 8
+  %out_ptr = getelementptr inbounds i8, ptr %buf, i64 %start_idx
+  %out_len = sub i64 32, %start_idx
+  %w = call i64 @zen_rt_sys_write(i64 1, ptr %out_ptr, i64 %out_len)
+  ret void
+}}
+
+{common}
+
+define ptr @zen_rt_read_file(ptr %path) {{
+entry:
+  %pnull = icmp eq ptr %path, null
+  br i1 %pnull, label %empty, label %open_f
+open_f:
+  %fd = call i64 @zen_rt_sys_open(ptr %path, i64 0, i64 0)
+  %bad_fd = icmp slt i64 %fd, 0
+  br i1 %bad_fd, label %empty, label %init_buf
+init_buf:
+  %cap = alloca i64, align 8
+  %len = alloca i64, align 8
+  %bufp = alloca ptr, align 8
+  %b0 = call ptr @zen_rt_alloc(i64 4096)
+  %b0null = icmp eq ptr %b0, null
+  br i1 %b0null, label %close_empty, label %setup
+setup:
+  store i64 4096, ptr %cap, align 8
+  store i64 0, ptr %len, align 8
+  store ptr %b0, ptr %bufp, align 8
+  br label %read_check
+read_check:
+  %ccap = load i64, ptr %cap, align 8
+  %clen = load i64, ptr %len, align 8
+  %used1 = add i64 %clen, 1025
+  %need_grow = icmp sgt i64 %used1, %ccap
+  br i1 %need_grow, label %grow, label %do_read
+grow:
+  %ncap = mul i64 %ccap, 2
+  %old = load ptr, ptr %bufp, align 8
+  %nbuf = call ptr @zen_rt_alloc(i64 %ncap)
+  %nnull = icmp eq ptr %nbuf, null
+  br i1 %nnull, label %finish_close, label %copy_init
+copy_init:
+  %ci = alloca i64, align 8
+  store i64 0, ptr %ci, align 8
+  br label %copy_loop
+copy_loop:
+  %idx = load i64, ptr %ci, align 8
+  %cok = icmp slt i64 %idx, %clen
+  br i1 %cok, label %copy_step, label %copy_done
+copy_step:
+  %sp = getelementptr inbounds i8, ptr %old, i64 %idx
+  %bv = load i8, ptr %sp, align 1
+  %dp = getelementptr inbounds i8, ptr %nbuf, i64 %idx
+  store i8 %bv, ptr %dp, align 1
+  %nidx = add i64 %idx, 1
+  store i64 %nidx, ptr %ci, align 8
+  br label %copy_loop
+copy_done:
+  call void @zen_rt_free(ptr %old)
+  store ptr %nbuf, ptr %bufp, align 8
+  store i64 %ncap, ptr %cap, align 8
+  br label %do_read
+do_read:
+  %cur_cap = load i64, ptr %cap, align 8
+  %cur_len = load i64, ptr %len, align 8
+  %cur_buf = load ptr, ptr %bufp, align 8
+  %max_r = sub i64 %cur_cap, 1
+  %avail = sub i64 %max_r, %cur_len
+  %dst = getelementptr inbounds i8, ptr %cur_buf, i64 %cur_len
+  %n = call i64 @zen_rt_sys_read(i64 %fd, ptr %dst, i64 %avail)
+  %is_eintr = icmp eq i64 %n, -4
+  br i1 %is_eintr, label %do_read, label %check_read_res
+check_read_res:
+  %read_ok = icmp sgt i64 %n, 0
+  br i1 %read_ok, label %adv, label %finish_close
+adv:
+  %nlen = add i64 %cur_len, %n
+  store i64 %nlen, ptr %len, align 8
+  br label %read_check
+finish_close:
+  %c_res = call i64 @zen_rt_sys_close(i64 %fd)
+  %f_len = load i64, ptr %len, align 8
+  %f_buf = load ptr, ptr %bufp, align 8
+  %zp = getelementptr inbounds i8, ptr %f_buf, i64 %f_len
+  store i8 0, ptr %zp, align 1
+  ret ptr %f_buf
+close_empty:
+  %c2 = call i64 @zen_rt_sys_close(i64 %fd)
+  br label %empty
+empty:
+  ret ptr @zen_rt_empty_str
+}}
+
+define i64 @zen_rt_write_file(ptr %path, ptr %content) {{
+entry:
+  %pnull = icmp eq ptr %path, null
+  br i1 %pnull, label %fail, label %open_f
+open_f:
+  %fd = call i64 @zen_rt_sys_open(ptr %path, i64 577, i64 420)
+  %bad_fd = icmp slt i64 %fd, 0
+  br i1 %bad_fd, label %fail, label %check_content
+check_content:
+  %cnull = icmp eq ptr %content, null
+  br i1 %cnull, label %close_ok, label %init_w
+init_w:
+  %tot = call i64 @zen_rt_strlen(ptr %content)
+  %off = alloca i64, align 8
+  store i64 0, ptr %off, align 8
+  br label %w_loop
+w_loop:
+  %cur = load i64, ptr %off, align 8
+  %rem = sub i64 %tot, %cur
+  %more = icmp sgt i64 %rem, 0
+  br i1 %more, label %w_step, label %close_ok
+w_step:
+  %src = getelementptr inbounds i8, ptr %content, i64 %cur
+  %wn = call i64 @zen_rt_sys_write(i64 %fd, ptr %src, i64 %rem)
+  %is_eintr = icmp eq i64 %wn, -4
+  br i1 %is_eintr, label %w_step, label %check_w
+check_w:
+  %wok = icmp sgt i64 %wn, 0
+  br i1 %wok, label %w_adv, label %close_fail
+w_adv:
+  %ncur = add i64 %cur, %wn
+  store i64 %ncur, ptr %off, align 8
+  br label %w_loop
+close_ok:
+  %c1 = call i64 @zen_rt_sys_close(i64 %fd)
+  ret i64 1
+close_fail:
+  %c2 = call i64 @zen_rt_sys_close(i64 %fd)
+  br label %fail
+fail:
+  ret i64 0
+}}
+
+define i64 @zen_rt_file_exists(ptr %path) {{
+entry:
+  %pnull = icmp eq ptr %path, null
+  br i1 %pnull, label %no, label %chk
+chk:
+  %r = call i64 @zen_rt_sys_access(ptr %path, i64 0)
+  %ok = icmp eq i64 %r, 0
+  %z = zext i1 %ok to i64
+  ret i64 %z
+no:
+  ret i64 0
+}}
+
+define i64 @zen_rt_run_cmd(ptr %cmd) {{
+entry:
+  %cnull = icmp eq ptr %cmd, null
+  br i1 %cnull, label %fail, label %do_fork
+do_fork:
+  %pid = call i64 @zen_rt_sys_fork()
+  %fork_err = icmp slt i64 %pid, 0
+  br i1 %fork_err, label %fail, label %check_child
+check_child:
+  %is_child = icmp eq i64 %pid, 0
+  br i1 %is_child, label %child, label %parent
+child:
+  %argv = alloca [4 x ptr], align 8
+  %a0 = getelementptr inbounds [4 x ptr], ptr %argv, i64 0, i64 0
+  %a1 = getelementptr inbounds [4 x ptr], ptr %argv, i64 0, i64 1
+  %a2 = getelementptr inbounds [4 x ptr], ptr %argv, i64 0, i64 2
+  %a3 = getelementptr inbounds [4 x ptr], ptr %argv, i64 0, i64 3
+  store ptr @.zen_sh_path, ptr %a0, align 8
+  store ptr @.zen_sh_c, ptr %a1, align 8
+  store ptr %cmd, ptr %a2, align 8
+  store ptr null, ptr %a3, align 8
+  %empty_env = alloca [1 x ptr], align 8
+  store ptr null, ptr %empty_env, align 8
+  %saved_env = load ptr, ptr @zen_saved_envp, align 8
+  %env_null = icmp eq ptr %saved_env, null
+  %envp = select i1 %env_null, ptr %empty_env, ptr %saved_env
+  %ex = call i64 @zen_rt_sys_execve(ptr @.zen_sh_path, ptr %argv, ptr %envp)
+  %ign = call i64 @zen_rt_exit(i64 127)
+  unreachable
+parent:
+  %st = alloca i32, align 4
+  store i32 0, ptr %st, align 4
+  br label %wait_loop
+wait_loop:
+  %wr = call i64 @zen_rt_sys_wait4(i64 %pid, ptr %st, i64 0, ptr null)
+  %is_eintr = icmp eq i64 %wr, -4
+  br i1 %is_eintr, label %wait_loop, label %wait_done
+wait_done:
+  %w_err = icmp slt i64 %wr, 0
+  br i1 %w_err, label %fail, label %decode_st
+decode_st:
+  %w32 = load i32, ptr %st, align 4
+  %w64 = sext i32 %w32 to i64
+  %sig = and i64 %w64, 127
+  %normal = icmp eq i64 %sig, 0
+  br i1 %normal, label %normal_exit, label %fail
+normal_exit:
+  %shifted = lshr i64 %w64, 8
+  %code = and i64 %shifted, 255
+  ret i64 %code
+fail:
+  ret i64 -1
+}}
+
+define i64 @vgz_renderizar_ventana() {{
+entry:
+  %fb = load ptr, ptr @vgz_fb_ptr, align 8
+  %is_null = icmp eq ptr %fb, null
+  br i1 %is_null, label %done, label %write_ppm
+write_ppm:
+  %fw = load i64, ptr @vgz_fb_w, align 8
+  %fh = load i64, ptr @vgz_fb_h, align 8
+  %hdr = alloca [64 x i8], align 1
+  %h0 = getelementptr inbounds i8, ptr %hdr, i64 0
+  store i8 80, ptr %h0, align 1
+  %h1 = getelementptr inbounds i8, ptr %hdr, i64 1
+  store i8 54, ptr %h1, align 1
+  %h2 = getelementptr inbounds i8, ptr %hdr, i64 2
+  store i8 10, ptr %h2, align 1
+  %pos1 = call i64 @zen_append_uint(ptr %hdr, i64 3, i64 %fw)
+  %sp = getelementptr inbounds i8, ptr %hdr, i64 %pos1
+  store i8 32, ptr %sp, align 1
+  %pos2_in = add i64 %pos1, 1
+  %pos2 = call i64 @zen_append_uint(ptr %hdr, i64 %pos2_in, i64 %fh)
+  %nl1 = getelementptr inbounds i8, ptr %hdr, i64 %pos2
+  store i8 10, ptr %nl1, align 1
+  %p255_0 = add i64 %pos2, 1
+  %s2 = getelementptr inbounds i8, ptr %hdr, i64 %p255_0
+  store i8 50, ptr %s2, align 1
+  %p255_1 = add i64 %pos2, 2
+  %s5a = getelementptr inbounds i8, ptr %hdr, i64 %p255_1
+  store i8 53, ptr %s5a, align 1
+  %p255_2 = add i64 %pos2, 3
+  %s5b = getelementptr inbounds i8, ptr %hdr, i64 %p255_2
+  store i8 53, ptr %s5b, align 1
+  %p255_3 = add i64 %pos2, 4
+  %nl2 = getelementptr inbounds i8, ptr %hdr, i64 %p255_3
+  store i8 10, ptr %nl2, align 1
+  %hdr_len = add i64 %pos2, 5
+
+  %fd = call i64 @zen_rt_sys_open(ptr @.vgz_ppm_path, i64 577, i64 420)
+  %fd_bad = icmp slt i64 %fd, 0
+  br i1 %fd_bad, label %done, label %do_write
+do_write:
+  %w1 = call i64 @zen_rt_sys_write(i64 %fd, ptr %hdr, i64 %hdr_len)
+  %px = mul i64 %fw, %fh
+  %fb_bytes = mul i64 %px, 3
+  %w2 = call i64 @zen_rt_sys_write(i64 %fd, ptr %fb, i64 %fb_bytes)
+  %c = call i64 @zen_rt_sys_close(i64 %fd)
+  br label %done
+done:
+  ret i64 1
+}}
+
+define void @_start() #0 {{
+  call void asm sideeffect "movq (%rsp), %rdi\0Aleaq 8(%rsp), %rsi\0Aandq $$-16, %rsp\0Acall zen_rt_init_args\0Acall main\0Amovq %rax, %rdi\0Amovq $$60, %rax\0Asyscall", ""()
+  unreachable
+}}
+
+attributes #0 = {{ naked }}
+"#,
+        common = emit_common_vgz_helpers_ir()
+    )
+}

@@ -51,16 +51,18 @@ funcion es_literal_booleano(nombre: texto) -> booleano:
     retornar nombre == "verdadero" o nombre == "falso" o nombre == "true" o nombre == "false"
 
 funcion tipo_canonico(tipo: texto) -> texto:
-    si tipo == "int" o tipo == "i64" o tipo == "entero":
+    si tipo == "int" o tipo == "i8" o tipo == "i16" o tipo == "i32" o tipo == "i64" o tipo == "isize" o tipo == "u8" o tipo == "u16" o tipo == "u32" o tipo == "u64" o tipo == "usize" o tipo == "byte" o tipo == "entero":
         retornar "entero"
-    si tipo == "float" o tipo == "f64" o tipo == "decimal":
+    si tipo == "float" o tipo == "f32" o tipo == "f64" o tipo == "decimal":
         retornar "flotante"
     si tipo == "bool" o tipo == "booleano":
         retornar "booleano"
-    si tipo == "str" o tipo == "string" o tipo == "texto":
+    si tipo == "str" o tipo == "string" o tipo == "char" o tipo == "texto":
         retornar "texto"
     si tipo == "list" o tipo == "lista":
         retornar "lista"
+    si tipo == "ptr" o tipo == "puntero":
+        retornar "puntero"
     si tipo == "void" o tipo == "vacio" o tipo == "vacío":
         retornar "vacio"
     retornar tipo
@@ -143,8 +145,10 @@ funcion inferir_tipo(programa: lista, indice: entero, ambito: entero, simbolos: 
     si nodo.tipo == 4:
         si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=":
             retornar "booleano"
-        si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or":
+        si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "&&" o nodo.valor == "||":
             retornar "booleano"
+        si nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "^" o nodo.valor == "<<" o nodo.valor == ">>":
+            retornar "entero"
         sea tipo_izquierdo: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
         sea tipo_derecho: texto = inferir_tipo(programa, nodo.derecha, ambito, simbolos, firmas)
         si nodo.valor == "+" y (tipo_izquierdo == "texto" o tipo_derecho == "texto"):
@@ -155,7 +159,7 @@ funcion inferir_tipo(programa: lista, indice: entero, ambito: entero, simbolos: 
             retornar "entero"
         retornar "desconocido"
     si nodo.tipo == 5:
-        si nodo.valor == "no":
+        si nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!":
             retornar "booleano"
         retornar inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
     si nodo.tipo == 6:
@@ -333,7 +337,7 @@ funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbol
         si nodo.tipo == 4:
             sea tipo_izquierdo: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
             sea tipo_derecho: texto = inferir_tipo(programa, nodo.derecha, ambito, simbolos, firmas)
-            si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or":
+            si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "&&" o nodo.valor == "||":
                 si (tipo_izquierdo != "booleano" y tipo_izquierdo != "desconocido") o (tipo_derecho != "booleano" y tipo_derecho != "desconocido"):
                     errores = agregar_error_semantico(errores, nodo, -1, -1, "los operadores lógicos requieren operandos booleanos")
             sino si nodo.valor == "+":
@@ -341,7 +345,7 @@ funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbol
                     si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
                         si tipo_izquierdo != "texto" o tipo_derecho != "texto":
                             errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
-            sino si nodo.valor == "-" o nodo.valor == "*" o nodo.valor == "/" o nodo.valor == "%" o nodo.valor == "^":
+            sino si nodo.valor == "-" o nodo.valor == "*" o nodo.valor == "/" o nodo.valor == "%" o nodo.valor == "^" o nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "<<" o nodo.valor == ">>":
                 si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
                     errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador aritmético requiere operandos numéricos")
             si nodo.izquierda >= 0:
@@ -365,9 +369,9 @@ funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbol
                 agregar_elemento(pendientes, nodo.izquierda)
         sino si nodo.tipo == 5:
             sea tipo_operando: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
-            si nodo.valor == "no" y tipo_operando != "booleano" y tipo_operando != "desconocido":
+            si (nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!") y tipo_operando != "booleano" y tipo_operando != "desconocido":
                 errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador 'no' requiere un operando booleano")
-            sino si (nodo.valor == "u-" o nodo.valor == "u+") y no es_tipo_numerico(tipo_operando):
+            sino si (nodo.valor == "u-" o nodo.valor == "u+" o nodo.valor == "~") y no es_tipo_numerico(tipo_operando):
                 errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador unario requiere un operando numérico")
             si nodo.izquierda >= 0:
                 agregar_elemento(pendientes, nodo.izquierda)

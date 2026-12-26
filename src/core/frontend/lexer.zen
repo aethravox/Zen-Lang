@@ -24,7 +24,18 @@ funcion es_dos_caracteres(a: entero, b: entero) -> booleano:
     coincide = coincide o (a == 38 y b == 38) o (a == 124 y b == 124)
     coincide = coincide o (a == 43 y b == 61) o (a == 45 y b == 61)
     coincide = coincide o (a == 42 y b == 61) o (a == 47 y b == 61)
+    coincide = coincide o (a == 37 y b == 61) o (a == 38 y b == 61)
+    coincide = coincide o (a == 124 y b == 61) o (a == 94 y b == 61)
+    coincide = coincide o (a == 60 y b == 60) o (a == 62 y b == 62)
+    coincide = coincide o (a == 58 y b == 58) o (a == 61 y b == 62)
+    coincide = coincide o (a == 43 y b == 43) o (a == 45 y b == 45)
     retornar coincide
+
+funcion es_digito_o_guion(c: entero) -> booleano:
+    retornar es_digito(c) o c == 95
+
+funcion es_hex_o_guion(c: entero) -> booleano:
+    retornar es_digito(c) o (c >= 65 y c <= 70) o (c >= 97 y c <= 102) o c == 95
 
 funcion tokenizar(codigo: texto) -> lista:
     sea tokens: lista = []
@@ -65,6 +76,29 @@ funcion tokenizar(codigo: texto) -> lista:
                 i = i + 1
             continuar
 
+        si actual == 47 y caracter_en(codigo, i + 1) == 42:
+            inicio_contenido = falso
+            sea profundidad: entero = 1
+            i = i + 2
+            mientras i + 1 < largo y profundidad > 0:
+                sea ca: entero = caracter_en(codigo, i)
+                sea cb: entero = caracter_en(codigo, i + 1)
+                si ca == 10:
+                    linea = linea + 1
+                    inicio_linea = i + 1
+                    indentacion = 0
+                si ca == 47 y cb == 42:
+                    profundidad = profundidad + 1
+                    i = i + 2
+                sino si ca == 42 y cb == 47:
+                    profundidad = profundidad - 1
+                    i = i + 2
+                sino:
+                    i = i + 1
+            si profundidad > 0:
+                i = largo
+            continuar
+
         sea linea_token: entero = linea
         sea columna_token: entero = i - inicio_linea + 1
         sea indentacion_token: entero = indentacion
@@ -72,12 +106,28 @@ funcion tokenizar(codigo: texto) -> lista:
 
         si es_digito(actual):
             sea inicio: entero = i
-            mientras i < largo y es_digito(caracter_en(codigo, i)):
-                i = i + 1
-            si caracter_en(codigo, i) == 46 y es_digito(caracter_en(codigo, i + 1)):
-                i = i + 1
-                mientras i < largo y es_digito(caracter_en(codigo, i)):
+            sea prefijo: entero = caracter_en(codigo, i + 1)
+            sea es_radix: booleano = actual == 48 y (prefijo == 120 o prefijo == 88 o prefijo == 98 o prefijo == 66 o prefijo == 111 o prefijo == 79)
+            si es_radix:
+                i = i + 2
+                mientras i < largo y es_hex_o_guion(caracter_en(codigo, i)):
                     i = i + 1
+            sino:
+                mientras i < largo y es_digito_o_guion(caracter_en(codigo, i)):
+                    i = i + 1
+                si caracter_en(codigo, i) == 46 y es_digito(caracter_en(codigo, i + 1)):
+                    i = i + 1
+                    mientras i < largo y es_digito_o_guion(caracter_en(codigo, i)):
+                        i = i + 1
+                sea exp_c: entero = caracter_en(codigo, i)
+                si exp_c == 101 o exp_c == 69:
+                    sea exp_next: entero = caracter_en(codigo, i + 1)
+                    si es_digito(exp_next) o ((exp_next == 43 o exp_next == 45) y es_digito(caracter_en(codigo, i + 2))):
+                        i = i + 1
+                        si caracter_en(codigo, i) == 43 o caracter_en(codigo, i) == 45:
+                            i = i + 1
+                        mientras i < largo y es_digito_o_guion(caracter_en(codigo, i)):
+                            i = i + 1
             agregar_elemento(tokens, Token(1, subcadena(codigo, inicio, i), linea_token, columna_token, indentacion_token))
             continuar
 
@@ -110,6 +160,15 @@ funcion tokenizar(codigo: texto) -> lista:
             continuar
 
         sea inicio_simbolo: entero = i
+        si i + 2 < largo:
+            sea c1: entero = actual
+            sea c2: entero = caracter_en(codigo, i + 1)
+            sea c3: entero = caracter_en(codigo, i + 2)
+            sea es_tres: booleano = (c1 == 60 y c2 == 60 y c3 == 61) o (c1 == 62 y c2 == 62 y c3 == 61) o (c1 == 46 y c2 == 46 y c3 == 61)
+            si es_tres:
+                i = i + 3
+                agregar_elemento(tokens, Token(4, subcadena(codigo, inicio_simbolo, i), linea_token, columna_token, indentacion_token))
+                continuar
         si i + 1 < largo y es_dos_caracteres(actual, caracter_en(codigo, i + 1)):
             i = i + 2
         sino:

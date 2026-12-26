@@ -1,0 +1,39 @@
+Lenguaje "español"
+
+estructura Manejador {
+    nombre: texto,
+    transformar: fn(entero) -> entero,
+}
+
+funcion duplicar(x: entero) -> entero {
+    retornar x * 2
+}
+
+funcion aplicar(cb: fn(entero) -> entero, valor: entero) -> entero {
+    retornar cb(valor)
+}
+
+funcion crear_sumador(base: entero) -> fn(entero) -> entero {
+    retornar |n: entero| -> entero {
+        retornar base + n
+    }
+}
+
+funcion componer(f: fn(entero) -> entero, g: fn(entero) -> entero) -> fn(entero) -> entero {
+    retornar |x: entero| -> entero {
+        retornar f(g(x))
+    }
+}
+
+funcion principal() -> entero {
+    sea sum10: fn(entero) -> entero = crear_sumador(10)
+    sea pipe = componer(sum10, duplicar)
+    sea m = Manejador("doble+10", pipe)
+
+    mostrar aplicar(duplicar, 6)
+    mostrar sum10(5)
+    mostrar (crear_sumador(100))(25)
+    mostrar m.nombre
+    mostrar m.transformar(7)
+    retornar 0
+}

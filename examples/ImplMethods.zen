@@ -1,0 +1,27 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android"
+
+estructura Vector2:
+    x: entero
+    y: entero
+
+implementar Vector2:
+    funcion nuevo(x: entero, y: entero) -> Vector2:
+        retornar Vector2(x, y)
+
+    funcion sumar(propio, otro: Vector2) -> Vector2:
+        retornar Self::nuevo(propio.x + otro.x, propio.y + otro.y)
+
+    funcion magnitud_cuadrada(propio) -> entero:
+        retornar propio.x * propio.x + propio.y * propio.y
+
+funcion principal() -> entero:
+    sea a: Vector2 = Vector2::nuevo(3, 4)
+    sea b: Vector2 = Vector2::nuevo(1, 2)
+    sea c: Vector2 = a.sumar(b)
+
+    mostrar a.magnitud_cuadrada()
+    mostrar c.magnitud_cuadrada()
+    mostrar Vector2::nuevo(2, 5).magnitud_cuadrada()
+
+    retornar 0

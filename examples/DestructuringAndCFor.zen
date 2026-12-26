@@ -1,0 +1,27 @@
+Lenguaje "español"
+
+funcion principal() -> i32:
+    // Notación científica en flotantes
+    sea escala: f64 = 1.5e2;
+    sea micro: f64 = 2e-1;
+    mostrar escala + micro;
+
+    // Desestructuración de tupla, intercambio y descarte '_'
+    sea (a, b) = (10, 20);
+    (a, b) = (b, a);
+    mostrar a;
+    mostrar b;
+
+    sea nums: lista = [100, 200, 300];
+    sea (primero, _, tercero) = nums;
+    mostrar primero + tercero;
+
+    // Bucle para estilo C/C++ (continuar ejecuta el paso antes de evaluar la condición)
+    sea suma: i64 = 0;
+    para (sea i: i64 = 0; i < 6; i++):
+        si i % 2 == 0:
+            continuar;
+        suma += i;
+    mostrar suma;
+
+    retornar 0;

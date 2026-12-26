@@ -1,0 +1,53 @@
+Lenguaje "español"
+
+enumeracion Estado:
+    Inactivo
+    Activo
+    Pausado
+
+enumeracion ResultadoOp<T, E>:
+    Ok(T)
+    Err(E)
+
+funcion crear_registro(id: i64) -> (i64, texto, booleano):
+    si id > 0:
+        retornar (id, "valido", verdadero)
+    retornar (0, "nulo", falso)
+
+funcion evaluar(res: ResultadoOp<i64, texto>) -> texto:
+    sea msg: texto = elegir res:
+        ResultadoOp<i64, texto>::Ok(n) => "ok:" + (n como texto)
+        ResultadoOp<i64, texto>::Err(e) => "err:" + e
+    retornar msg
+
+funcion estado_codigo(est: Estado) -> i64:
+    sea out: i64 = 0
+    elegir est:
+        Estado::Inactivo => out = 0
+        Estado::Activo | Estado::Pausado => out = 1
+    retornar out
+
+funcion principal() -> i64:
+    sea reg: (i64, texto, booleano) = crear_registro(42)
+    mostrar reg.0
+    mostrar reg.1
+    mostrar reg.2
+
+    reg.0 = 100
+    mostrar reg.0
+
+    sea anidada: ((i64, texto), booleano) = ((5, "sub"), verdadero)
+    mostrar anidada.0.1
+
+    sea (cod, etiqueta, _) = crear_registro(7)
+    mostrar cod
+    mostrar etiqueta
+
+    sea r1: ResultadoOp<i64, texto> = ResultadoOp<i64, texto>::Ok(99)
+    sea r2: ResultadoOp<i64, texto> = ResultadoOp<i64, texto>::Err("fallo")
+    mostrar evaluar(r1)
+    mostrar evaluar(r2)
+
+    sea est: Estado = Estado::Pausado
+    mostrar estado_codigo(est)
+    retornar 0

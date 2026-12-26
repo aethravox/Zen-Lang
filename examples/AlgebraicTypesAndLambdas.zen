@@ -1,0 +1,62 @@
+Lenguaje "español"
+
+enumeracion Resultado {
+    Ok(valor: i64),
+    Err(msg: texto),
+}
+
+enumeracion Opcion {
+    Alguno(i64),
+    Ninguno,
+}
+
+funcion dividir(a: i64, b: i64) -> Resultado {
+    si b == 0 {
+        retornar Resultado::Err("division por cero");
+    }
+    retornar Resultado::Ok(a / b);
+}
+
+funcion duplicar_division(a: i64, b: i64) -> Resultado {
+    sea base: i64 = dividir(a, b)?;
+    retornar Resultado::Ok(base * 2);
+}
+
+funcion par_ordenado(x: i64, y: i64) -> (i64, i64) {
+    retornar (x, y);
+}
+
+funcion principal() -> i32 {
+    sea r1: Resultado = duplicar_division(20, 4);
+    elegir r1 {
+        Resultado::Ok(v) si v == 10 => mostrar v,
+        Resultado::Ok(v) => mostrar v + 1,
+        Resultado::Err(e) => mostrar e,
+    }
+
+    sea r2: Resultado = duplicar_division(10, 0);
+    sea estado: texto = elegir r2 {
+        Resultado::Ok(_) => "ok",
+        Resultado::Err(e) => e,
+        _ => "otro",
+    };
+    mostrar estado;
+
+    sea opt: Opcion = Opcion::Ninguno;
+    elegir opt {
+        Opcion::Alguno(n) => mostrar n,
+        Opcion::Ninguno => mostrar "vacio",
+    }
+
+    sea p: (i64, i64) = par_ordenado(3, 9);
+    mostrar p.0 + p.1;
+
+    sea doble = |x: i64| x * 2;
+    sea sumar = |a: i64, b: i64| -> i64 { retornar a + b; };
+    sea diez = || 10;
+    sea alias = doble;
+    mostrar alias(4);
+    mostrar sumar(diez(), 5);
+    mostrar (|x: i64| x * x)(5);
+    retornar 0;
+}
