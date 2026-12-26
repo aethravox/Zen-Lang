@@ -151,6 +151,7 @@ funcion recolectar_raices_busqueda(entrada: texto) -> lista:
     sea dir_entrada: texto = directorio_padre(entrada)
     agregar_elemento(raices, dir_entrada)
 
+    sea tiene_core: booleano = es_directorio(unir_ruta(dir_entrada, "core"))
     sea cur: texto = dir_entrada
     sea paso: entero = 0
     mientras paso < 4:
@@ -159,13 +160,18 @@ funcion recolectar_raices_busqueda(entrada: texto) -> lista:
             si existe_archivo(unir_ruta(anc, "Make.mz")) o es_directorio(unir_ruta(anc, "core")) o es_directorio(unir_ruta(anc, "tools")):
                 si indice_texto_en_lista(raices, anc) < 0:
                     agregar_elemento(raices, anc)
-            sea src_sub: texto = unir_ruta(anc, "src")
-            si es_directorio(src_sub) y indice_texto_en_lista(raices, src_sub) < 0:
-                agregar_elemento(raices, src_sub)
+                si es_directorio(unir_ruta(anc, "core")):
+                    tiene_core = verdadero
+            si no tiene_core:
+                sea src_sub: texto = unir_ruta(anc, "src")
+                si es_directorio(src_sub) y indice_texto_en_lista(raices, src_sub) < 0:
+                    agregar_elemento(raices, src_sub)
+                    si es_directorio(unir_ruta(src_sub, "core")):
+                        tiene_core = verdadero
         cur = anc
         paso = paso + 1
 
-    si es_directorio("src") y indice_texto_en_lista(raices, "src") < 0:
+    si no tiene_core y es_directorio("src") y indice_texto_en_lista(raices, "src") < 0:
         agregar_elemento(raices, "src")
     retornar raices
 
@@ -292,7 +298,7 @@ funcion anexar_ast_modulo_loader(destino: lista, modulo: lista) -> lista:
         i = i + 1
     retornar destino
 
-funcion cargar_programa_combinado_zen(entrada: texto) -> lista:
+funcion cargar_programa_desde_modulos(entrada: texto, modulos: lista) -> lista:
     sea errores: lista = []
     si no existe_archivo(entrada):
         agregar_elemento(errores, NodoAST(0, entrada, -1, -1, 0, "no existe el archivo de entrada", -1))
@@ -302,7 +308,6 @@ funcion cargar_programa_combinado_zen(entrada: texto) -> lista:
     si longitud(prog_entrada) > 0 y prog_entrada[0].tipo == 0:
         retornar prog_entrada
 
-    sea modulos: lista = descubrir_modulos_proyecto(entrada)
     sea total: lista = []
     total = anexar_ast_modulo_loader(total, prog_entrada)
 
@@ -317,3 +322,11 @@ funcion cargar_programa_combinado_zen(entrada: texto) -> lista:
         m = m + 1
 
     retornar total
+
+funcion cargar_programa_combinado_zen(entrada: texto) -> lista:
+    si no existe_archivo(entrada):
+        sea errores: lista = []
+        agregar_elemento(errores, NodoAST(0, entrada, -1, -1, 0, "no existe el archivo de entrada", -1))
+        retornar errores
+    sea modulos: lista = descubrir_modulos_proyecto(entrada)
+    retornar cargar_programa_desde_modulos(entrada, modulos)

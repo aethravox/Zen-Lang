@@ -88,7 +88,8 @@ funcion revisar_archivo_vm(ruta: texto) -> entero:
     si no existe_archivo(ruta):
         mostrar texto_rojo("[VMZ] Error:") + " no existe el archivo: " + ruta
         retornar 1
-    sea ast: lista = cargar_programa_combinado_zen(ruta)
+    sea mods: lista = descubrir_modulos_proyecto(ruta)
+    sea ast: lista = cargar_programa_desde_modulos(ruta, mods)
     si longitud(ast) > 0 y ast[0].tipo == 0:
         sea err_sin: NodoAST = ast[0]
         mostrar texto_rojo("[VMZ] Error de sintaxis en línea " + entero_a_cadena(err_sin.linea) + ":") + " " + err_sin.detalle
@@ -110,7 +111,6 @@ funcion revisar_archivo_vm(ruta: texto) -> entero:
             estructuras = estructuras + 1
         i = i + 1
 
-    sea mods: lista = descubrir_modulos_proyecto(ruta)
     mostrar texto_verde("[VMZ] OK") + " (" + ruta + ") — " + entero_a_cadena(longitud(mods) + 1) + " archivo(s), " + entero_a_cadena(funciones) + " funciones, " + entero_a_cadena(estructuras) + " estructuras"
     retornar 0
 

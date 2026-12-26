@@ -18,6 +18,8 @@ declare i32 @main()
 @zen_saved_argc = internal global i64 0, align 8
 @zen_saved_argv = internal global ptr null, align 8
 @zen_saved_envp = internal global ptr null, align 8
+@zen_slab_ptr = internal global ptr null, align 8
+@zen_slab_rem = internal global i64 0, align 8
 
 define i64 @zen_rt_sys_read(i64 %fd, ptr %buf, i64 %len) {{
   %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},~{{rcx}},~{{r11}},~{{memory}}"(i64 0, i64 %fd, ptr %buf, i64 %len)
@@ -127,25 +129,71 @@ empty:
 }}
 
 define ptr @zen_rt_alloc(i64 %size) {{
-  %raw_sz = add i64 %size, 16
+entry:
+  %too_small = icmp slt i64 %size, 1
+  %s_safe = select i1 %too_small, i64 1, i64 %size
+  %s_p15 = add i64 %s_safe, 15
+  %aligned = and i64 %s_p15, -16
+  %is_large = icmp sgt i64 %aligned, 65536
+  br i1 %is_large, label %direct_mmap, label %slab_try
+
+slab_try:
+  %need = add i64 %aligned, 16
+  %rem = load i64, ptr @zen_slab_rem, align 8
+  %has_room = icmp sge i64 %rem, %need
+  br i1 %has_room, label %slab_hit, label %slab_new
+
+slab_hit:
+  %cur = load ptr, ptr @zen_slab_ptr, align 8
+  %next = getelementptr inbounds i8, ptr %cur, i64 %need
+  %nrem = sub i64 %rem, %need
+  store ptr %next, ptr @zen_slab_ptr, align 8
+  store i64 %nrem, ptr @zen_slab_rem, align 8
+  store i64 0, ptr %cur, align 8
+  %user = getelementptr inbounds i8, ptr %cur, i64 16
+  ret ptr %user
+
+slab_new:
+  %s_addr = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},{{r10}},{{r8}},{{r9}},~{{rcx}},~{{r11}},~{{memory}}"(i64 9, i64 0, i64 2097152, i64 3, i64 34, i64 -1, i64 0)
+  %s_err = icmp slt i64 %s_addr, 0
+  br i1 %s_err, label %fail, label %slab_init
+
+slab_init:
+  %slab = inttoptr i64 %s_addr to ptr
+  %s_next = getelementptr inbounds i8, ptr %slab, i64 %need
+  %s_rem = sub i64 2097152, %need
+  store ptr %s_next, ptr @zen_slab_ptr, align 8
+  store i64 %s_rem, ptr @zen_slab_rem, align 8
+  store i64 0, ptr %slab, align 8
+  %s_user = getelementptr inbounds i8, ptr %slab, i64 16
+  ret ptr %s_user
+
+direct_mmap:
+  %raw_sz = add i64 %aligned, 16
   %addr = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},{{r10}},{{r8}},{{r9}},~{{rcx}},~{{r11}},~{{memory}}"(i64 9, i64 0, i64 %raw_sz, i64 3, i64 34, i64 -1, i64 0)
   %is_err = icmp slt i64 %addr, 0
   br i1 %is_err, label %fail, label %ok
+
 fail:
   ret ptr null
+
 ok:
   %base = inttoptr i64 %addr to ptr
   store i64 %raw_sz, ptr %base, align 8
-  %user = getelementptr inbounds i8, ptr %base, i64 16
-  ret ptr %user
+  %d_user = getelementptr inbounds i8, ptr %base, i64 16
+  ret ptr %d_user
 }}
 
 define void @zen_rt_free(ptr %user_ptr) {{
+entry:
   %is_null = icmp eq ptr %user_ptr, null
-  br i1 %is_null, label %done, label %do_unmap
-do_unmap:
+  br i1 %is_null, label %done, label %chk_hdr
+chk_hdr:
   %base = getelementptr inbounds i8, ptr %user_ptr, i64 -16
   %raw_sz = load i64, ptr %base, align 8
+  %is_slab = icmp sle i64 %raw_sz, 0
+  br i1 %is_slab, label %done, label %do_unmap
+do_unmap:
   %addr = ptrtoint ptr %base to i64
   %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 11, i64 %addr, i64 %raw_sz)
   br label %done
