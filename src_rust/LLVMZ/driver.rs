@@ -10,14 +10,13 @@ use crate::core::{CheckedInfo, FnSig, Program, ZenType};
 use super::emit_module::emit_module_ir;
 use super::linker::{find_tool, link_target, write_embedded_sysroot};
 use super::list_hints::infer_project_list_types;
+use super::llvm_so;
 use super::platform::{ModuleBuildStatus, TargetBuildResult, TargetPlatform};
 use super::rt_linux::emit_linux_x64_nostd_rt_ir;
 use super::rt_portable::emit_portable_nostd_rt_ir;
 use super::rt_windows::emit_windows_x64_nostd_rt_ir;
 
 pub fn assemble_link_linux_x64(ir_path: &Path, output_dir: &Path) -> Result<PathBuf, String> {
-    let llc = find_tool(&["llc-23", "llc"])
-        .ok_or_else(|| "No se encontró llc-23 para el backend LLVM escrito en Zen".to_string())?;
     let linker = find_tool(&["ld.lld-23", "ld.lld", "ld"])
         .ok_or_else(|| "No se encontró ld.lld-23/ld.lld/ld para enlazar".to_string())?;
 
@@ -30,43 +29,21 @@ pub fn assemble_link_linux_x64(ir_path: &Path, output_dir: &Path) -> Result<Path
     fs::create_dir_all(&obj_dir)
         .map_err(|e| format!("No se pudo crear {}: {}", obj_dir.display(), e))?;
 
+    let ir_code = fs::read_to_string(ir_path)
+        .map_err(|e| format!("No se pudo leer {}: {}", ir_path.display(), e))?;
     let ir_obj = obj_dir.join("zen_backend_generated.o");
-    let llc_out = Command::new(&llc)
-        .arg("-mtriple=x86_64-pc-linux-gnu")
-        .arg("-filetype=obj")
-        .arg("-O2")
-        .arg(ir_path)
-        .arg("-o")
-        .arg(&ir_obj)
-        .output()
-        .map_err(|e| format!("Fallo ejecutando {}: {}", llc, e))?;
-    if !llc_out.status.success() {
-        return Err(format!(
-            "LLVM error compilando {}:\n{}",
-            ir_path.display(),
-            String::from_utf8_lossy(&llc_out.stderr)
-        ));
-    }
+    compile_ir_to_obj_with_opt(ir_path, &ir_obj, &ir_code, TargetPlatform::LinuxX64, false)?;
 
     let runtime_ll = ir_dir.join("0_zen_nostd_rt.ll");
     let runtime_obj = obj_dir.join("0_zen_nostd_rt.o");
-    fs::write(&runtime_ll, emit_linux_x64_nostd_rt_ir())
-        .map_err(|e| format!("Error escribiendo runtime LLVM: {}", e))?;
-    let rt_out = Command::new(&llc)
-        .arg("-mtriple=x86_64-pc-linux-gnu")
-        .arg("-filetype=obj")
-        .arg("-O2")
-        .arg(&runtime_ll)
-        .arg("-o")
-        .arg(&runtime_obj)
-        .output()
-        .map_err(|e| format!("Fallo compilando el runtime con {}: {}", llc, e))?;
-    if !rt_out.status.success() {
-        return Err(format!(
-            "LLVM error compilando el runtime:\n{}",
-            String::from_utf8_lossy(&rt_out.stderr)
-        ));
-    }
+    let runtime_ir = emit_linux_x64_nostd_rt_ir();
+    compile_ir_to_obj_with_opt(
+        &runtime_ll,
+        &runtime_obj,
+        &runtime_ir,
+        TargetPlatform::LinuxX64,
+        false,
+    )?;
 
     let output = output_dir.join("app_zen_backend");
     let link_out = Command::new(&linker)
@@ -100,6 +77,9 @@ pub fn detect_jobs(requested: Option<usize>) -> usize {
 }
 
 pub fn detect_llvm_version() -> String {
+    if let Some(lib_ver) = llvm_so::detected_llvm_lib_version() {
+        return lib_ver;
+    }
     if let Some(llc) = find_tool(&["llc-23", "llc"]) {
         if let Ok(out) = Command::new(&llc).arg("--version").output() {
             let s = String::from_utf8_lossy(&out.stdout);
@@ -416,6 +396,18 @@ pub(super) fn compile_ir_to_obj_with_opt(
     fs::write(ir_path, ir_code)
         .map_err(|e| format!("Error escribiendo IR {}: {}", ir_path.display(), e))?;
 
+    // 1. Camino preferido: libLLVM.so en proceso (no requiere llc-23 externo)
+    if let Some(res) = llvm_so::try_compile_ir_to_obj(
+        ir_code,
+        obj_path,
+        target.triple(),
+        target.needs_pic(),
+        release,
+    ) {
+        return res;
+    }
+
+    // 2. Fallback: binario externo llc-23 / llc
     let llc = find_tool(&["llc-23", "llc"]);
     if let Some(llc_bin) = llc {
         let opt_flag = if release { "-O3" } else { "-O2" };
@@ -441,7 +433,10 @@ pub(super) fn compile_ir_to_obj_with_opt(
         return Ok(());
     }
 
-    Err("No se encontró llc-23 en el sistema".to_string())
+    Err(
+        "No se encontró libLLVM.so ni llc-23 en el sistema (coloca libLLVM.so junto al ejecutable o en ~/.zen/llvm/lib/)"
+            .to_string(),
+    )
 }
 
 fn load_cache_manifest(path: &Path) -> HashMap<String, String> {

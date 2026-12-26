@@ -18,6 +18,7 @@ mod ir_types;
 mod linker;
 mod list_expr_hints;
 mod list_hints;
+mod llvm_so;
 mod platform;
 mod rt_linux;
 mod rt_lists_ir;

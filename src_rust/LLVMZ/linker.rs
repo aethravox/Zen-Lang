@@ -287,6 +287,7 @@ pub(super) fn link_target(
 }
 
 pub(super) fn find_tool(candidates: &[&str]) -> Option<String> {
+    super::llvm_so::ensure_embedded_lld();
     let mut search_dirs: Vec<PathBuf> = Vec::new();
 
     // 1. LLVM empaquetado junto al ejecutable `zen`
@@ -327,8 +328,8 @@ pub(super) fn find_tool(candidates: &[&str]) -> Option<String> {
         }
     }
 
-    for cand in candidates {
-        for dir in &search_dirs {
+    for dir in &search_dirs {
+        for cand in candidates {
             let direct = dir.join(cand);
             if direct.is_file() {
                 return Some(direct.to_string_lossy().into_owned());

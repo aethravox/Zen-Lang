@@ -8,3 +8,7 @@ examples/zentarget/
 *.p12
 *.ppm
 .DS_Store
+vendor/llvm/*.so
+vendor/llvm/*.so.*
+vendor/llvm/*.dylib
+vendor/llvm/*.a

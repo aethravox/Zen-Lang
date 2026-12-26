@@ -152,6 +152,30 @@ pub(crate) fn cmd_system_with_bin(args: &[String], bin_base: &str) -> Result<(),
         )
     })?;
 
+    if let Some(exe_dir) = current_exe.parent() {
+        if let Ok(entries) = fs::read_dir(exe_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if !p.is_file() {
+                    continue;
+                }
+                let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if fname.starts_with("libLLVM")
+                    && (fname.contains(".so") || fname.ends_with(".dylib"))
+                {
+                    let dst_lib = target_dir.join(fname);
+                    if fs::copy(&p, &dst_lib).is_ok() {
+                        println!(
+                            "[{} system] Biblioteca LLVM copiada -> {}",
+                            bin_base,
+                            dst_lib.display()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     println!(
         "[{} system] Instalado correctamente en {}\n  -> La librería estándar (3DZL, VGZL, FZL, etc.) viaja integrada dentro del binario.\n  -> Ya puedes ejecutar `{}` desde cualquier carpeta.",
         bin_base,
