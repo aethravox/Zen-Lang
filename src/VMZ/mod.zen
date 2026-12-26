@@ -86,17 +86,17 @@ funcion evaluar_nodo_entero(nodos: lista, idx: entero) -> entero:
 
 funcion revisar_archivo_vm(ruta: texto) -> entero:
     si no existe_archivo(ruta):
-        mostrar "[VMZ] Error: no existe el archivo: " + ruta
+        mostrar texto_rojo("[VMZ] Error:") + " no existe el archivo: " + ruta
         retornar 1
     sea ast: lista = cargar_programa_combinado_zen(ruta)
     si longitud(ast) > 0 y ast[0].tipo == 0:
         sea err_sin: NodoAST = ast[0]
-        mostrar "[VMZ] Error de sintaxis en línea " + entero_a_cadena(err_sin.linea) + ": " + err_sin.detalle
+        mostrar texto_rojo("[VMZ] Error de sintaxis en línea " + entero_a_cadena(err_sin.linea) + ":") + " " + err_sin.detalle
         retornar 2
     sea errores: lista = analizar_semantica(ast)
     si longitud(errores) > 0:
         sea err: NodoAST = errores[0]
-        mostrar "[VMZ] Error semántico en línea " + entero_a_cadena(err.linea) + ": " + err.detalle
+        mostrar texto_rojo("[VMZ] Error semántico en línea " + entero_a_cadena(err.linea) + ":") + " " + err.detalle
         retornar 2
 
     sea funciones: entero = 0
@@ -111,7 +111,7 @@ funcion revisar_archivo_vm(ruta: texto) -> entero:
         i = i + 1
 
     sea mods: lista = descubrir_modulos_proyecto(ruta)
-    mostrar "[VMZ] OK (" + ruta + ") — " + entero_a_cadena(longitud(mods) + 1) + " archivo(s), " + entero_a_cadena(funciones) + " funciones, " + entero_a_cadena(estructuras) + " estructuras"
+    mostrar texto_verde("[VMZ] OK") + " (" + ruta + ") — " + entero_a_cadena(longitud(mods) + 1) + " archivo(s), " + entero_a_cadena(funciones) + " funciones, " + entero_a_cadena(estructuras) + " estructuras"
     retornar 0
 
 funcion vm_buscar_funcion(ast: lista, nombre: texto) -> entero:
@@ -726,19 +726,19 @@ funcion vm_llamar_funcion(ast: lista, fn_idx: entero, arg_tipos: lista, arg_nums
 
 funcion ejecutar_archivo_vm(ruta: texto, args_prog: lista) -> entero:
     si no existe_archivo(ruta):
-        mostrar "[VMZ] Error: no existe el archivo: " + ruta
+        mostrar texto_rojo("[VMZ] Error:") + " no existe el archivo: " + ruta
         retornar 1
 
     sea ast: lista = cargar_programa_combinado_zen(ruta)
     si longitud(ast) > 0 y ast[0].tipo == 0:
         sea err_sin: NodoAST = ast[0]
-        mostrar "[VMZ] Error de sintaxis en línea " + entero_a_cadena(err_sin.linea) + ": " + err_sin.detalle
+        mostrar texto_rojo("[VMZ] Error de sintaxis en línea " + entero_a_cadena(err_sin.linea) + ":") + " " + err_sin.detalle
         retornar 2
 
     sea errores: lista = analizar_semantica(ast)
     si longitud(errores) > 0:
         sea err_sem: NodoAST = errores[0]
-        mostrar "[VMZ] Error semántico en línea " + entero_a_cadena(err_sem.linea) + ": " + err_sem.detalle
+        mostrar texto_rojo("[VMZ] Error semántico en línea " + entero_a_cadena(err_sem.linea) + ":") + " " + err_sem.detalle
         retornar 2
 
     sea fn_main: entero = vm_buscar_funcion(ast, "principal")
@@ -771,18 +771,18 @@ funcion ejecutar_archivo_vm(ruta: texto, args_prog: lista) -> entero:
 
     vm_ejecutar_bloque(ast, -1, ctrl, pool_txt, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
     si ctrl[0] == 4:
-        mostrar "[VMZ] Error en ejecución: " + vm_obtener_texto(pool_txt, ctrl[10])
+        mostrar texto_rojo("[VMZ] Error en ejecución:") + " " + vm_obtener_texto(pool_txt, ctrl[10])
         retornar 3
 
     sea resultado_fin: entero = 0
     si fn_main >= 0 y ctrl[6] == 0:
         sea res_main: ValorVM = vm_llamar_funcion(ast, fn_main, [], [], ctrl, pool_txt, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
         si ctrl[0] == 4:
-            mostrar "[VMZ] Error en ejecución: " + vm_obtener_texto(pool_txt, ctrl[10])
+            mostrar texto_rojo("[VMZ] Error en ejecución:") + " " + vm_obtener_texto(pool_txt, ctrl[10])
             retornar 3
         resultado_fin = vm_a_entero(res_main, pool_txt)
     sino si ctrl[6] != 0:
         resultado_fin = ctrl[5]
 
-    mostrar "[ZenVM] Finalizado en " + entero_a_cadena(ctrl[3]) + " pasos (salida: " + entero_a_cadena(resultado_fin) + ")"
+    mostrar texto_verde("[ZenVM]") + " Finalizado en " + entero_a_cadena(ctrl[3]) + " pasos (salida: " + entero_a_cadena(resultado_fin) + ")"
     retornar resultado_fin

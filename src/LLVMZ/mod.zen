@@ -12,7 +12,7 @@ funcion info_llvm() -> entero:
 
 funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -> entero:
     si no existe_archivo(entrada):
-        mostrar "[LLVMZ] Error: no existe el archivo de entrada: " + entrada
+        mostrar texto_rojo("[LLVMZ] Error:") + " no existe el archivo de entrada: " + entrada
         retornar 1
 
     sea mods_final: lista = []
@@ -42,19 +42,19 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
 
     sea resultado: lista = compilar_archivos_proyecto_llvm(entrada, mods_final)
     si longitud(resultado) != 1:
-        mostrar "[LLVMZ] Error: el backend Zen no devolvió un resultado"
+        mostrar texto_rojo("[LLVMZ] Error:") + " el backend Zen no devolvió un resultado"
         retornar 2
 
     sea nodo: NodoAST = resultado[0]
     si nodo.tipo != 21:
-        mostrar "[LLVMZ] Error de compilación: " + nodo.detalle
+        mostrar texto_rojo("[LLVMZ] Error de compilación:") + " " + nodo.detalle
         retornar 3
 
     si escribir_archivo(dest_ll, nodo.valor) != 1:
-        mostrar "[LLVMZ] Error: no se pudo escribir el archivo LLVM IR: " + dest_ll
+        mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo escribir el archivo LLVM IR: " + dest_ll
         retornar 4
 
-    mostrar "[LLVMZ] LLVM IR generado en: " + dest_ll + " (" + entero_a_cadena(longitud(mods_final) + 1) + " archivo(s))"
+    mostrar texto_verde("  Compilado") + " " + texto_cian(dest_ll) + " (" + entero_a_cadena(longitud(mods_final) + 1) + " archivo(s))"
     retornar 0
 
 funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:

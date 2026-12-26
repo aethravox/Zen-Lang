@@ -8,7 +8,7 @@ estructura ConfigMakeMz:
     nombre: texto
     version: texto
     entrada: texto
-    plataforma: texto
+    plataformas: texto
     ejecutar: booleano
     czl: booleano
 
@@ -27,22 +27,22 @@ funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
     sea nombre: texto = "zen_app"
     sea version: texto = "0.1.0"
     sea entrada: texto = "Main.zen"
-    sea plataforma: texto = "Linux"
+    sea plataformas: texto = "Linux"
     sea ejecutar: booleano = falso
     sea czl: booleano = falso
 
     si no existe_archivo(ruta):
-        retornar ConfigMakeMz(nombre, version, entrada, plataforma, ejecutar, czl)
+        retornar ConfigMakeMz(nombre, version, entrada, plataformas, ejecutar, czl)
 
     sea contenido: texto = leer_archivo(ruta)
     sea n: entero = longitud_cadena(contenido)
     sea ini: entero = 0
     mientras ini < n:
-        sea fin: entero = ini
-        mientras fin < n y caracter_en(contenido, fin) != 10:
-            fin = fin + 1
-        sea linea: texto = recortar_espacios(subcadena(contenido, ini, fin))
-        ini = fin + 1
+        sea limite: entero = ini
+        mientras limite < n y caracter_en(contenido, limite) != 10:
+            limite = limite + 1
+        sea linea: texto = recortar_espacios(subcadena(contenido, ini, limite))
+        ini = limite + 1
         si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
             continuar
         si empieza_con(linea, "["):
@@ -61,7 +61,7 @@ funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
             continuar
         sea v_plat: texto = obtener_valor_tras_espacio(linea, "plataforma")
         si longitud_cadena(v_plat) > 0:
-            plataforma = v_plat
+            plataformas = v_plat
             continuar
         sea v_ejec: texto = obtener_valor_tras_espacio(linea, "ejecutar")
         si longitud_cadena(v_ejec) > 0:
@@ -72,7 +72,7 @@ funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
             czl = es_si_booleano(v_czl)
             continuar
 
-    retornar ConfigMakeMz(nombre, version, entrada, plataforma, ejecutar, czl)
+    retornar ConfigMakeMz(nombre, version, entrada, plataformas, ejecutar, czl)
 
 funcion parsear_manifest_zm(ruta: texto, nombre_defecto: texto) -> ConfigManifestZm:
     sea nombre: texto = nombre_defecto
@@ -90,11 +90,11 @@ funcion parsear_manifest_zm(ruta: texto, nombre_defecto: texto) -> ConfigManifes
     sea en_permisos: booleano = falso
     sea ini: entero = 0
     mientras ini < n:
-        sea fin: entero = ini
-        mientras fin < n y caracter_en(contenido, fin) != 10:
-            fin = fin + 1
-        sea linea: texto = recortar_espacios(subcadena(contenido, ini, fin))
-        ini = fin + 1
+        sea limite: entero = ini
+        mientras limite < n y caracter_en(contenido, limite) != 10:
+            limite = limite + 1
+        sea linea: texto = recortar_espacios(subcadena(contenido, ini, limite))
+        ini = limite + 1
         si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
             continuar
         si linea == "[permisos]":

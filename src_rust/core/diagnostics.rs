@@ -97,20 +97,24 @@ impl SourceMap {
     }
 
     pub fn format_diagnostic(&self, diag: &Diagnostic) -> String {
+        use crate::core::color::{blue_bold, bold, red_bold, stderr_color};
+        let color = stderr_color();
         let file = match self.get(diag.span.file_id) {
             Some(f) => f,
             None => {
-                return format!("[Error] {}", diag.message);
+                return format!("{} {}", red_bold("[Error]", color), bold(&diag.message, color));
             }
         };
         let header = match diag.lang {
             Lang::Spanish => format!(
-                "Error en {}:{}:{}: {}",
-                file.path, diag.span.line, diag.span.col, diag.message
+                "{}: {}",
+                red_bold(&format!("error en {}:{}:{}", file.path, diag.span.line, diag.span.col), color),
+                bold(&diag.message, color)
             ),
             Lang::English => format!(
-                "Error in {}:{}:{}: {}",
-                file.path, diag.span.line, diag.span.col, diag.message
+                "{}: {}",
+                red_bold(&format!("error in {}:{}:{}", file.path, diag.span.line, diag.span.col), color),
+                bold(&diag.message, color)
             ),
         };
         let line_text = file
@@ -122,15 +126,19 @@ impl SourceMap {
         let pad = " ".repeat(line_num_str.len());
         let caret_offset = diag.span.col.saturating_sub(1);
         let carets = "^".repeat(diag.span.len.max(1));
+        let gutter = blue_bold("|", color);
+        let line_gutter = blue_bold(&format!("{} |", line_num_str), color);
         format!(
-            "{}\n {} |\n {} | {}\n {} | {}{}",
+            "{}\n {} {}\n {} {}\n {} {} {}{}",
             header,
             pad,
-            line_num_str,
+            gutter,
+            line_gutter,
             line_text,
             pad,
+            gutter,
             " ".repeat(caret_offset),
-            carets
+            red_bold(&carets, color)
         )
     }
 }

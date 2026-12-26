@@ -25,10 +25,10 @@ funcion recortar_espacios(s: texto) -> texto:
     sea ini: entero = 0
     mientras ini < n y es_espacio_fs(caracter_en(s, ini)):
         ini = ini + 1
-    sea fin: entero = n
-    mientras fin > ini y es_espacio_fs(caracter_en(s, fin - 1)):
-        fin = fin - 1
-    retornar subcadena(s, ini, fin)
+    sea limite: entero = n
+    mientras limite > ini y es_espacio_fs(caracter_en(s, limite - 1)):
+        limite = limite - 1
+    retornar subcadena(s, ini, limite)
 
 funcion quitar_comillas(s: texto) -> texto:
     sea t: texto = recortar_espacios(s)
@@ -198,3 +198,19 @@ funcion obtener_valor_tras_espacio(linea: texto, clave: texto) -> texto:
     si sep != 32 y sep != 9:
         retornar ""
     retornar quitar_comillas(subcadena(t, nk + 1, longitud_cadena(t)))
+
+funcion envolver_ansi_fs(codigo: texto, s: texto) -> texto:
+    sea esc: texto = codigo_a_cadena(27)
+    retornar esc + "[" + codigo + "m" + s + esc + "[0m"
+
+funcion texto_rojo(s: texto) -> texto:
+    retornar envolver_ansi_fs("1;31", s)
+
+funcion texto_amarillo(s: texto) -> texto:
+    retornar envolver_ansi_fs("1;33", s)
+
+funcion texto_verde(s: texto) -> texto:
+    retornar envolver_ansi_fs("1;32", s)
+
+funcion texto_cian(s: texto) -> texto:
+    retornar envolver_ansi_fs("1;36", s)

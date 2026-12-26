@@ -451,6 +451,18 @@ pub(super) fn ident_like_name(kind: &TokenKind, lang: Lang) -> Option<String> {
         TokenKind::And if lang == Lang::Spanish => Some("y".to_string()),
         TokenKind::Or if lang == Lang::Spanish => Some("o".to_string()),
         TokenKind::In => Some(if lang == Lang::Spanish { "en" } else { "in" }.to_string()),
+        TokenKind::DirPlatform => {
+            Some(if lang == Lang::Spanish { "plataforma" } else { "platform" }.to_string())
+        }
+        TokenKind::DirMemory => {
+            Some(if lang == Lang::Spanish { "memoria" } else { "memory" }.to_string())
+        }
+        TokenKind::DirLang => {
+            Some(if lang == Lang::Spanish { "lenguaje" } else { "language" }.to_string())
+        }
+        TokenKind::DirRegister => {
+            Some(if lang == Lang::Spanish { "registrar" } else { "register" }.to_string())
+        }
         _ => None,
     }
 }

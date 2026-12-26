@@ -55,18 +55,18 @@ funcion analizar_archivo_czl(ruta: texto, contenido: texto) -> ReporteCzl:
     sea idioma: entero = 0
     sea prof_blk: entero = 0
     sea inicio: entero = 0
-    sea seguir: booleano = verdadero
+    sea continuando: booleano = verdadero
 
-    mientras seguir:
-        sea fin: entero = inicio
-        mientras fin < n y caracter_en(contenido, fin) != 10:
-            fin = fin + 1
+    mientras continuando:
+        sea limite: entero = inicio
+        mientras limite < n y caracter_en(contenido, limite) != 10:
+            limite = limite + 1
         totales = totales + 1
-        sea sig: entero = fin + 1
+        sea sig: entero = limite + 1
         si sig >= n:
-            seguir = falso
+            continuando = falso
 
-        sea tf: entero = fin
+        sea tf: entero = limite
         si tf > inicio y caracter_en(contenido, tf - 1) == 13:
             tf = tf - 1
         mientras tf > inicio y czl_es_espacio(caracter_en(contenido, tf - 1)):

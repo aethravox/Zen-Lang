@@ -3,9 +3,19 @@
 
 use std::env;
 use std::fs;
-use std::io;
+use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 use std::process::{self, Command};
+
+fn print_err_red(msg: &str) {
+    let use_color = io::stderr().is_terminal()
+        && !env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    if use_color {
+        eprintln!("\x1b[1;31merror:\x1b[0m \x1b[1m{}\x1b[0m", msg);
+    } else {
+        eprintln!("error: {}", msg);
+    }
+}
 
 fn print_help() {
     println!(
@@ -214,10 +224,10 @@ fn forward_to_zen(args: &[String]) -> ! {
     match Command::new(&zen_bin).args(args).status() {
         Ok(status) => process::exit(status.code().unwrap_or(1)),
         Err(e) => {
-            eprintln!(
-                "Error: no se pudo ejecutar `{}` ({}). Asegúrate de tener `zen` instalado en el PATH o junto a `mazen`.",
+            print_err_red(&format!(
+                "no se pudo ejecutar `{}` ({}). Asegúrate de tener `zen` instalado en el PATH o junto a `mazen`.",
                 zen_bin, e
-            );
+            ));
             process::exit(1);
         }
     }
@@ -236,7 +246,7 @@ fn main() {
     match sub {
         "system" | "sistema" => {
             if let Err(err) = cmd_system(rest) {
-                eprintln!("{}", err);
+                print_err_red(&err);
                 process::exit(1);
             }
         }
@@ -259,12 +269,16 @@ fn main() {
         | "comprobar" | "new" | "nuevo" | "add" | "agregar" | "install" | "instalar"
         | "uninstall" | "desinstalar" | "list" | "instalados" | "target" | "targets"
         | "plataforma" | "clean" | "limpiar" | "czl" | "contar" | "apk" | "vm" | "shader"
-        | "sz" | "mz" | "make" | "login" | "iniciar-sesion" | "logout" | "cerrar-sesion"
-        | "registry" | "registro" | "publicar" | "publish" | "search" | "buscar" => {
+        | "sz" | "mz" | "make" | "llvm-zen" | "backend-zen" | "login" | "iniciar-sesion"
+        | "logout" | "cerrar-sesion" | "registry" | "registro" | "publicar" | "publish"
+        | "search" | "buscar" => {
             forward_to_zen(&args);
         }
         other => {
-            eprintln!("Subcomando desconocido '{}'. Usa `mazen --help`.", other);
+            print_err_red(&format!(
+                "subcomando desconocido '{}'. Usa `mazen --help`.",
+                other
+            ));
             process::exit(1);
         }
     }

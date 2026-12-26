@@ -105,7 +105,7 @@ funcion principal() -> entero:
         si total >= 3:
             mf_ruta = obtener_arg(2)
         sea cfg: ConfigMakeMz = parsear_make_mz(mf_ruta)
-        mostrar "[Make.mz] " + cfg.nombre + " v" + cfg.version + " | entrada: " + cfg.entrada + " | plataforma: " + cfg.plataforma
+        mostrar "[Make.mz] " + cfg.nombre + " v" + cfg.version + " | entrada: " + cfg.entrada + " | plataformas: " + cfg.plataformas
         retornar 0
 
     si cmd == "check" o cmd == "revisar" o cmd == "verificar" o cmd == "comprobar":
@@ -203,6 +203,7 @@ funcion principal() -> entero:
                 extra = extra + escapar_sh_simple(ab)
             bi = bi + 1
         entrada_b = resolver_entrada_cli(entrada_b)
+        mostrar texto_verde("  Compilando") + " " + entrada_b
         retornar compilar_binario_llvmz(entrada_b, es_rel, falso, extra)
 
     si termina_en(cmd, ".zen") y existe_archivo(cmd):
@@ -215,6 +216,6 @@ funcion principal() -> entero:
             di = di + 1
         retornar ejecutar_archivo_vm(cmd, args_dir)
 
-    mostrar "Subcomando desconocido: " + cmd
+    mostrar texto_rojo("error:") + " subcomando desconocido: " + cmd
     zen_ayuda()
     retornar 1

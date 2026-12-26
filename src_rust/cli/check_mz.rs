@@ -1,6 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
+use zen_lang::core::color::{
+    amber_bold, bold, cargo_status, cargo_warn, cyan_bold, dim, green_bold, stderr_color,
+    stdout_color,
+};
 use zen_lang::hz::{expand_workspace_members, find_manifest, parse_make_zen, run_czl};
 use zen_lang::load_project_with_deps;
 use zen_lang::sz::ZenShader;
@@ -9,6 +14,7 @@ use super::build::cmd_build;
 use super::flags::{find_std_root, resolve_entry_deps, resolve_zentarget_root};
 
 pub(crate) fn cmd_czl(args: &[String]) -> Result<(), String> {
+    let color = stdout_color();
     let paths: Vec<PathBuf> = if args.is_empty() {
         vec![PathBuf::from(".")]
     } else {
@@ -16,11 +22,14 @@ pub(crate) fn cmd_czl(args: &[String]) -> Result<(), String> {
     };
 
     let summary = run_czl(&paths)?;
-    println!("=== HZ · CZL (Contador de Líneas de Zen) ===");
+    println!(
+        "{}",
+        cyan_bold("=== HZ · CZL (Contador de Líneas de Zen) ===", color)
+    );
     for f in &summary.files {
         println!(
             "{} | total: {} | código: {} | comentarios: {} | funciones: {} | ES:{} / EN:{} (cambios: {})",
-            f.path,
+            bold(&f.path, color),
             f.total_lines,
             f.code_lines,
             f.comment_lines,
@@ -31,7 +40,8 @@ pub(crate) fn cmd_czl(args: &[String]) -> Result<(), String> {
         );
     }
     println!(
-        "TOTAL ({} archivos): {} líneas ({} código, {} comentarios, {} blancas) | {} funciones | tokens ES:{} / EN:{}",
+        "{} ({} archivos): {} líneas ({} código, {} comentarios, {} blancas) | {} funciones | tokens ES:{} / EN:{}",
+        green_bold("TOTAL", color),
         summary.files.len(),
         summary.total_lines,
         summary.total_code,
@@ -78,19 +88,27 @@ fn collect_zen_files_in_dir(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
-    let start = std::time::Instant::now();
+    let color = stdout_color();
+    let start = Instant::now();
     let target_arg = args.iter().find(|a| !a.starts_with('-')).map(PathBuf::from);
     let target = target_arg.unwrap_or_else(|| PathBuf::from("."));
 
     if target.is_file() {
         let (files, fns, structs) = check_single_entry(&target)?;
         println!(
-            "[Zen Check] OK ({}) — {} archivo(s), {} función(es), {} estructura(s) sin errores ({} ms).",
-            target.display(),
-            files,
-            fns,
-            structs,
-            start.elapsed().as_millis()
+            "{}",
+            cargo_status(
+                "Verificado",
+                &format!(
+                    "{} — {} archivo(s), {} función(es), {} estructura(s) ({} ms)",
+                    target.display(),
+                    files,
+                    fns,
+                    structs,
+                    start.elapsed().as_millis()
+                ),
+                color
+            )
         );
         return Ok(());
     }
@@ -116,24 +134,50 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
                 if m_entry.is_file() {
                     let (files, fns, structs) = check_single_entry(&m_entry)?;
                     println!(
-                        "[Zen Check · Workspace] OK ({}) — {} archivo(s), {} función(es), {} estructura(s)",
-                        m_entry.display(),
-                        files,
-                        fns,
-                        structs
+                        "{}",
+                        cargo_status(
+                            "Verificando",
+                            &format!(
+                                "{} — {} archivo(s), {} función(es), {} estructura(s)",
+                                m_entry.display(),
+                                files,
+                                fns,
+                                structs
+                            ),
+                            color
+                        )
                     );
                     total_targets += 1;
                 } else {
                     let mut zfiles = Vec::new();
                     collect_zen_files_in_dir(mdir, &mut zfiles);
+                    if zfiles.is_empty() {
+                        eprintln!(
+                            "{}",
+                            cargo_warn(
+                                &format!(
+                                    "miembro de workspace '{}' sin archivos .zen",
+                                    mdir.display()
+                                ),
+                                stderr_color()
+                            )
+                        );
+                    }
                     for zf in zfiles {
                         let (files, fns, structs) = check_single_entry(&zf)?;
                         println!(
-                            "[Zen Check · Workspace] OK ({}) — {} archivo(s), {} función(es), {} estructura(s)",
-                            zf.display(),
-                            files,
-                            fns,
-                            structs
+                            "{}",
+                            cargo_status(
+                                "Verificando",
+                                &format!(
+                                    "{} — {} archivo(s), {} función(es), {} estructura(s)",
+                                    zf.display(),
+                                    files,
+                                    fns,
+                                    structs
+                                ),
+                                color
+                            )
                         );
                         total_targets += 1;
                     }
@@ -142,11 +186,18 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
             if cfg.entry.is_file() {
                 let (files, fns, structs) = check_single_entry(&cfg.entry)?;
                 println!(
-                    "[Zen Check · Workspace] OK ({}) — {} archivo(s), {} función(es), {} estructura(s)",
-                    cfg.entry.display(),
-                    files,
-                    fns,
-                    structs
+                    "{}",
+                    cargo_status(
+                        "Verificando",
+                        &format!(
+                            "{} — {} archivo(s), {} función(es), {} estructura(s)",
+                            cfg.entry.display(),
+                            files,
+                            fns,
+                            structs
+                        ),
+                        color
+                    )
                 );
                 total_targets += 1;
             }
@@ -157,21 +208,35 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
                 ));
             }
             println!(
-                "[Zen Check] Workspace '{}' OK — {} objetivo(s) verificados ({} ms).",
-                cfg.name,
-                total_targets,
-                start.elapsed().as_millis()
+                "{}",
+                cargo_status(
+                    "Terminado",
+                    &format!(
+                        "workspace '{}' ({} objetivo(s) en {:.2}s)",
+                        cfg.name,
+                        total_targets,
+                        start.elapsed().as_secs_f64()
+                    ),
+                    color
+                )
             );
             return Ok(());
         } else if cfg.entry.is_file() {
             let (files, fns, structs) = check_single_entry(&cfg.entry)?;
             println!(
-                "[Zen Check] OK ({}) — {} archivo(s), {} función(es), {} estructura(s) sin errores ({} ms).",
-                cfg.entry.display(),
-                files,
-                fns,
-                structs,
-                start.elapsed().as_millis()
+                "{}",
+                cargo_status(
+                    "Verificado",
+                    &format!(
+                        "{} — {} archivo(s), {} función(es), {} estructura(s) ({} ms)",
+                        cfg.entry.display(),
+                        files,
+                        fns,
+                        structs,
+                        start.elapsed().as_millis()
+                    ),
+                    color
+                )
             );
             return Ok(());
         }
@@ -181,12 +246,19 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
     if main_candidate.is_file() {
         let (files, fns, structs) = check_single_entry(&main_candidate)?;
         println!(
-            "[Zen Check] OK ({}) — {} archivo(s), {} función(es), {} estructura(s) sin errores ({} ms).",
-            main_candidate.display(),
-            files,
-            fns,
-            structs,
-            start.elapsed().as_millis()
+            "{}",
+            cargo_status(
+                "Verificado",
+                &format!(
+                    "{} — {} archivo(s), {} función(es), {} estructura(s) ({} ms)",
+                    main_candidate.display(),
+                    files,
+                    fns,
+                    structs,
+                    start.elapsed().as_millis()
+                ),
+                color
+            )
         );
         return Ok(());
     }
@@ -202,17 +274,31 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
     for zf in &zfiles {
         let (files, fns, structs) = check_single_entry(zf)?;
         println!(
-            "[Zen Check] OK ({}) — {} archivo(s), {} función(es), {} estructura(s)",
-            zf.display(),
-            files,
-            fns,
-            structs
+            "{}",
+            cargo_status(
+                "Verificando",
+                &format!(
+                    "{} — {} archivo(s), {} función(es), {} estructura(s)",
+                    zf.display(),
+                    files,
+                    fns,
+                    structs
+                ),
+                color
+            )
         );
     }
     println!(
-        "[Zen Check] {} archivo(s) verificados sin errores ({} ms).",
-        zfiles.len(),
-        start.elapsed().as_millis()
+        "{}",
+        cargo_status(
+            "Terminado",
+            &format!(
+                "{} archivo(s) verificados ({} ms)",
+                zfiles.len(),
+                start.elapsed().as_millis()
+            ),
+            color
+        )
     );
     Ok(())
 }
@@ -222,7 +308,9 @@ pub(crate) fn cmd_mz(args: &[String]) -> Result<(), String> {
 }
 
 pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> Result<(), String> {
-    let mut mz_arg: Option<PathBuf> = None;
+    let color = stdout_color();
+    let err_color = stderr_color();
+    let mut mz_args: Vec<PathBuf> = Vec::new();
     let mut release = false;
     let mut rebuild = false;
     let mut extra_targets: Vec<String> = Vec::new();
@@ -247,47 +335,147 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                 extra_jobs = Some(n.max(1));
             }
             i += 1;
-        } else if !a.starts_with('-') && mz_arg.is_none() {
-            mz_arg = Some(PathBuf::from(a));
+        } else if !a.starts_with('-') {
+            mz_args.push(PathBuf::from(a));
         }
         i += 1;
     }
 
-    let mz_path = mz_arg
-        .or_else(|| find_manifest(Path::new(".")))
-        .unwrap_or_else(|| PathBuf::from("Make.mz"));
-    let cfg = parse_make_zen(&mz_path)?;
-    let profile_label = if release { " [release]" } else { "" };
-    println!(
-        "=== HZ · MZ (Make Zen): {} v{} ({}){} ===",
-        cfg.name,
-        cfg.version,
-        mz_path.display(),
-        profile_label
-    );
-
-    if cfg.run_czl {
-        let dir = mz_path.parent().unwrap_or_else(|| Path::new("."));
-        let _ = cmd_czl(&[dir.display().to_string()]);
+    if mz_args.is_empty() {
+        mz_args.push(find_manifest(Path::new(".")).unwrap_or_else(|| PathBuf::from("Make.mz")));
     }
 
-    if !cfg.workspace_members.is_empty() {
-        let ws_dir = mz_path.parent().unwrap_or_else(|| Path::new("."));
-        let members = expand_workspace_members(ws_dir, &cfg.workspace_members);
+    let profile_label = if release { " [release]" } else { "" };
+    let profile_short = if release { "release (optimizado -O3)" } else { "dev (sin optimizar)" };
+    let ws_timer = Instant::now();
+    let mut compiled_packages = 0usize;
+
+    for mz_path in &mz_args {
+        let cfg = parse_make_zen(mz_path)?;
         println!(
-            "[HZ · Workspace] {} miembro(s) encontrado(s)",
-            members.len()
+            "{}",
+            cyan_bold(
+                &format!(
+                    "=== HZ · MZ (Make Zen): {} v{} ({}){} ===",
+                    cfg.name,
+                    cfg.version,
+                    mz_path.display(),
+                    profile_label
+                ),
+                color
+            )
         );
-        for mdir in &members {
-            let member_cfg = find_manifest(mdir).and_then(|p| parse_make_zen(&p).ok());
-            let entry = member_cfg
-                .as_ref()
-                .map(|c| c.entry.clone())
-                .unwrap_or_else(|| mdir.join("Main.zen"));
-            if !entry.is_file() {
+
+        if cfg.run_czl {
+            let dir = mz_path.parent().unwrap_or_else(|| Path::new("."));
+            let _ = cmd_czl(&[dir.display().to_string()]);
+        }
+
+        if !cfg.workspace_members.is_empty() {
+            let ws_dir = mz_path.parent().unwrap_or_else(|| Path::new("."));
+            let members = expand_workspace_members(ws_dir, &cfg.workspace_members);
+            println!(
+                "{} {} miembro(s) encontrado(s)",
+                cyan_bold("[HZ · Workspace]", color),
+                members.len()
+            );
+            for mdir in &members {
+                let member_cfg = find_manifest(mdir).and_then(|p| parse_make_zen(&p).ok());
+                let entry = member_cfg
+                    .as_ref()
+                    .map(|c| c.entry.clone())
+                    .unwrap_or_else(|| mdir.join("Main.zen"));
+                if !entry.is_file() {
+                    eprintln!(
+                        "{}",
+                        cargo_warn(
+                            &format!(
+                                "miembro de workspace '{}' omitido: no existe '{}'",
+                                mdir.display(),
+                                entry.display()
+                            ),
+                            err_color
+                        )
+                    );
+                    continue;
+                }
+                let m_name = member_cfg
+                    .as_ref()
+                    .map(|c| c.name.as_str())
+                    .unwrap_or_else(|| {
+                        mdir.file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("modulo")
+                    });
+                let m_ver = member_cfg
+                    .as_ref()
+                    .map(|c| c.version.as_str())
+                    .unwrap_or(&cfg.version);
+                let m_manifest = find_manifest(mdir)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| entry.display().to_string());
+                println!(
+                    "{}",
+                    cargo_status(
+                        "Compilando",
+                        &format!(
+                            "{} v{} {}",
+                            bold(m_name, color),
+                            m_ver,
+                            dim(&format!("({})", m_manifest), color)
+                        ),
+                        color
+                    )
+                );
+
+                let mut build_args = vec![entry.display().to_string()];
+                if release {
+                    build_args.push("--release".to_string());
+                }
+                if rebuild {
+                    build_args.push("--rebuild".to_string());
+                }
+                if !extra_targets.is_empty() {
+                    build_args.push("--target".to_string());
+                    build_args.push(extra_targets.join(","));
+                }
+                if let Some(j) = extra_jobs
+                    .or_else(|| member_cfg.as_ref().and_then(|c| c.jobs))
+                    .or(cfg.jobs)
+                {
+                    build_args.push("-j".to_string());
+                    build_args.push(j.to_string());
+                }
+                if !passthrough_args.is_empty() {
+                    build_args.push("--".to_string());
+                    build_args.extend(passthrough_args.clone());
+                }
+                let run_vm = run_override.unwrap_or_else(|| {
+                    member_cfg.as_ref().map(|c| c.run_vm).unwrap_or(cfg.run_vm)
+                });
+                cmd_build(&build_args, run_vm)?;
+                compiled_packages += 1;
+            }
+            if !cfg.entry.is_file() {
                 continue;
             }
-            let mut build_args = vec![entry.display().to_string()];
+        }
+
+        if cfg.entry.is_file() || cfg.workspace_members.is_empty() {
+            println!(
+                "{}",
+                cargo_status(
+                    "Compilando",
+                    &format!(
+                        "{} v{} {}",
+                        bold(&cfg.name, color),
+                        cfg.version,
+                        dim(&format!("({})", cfg.entry.display()), color)
+                    ),
+                    color
+                )
+            );
+            let mut build_args = vec![cfg.entry.display().to_string()];
             if release {
                 build_args.push("--release".to_string());
             }
@@ -298,10 +486,7 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                 build_args.push("--target".to_string());
                 build_args.push(extra_targets.join(","));
             }
-            if let Some(j) = extra_jobs
-                .or_else(|| member_cfg.as_ref().and_then(|c| c.jobs))
-                .or(cfg.jobs)
-            {
+            if let Some(j) = extra_jobs.or(cfg.jobs) {
                 build_args.push("-j".to_string());
                 build_args.push(j.to_string());
             }
@@ -309,51 +494,46 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                 build_args.push("--".to_string());
                 build_args.extend(passthrough_args.clone());
             }
-            let run_vm = run_override
-                .unwrap_or_else(|| member_cfg.as_ref().map(|c| c.run_vm).unwrap_or(cfg.run_vm));
-            cmd_build(&build_args, run_vm)?;
+            let should_run = run_override.unwrap_or(cfg.run_vm);
+            cmd_build(&build_args, should_run)?;
+            compiled_packages += 1;
         }
-        if !cfg.entry.is_file() {
-            return Ok(());
+
+        if cfg.emit_shaders {
+            let sh = ZenShader::default_pbr("zen_default");
+            let sz_root = resolve_zentarget_root(&cfg.entry);
+            let sz_dir = if release {
+                sz_root.join("release").join("shaders")
+            } else {
+                sz_root.join("shaders")
+            };
+            fs::create_dir_all(&sz_dir).map_err(|e| e.to_string())?;
+            fs::write(sz_dir.join("default.wgsl"), sh.to_wgsl()).map_err(|e| e.to_string())?;
+            fs::write(sz_dir.join("default.glsl"), sh.to_glsl()).map_err(|e| e.to_string())?;
+            println!(
+                "{}",
+                cargo_status(
+                    "Shaders",
+                    &format!("generados en {}", amber_bold(&sz_dir.display().to_string(), color)),
+                    color
+                )
+            );
         }
     }
 
-    let mut build_args = vec![cfg.entry.display().to_string()];
-    if release {
-        build_args.push("--release".to_string());
-    }
-    if rebuild {
-        build_args.push("--rebuild".to_string());
-    }
-    if !extra_targets.is_empty() {
-        build_args.push("--target".to_string());
-        build_args.push(extra_targets.join(","));
-    }
-    if let Some(j) = extra_jobs.or(cfg.jobs) {
-        build_args.push("-j".to_string());
-        build_args.push(j.to_string());
-    }
-    if !passthrough_args.is_empty() {
-        build_args.push("--".to_string());
-        build_args.extend(passthrough_args);
-    }
-    let should_run = run_override.unwrap_or(cfg.run_vm);
-    cmd_build(&build_args, should_run)?;
-
-    if cfg.emit_shaders {
-        let sh = ZenShader::default_pbr("zen_default");
-        let sz_root = resolve_zentarget_root(&cfg.entry);
-        let sz_dir = if release {
-            sz_root.join("release").join("shaders")
-        } else {
-            sz_root.join("shaders")
-        };
-        fs::create_dir_all(&sz_dir).map_err(|e| e.to_string())?;
-        fs::write(sz_dir.join("default.wgsl"), sh.to_wgsl()).map_err(|e| e.to_string())?;
-        fs::write(sz_dir.join("default.glsl"), sh.to_glsl()).map_err(|e| e.to_string())?;
-        println!("[SZ] Shaders generados en {}", sz_dir.display());
-    }
-
+    println!(
+        "{}",
+        cargo_status(
+            "Terminado",
+            &format!(
+                "`{}` · {} paquete(s) en {:.2}s",
+                profile_short,
+                compiled_packages.max(1),
+                ws_timer.elapsed().as_secs_f64()
+            ),
+            color
+        )
+    );
     Ok(())
 }
 

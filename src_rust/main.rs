@@ -6,7 +6,8 @@ use std::process;
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if let Err(err) = cli::dispatch(&args) {
-        eprintln!("{}", err);
+        let color = zen_lang::core::color::stderr_color();
+        eprintln!("{}", zen_lang::core::color::cargo_err(&err, color));
         process::exit(1);
     }
 }

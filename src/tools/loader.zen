@@ -71,11 +71,11 @@ funcion leer_alias_registrado_fuente(fuente: texto) -> texto:
     sea n: entero = longitud_cadena(fuente)
     sea ini: entero = 0
     mientras ini < n:
-        sea fin: entero = ini
-        mientras fin < n y caracter_en(fuente, fin) != 10:
-            fin = fin + 1
-        sea linea: texto = recortar_espacios(subcadena(fuente, ini, fin))
-        ini = fin + 1
+        sea limite: entero = ini
+        mientras limite < n y caracter_en(fuente, limite) != 10:
+            limite = limite + 1
+        sea linea: texto = recortar_espacios(subcadena(fuente, ini, limite))
+        ini = limite + 1
         si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
             continuar
         sea r1: texto = coincide_directiva(linea, "Registrar")
@@ -99,11 +99,11 @@ funcion extraer_imports_fuente(fuente: texto) -> lista:
     sea n: entero = longitud_cadena(fuente)
     sea ini: entero = 0
     mientras ini < n:
-        sea fin: entero = ini
-        mientras fin < n y caracter_en(fuente, fin) != 10:
-            fin = fin + 1
-        sea linea: texto = recortar_espacios(subcadena(fuente, ini, fin))
-        ini = fin + 1
+        sea limite: entero = ini
+        mientras limite < n y caracter_en(fuente, limite) != 10:
+            limite = limite + 1
+        sea linea: texto = recortar_espacios(subcadena(fuente, ini, limite))
+        ini = limite + 1
         si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
             continuar
         sea imp: texto = coincide_directiva(linea, "importar")

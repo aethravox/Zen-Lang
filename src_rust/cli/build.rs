@@ -3,6 +3,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
+use zen_lang::core::color::{
+    amber_bold, bold, cargo_warn, cyan_bold, dim, green_bold, stderr_color, stdout_color,
+};
 use zen_lang::hz::apk::build_android_apk_with_manifest;
 use zen_lang::hz::manifest::{emit_platform_manifest, load_or_create_app_manifest};
 use zen_lang::hz::registry::ensure_target_installed;
@@ -61,11 +64,14 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
         .as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "Manifest.zm (memoria)".to_string());
+    let color = stdout_color();
+    let err_color = stderr_color();
     println!(
-        "[HZ · Manifest] {} ({}) | App: \"{}\" ({}) | v{} ({}) | Orientación: {} | Permisos: {}",
+        "{} {} ({}) | App: \"{}\" ({}) | v{} ({}) | Orientación: {} | Permisos: {}",
+        cyan_bold("[HZ · Manifest]", color),
         zm_path_disp,
-        zm_origin,
-        app_manifest.name,
+        dim(zm_origin, color),
+        bold(&app_manifest.name, color),
         app_manifest.package_id,
         app_manifest.version,
         app_manifest.version_code,
@@ -120,8 +126,9 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
         )?;
         let profile_label = if flags.release { "release (-O3)" } else { "dev (-O2)" };
         println!(
-            "[LLVMZ] Target {} ({}) | {} | {} | -j{} | {} ms",
-            res.target.name(),
+            "{} Target {} ({}) | {} | {} | -j{} | {} ms",
+            cyan_bold("[LLVMZ]", color),
+            bold(res.target.name(), color),
             res.target.triple(),
             profile_label,
             res.llvm_version,
@@ -129,13 +136,25 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
             res.total_ms
         );
         for m in &res.modules {
-            let state = if m.cached { "CACHED" } else { "COMPILED" };
+            let state = if m.cached {
+                cyan_bold("[CACHED]", color)
+            } else {
+                green_bold("[COMPILED]", color)
+            };
             println!(
-                "  [{}] {} -> {} ({} ms)",
-                state, m.source_path, m.obj_path, m.elapsed_ms
+                "  {} {} -> {} ({} ms)",
+                state,
+                m.source_path,
+                m.obj_path,
+                m.elapsed_ms
             );
         }
-        println!("  => {} ({})", res.output_artifact, res.artifact_kind);
+        println!(
+            "  {} {} {}",
+            green_bold("=>", color),
+            bold(&res.output_artifact, color),
+            dim(&format!("({})", res.artifact_kind), color)
+        );
 
         if t.android_abi().is_none() {
             let target_dir = if flags.release {
@@ -144,7 +163,11 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
                 zentarget_root.join(t.name())
             };
             if let Some(mpath) = emit_platform_manifest(t.name(), &target_dir, &app_manifest) {
-                println!("  [HZ · Manifest] => {}", mpath.display());
+                println!(
+                    "  {} => {}",
+                    dim("[HZ · Manifest]", color),
+                    mpath.display()
+                );
             }
         }
 
@@ -186,8 +209,9 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
             "Keystore existente verificado".to_string()
         };
         println!(
-            "[HZ · APK] => {} ({} bytes) | ABIs: {} | ZipAlign: 16KB | Firma: APK v2",
-            report.apk_path.display(),
+            "{} => {} ({} bytes) | ABIs: {} | ZipAlign: 16KB | Firma: APK v2",
+            green_bold("[HZ · APK]", color),
+            bold(&report.apk_path.display().to_string(), color),
             report.apk_size,
             report.abis.join(", ")
         );
@@ -210,7 +234,10 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
         let mut run_args = flags.extra_args.clone();
         run_args.extend(flags.native_args.clone());
         if let Some(bin_path) = host_bin {
-            println!("--- Ejecución nativa no_std ({}) ---", bin_path);
+            println!(
+                "{}",
+                cyan_bold(&format!("--- Ejecución nativa no_std ({}) ---", bin_path), color)
+            );
             let abs_bin = fs::canonicalize(&bin_path).unwrap_or_else(|_| PathBuf::from(&bin_path));
             let run_dir = entry
                 .parent()
@@ -232,7 +259,13 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
                 ));
             }
         } else {
-            println!("[VMZ Fallback] No se generó un ejecutable Linux x86_64; ejecutando en VMZ:");
+            eprintln!(
+                "{}",
+                cargo_warn(
+                    "no se generó un ejecutable nativo para este host; ejecutando en VMZ",
+                    err_color
+                )
+            );
             let mut vm_args = vec![entry.to_string_lossy().into_owned()];
             vm_args.extend(run_args);
             let vm_res = execute_programs_with_args(&project.programs, &vm_args)
@@ -424,9 +457,18 @@ pub(crate) fn cmd_vm(args: &[String]) -> Result<(), String> {
     for line in &res.stdout {
         println!("{}", line);
     }
+    let color = stdout_color();
     println!(
-        "[VMZ] Finalizado en {} pasos | Memoria manual: {} allocs, {} frees, {} fugas",
-        res.steps, res.manual_allocs, res.manual_frees, res.leaks_detected
+        "{} Finalizado en {} pasos | Memoria manual: {} allocs, {} frees, {}",
+        green_bold("[VMZ]", color),
+        res.steps,
+        res.manual_allocs,
+        res.manual_frees,
+        if res.leaks_detected > 0 {
+            amber_bold(&format!("{} fugas", res.leaks_detected), color)
+        } else {
+            green_bold("0 fugas", color)
+        }
     );
     Ok(())
 }
