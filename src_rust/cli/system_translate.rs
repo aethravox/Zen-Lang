@@ -8,6 +8,10 @@ use zen_lang::core::translate::translate_zen_source;
 use zen_lang::core::Lang;
 
 pub(crate) fn cmd_system(args: &[String]) -> Result<(), String> {
+    cmd_system_with_bin(args, "zen")
+}
+
+pub(crate) fn cmd_system_with_bin(args: &[String], bin_base: &str) -> Result<(), String> {
     let mut user_mode = false;
     let mut remove_mode = false;
     let mut custom_dir: Option<PathBuf> = None;
@@ -23,15 +27,19 @@ pub(crate) fn cmd_system(args: &[String]) -> Result<(), String> {
             }
             other => {
                 return Err(format!(
-                    "Opción desconocida '{}' en `zen system`. Usa: zen system [--user] [--dir <ruta>] [--remove]",
-                    other
+                    "Opción desconocida '{}' en `{} system`. Usa: {} system [--user] [--dir <ruta>] [--remove]",
+                    other, bin_base, bin_base
                 ));
             }
         }
         i += 1;
     }
 
-    let bin_name = if cfg!(windows) { "zen.exe" } else { "zen" };
+    let bin_name = if cfg!(windows) {
+        format!("{}.exe", bin_base)
+    } else {
+        bin_base.to_string()
+    };
     let target_dir = if let Some(dir) = custom_dir {
         dir
     } else if user_mode {
@@ -66,17 +74,19 @@ pub(crate) fn cmd_system(args: &[String]) -> Result<(), String> {
             fs::remove_file(&dest_path).map_err(|e| {
                 if e.kind() == io::ErrorKind::PermissionDenied {
                     format!(
-                        "Permiso denegado al eliminar {}. Prueba con: sudo zen system --remove",
-                        dest_path.display()
+                        "Permiso denegado al eliminar {}. Prueba con: sudo {} system --remove",
+                        dest_path.display(),
+                        bin_base
                     )
                 } else {
                     format!("Error eliminando {}: {}", dest_path.display(), e)
                 }
             })?;
-            println!("[zen system] Binario eliminado de {}", dest_path.display());
+            println!("[{} system] Binario eliminado de {}", bin_base, dest_path.display());
         } else {
             println!(
-                "[zen system] No había binario instalado en {}",
+                "[{} system] No había binario instalado en {}",
+                bin_base,
                 dest_path.display()
             );
         }
@@ -91,7 +101,9 @@ pub(crate) fn cmd_system(args: &[String]) -> Result<(), String> {
     {
         if src_can == dst_can {
             println!(
-                "[zen system] `zen` ya está instalado y activo en {}",
+                "[{} system] `{}` ya está instalado y activo en {}",
+                bin_base,
+                bin_base,
                 dest_path.display()
             );
             return Ok(());
@@ -141,8 +153,10 @@ pub(crate) fn cmd_system(args: &[String]) -> Result<(), String> {
     })?;
 
     println!(
-        "[zen system] Instalado correctamente en {}\n  -> La librería estándar (3DZL, VGZL, FZL, etc.) viaja integrada dentro del binario.\n  -> Ya puedes ejecutar `zen` desde cualquier carpeta.",
-        dest_path.display()
+        "[{} system] Instalado correctamente en {}\n  -> La librería estándar (3DZL, VGZL, FZL, etc.) viaja integrada dentro del binario.\n  -> Ya puedes ejecutar `{}` desde cualquier carpeta.",
+        bin_base,
+        dest_path.display(),
+        bin_base
     );
     if user_mode {
         println!(

@@ -218,17 +218,52 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
 }
 
 pub(crate) fn cmd_mz(args: &[String]) -> Result<(), String> {
-    let mz_path = args
-        .first()
-        .map(PathBuf::from)
+    cmd_mz_with_opts(args, None)
+}
+
+pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> Result<(), String> {
+    let mut mz_arg: Option<PathBuf> = None;
+    let mut release = false;
+    let mut rebuild = false;
+    let mut extra_targets: Vec<String> = Vec::new();
+    let mut extra_jobs: Option<usize> = None;
+    let mut passthrough_args: Vec<String> = Vec::new();
+
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--" {
+            passthrough_args.extend(args[i + 1..].iter().cloned());
+            break;
+        } else if a == "--release" || a == "--lanzamiento" {
+            release = true;
+        } else if a == "--rebuild" || a == "--recompilar" {
+            rebuild = true;
+        } else if (a == "--target" || a == "--plataforma") && i + 1 < args.len() {
+            extra_targets.push(args[i + 1].clone());
+            i += 1;
+        } else if (a == "-j" || a == "--jobs" || a == "--nucleos") && i + 1 < args.len() {
+            if let Ok(n) = args[i + 1].parse::<usize>() {
+                extra_jobs = Some(n.max(1));
+            }
+            i += 1;
+        } else if !a.starts_with('-') && mz_arg.is_none() {
+            mz_arg = Some(PathBuf::from(a));
+        }
+        i += 1;
+    }
+
+    let mz_path = mz_arg
         .or_else(|| find_manifest(Path::new(".")))
         .unwrap_or_else(|| PathBuf::from("Make.mz"));
     let cfg = parse_make_zen(&mz_path)?;
+    let profile_label = if release { " [release]" } else { "" };
     println!(
-        "=== HZ · MZ (Make Zen): {} v{} ({}) ===",
+        "=== HZ · MZ (Make Zen): {} v{} ({}){} ===",
         cfg.name,
         cfg.version,
-        mz_path.display()
+        mz_path.display(),
+        profile_label
     );
 
     if cfg.run_czl {
@@ -253,20 +288,39 @@ pub(crate) fn cmd_mz(args: &[String]) -> Result<(), String> {
                 continue;
             }
             let mut build_args = vec![entry.display().to_string()];
-            let plats = member_cfg
-                .as_ref()
-                .filter(|c| !c.platforms.is_empty())
-                .map(|c| c.platforms.clone())
-                .unwrap_or_else(|| cfg.platforms.clone());
-            if !plats.is_empty() {
-                build_args.push("--target".to_string());
-                build_args.push(plats.join(","));
+            if release {
+                build_args.push("--release".to_string());
             }
-            if let Some(j) = member_cfg.as_ref().and_then(|c| c.jobs).or(cfg.jobs) {
+            if rebuild {
+                build_args.push("--rebuild".to_string());
+            }
+            if !extra_targets.is_empty() {
+                build_args.push("--target".to_string());
+                build_args.push(extra_targets.join(","));
+            } else {
+                let plats = member_cfg
+                    .as_ref()
+                    .filter(|c| !c.platforms.is_empty())
+                    .map(|c| c.platforms.clone())
+                    .unwrap_or_else(|| cfg.platforms.clone());
+                if !plats.is_empty() {
+                    build_args.push("--target".to_string());
+                    build_args.push(plats.join(","));
+                }
+            }
+            if let Some(j) = extra_jobs
+                .or_else(|| member_cfg.as_ref().and_then(|c| c.jobs))
+                .or(cfg.jobs)
+            {
                 build_args.push("-j".to_string());
                 build_args.push(j.to_string());
             }
-            let run_vm = member_cfg.as_ref().map(|c| c.run_vm).unwrap_or(cfg.run_vm);
+            if !passthrough_args.is_empty() {
+                build_args.push("--".to_string());
+                build_args.extend(passthrough_args.clone());
+            }
+            let run_vm = run_override
+                .unwrap_or_else(|| member_cfg.as_ref().map(|c| c.run_vm).unwrap_or(cfg.run_vm));
             cmd_build(&build_args, run_vm)?;
         }
         if !cfg.entry.is_file() {
@@ -275,19 +329,38 @@ pub(crate) fn cmd_mz(args: &[String]) -> Result<(), String> {
     }
 
     let mut build_args = vec![cfg.entry.display().to_string()];
-    if !cfg.platforms.is_empty() {
+    if release {
+        build_args.push("--release".to_string());
+    }
+    if rebuild {
+        build_args.push("--rebuild".to_string());
+    }
+    if !extra_targets.is_empty() {
+        build_args.push("--target".to_string());
+        build_args.push(extra_targets.join(","));
+    } else if !cfg.platforms.is_empty() {
         build_args.push("--target".to_string());
         build_args.push(cfg.platforms.join(","));
     }
-    if let Some(j) = cfg.jobs {
+    if let Some(j) = extra_jobs.or(cfg.jobs) {
         build_args.push("-j".to_string());
         build_args.push(j.to_string());
     }
-    cmd_build(&build_args, cfg.run_vm)?;
+    if !passthrough_args.is_empty() {
+        build_args.push("--".to_string());
+        build_args.extend(passthrough_args);
+    }
+    let should_run = run_override.unwrap_or(cfg.run_vm);
+    cmd_build(&build_args, should_run)?;
 
     if cfg.emit_shaders {
         let sh = ZenShader::default_pbr("zen_default");
-        let sz_dir = resolve_zentarget_root(&cfg.entry).join("shaders");
+        let sz_root = resolve_zentarget_root(&cfg.entry);
+        let sz_dir = if release {
+            sz_root.join("release").join("shaders")
+        } else {
+            sz_root.join("shaders")
+        };
         fs::create_dir_all(&sz_dir).map_err(|e| e.to_string())?;
         fs::write(sz_dir.join("default.wgsl"), sh.to_wgsl()).map_err(|e| e.to_string())?;
         fs::write(sz_dir.join("default.glsl"), sh.to_glsl()).map_err(|e| e.to_string())?;

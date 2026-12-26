@@ -17,14 +17,14 @@ Por cada archivo `.zen` y en el resumen **TOTAL**:
 Desde la raíz del repositorio:
 
 ```bash
-# Ejecutar en la máquina virtual integrada (VMZ)
-./target/release/zen vm czl/main.zen -- examples/Main.zen examples/Lexer.zen
+# Desde dentro de czl/ con MaZen (estilo Cargo)
+cd czl
+mazen build
+mazen build --release
+mazen run -- Main.zen
 
-# Compilar y ejecutar
-./target/release/zen ejecutar czl/main.zen -- examples/Main.zen czl/main.zen
-
-# Compilar proyecto usando Make.mz
-./target/release/zen mz czl/Make.mz
+# Ejecutar en la máquina virtual integrada (VMZ, no requiere llc-23/llc)
+zen vm czl/Main.zen -- examples/Main.zen examples/Lexer.zen
 ```
 
 Opciones: `-h`, `--ayuda`, `--help`.

@@ -8,6 +8,10 @@ description = "Zen Lang — Compilador bilingüe (ES/EN) modular y multiplatafor
 name = "zen"
 path = "src_rust/main.rs"
 
+[[bin]]
+name = "mazen"
+path = "src_rust/mazen_main.rs"
+
 [lib]
 name = "zen_lang"
 path = "src_rust/lib.rs"

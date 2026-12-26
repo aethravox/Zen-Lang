@@ -122,11 +122,38 @@ pub fn compile_target(
     jobs: Option<usize>,
     force_rebuild: bool,
 ) -> Result<TargetBuildResult, String> {
+    compile_target_with_profile(
+        programs,
+        checked_map,
+        entry_path,
+        zentarget_root,
+        target,
+        jobs,
+        force_rebuild,
+        false,
+    )
+}
+
+pub fn compile_target_with_profile(
+    programs: &[Program],
+    checked_map: &HashMap<String, CheckedInfo>,
+    entry_path: &Path,
+    zentarget_root: &Path,
+    target: TargetPlatform,
+    jobs: Option<usize>,
+    force_rebuild: bool,
+    release: bool,
+) -> Result<TargetBuildResult, String> {
     let start = Instant::now();
     let jobs_used = detect_jobs(jobs);
     let llvm_version = detect_llvm_version();
+    let profile_tag = if release { "release-O3" } else { "dev-O2" };
 
-    let target_dir = zentarget_root.join(target.name());
+    let target_dir = if release {
+        zentarget_root.join("release").join(target.name())
+    } else {
+        zentarget_root.join(target.name())
+    };
     let ir_dir = target_dir.join("ir");
     let obj_dir = target_dir.join("obj");
     let sysroot_dir = zentarget_root.join("sysroots").join(target.name());
@@ -211,7 +238,7 @@ pub fn compile_target(
     let rt_name = "0_zen_nostd_rt".to_string();
     let rt_ir_path = ir_dir.join(format!("{}.ll", rt_name));
     let rt_obj_path = obj_dir.join(format!("{}.o", rt_name));
-    let rt_hash = fnv1a_hex(&format!("nostd-v4|{}|{}", target.triple(), rt_ir));
+    let rt_hash = fnv1a_hex(&format!("nostd-v4|{}|{}|{}", profile_tag, target.triple(), rt_ir));
     let rt_cached = !force_rebuild
         && rt_obj_path.exists()
         && rt_ir_path.exists()
@@ -258,7 +285,8 @@ pub fn compile_target(
             is_entry,
         );
         let hash = fnv1a_hex(&format!(
-            "nostd-v4|{}|{}|{}",
+            "nostd-v4|{}|{}|{}|{}",
+            profile_tag,
             target.triple(),
             ir_code,
             is_entry
@@ -314,11 +342,12 @@ pub fn compile_target(
                         item.hash.clone(),
                     ))
                 } else {
-                    compile_ir_to_obj(
+                    compile_ir_to_obj_with_opt(
                         item.ir_path.as_path(),
                         item.obj_path.as_path(),
                         &item.ir_code,
                         target,
+                        release,
                     )
                     .map(|_| {
                         (
@@ -374,15 +403,26 @@ pub(super) fn compile_ir_to_obj(
     ir_code: &str,
     target: TargetPlatform,
 ) -> Result<(), String> {
+    compile_ir_to_obj_with_opt(ir_path, obj_path, ir_code, target, false)
+}
+
+pub(super) fn compile_ir_to_obj_with_opt(
+    ir_path: &Path,
+    obj_path: &Path,
+    ir_code: &str,
+    target: TargetPlatform,
+    release: bool,
+) -> Result<(), String> {
     fs::write(ir_path, ir_code)
         .map_err(|e| format!("Error escribiendo IR {}: {}", ir_path.display(), e))?;
 
     let llc = find_tool(&["llc-23", "llc"]);
     if let Some(llc_bin) = llc {
+        let opt_flag = if release { "-O3" } else { "-O2" };
         let mut cmd = Command::new(&llc_bin);
         cmd.arg(format!("-mtriple={}", target.triple()))
             .arg("-filetype=obj")
-            .arg("-O2");
+            .arg(opt_flag);
         if target.needs_pic() {
             cmd.arg("-relocation-model=pic");
         }

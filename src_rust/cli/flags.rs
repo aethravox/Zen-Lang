@@ -9,6 +9,7 @@ pub(crate) struct CommonFlags {
     pub(crate) targets: Vec<String>,
     pub(crate) jobs: Option<usize>,
     pub(crate) rebuild: bool,
+    pub(crate) release: bool,
     pub(crate) keystore: Option<PathBuf>,
     pub(crate) keystore_pass: Option<String>,
     pub(crate) no_apk: bool,
@@ -60,11 +61,43 @@ Opciones:\n\
     );
 }
 
+#[allow(dead_code)]
+pub(crate) fn print_mazen_help() {
+    println!(
+        "MaZen (mazen) — Gestor de proyectos y compilador estilo Cargo para Zen Lang\n\
+\n\
+Uso:\n\
+  mazen build [--release] [--target <lista>] [-j <N>] [--rebuild]\n\
+  mazen run [--release] [-- <args...>]     Compila y ejecuta (usa VMZ si falta llc-23/llc)\n\
+  mazen check [ruta]                       Revisa sintaxis, imports y tipos al instante\n\
+  mazen new <carpeta>                      Crea un proyecto Zen con Main.zen, Make.mz y Manifest.zm\n\
+  mazen add <nombre> <ruta|git|version>    Declara dependencia en Make.mz y la instala\n\
+  mazen install [<paquete> | target-X]     Instala deps de Make.mz, paquete global o target\n\
+  mazen uninstall <paquete | target-X>     Desinstala paquete global o target\n\
+  mazen list                               Lista targets, módulos y binarios instalados\n\
+  mazen clean                              Elimina la carpeta zentarget/\n\
+  mazen czl [ruta]                         Contador de Líneas de Zen (ES/EN)\n\
+  mazen apk [Main.zen] [--keystore <ruta>] Compila y firma APK Android\n\
+  mazen vm <Main.zen>                      Ejecuta al instante en la VM integrada\n\
+  mazen shader [wgsl|glsl]                 Transpila shader de Zen a WGSL o GLSL\n\
+  mazen system [--user] [--remove]         Instala `mazen` globalmente en /usr/local/bin/ (o ~/.local/bin)\n\
+  mazen login | logout | registry | publish | search\n\
+\n\
+Opciones:\n\
+  --release          Compila en modo optimizado (-O3) en zentarget/release/\n\
+  --rebuild          Recompila todos los módulos ignorando la caché\n\
+  -j <N>             Núcleos paralelos (ej: -j1, -j4). Disponibles: {}.\n\
+  --target <lista>   linux, android, windows, macos, wasm, all",
+        detect_jobs(None)
+    );
+}
+
 pub(crate) fn parse_common_flags(args: &[String]) -> CommonFlags {
     let mut file: Option<PathBuf> = None;
     let mut targets: Vec<String> = Vec::new();
     let mut jobs: Option<usize> = None;
     let mut rebuild = false;
+    let mut release = false;
     let mut keystore: Option<PathBuf> = None;
     let mut keystore_pass: Option<String> = None;
     let mut no_apk = false;
@@ -130,6 +163,10 @@ pub(crate) fn parse_common_flags(args: &[String]) -> CommonFlags {
             rebuild = true;
             i += 1;
             continue;
+        } else if a == "--release" || a == "--lanzamiento" {
+            release = true;
+            i += 1;
+            continue;
         } else if !a.starts_with('-') && file.is_none() {
             file = Some(PathBuf::from(a));
         } else if file.is_some() {
@@ -143,6 +180,7 @@ pub(crate) fn parse_common_flags(args: &[String]) -> CommonFlags {
         targets,
         jobs,
         rebuild,
+        release,
         keystore,
         keystore_pass,
         no_apk,

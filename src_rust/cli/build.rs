@@ -7,7 +7,7 @@ use zen_lang::hz::apk::build_android_apk_with_manifest;
 use zen_lang::hz::manifest::{emit_platform_manifest, load_or_create_app_manifest};
 use zen_lang::hz::registry::ensure_target_installed;
 use zen_lang::hz::{find_manifest, parse_make_zen};
-use zen_lang::llvmz::{assemble_link_linux_x64, compile_target, TargetPlatform};
+use zen_lang::llvmz::{assemble_link_linux_x64, compile_target_with_profile, TargetPlatform};
 use zen_lang::load_project_with_deps;
 use zen_lang::vmz::{execute_programs_with_args, execute_programs_with_args_and_limit, Val};
 
@@ -28,7 +28,12 @@ pub(crate) fn cmd_apk(args: &[String]) -> Result<(), String> {
 
 pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> {
     let flags = parse_common_flags(args);
-    let entry = flags.file.unwrap_or_else(|| PathBuf::from("Main.zen"));
+    let entry = flags.file.unwrap_or_else(|| {
+        find_manifest(Path::new("."))
+            .and_then(|p| parse_make_zen(&p).ok())
+            .map(|cfg| cfg.entry)
+            .unwrap_or_else(|| PathBuf::from("Main.zen"))
+    });
     let std_root = find_std_root(&entry);
     let zentarget_root = resolve_zentarget_root(&entry);
     let dep_roots = resolve_entry_deps(&entry, &zentarget_root, false)?;
@@ -83,7 +88,7 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
     let mut host_bin: Option<String> = None;
     let mut android_abis: Vec<(&'static str, PathBuf)> = Vec::new();
     for t in targets {
-        let res = compile_target(
+        let res = compile_target_with_profile(
             &project.programs,
             &project.checked_map,
             &entry,
@@ -91,11 +96,14 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
             t,
             flags.jobs,
             flags.rebuild,
+            flags.release,
         )?;
+        let profile_label = if flags.release { "release (-O3)" } else { "dev (-O2)" };
         println!(
-            "[LLVMZ] Target {} ({}) | {} | -j{} | {} ms",
+            "[LLVMZ] Target {} ({}) | {} | {} | -j{} | {} ms",
             res.target.name(),
             res.target.triple(),
+            profile_label,
             res.llvm_version,
             res.jobs_used,
             res.total_ms
@@ -110,7 +118,11 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
         println!("  => {} ({})", res.output_artifact, res.artifact_kind);
 
         if t.android_abi().is_none() {
-            let target_dir = zentarget_root.join(t.name());
+            let target_dir = if flags.release {
+                zentarget_root.join("release").join(t.name())
+            } else {
+                zentarget_root.join(t.name())
+            };
             if let Some(mpath) = emit_platform_manifest(t.name(), &target_dir, &app_manifest) {
                 println!("  [HZ · Manifest] => {}", mpath.display());
             }
@@ -175,6 +187,8 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
     }
 
     if run_after {
+        let mut run_args = flags.extra_args.clone();
+        run_args.extend(flags.native_args.clone());
         if let Some(bin_path) = host_bin {
             println!("--- Ejecución nativa no_std ({}) ---", bin_path);
             let abs_bin = fs::canonicalize(&bin_path).unwrap_or_else(|_| PathBuf::from(&bin_path));
@@ -183,7 +197,7 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or_else(|| Path::new("."));
             let out = Command::new(&abs_bin)
-                .args(&flags.extra_args)
+                .args(&run_args)
                 .current_dir(run_dir)
                 .output()
                 .map_err(|e| format!("Error ejecutando {}: {}", bin_path, e))?;
@@ -200,7 +214,7 @@ pub(crate) fn cmd_build(args: &[String], run_after: bool) -> Result<(), String> 
         } else {
             println!("[VMZ Fallback] No se generó un ejecutable Linux x86_64; ejecutando en VMZ:");
             let mut vm_args = vec![entry.to_string_lossy().into_owned()];
-            vm_args.extend(flags.extra_args.clone());
+            vm_args.extend(run_args);
             let vm_res = execute_programs_with_args(&project.programs, &vm_args)
                 .map_err(|d| project.source_map.format_diagnostic(&d))?;
             for line in vm_res.stdout {

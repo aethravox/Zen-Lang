@@ -31,5 +31,8 @@ mod vgz_ir;
 #[cfg(test)]
 mod tests;
 
-pub use driver::{assemble_link_linux_x64, compile_target, detect_jobs, detect_llvm_version};
+pub use driver::{
+    assemble_link_linux_x64, compile_target, compile_target_with_profile, detect_jobs,
+    detect_llvm_version,
+};
 pub use platform::{ModuleBuildStatus, TargetBuildResult, TargetPlatform};
