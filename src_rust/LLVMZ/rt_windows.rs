@@ -46,6 +46,20 @@ define void @zen_rt_free(ptr %p) {{
   %is_null = icmp eq ptr %p, null
   br i1 %is_null, label %done, label %do_free
 do_free:
+  %clp = load ptr, ptr @zen_long_str_ptr
+  %m_long = icmp eq ptr %p, %clp
+  br i1 %m_long, label %clr_long, label %chk_last_free
+clr_long:
+  store ptr null, ptr @zen_long_str_ptr
+  br label %chk_last_free
+chk_last_free:
+  %csp = load ptr, ptr @zen_last_str_ptr
+  %m_last = icmp eq ptr %p, %csp
+  br i1 %m_last, label %clr_last, label %exec_free
+clr_last:
+  store ptr null, ptr @zen_last_str_ptr
+  br label %exec_free
+exec_free:
   %r = call i32 @VirtualFree(ptr %p, i64 0, i32 32768)
   br label %done
 done:

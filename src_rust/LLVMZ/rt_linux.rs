@@ -194,6 +194,20 @@ chk_hdr:
   %is_slab = icmp sle i64 %raw_sz, 0
   br i1 %is_slab, label %done, label %do_unmap
 do_unmap:
+  %clp = load ptr, ptr @zen_long_str_ptr
+  %m_long = icmp eq ptr %user_ptr, %clp
+  br i1 %m_long, label %clr_long, label %chk_last_free
+clr_long:
+  store ptr null, ptr @zen_long_str_ptr
+  br label %chk_last_free
+chk_last_free:
+  %csp = load ptr, ptr @zen_last_str_ptr
+  %m_last = icmp eq ptr %user_ptr, %csp
+  br i1 %m_last, label %clr_last, label %exec_unmap
+clr_last:
+  store ptr null, ptr @zen_last_str_ptr
+  br label %exec_unmap
+exec_unmap:
   %addr = ptrtoint ptr %base to i64
   %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 11, i64 %addr, i64 %raw_sz)
   br label %done

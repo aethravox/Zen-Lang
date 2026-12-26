@@ -1,10 +1,29 @@
 pub(super) fn emit_common_strings_ir() -> &'static str {
-    r#"define i64 @zen_rt_strlen(ptr %s) {
+    r#"@zen_long_str_ptr = internal global ptr null
+@zen_long_str_len = internal global i64 0, align 8
+@zen_last_str_ptr = internal global ptr null
+@zen_last_str_len = internal global i64 0, align 8
+
+define i64 @zen_rt_strlen(ptr %s) {
 entry:
   %is_null = icmp eq ptr %s, null
-  br i1 %is_null, label %ret0, label %loop_init
+  br i1 %is_null, label %ret0, label %chk_long
 ret0:
   ret i64 0
+chk_long:
+  %lp = load ptr, ptr @zen_long_str_ptr
+  %hit_long = icmp eq ptr %s, %lp
+  br i1 %hit_long, label %ret_long, label %chk_last
+ret_long:
+  %llen = load i64, ptr @zen_long_str_len, align 8
+  ret i64 %llen
+chk_last:
+  %sp = load ptr, ptr @zen_last_str_ptr
+  %hit_last = icmp eq ptr %s, %sp
+  br i1 %hit_last, label %ret_last, label %loop_init
+ret_last:
+  %slen = load i64, ptr @zen_last_str_len, align 8
+  ret i64 %slen
 loop_init:
   %idx = alloca i64, align 8
   store i64 0, ptr %idx, align 8
@@ -21,6 +40,15 @@ next:
   br label %loop
 finish:
   %len = load i64, ptr %idx, align 8
+  store ptr %s, ptr @zen_last_str_ptr
+  store i64 %len, ptr @zen_last_str_len, align 8
+  %is_long = icmp sge i64 %len, 256
+  br i1 %is_long, label %save_long, label %done_len
+save_long:
+  store ptr %s, ptr @zen_long_str_ptr
+  store i64 %len, ptr @zen_long_str_len, align 8
+  br label %done_len
+done_len:
   ret i64 %len
 }
 
