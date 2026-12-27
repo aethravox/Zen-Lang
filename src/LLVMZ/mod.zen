@@ -182,19 +182,29 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
     prog = establecer_estado_progreso(prog, "Analizando y generando LLVM IR...")
     prog = dibujar_progreso_build(prog)
     sea resultado: lista = compilar_archivos_proyecto_llvm(entrada, mods_final)
-    si longitud(resultado) != 1:
+    sea total_res: entero = longitud(resultado)
+    si total_res == 0:
         mostrar texto_rojo("[LLVMZ] Error:") + " el backend Zen no devolvió un resultado"
         retornar 2
 
     sea nodo: NodoAST = resultado[0]
     si nodo.tipo != 21:
-        sea ubicacion: texto = ""
-        si nodo.linea > 0:
-            ubicacion = " (línea " + entero_a_cadena(nodo.linea)
-            si longitud_cadena(nodo.valor) > 0:
-                ubicacion = ubicacion + ", cerca de '" + nodo.valor + "'"
-            ubicacion = ubicacion + ")"
-        mostrar texto_rojo("[LLVMZ] Error de compilación" + ubicacion + ":") + " " + nodo.detalle
+        sea max_mostrar: entero = total_res
+        si max_mostrar > 15:
+            max_mostrar = 15
+        sea err_i: entero = 0
+        mientras err_i < max_mostrar:
+            sea nodo_err: NodoAST = resultado[err_i]
+            sea ubicacion: texto = ""
+            si nodo_err.linea > 0:
+                ubicacion = " (línea " + entero_a_cadena(nodo_err.linea)
+                si longitud_cadena(nodo_err.valor) > 0:
+                    ubicacion = ubicacion + ", cerca de '" + nodo_err.valor + "'"
+                ubicacion = ubicacion + ")"
+            mostrar texto_rojo("[LLVMZ] Error de compilación" + ubicacion + ":") + " " + nodo_err.detalle
+            err_i = err_i + 1
+        si total_res > max_mostrar:
+            mostrar texto_rojo("[LLVMZ] ...") + " y " + entero_a_cadena(total_res - max_mostrar) + " error(es) más"
         retornar 3
 
     si escribir_archivo(dest_ll, nodo.valor) != 1:

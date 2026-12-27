@@ -4,7 +4,7 @@ Registrar "ZenParserDeclsEnums"
 # ZenParserDeclsEnums — Parseo de declaraciones `enumeracion` / `enum` y sus variantes.
 # Port de src_rust/core/parser/decls_enums.rs.
 
-estructura VarianteEnum:
+estructura VarianteEnumDecl:
     nombre: texto
     etiqueta: entero
     campos: lista
@@ -30,13 +30,13 @@ funcion crear_declaracion_enum(nombre: texto, es_pub: booleano) -> DeclaracionEn
 
 funcion registrar_variante_enum(decl: DeclaracionEnum, nom_var: texto, campos: lista) -> DeclaracionEnum:
     sea tag: entero = longitud(decl.variantes)
-    agregar_elemento(decl.variantes, VarianteEnum(nom_var, tag, campos))
+    agregar_elemento(decl.variantes, VarianteEnumDecl(nom_var, tag, campos))
     retornar decl
 
 funcion buscar_etiqueta_variante(decl: DeclaracionEnum, nom_var: texto) -> entero:
     sea i: entero = 0
     mientras i < longitud(decl.variantes):
-        sea v: VarianteEnum = decl.variantes[i]
+        sea v: VarianteEnumDecl = decl.variantes[i]
         si v.nombre == nom_var:
             retornar v.etiqueta
         i = i + 1
