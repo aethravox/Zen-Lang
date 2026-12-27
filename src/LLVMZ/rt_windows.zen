@@ -1,0 +1,64 @@
+Lenguaje "español"
+Registrar "ZenRTWindows"
+
+# ZenRTWindows — Emisor de runtime puro no_std Windows x86_64 Kernel32 (port base de src_rust/LLVMZ/rt_windows.rs).
+
+funcion emitir_runtime_nostd_windows_x64_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang Pure no_std Runtime (Windows x86_64 Kernel32)\n")
+    agregar_elemento(p, "target triple = \"x86_64-pc-windows-msvc\"\n\n")
+    agregar_elemento(p, "declare i32 @main()\n")
+    agregar_elemento(p, "declare ptr @GetStdHandle(i32)\n")
+    agregar_elemento(p, "declare i32 @WriteFile(ptr, ptr, i32, ptr, ptr)\n")
+    agregar_elemento(p, "declare i32 @ReadFile(ptr, ptr, i32, ptr, ptr)\n")
+    agregar_elemento(p, "declare ptr @VirtualAlloc(ptr, i64, i32, i32)\n")
+    agregar_elemento(p, "declare i32 @VirtualFree(ptr, i64, i32)\n")
+    agregar_elemento(p, "declare ptr @CreateFileA(ptr, i32, i32, ptr, i32, i32, ptr)\n")
+    agregar_elemento(p, "declare i32 @CloseHandle(ptr)\n")
+    agregar_elemento(p, "declare i32 @GetFileAttributesA(ptr)\n")
+    agregar_elemento(p, "declare i32 @CreateDirectoryA(ptr, ptr)\n")
+    agregar_elemento(p, "declare i32 @DeleteFileA(ptr)\n")
+    agregar_elemento(p, "declare i32 @RemoveDirectoryA(ptr)\n")
+    agregar_elemento(p, "declare ptr @GetCommandLineA()\n")
+    agregar_elemento(p, "declare i64 @GetTickCount64()\n")
+    agregar_elemento(p, "declare void @ExitProcess(i32)\n\n")
+
+    agregar_elemento(p, "@.nl = private unnamed_addr constant [2 x i8] c\"\\0A\\00\", align 1\n")
+    agregar_elemento(p, "@vgz_fb_ptr = internal global ptr null, align 8\n")
+    agregar_elemento(p, "@vgz_fb_w = internal global i64 0, align 8\n")
+    agregar_elemento(p, "@vgz_fb_h = internal global i64 0, align 8\n\n")
+
+    agregar_elemento(p, "define ptr @zen_rt_alloc(i64 %size) {\n")
+    agregar_elemento(p, "  %sz = add i64 %size, 1\n")
+    agregar_elemento(p, "  %buf = call ptr @VirtualAlloc(ptr null, i64 %sz, i32 12288, i32 4)\n")
+    agregar_elemento(p, "  ret ptr %buf\n}\n\n")
+
+    agregar_elemento(p, "define void @zen_rt_free(ptr %ptr) {\n")
+    agregar_elemento(p, "  %isnull = icmp eq ptr %ptr, null\n")
+    agregar_elemento(p, "  br i1 %isnull, label %done, label %rel\n")
+    agregar_elemento(p, "rel:\n")
+    agregar_elemento(p, "  %ok = call i32 @VirtualFree(ptr %ptr, i64 0, i32 32768)\n")
+    agregar_elemento(p, "  br label %done\n")
+    agregar_elemento(p, "done:\n  ret void\n}\n\n")
+
+    agregar_elemento(p, "define void @zen_rt_exit(i64 %code) {\n")
+    agregar_elemento(p, "  %c32 = trunc i64 %code to i32\n")
+    agregar_elemento(p, "  call void @ExitProcess(i32 %c32)\n")
+    agregar_elemento(p, "  unreachable\n}\n\n")
+
+    agregar_elemento(p, "define i64 @zen_rt_time_ms() {\n")
+    agregar_elemento(p, "  %t = call i64 @GetTickCount64()\n")
+    agregar_elemento(p, "  ret i64 %t\n}\n\n")
+
+    agregar_elemento(p, "define void @zen_win_write_fd(i32 %std_id, ptr %buf, i64 %len) {\n")
+    agregar_elemento(p, "  %h = call ptr @GetStdHandle(i32 %std_id)\n")
+    agregar_elemento(p, "  %written = alloca i32, align 4\n")
+    agregar_elemento(p, "  %l32 = trunc i64 %len to i32\n")
+    agregar_elemento(p, "  %ok = call i32 @WriteFile(ptr %h, ptr %buf, i32 %l32, ptr %written, ptr null)\n")
+    agregar_elemento(p, "  ret void\n}\n\n")
+
+    agregar_elemento(p, "define i32 @mainCRTStartup() {\n")
+    agregar_elemento(p, "  %rc = call i32 @main()\n")
+    agregar_elemento(p, "  call void @ExitProcess(i32 %rc)\n")
+    agregar_elemento(p, "  ret i32 %rc\n}\n")
+    retornar unir_textos(p)

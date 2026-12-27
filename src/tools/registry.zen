@@ -1,0 +1,60 @@
+Lenguaje "español"
+Registrar "ZenRegistry"
+importar "fs.zen"
+
+# ZenRegistry — Cliente/helpers de registro de paquetes y módulos oficiales (port de src_rust/HZ/registry/).
+
+estructura InfoPaqueteRegistro:
+    nombre: texto
+    version: texto
+    git_url: texto
+    git_ref: texto
+
+funcion url_registro_defecto() -> texto:
+    sea env_url: texto = obtener_env("ZEN_REGISTRY_URL")
+    si longitud_cadena(env_url) > 0:
+        retornar normalizar_url_registro(env_url)
+    retornar "https://aethravoxstudios.duckdns.org"
+
+funcion normalizar_url_registro(url: texto) -> texto:
+    sea t: texto = recortar_espacios(url)
+    sea n: entero = longitud_cadena(t)
+    mientras n > 0 y caracter_en(t, n - 1) == 47:
+        t = subcadena(t, 0, n - 1)
+        n = n - 1
+    retornar t
+
+funcion es_modulo_oficial_reservado(nombre: texto) -> booleano:
+    si nombre == "3dz" o nombre == "fz" o nombre == "hz" o nombre == "llvmz" o nombre == "rz" o nombre == "sz" o nombre == "vgz" o nombre == "vmz":
+        retornar verdadero
+    si nombre == "3dzl" o nombre == "fzl" o nombre == "hzl" o nombre == "llvmzl" o nombre == "rzl" o nombre == "szl" o nombre == "vgzl" o nombre == "vmzl":
+        retornar verdadero
+    si nombre == "zen" o nombre == "std" o nombre == "core":
+        retornar verdadero
+    retornar falso
+
+funcion grupos_targets_oficiales() -> lista:
+    sea gs: lista = []
+    agregar_elemento(gs, "linux")
+    agregar_elemento(gs, "android")
+    agregar_elemento(gs, "windows")
+    agregar_elemento(gs, "macos")
+    agregar_elemento(gs, "wasm")
+    retornar gs
+
+funcion construir_url_busqueda(base_url: texto, consulta: texto) -> texto:
+    retornar normalizar_url_registro(base_url) + "/api/search?q=" + recortar_espacios(consulta)
+
+funcion construir_url_paquete(base_url: texto, nombre: texto) -> texto:
+    retornar normalizar_url_registro(base_url) + "/api/packages/" + recortar_espacios(nombre)
+
+funcion construir_payload_publicacion(pkg: InfoPaqueteRegistro) -> texto:
+    sea q: texto = codigo_a_cadena(34)
+    sea out: texto = "{" + q + "name" + q + ":" + q + pkg.nombre + q + ","
+    out = out + q + "version" + q + ":" + q + pkg.version + q + ","
+    out = out + q + "git_url" + q + ":" + q + pkg.git_url + q + ","
+    out = out + q + "git_ref" + q + ":" + q + pkg.git_ref + q + "}"
+    retornar out
+
+funcion formatear_paquete_registro(pkg: InfoPaqueteRegistro) -> texto:
+    retornar pkg.nombre + " v" + pkg.version + " (" + pkg.git_url + " @ " + pkg.git_ref + ")"

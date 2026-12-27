@@ -1,0 +1,54 @@
+Lenguaje "español"
+Registrar "ZenBuiltinsCatalog"
+
+# ZenBuiltinsCatalog — Catálogo unificado de builtins ES/EN de Zen (paridad con VMZ/builtins.rs).
+
+estructura InfoBuiltin:
+    es_nombre: texto
+    en_nombre: texto
+    categoria: texto
+    aridad: entero
+
+funcion listar_builtins_zen() -> lista:
+    sea bs: lista = []
+    agregar_elemento(bs, InfoBuiltin("longitud", "len", "colecciones", 1))
+    agregar_elemento(bs, InfoBuiltin("agregar_elemento", "push", "colecciones", 2))
+    agregar_elemento(bs, InfoBuiltin("quitar_ultimo", "pop", "colecciones", 1))
+    agregar_elemento(bs, InfoBuiltin("longitud_cadena", "string_len", "texto", 1))
+    agregar_elemento(bs, InfoBuiltin("caracter_en", "char_at", "texto", 2))
+    agregar_elemento(bs, InfoBuiltin("subcadena", "substring", "texto", 3))
+    agregar_elemento(bs, InfoBuiltin("buscar_cadena", "str_find", "texto", 2))
+    agregar_elemento(bs, InfoBuiltin("unir_textos", "str_join", "texto", 1))
+    agregar_elemento(bs, InfoBuiltin("codigo_a_cadena", "from_char_code", "texto", 1))
+    agregar_elemento(bs, InfoBuiltin("entero_a_cadena", "int_to_str", "conversion", 1))
+    agregar_elemento(bs, InfoBuiltin("convertir_entero", "parse_int", "conversion", 1))
+    agregar_elemento(bs, InfoBuiltin("decimal_a_cadena", "float_to_str", "conversion", 1))
+    agregar_elemento(bs, InfoBuiltin("convertir_decimal", "parse_float", "conversion", 1))
+    agregar_elemento(bs, InfoBuiltin("leer_archivo", "read_file", "io", 1))
+    agregar_elemento(bs, InfoBuiltin("escribir_archivo", "write_file", "io", 2))
+    agregar_elemento(bs, InfoBuiltin("existe_archivo", "file_exists", "io", 1))
+    agregar_elemento(bs, InfoBuiltin("crear_dir", "create_dir", "io", 1))
+    agregar_elemento(bs, InfoBuiltin("borrar_archivo", "delete_file", "io", 1))
+    agregar_elemento(bs, InfoBuiltin("ejecutar_comando", "run_command", "sistema", 1))
+    agregar_elemento(bs, InfoBuiltin("obtener_arg", "argv", "sistema", 1))
+    agregar_elemento(bs, InfoBuiltin("cantidad_args", "argc", "sistema", 0))
+    agregar_elemento(bs, InfoBuiltin("obtener_env", "get_env", "sistema", 1))
+    agregar_elemento(bs, InfoBuiltin("tiempo_ms", "now_ms", "sistema", 0))
+    agregar_elemento(bs, InfoBuiltin("salir", "exit_process", "sistema", 1))
+    agregar_elemento(bs, InfoBuiltin("mostrar_error", "eprint", "sistema", 1))
+    agregar_elemento(bs, InfoBuiltin("leer_linea", "read_line", "io", 0))
+    agregar_elemento(bs, InfoBuiltin("abrir_ventana", "open_window", "vgz", 3))
+    agregar_elemento(bs, InfoBuiltin("limpiar_ventana", "clear_window", "vgz", 2))
+    agregar_elemento(bs, InfoBuiltin("dibujar_rect", "draw_rect", "vgz", 6))
+    agregar_elemento(bs, InfoBuiltin("dibujar_texto", "draw_text", "vgz", 5))
+    agregar_elemento(bs, InfoBuiltin("renderizar_ventana", "render_window", "vgz", 1))
+    agregar_elemento(bs, InfoBuiltin("crear_escena", "spawn_cube", "3dz", 1))
+    agregar_elemento(bs, InfoBuiltin("paso_fisica", "check_aabb", "fz", 2))
+    agregar_elemento(bs, InfoBuiltin("shader_basico", "basic_shader", "sz", 1))
+    agregar_elemento(bs, InfoBuiltin("conectar_servidor", "connect_server", "rz", 2))
+    agregar_elemento(bs, InfoBuiltin("llvm_version_nativa", "llvm_native_version", "llvmz", 0))
+    agregar_elemento(bs, InfoBuiltin("llvm_compilar_ir_objeto", "llvm_emit_obj", "llvmz", 3))
+    retornar bs
+
+funcion contar_builtins_catalogo() -> entero:
+    retornar longitud(listar_builtins_zen())

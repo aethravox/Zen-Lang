@@ -121,3 +121,117 @@ funcion exportar_ppm_p3(fb: Framebuffer) -> texto:
         out = out + fila + nl
         py = py + 1
     retornar out
+
+
+funcion patron_glifo_5x7(codigo: entero) -> texto:
+    sea c: entero = codigo
+    si c >= 97 y c <= 122:
+        c = c - 32
+    si c == 65:
+        retornar "01110100011000111111100011000110001"
+    si c == 66:
+        retornar "11110100011000111110100011000111110"
+    si c == 67:
+        retornar "01110100011000010000100001000101110"
+    si c == 68:
+        retornar "11100100101000110001100011001011100"
+    si c == 69:
+        retornar "11111100001000011110100001000011111"
+    si c == 70:
+        retornar "11111100001000011110100001000010000"
+    si c == 71:
+        retornar "01110100011000010111100011000101111"
+    si c == 72:
+        retornar "10001100011000111111100011000110001"
+    si c == 73:
+        retornar "11111001000010000100001000010011111"
+    si c == 74:
+        retornar "00111000100001000010100101001001100"
+    si c == 75:
+        retornar "10001100101010011000101001001010001"
+    si c == 76:
+        retornar "10000100001000010000100001000011111"
+    si c == 77:
+        retornar "10001110111010110101100011000110001"
+    si c == 78:
+        retornar "10001110011010110011100011000110001"
+    si c == 79:
+        retornar "01110100011000110001100011000101110"
+    si c == 80:
+        retornar "11110100011000111110100001000010000"
+    si c == 81:
+        retornar "01110100011000110001101011001001101"
+    si c == 82:
+        retornar "11110100011000111110101001001010001"
+    si c == 83:
+        retornar "01111100001000001110000010000111110"
+    si c == 84:
+        retornar "11111001000010000100001000010000100"
+    si c == 85:
+        retornar "10001100011000110001100011000101110"
+    si c == 86:
+        retornar "10001100011000110001100010101000100"
+    si c == 87:
+        retornar "10001100011000110101101011101110001"
+    si c == 88:
+        retornar "10001100010101000100010101000110001"
+    si c == 89:
+        retornar "10001100010101000100001000010000100"
+    si c == 90:
+        retornar "11111000010001000100010001000011111"
+    si c == 48:
+        retornar "01110100011001110101110011000101110"
+    si c == 49:
+        retornar "00100011000010000100001000010001110"
+    si c == 50:
+        retornar "01110100010000100110010001000011111"
+    si c == 51:
+        retornar "11110000010000101110000010000111110"
+    si c == 52:
+        retornar "00010001100101010010111110001000010"
+    si c == 53:
+        retornar "11111100001111000001000011000101110"
+    si c == 54:
+        retornar "01110100001000011110100011000101110"
+    si c == 55:
+        retornar "11111000010001000100010000100001000"
+    si c == 56:
+        retornar "01110100011000101110100011000101110"
+    si c == 57:
+        retornar "01110100011000101111000010000101110"
+    si c == 33:
+        retornar "00100001000010000100001000000000100"
+    si c == 46:
+        retornar "00000000000000000000000000110001100"
+    si c == 58:
+        retornar "00000011000110000000011000110000000"
+    si c == 45:
+        retornar "00000000000000011111000000000000000"
+    si c == 95:
+        retornar "00000000000000000000000000000011111"
+    si c == 47:
+        retornar "00001000100010000100010000100010000"
+    retornar "00000000000000000000000000000000000"
+
+funcion dibujar_texto_fb(fb: Framebuffer, x: entero, y: entero, mensaje: texto, escala: entero, r: entero, g: entero, b: entero) -> Framebuffer:
+    sea sc: entero = escala
+    si sc < 1:
+        sc = 1
+    sea cur_x: entero = x
+    sea n: entero = longitud_cadena(mensaje)
+    sea i: entero = 0
+    mientras i < n:
+        sea ch: entero = caracter_en(mensaje, i)
+        sea bits: texto = patron_glifo_5x7(ch)
+        sea row: entero = 0
+        mientras row < 7:
+            sea col: entero = 0
+            mientras col < 5:
+                sea idx: entero = row * 5 + col
+                si caracter_en(bits, idx) == 49:
+                    fb = rellenar_rect_fb(fb, cur_x + col * sc, y + row * sc, sc, sc, r, g, b)
+                col = col + 1
+            row = row + 1
+        cur_x = cur_x + 6 * sc
+        i = i + 1
+    retornar fb

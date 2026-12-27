@@ -1,0 +1,73 @@
+Lenguaje "español"
+Registrar "ZenEmitModule"
+importar "platform.zen"
+
+# ZenEmitModule — Utilidades de emisión de módulos LLVM IR (símbolos, intrínsecos, coerción).
+# Port de src_rust/LLVMZ/emit_module.rs.
+
+funcion sanitizar_simbolo_ir(nombre: texto) -> texto:
+    sea n: entero = longitud_cadena(nombre)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(nombre, i)
+        sea ok: booleano = (c >= 48 y c <= 57) o (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c == 95)
+        si ok:
+            agregar_elemento(out, subcadena(nombre, i, i + 1))
+        sino:
+            agregar_elemento(out, "_")
+        i = i + 1
+    si longitud(out) == 0:
+        retornar "zen_sym"
+    retornar unir_textos(out)
+
+funcion es_intrinseco_builtin_ir(nombre: texto) -> booleano:
+    si nombre == "mostrar" o nombre == "print" o nombre == "mostrar_error" o nombre == "eprint":
+        retornar verdadero
+    si nombre == "longitud" o nombre == "len" o nombre == "longitud_cadena" o nombre == "string_len":
+        retornar verdadero
+    si nombre == "leer_archivo" o nombre == "read_file" o nombre == "escribir_archivo" o nombre == "write_file":
+        retornar verdadero
+    si nombre == "existe_archivo" o nombre == "file_exists" o nombre == "crear_dir" o nombre == "create_dir":
+        retornar verdadero
+    si nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "convertir_entero" o nombre == "parse_int":
+        retornar verdadero
+    si nombre == "decimal_a_cadena" o nombre == "float_to_str" o nombre == "convertir_decimal" o nombre == "parse_float":
+        retornar verdadero
+    si nombre == "subcadena" o nombre == "substring" o nombre == "buscar_cadena" o nombre == "str_find":
+        retornar verdadero
+    si nombre == "caracter_en" o nombre == "char_at" o nombre == "codigo_a_cadena" o nombre == "from_char_code":
+        retornar verdadero
+    si nombre == "unir_textos" o nombre == "str_join" o nombre == "tiempo_ms" o nombre == "now_ms":
+        retornar verdadero
+    si nombre == "salir" o nombre == "exit_process" o nombre == "argc" o nombre == "cantidad_args" o nombre == "argv" o nombre == "obtener_arg":
+        retornar verdadero
+    si nombre == "abrir_ventana" o nombre == "limpiar_ventana" o nombre == "dibujar_rect" o nombre == "dibujar_texto":
+        retornar verdadero
+    retornar falso
+
+funcion emitir_cabecera_modulo_ir(nombre_mod: texto, target_spec: texto) -> texto:
+    sea info: InfoTarget = resolver_target_zen(target_spec)
+    sea sym: texto = sanitizar_simbolo_ir(nombre_mod)
+    sea p: lista = []
+    agregar_elemento(p, "; ModuleID = '" + sym + "'\n")
+    agregar_elemento(p, "source_filename = \"" + nombre_mod + "\"\n")
+    agregar_elemento(p, "target triple = \"" + info.triple + "\"\n\n")
+    retornar unir_textos(p)
+
+funcion emitir_coercion_ir(reg_dest: texto, val_reg: texto, desde: texto, hacia: texto) -> texto:
+    si desde == hacia:
+        retornar ""
+    si desde == "i1" y hacia == "i64":
+        retornar "  " + reg_dest + " = zext i1 " + val_reg + " to i64\n"
+    si desde == "i64" y hacia == "i1":
+        retornar "  " + reg_dest + " = icmp ne i64 " + val_reg + ", 0\n"
+    si desde == "i64" y hacia == "double":
+        retornar "  " + reg_dest + " = sitofp i64 " + val_reg + " to double\n"
+    si desde == "double" y hacia == "i64":
+        retornar "  " + reg_dest + " = fptosi double " + val_reg + " to i64\n"
+    si desde == "ptr" y hacia == "i64":
+        retornar "  " + reg_dest + " = ptrtoint ptr " + val_reg + " to i64\n"
+    si desde == "i64" y hacia == "ptr":
+        retornar "  " + reg_dest + " = inttoptr i64 " + val_reg + " to ptr\n"
+    retornar "  ; coercion no-op " + desde + " -> " + hacia + "\n"

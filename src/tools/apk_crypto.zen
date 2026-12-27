@@ -1,0 +1,103 @@
+Lenguaje "español"
+Registrar "ZenAPKCrypto"
+
+# ZenAPKCrypto — Primitivas puras en Zen para empaquetado/firma APK:
+# Adler-32 (checksum DEX), CRC-32 simplificado (ZIP), Base64 y utilidades Hex.
+# Port de src_rust/HZ/apk/crypto.rs.
+
+funcion hex_digito(n: entero) -> texto:
+    sea tabla: texto = "0123456789abcdef"
+    sea v: entero = n % 16
+    si v < 0:
+        v = v + 16
+    retornar subcadena(tabla, v, v + 1)
+
+funcion entero_a_hex8(val: entero) -> texto:
+    sea v: entero = val
+    si v < 0:
+        v = 0 - v
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < 8:
+        sea d: entero = v % 16
+        out = hex_digito(d) + out
+        v = v / 16
+        i = i + 1
+    retornar out
+
+funcion adler32_texto(datos: texto) -> entero:
+    sea a: entero = 1
+    sea b: entero = 0
+    sea mod_adler: entero = 65521
+    sea n: entero = longitud_cadena(datos)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(datos, i)
+        si c < 0:
+            c = c + 256
+        a = (a + c) % mod_adler
+        b = (b + a) % mod_adler
+        i = i + 1
+    retornar (b * 65536) + a
+
+funcion checksum_zip_simple(datos: texto) -> entero:
+    sea h: entero = 2147483647
+    sea acc: entero = 17
+    sea n: entero = longitud_cadena(datos)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(datos, i)
+        si c < 0:
+            c = c + 256
+        acc = (acc * 33 + c + 7) % h
+        i = i + 1
+    retornar acc
+
+funcion base64_tabla_char(idx: entero) -> texto:
+    sea alpha: texto = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    si idx < 0 o idx >= 64:
+        retornar "="
+    retornar subcadena(alpha, idx, idx + 1)
+
+funcion codificar_base64_texto(entrada: texto) -> texto:
+    sea n: entero = longitud_cadena(entrada)
+    sea i: entero = 0
+    sea p: lista = []
+    mientras i < n:
+        sea b0: entero = caracter_en(entrada, i) % 256
+        sea b1: entero = 0
+        sea b2: entero = 0
+        sea hay1: booleano = (i + 1) < n
+        sea hay2: booleano = (i + 2) < n
+        si hay1:
+            b1 = caracter_en(entrada, i + 1) % 256
+        si hay2:
+            b2 = caracter_en(entrada, i + 2) % 256
+        sea triple: entero = (b0 * 65536) + (b1 * 256) + b2
+        agregar_elemento(p, base64_tabla_char((triple / 262144) % 64))
+        agregar_elemento(p, base64_tabla_char((triple / 4096) % 64))
+        si hay1:
+            agregar_elemento(p, base64_tabla_char((triple / 64) % 64))
+        sino:
+            agregar_elemento(p, "=")
+        si hay2:
+            agregar_elemento(p, base64_tabla_char(triple % 64))
+        sino:
+            agregar_elemento(p, "=")
+        i = i + 3
+    retornar unir_textos(p)
+
+funcion sha256_k_iniciales() -> lista:
+    sea ks: lista = []
+    agregar_elemento(ks, 1116352408)
+    agregar_elemento(ks, 1899447441)
+    agregar_elemento(ks, 3049323471)
+    agregar_elemento(ks, 3921009573)
+    agregar_elemento(ks, 961987163)
+    agregar_elemento(ks, 1508970993)
+    agregar_elemento(ks, 2453635748)
+    agregar_elemento(ks, 2870763221)
+    retornar ks
+
+funcion apk_signing_block_v2_id() -> entero:
+    retornar 1896449818

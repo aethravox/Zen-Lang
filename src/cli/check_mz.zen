@@ -1,0 +1,22 @@
+Lenguaje "español"
+Registrar "ZenCheckMZ"
+importar "../tools/fs.zen"
+importar "../tools/manifest.zen"
+
+# ZenCheckMZ — Validador real de archivos Make.mz y Manifest.zm.
+# Port de src_rust/cli/check_mz.rs.
+
+funcion validar_make_mz_cli(ruta: texto) -> entero:
+    si no existe_archivo(ruta):
+        mostrar "[check-mz] Error: no existe " + ruta
+        retornar 1
+    sea cfg: ConfigMakeMz = parsear_make_mz(ruta)
+    mostrar "[check-mz] OK · " + ruta
+    mostrar "  nombre: " + cfg.nombre
+    mostrar "  version: " + cfg.version
+    mostrar "  entrada: " + cfg.entrada
+    mostrar "  plataformas: " + cfg.plataformas
+    si longitud_cadena(recortar_espacios(cfg.nombre)) == 0:
+        mostrar "[check-mz] Aviso: falta campo `nombre` en Make.mz"
+        retornar 2
+    retornar 0

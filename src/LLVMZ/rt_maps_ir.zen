@@ -1,0 +1,22 @@
+Lenguaje "español"
+Registrar "ZenRTMapsIR"
+
+# ZenRTMapsIR — Emisor LLVM IR para tablas hash / Mapa<K,V> no_std.
+# Port de src_rust/LLVMZ/rt_maps_ir.rs.
+
+funcion emitir_rt_maps_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang Hash Map Runtime IR (no_std)\n")
+    agregar_elemento(p, "define i64 @zen_rt_map_len(ptr %map) {\n")
+    agregar_elemento(p, "  %is_null = icmp eq ptr %map, null\n  br i1 %is_null, label %zero, label %ok\n")
+    agregar_elemento(p, "zero:\n  ret i64 0\n")
+    agregar_elemento(p, "ok:\n  %lp = getelementptr inbounds %zen.Map, ptr %map, i32 0, i32 1\n")
+    agregar_elemento(p, "  %n = load i64, ptr %lp, align 8\n  ret i64 %n\n}\n\n")
+    agregar_elemento(p, "define i64 @zen_rt_map_hash_i64(i64 %key) {\n")
+    agregar_elemento(p, "  %m = mul i64 %key, 2654435761\n")
+    agregar_elemento(p, "  %neg = icmp slt i64 %m, 0\n  %abs = sub i64 0, %m\n")
+    agregar_elemento(p, "  %r = select i1 %neg, i64 %abs, i64 %m\n  ret i64 %r\n}\n\n")
+    agregar_elemento(p, "define i64 @zen_rt_map_get_or(ptr %map, i64 %found, i64 %val, i64 %def_val) {\n")
+    agregar_elemento(p, "  %ok = icmp ne i64 %found, 0\n")
+    agregar_elemento(p, "  %r = select i1 %ok, i64 %val, i64 %def_val\n  ret i64 %r\n}\n")
+    retornar unir_textos(p)

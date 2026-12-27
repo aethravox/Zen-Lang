@@ -1,0 +1,66 @@
+Lenguaje "español"
+Registrar "ZenWorkspace"
+importar "ZenFS"
+
+# ZenWorkspace — Sanitización de paquetes y descubrimiento de workspaces HZ (port de src_rust/HZ/workspace.rs).
+
+funcion sanitizar_nombre_paquete(nombre: texto) -> texto:
+    sea limpio: texto = recortar_espacios(nombre)
+    sea n: entero = longitud_cadena(limpio)
+    si n == 0:
+        retornar ""
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(limpio, i)
+        si (c >= 97 y c <= 122) o (c >= 65 y c <= 90) o (c >= 48 y c <= 57) o c == 95 o c == 45:
+            out = out + subcadena(limpio, i, i + 1)
+        sino si c == 32:
+            out = out + "_"
+        i = i + 1
+    retornar out
+
+funcion leer_miembros_workspace(ruta_mz: texto) -> lista:
+    sea miembros: lista = []
+    si no existe_archivo(ruta_mz):
+        retornar miembros
+    sea txt: texto = leer_archivo(ruta_mz)
+    sea n: entero = longitud_cadena(txt)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea lim: entero = ini
+        mientras lim < n y caracter_en(txt, lim) != 10:
+            lim = lim + 1
+        sea linea: texto = recortar_espacios(subcadena(txt, ini, lim))
+        ini = lim + 1
+        si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
+            continuar
+        sea val: texto = obtener_valor_tras_espacio(linea, "miembro")
+        si longitud_cadena(val) == 0:
+            val = obtener_valor_tras_espacio(linea, "member")
+        si longitud_cadena(val) > 0:
+            agregar_elemento(miembros, quitar_comillas(val))
+    retornar miembros
+
+funcion expandir_miembros_workspace(raiz: texto, specs: lista) -> lista:
+    sea salida: lista = []
+    sea i: entero = 0
+    sea ns: entero = longitud(specs)
+    mientras i < ns:
+        sea spec: texto = specs[i]
+        sea cand: texto = unir_ruta(raiz, spec)
+        si existe_archivo(cand) y es_directorio(cand):
+            agregar_elemento(salida, cand)
+        i = i + 1
+    retornar salida
+
+funcion descubrir_proyectos_en_workspace(raiz: texto) -> lista:
+    sea proyectos: lista = []
+    sea mz: texto = unir_ruta(raiz, "Make.mz")
+    si existe_archivo(mz):
+        sea miembros: lista = leer_miembros_workspace(mz)
+        si longitud(miembros) > 0:
+            retornar expandir_miembros_workspace(raiz, miembros)
+        agregar_elemento(proyectos, raiz)
+        retornar proyectos
+    retornar proyectos

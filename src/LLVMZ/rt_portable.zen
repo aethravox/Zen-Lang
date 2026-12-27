@@ -1,0 +1,68 @@
+Lenguaje "español"
+Registrar "ZenRTPortable"
+importar "platform.zen"
+
+# ZenRTPortable — Emisor de runtime portable para Android, macOS, Linux ARM64 y WASM32 (port base de src_rust/LLVMZ/rt_portable.rs).
+
+funcion emitir_runtime_portable_ir(spec: texto) -> texto:
+    sea info: InfoTarget = resolver_target_zen(spec)
+    sea triple: texto = info.triple
+    si longitud_cadena(triple) == 0:
+        triple = "wasm32-unknown-unknown"
+
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang Portable Runtime (" + info.nombre + ")\n")
+    agregar_elemento(p, "target triple = \"" + triple + "\"\n\n")
+    agregar_elemento(p, "declare i32 @main()\n")
+    agregar_elemento(p, "@vgz_fb_ptr = internal global ptr null, align 8\n")
+    agregar_elemento(p, "@vgz_fb_w = internal global i64 0, align 8\n")
+    agregar_elemento(p, "@vgz_fb_h = internal global i64 0, align 8\n\n")
+
+    si info.es_wasm:
+        agregar_elemento(p, "; WASM32 imports de host\n")
+        agregar_elemento(p, "declare void @zen_host_print(ptr, i64)\n")
+        agregar_elemento(p, "declare i64 @zen_host_time_ms()\n")
+        agregar_elemento(p, "declare void @zen_host_present_vgz(ptr, i64, i64)\n\n")
+        agregar_elemento(p, "@zen_wasm_heap = internal global i64 1048576, align 8\n\n")
+        agregar_elemento(p, "define ptr @zen_rt_alloc(i64 %size) {\n")
+        agregar_elemento(p, "  %cur = load i64, ptr @zen_wasm_heap, align 8\n")
+        agregar_elemento(p, "  %aligned = add i64 %size, 7\n")
+        agregar_elemento(p, "  %sz = and i64 %aligned, -8\n")
+        agregar_elemento(p, "  %next = add i64 %cur, %sz\n")
+        agregar_elemento(p, "  store i64 %next, ptr @zen_wasm_heap, align 8\n")
+        agregar_elemento(p, "  %ptr = inttoptr i64 %cur to ptr\n")
+        agregar_elemento(p, "  ret ptr %ptr\n}\n\n")
+        agregar_elemento(p, "define void @zen_rt_free(ptr %p) {\n  ret void\n}\n\n")
+        agregar_elemento(p, "define i64 @zen_rt_time_ms() {\n")
+        agregar_elemento(p, "  %t = call i64 @zen_host_time_ms()\n")
+        agregar_elemento(p, "  ret i64 %t\n}\n\n")
+        agregar_elemento(p, "define void @vgz_renderizar_ventana() {\n")
+        agregar_elemento(p, "  %fb = load ptr, ptr @vgz_fb_ptr, align 8\n")
+        agregar_elemento(p, "  %w = load i64, ptr @vgz_fb_w, align 8\n")
+        agregar_elemento(p, "  %h = load i64, ptr @vgz_fb_h, align 8\n")
+        agregar_elemento(p, "  call void @zen_host_present_vgz(ptr %fb, i64 %w, i64 %h)\n")
+        agregar_elemento(p, "  ret void\n}\n")
+        retornar unir_textos(p)
+
+    agregar_elemento(p, "; POSIX / libc portable (Linux ARM64, Android, macOS)\n")
+    agregar_elemento(p, "declare ptr @malloc(i64)\n")
+    agregar_elemento(p, "declare void @free(ptr)\n")
+    agregar_elemento(p, "declare void @exit(i32)\n")
+    agregar_elemento(p, "declare i64 @write(i32, ptr, i64)\n\n")
+    agregar_elemento(p, "define ptr @zen_rt_alloc(i64 %size) {\n")
+    agregar_elemento(p, "  %buf = call ptr @malloc(i64 %size)\n")
+    agregar_elemento(p, "  ret ptr %buf\n}\n\n")
+    agregar_elemento(p, "define void @zen_rt_free(ptr %p) {\n")
+    agregar_elemento(p, "  call void @free(ptr %p)\n")
+    agregar_elemento(p, "  ret void\n}\n\n")
+    agregar_elemento(p, "define void @zen_rt_exit(i64 %code) {\n")
+    agregar_elemento(p, "  %c32 = trunc i64 %code to i32\n")
+    agregar_elemento(p, "  call void @exit(i32 %c32)\n")
+    agregar_elemento(p, "  unreachable\n}\n")
+
+    si info.android_abi != "":
+        agregar_elemento(p, "\n; Android NativeActivity hooks (" + info.android_abi + ")\n")
+        agregar_elemento(p, "declare i32 @ANativeWindow_setBuffersGeometry(ptr, i32, i32, i32)\n")
+        agregar_elemento(p, "declare i32 @ANativeWindow_lock(ptr, ptr, ptr)\n")
+        agregar_elemento(p, "declare i32 @ANativeWindow_unlockAndPost(ptr)\n")
+    retornar unir_textos(p)

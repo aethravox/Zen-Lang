@@ -1,0 +1,89 @@
+Lenguaje "español"
+Registrar "ZenTokens"
+
+# ZenTokens — Tabla canónica de tokens y clasificación de palabras clave ES/EN.
+# Port de src_rust/core/tokens.rs.
+
+estructura InfoPalabraClave:
+    palabra: texto
+    token_id: texto
+    idioma: texto
+
+funcion clasificar_palabra_clave(w: texto) -> texto:
+    si w == "funcion" o w == "fn" o w == "def" o w == "func":
+        retornar "KW_FN"
+    si w == "estructura" o w == "struct":
+        retornar "KW_STRUCT"
+    si w == "enum" o w == "enumeracion":
+        retornar "KW_ENUM"
+    si w == "impl" o w == "implementar":
+        retornar "KW_IMPL"
+    si w == "trait" o w == "rasgo":
+        retornar "KW_TRAIT"
+    si w == "type" o w == "tipo":
+        retornar "KW_TYPE"
+    si w == "sea" o w == "let" o w == "var":
+        retornar "KW_LET"
+    si w == "constante" o w == "const":
+        retornar "KW_CONST"
+    si w == "si" o w == "if":
+        retornar "KW_IF"
+    si w == "sino" o w == "else":
+        retornar "KW_ELSE"
+    si w == "elegir" o w == "match":
+        retornar "KW_MATCH"
+    si w == "mientras" o w == "while":
+        retornar "KW_WHILE"
+    si w == "para" o w == "for":
+        retornar "KW_FOR"
+    si w == "hacer" o w == "do":
+        retornar "KW_DO"
+    si w == "en" o w == "in":
+        retornar "KW_IN"
+    si w == "retornar" o w == "return":
+        retornar "KW_RETURN"
+    si w == "romper" o w == "break":
+        retornar "KW_BREAK"
+    si w == "continuar" o w == "continue":
+        retornar "KW_CONTINUE"
+    si w == "verdadero" o w == "true":
+        retornar "KW_TRUE"
+    si w == "falso" o w == "false":
+        retornar "KW_FALSE"
+    si w == "nulo" o w == "null" o w == "none":
+        retornar "KW_NULL"
+    si w == "y" o w == "and":
+        retornar "KW_AND"
+    si w == "o" o w == "or":
+        retornar "KW_OR"
+    si w == "no" o w == "not":
+        retornar "KW_NOT"
+    si w == "importar" o w == "import":
+        retornar "KW_IMPORT"
+    si w == "manual":
+        retornar "KW_MANUAL"
+    si w == "extern":
+        retornar "KW_EXTERN"
+    si w == "as" o w == "como":
+        retornar "KW_AS"
+    si w == "mostrar" o w == "print":
+        retornar "KW_PRINT"
+    retornar "IDENT"
+
+funcion es_palabra_reservada_zen(w: texto) -> booleano:
+    retornar clasificar_palabra_clave(w) != "IDENT"
+
+funcion es_tipo_primitivo_zen(w: texto) -> booleano:
+    si w == "entero" o w == "int" o w == "i64" o w == "i32" o w == "i8":
+        retornar verdadero
+    si w == "decimal" o w == "float" o w == "f64" o w == "f32":
+        retornar verdadero
+    si w == "texto" o w == "string" o w == "str":
+        retornar verdadero
+    si w == "booleano" o w == "bool":
+        retornar verdadero
+    si w == "lista" o w == "list" o w == "mapa" o w == "map" o w == "Mapa":
+        retornar verdadero
+    si w == "vacio" o w == "void" o w == "puntero" o w == "ptr":
+        retornar verdadero
+    retornar falso

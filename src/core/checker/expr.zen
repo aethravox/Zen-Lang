@@ -1,0 +1,32 @@
+Lenguaje "español"
+Registrar "ZenCheckerExpr"
+
+# ZenCheckerExpr — Inferencia de tipos para expresiones binarias y unarias.
+# Port de src_rust/core/checker/expr.rs.
+
+funcion es_tipo_numerico(t: texto) -> booleano:
+    retornar t == "entero" o t == "decimal" o t == "int" o t == "float" o t == "i64" o t == "f64"
+
+funcion inferir_tipo_binaria(op: texto, izq: texto, der: texto) -> texto:
+    si op == "==" o op == "!=" o op == "<" o op == "<=" o op == ">" o op == ">=":
+        retornar "booleano"
+    si op == "y" o op == "o" o op == "and" o op == "or" o op == "&&" o op == "||":
+        retornar "booleano"
+    si op == "+" y (izq == "texto" o der == "texto"):
+        retornar "texto"
+    si op == "+" o op == "-" o op == "*" o op == "/" o op == "%":
+        si izq == "decimal" o der == "decimal" o izq == "f64" o der == "f64":
+            retornar "decimal"
+        si es_tipo_numerico(izq) y es_tipo_numerico(der):
+            retornar "entero"
+        retornar "error"
+    retornar "any"
+
+funcion inferir_tipo_unaria(op: texto, operando: texto) -> texto:
+    si op == "no" o op == "not" o op == "!":
+        retornar "booleano"
+    si op == "-":
+        si es_tipo_numerico(operando):
+            retornar operando
+        retornar "error"
+    retornar operando

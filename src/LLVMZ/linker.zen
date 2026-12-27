@@ -1,0 +1,95 @@
+Lenguaje "español"
+Registrar "ZenLinker"
+importar "platform.zen"
+importar "../tools/fs.zen"
+
+# ZenLinker — Constructor de comandos de enlace multiplataforma (port de src_rust/LLVMZ/linker.rs).
+
+estructura PlanEnlace:
+    target: texto
+    linker: texto
+    salida: texto
+    comando: texto
+    descripcion: texto
+    es_estatico: booleano
+
+funcion elegir_linker_target(spec: texto) -> texto:
+    sea info: InfoTarget = resolver_target_zen(spec)
+    si info.nombre == "windows-x86_64":
+        retornar "lld-link"
+    si info.nombre == "wasm32":
+        retornar "wasm-ld"
+    si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
+        retornar "ld64.lld"
+    si info.android_abi != "":
+        retornar "ld.lld"
+    retornar "ld"
+
+funcion construir_plan_enlace(spec: texto, obj_ruta: texto, base_nom: texto, libs_externas: lista) -> PlanEnlace:
+    sea info: InfoTarget = resolver_target_zen(spec)
+    sea lnk: texto = elegir_linker_target(info.nombre)
+    sea out_bin: texto = nombre_salida_target(base_nom, info.nombre)
+    sea p: lista = []
+    agregar_elemento(p, lnk)
+
+    si info.nombre == "linux-x86_64":
+        si longitud(libs_externas) == 0:
+            agregar_elemento(p, " --gc-sections ")
+            agregar_elemento(p, obj_ruta)
+            agregar_elemento(p, " -o ")
+            agregar_elemento(p, out_bin)
+            retornar PlanEnlace(info.nombre, lnk, out_bin, unir_textos(p), "Ejecutable estático no_std Linux ELF x86_64 (sin libc)", verdadero)
+        agregar_elemento(p, " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu --gc-sections ")
+        agregar_elemento(p, obj_ruta)
+        sea li: entero = 0
+        mientras li < longitud(libs_externas):
+            sea lb: texto = libs_externas[li]
+            si empieza_con(lb, "-l") o buscar_cadena(lb, "/", 0) >= 0:
+                agregar_elemento(p, " " + lb)
+            sino:
+                agregar_elemento(p, " -l" + lb)
+            li = li + 1
+        agregar_elemento(p, " -o ")
+        agregar_elemento(p, out_bin)
+        retornar PlanEnlace(info.nombre, lnk, out_bin, unir_textos(p), "Ejecutable dinámico Linux ELF x86_64 (FFI C)", falso)
+
+    si info.nombre == "linux-arm64":
+        agregar_elemento(p, " --gc-sections ")
+        agregar_elemento(p, obj_ruta)
+        agregar_elemento(p, " -o ")
+        agregar_elemento(p, out_bin)
+        retornar PlanEnlace(info.nombre, lnk, out_bin, unir_textos(p), "Ejecutable Linux ELF ARM64", verdadero)
+
+    si info.nombre == "windows-x86_64":
+        agregar_elemento(p, " /entry:mainCRTStartup /subsystem:console ")
+        agregar_elemento(p, obj_ruta)
+        agregar_elemento(p, " kernel32.lib /out:")
+        agregar_elemento(p, out_bin)
+        retornar PlanEnlace(info.nombre, lnk, out_bin, unir_textos(p), "Ejecutable PE Windows x86_64 no_std (Kernel32)", verdadero)
+
+    si info.android_abi != "":
+        agregar_elemento(p, " -shared --gc-sections ")
+        agregar_elemento(p, obj_ruta)
+        agregar_elemento(p, " -llog -landroid -lc -o ")
+        agregar_elemento(p, out_bin)
+        retornar PlanEnlace(info.nombre, lnk, out_bin, unir_textos(p), "Biblioteca compartida Android JNI (" + info.android_abi + ")", falso)
+
+    si info.nombre == "wasm32":
+        agregar_elemento(p, " --no-entry --export-all --allow-undefined ")
+        agregar_elemento(p, obj_ruta)
+        agregar_elemento(p, " -o ")
+        agregar_elemento(p, out_bin)
+        retornar PlanEnlace(info.nombre, lnk, out_bin, unir_textos(p), "Módulo WebAssembly WASM32", falso)
+
+    si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
+        sea arch: texto = "arm64"
+        si info.nombre == "macos-x86_64":
+            arch = "x86_64"
+        agregar_elemento(p, " -arch " + arch + " -platform_version macos 12.0.0 14.0.0 ")
+        agregar_elemento(p, obj_ruta)
+        agregar_elemento(p, " -lSystem -o ")
+        agregar_elemento(p, out_bin)
+        retornar PlanEnlace(info.nombre, lnk, out_bin, unir_textos(p), "Ejecutable Mach-O macOS (" + arch + ")", falso)
+
+    agregar_elemento(p, " " + obj_ruta + " -o " + out_bin)
+    retornar PlanEnlace(info.nombre, lnk, out_bin, unir_textos(p), "Enlace genérico", falso)

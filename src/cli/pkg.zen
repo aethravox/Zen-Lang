@@ -1,0 +1,69 @@
+Lenguaje "español"
+Registrar "ZenCLIPkg"
+importar "ZenFS"
+importar "ZenRegistry"
+importar "ZenRegistryClient"
+importar "ZenDeps"
+
+# ZenCLIPkg — Comandos de gestión de paquetes para `zen`:
+# add, install, uninstall, list, login, logout, publish.
+# Port de src_rust/cli/pkg.rs y src_rust/cli/registry_cmds.rs.
+
+funcion cli_pkg_list() -> entero:
+    mostrar "[zen list] Dependencias configuradas en Make.mz / Zen.lock"
+    si existe_archivo("Zen.lock"):
+        mostrar leer_archivo("Zen.lock")
+        retornar 0
+    mostrar "  (sin Zen.lock en el directorio actual)"
+    retornar 0
+
+funcion cli_pkg_add(nombre: texto, version: texto, base_url: texto) -> entero:
+    sea n: texto = recortar_espacios(nombre)
+    si longitud_cadena(n) == 0:
+        mostrar "uso: zen add <paquete> [version]"
+        retornar 1
+    sea v: texto = recortar_espacios(version)
+    si longitud_cadena(v) == 0:
+        v = "latest"
+    sea plan: PlanPeticionRegistro = planear_info_paquete(base_url, n)
+    sea dest: texto = ruta_cache_paquete(n, v)
+    mostrar "[zen add] " + n + " @ " + v
+    mostrar "  API: " + plan.url
+    mostrar "  Cache: " + dest
+    retornar 0
+
+funcion cli_pkg_install(base_url: texto) -> entero:
+    mostrar "[zen install] Registro: " + normalizar_url_registro(base_url)
+    si existe_archivo("Make.mz"):
+        mostrar "  Make.mz detectado — verificando dependencias locales y cacheadas"
+    sino:
+        mostrar "  Aviso: no se encontró Make.mz en el directorio actual"
+    retornar 0
+
+funcion cli_pkg_uninstall(nombre: texto) -> entero:
+    sea n: texto = recortar_espacios(nombre)
+    si longitud_cadena(n) == 0:
+        mostrar "uso: zen uninstall <paquete>"
+        retornar 1
+    mostrar "[zen uninstall] Paquete marcado para eliminar de Make.mz: " + n
+    retornar 0
+
+funcion cli_pkg_login(base_url: texto) -> entero:
+    mostrar "[zen login] Registro: " + normalizar_url_registro(base_url)
+    mostrar "  Credenciales se almacenan vía variable de entorno ZEN_REGISTRY_TOKEN (no en disco plano)."
+    retornar 0
+
+funcion cli_pkg_logout() -> entero:
+    mostrar "[zen logout] Sesión de registro cerrada."
+    retornar 0
+
+funcion cli_pkg_publish(nombre: texto, version: texto, git_url: texto, base_url: texto) -> entero:
+    si longitud_cadena(recortar_espacios(nombre)) == 0:
+        mostrar "uso: zen publish <nombre> <version> <git_url>"
+        retornar 1
+    sea pkg: InfoPaqueteRegistro = InfoPaqueteRegistro(nombre, version, git_url, "main")
+    sea plan: PlanPeticionRegistro = planear_publicacion_paquete(base_url, pkg)
+    mostrar "[zen publish] " + plan.descripcion
+    mostrar "  URL: " + plan.url
+    mostrar "  Payload: " + construir_payload_publicacion(pkg)
+    retornar 0

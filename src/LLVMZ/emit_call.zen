@@ -1,0 +1,45 @@
+Lenguaje "español"
+Registrar "ZenEmitCall"
+importar "emit_module.zen"
+
+# ZenEmitCall — Lowering de llamadas a builtins e invocaciones de usuario a LLVM IR.
+# Port de src_rust/LLVMZ/emit_call.rs.
+
+funcion simbolo_runtime_builtin(nombre: texto) -> texto:
+    si nombre == "mostrar" o nombre == "print":
+        retornar "@zen_rt_print_str"
+    si nombre == "leer_archivo" o nombre == "read_file":
+        retornar "@zen_rt_read_file"
+    si nombre == "escribir_archivo" o nombre == "write_file":
+        retornar "@zen_rt_write_file"
+    si nombre == "existe_archivo" o nombre == "file_exists":
+        retornar "@zen_rt_file_exists"
+    si nombre == "crear_dir" o nombre == "create_dir":
+        retornar "@zen_rt_create_dir"
+    si nombre == "entero_a_cadena" o nombre == "int_to_str":
+        retornar "@zen_rt_int_to_str"
+    si nombre == "convertir_entero" o nombre == "parse_int":
+        retornar "@zen_rt_parse_int"
+    si nombre == "longitud" o nombre == "len":
+        retornar "@zen_rt_list_len"
+    si nombre == "longitud_cadena" o nombre == "string_len":
+        retornar "@zen_rt_strlen"
+    si nombre == "tiempo_ms" o nombre == "now_ms":
+        retornar "@zen_rt_time_ms"
+    si nombre == "salir" o nombre == "exit_process":
+        retornar "@zen_rt_exit"
+    si nombre == "abrir_ventana" o nombre == "open_window":
+        retornar "@vgz_abrir_ventana"
+    si nombre == "limpiar_ventana" o nombre == "clear_window":
+        retornar "@vgz_limpiar_ventana"
+    si nombre == "dibujar_rect" o nombre == "draw_rect":
+        retornar "@vgz_dibujar_rect"
+    si nombre == "dibujar_texto" o nombre == "draw_text":
+        retornar "@vgz_dibujar_texto"
+    retornar "@" + sanitizar_simbolo_ir(nombre)
+
+funcion emitir_llamada_ir(reg_dest: texto, ret_ir: texto, callee: texto, args_ir: texto) -> texto:
+    sea sym: texto = simbolo_runtime_builtin(callee)
+    si ret_ir == "void":
+        retornar "  call void " + sym + "(" + args_ir + ")\n"
+    retornar "  " + reg_dest + " = call " + ret_ir + " " + sym + "(" + args_ir + ")\n"

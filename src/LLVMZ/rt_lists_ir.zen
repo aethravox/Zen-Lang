@@ -1,0 +1,40 @@
+Lenguaje "español"
+Registrar "ZenRTListsIR"
+
+# ZenRTListsIR — Emisor LLVM IR para listas dinámicas no_std.
+# Port de src_rust/LLVMZ/rt_lists_ir.rs.
+
+funcion emitir_rt_lists_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang List Runtime IR (no_std)\n")
+    agregar_elemento(p, "define i64 @zen_rt_list_get(ptr %lst, i64 %idx) {\n")
+    agregar_elemento(p, "  %lp = getelementptr inbounds %zen.List, ptr %lst, i32 0, i32 1\n")
+    agregar_elemento(p, "  %len = load i64, ptr %lp, align 8\n")
+    agregar_elemento(p, "  %neg = icmp slt i64 %idx, 0\n  %oob = icmp sge i64 %idx, %len\n  %bad = or i1 %neg, %oob\n")
+    agregar_elemento(p, "  br i1 %bad, label %ret0, label %ok\n")
+    agregar_elemento(p, "ret0:\n  ret i64 0\n")
+    agregar_elemento(p, "ok:\n  %dp = getelementptr inbounds %zen.List, ptr %lst, i32 0, i32 0\n")
+    agregar_elemento(p, "  %data = load ptr, ptr %dp, align 8\n")
+    agregar_elemento(p, "  %ep = getelementptr inbounds i64, ptr %data, i64 %idx\n")
+    agregar_elemento(p, "  %v = load i64, ptr %ep, align 8\n  ret i64 %v\n}\n\n")
+    agregar_elemento(p, "define i64 @zen_rt_list_set(ptr %lst, i64 %idx, i64 %val) {\n")
+    agregar_elemento(p, "  %lp = getelementptr inbounds %zen.List, ptr %lst, i32 0, i32 1\n")
+    agregar_elemento(p, "  %len = load i64, ptr %lp, align 8\n")
+    agregar_elemento(p, "  %neg = icmp slt i64 %idx, 0\n  %oob = icmp sge i64 %idx, %len\n  %bad = or i1 %neg, %oob\n")
+    agregar_elemento(p, "  br i1 %bad, label %ret0, label %ok\n")
+    agregar_elemento(p, "ret0:\n  ret i64 0\n")
+    agregar_elemento(p, "ok:\n  %dp = getelementptr inbounds %zen.List, ptr %lst, i32 0, i32 0\n")
+    agregar_elemento(p, "  %data = load ptr, ptr %dp, align 8\n")
+    agregar_elemento(p, "  %ep = getelementptr inbounds i64, ptr %data, i64 %idx\n")
+    agregar_elemento(p, "  store i64 %val, ptr %ep, align 8\n  ret i64 %val\n}\n\n")
+    agregar_elemento(p, "define i64 @zen_rt_list_pop(ptr %lst) {\n")
+    agregar_elemento(p, "  %lp = getelementptr inbounds %zen.List, ptr %lst, i32 0, i32 1\n")
+    agregar_elemento(p, "  %len = load i64, ptr %lp, align 8\n")
+    agregar_elemento(p, "  %empty = icmp sle i64 %len, 0\n  br i1 %empty, label %ret0, label %ok\n")
+    agregar_elemento(p, "ret0:\n  ret i64 0\n")
+    agregar_elemento(p, "ok:\n  %nlen = sub i64 %len, 1\n  store i64 %nlen, ptr %lp, align 8\n")
+    agregar_elemento(p, "  %dp = getelementptr inbounds %zen.List, ptr %lst, i32 0, i32 0\n")
+    agregar_elemento(p, "  %data = load ptr, ptr %dp, align 8\n")
+    agregar_elemento(p, "  %ep = getelementptr inbounds i64, ptr %data, i64 %nlen\n")
+    agregar_elemento(p, "  %v = load i64, ptr %ep, align 8\n  ret i64 %v\n}\n")
+    retornar unir_textos(p)

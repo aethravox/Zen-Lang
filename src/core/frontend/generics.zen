@@ -1,0 +1,59 @@
+Lenguaje "español"
+Registrar "ZenGenerics"
+importar "../../tools/fs.zen"
+
+# ZenGenerics — Motor de sustitución e instanciación de genéricos <T> e inferencia básica.
+# Port de src_rust/core/parser/{generics,subst,subst_vars,infer}.rs.
+
+estructura InstanciaGenerica:
+    nombre_base: texto
+    param_tipo: texto
+    tipo_concreto: texto
+    nombre_mangled: texto
+
+funcion inferir_tipo_literal(expr: texto) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    si longitud_cadena(t) == 0:
+        retornar "vacio"
+    si t == "verdadero" o t == "falso" o t == "true" o t == "false":
+        retornar "booleano"
+    si empieza_con(t, codigo_a_cadena(34)) o empieza_con(t, "'"):
+        retornar "texto"
+    si empieza_con(t, "["):
+        retornar "lista"
+    si buscar_cadena(t, ".", 0) >= 0:
+        retornar "decimal"
+    retornar "entero"
+
+funcion crear_instancia_generica(nombre_base: texto, param_tipo: texto, tipo_concreto: texto) -> InstanciaGenerica:
+    sea mangled: texto = nombre_base + "__" + tipo_concreto
+    retornar InstanciaGenerica(nombre_base, param_tipo, tipo_concreto, mangled)
+
+funcion sustituir_identificador_tipo(firma: texto, param_t: texto, concreto: texto) -> texto:
+    sea n: entero = longitud_cadena(firma)
+    sea pl: entero = longitud_cadena(param_t)
+    si pl == 0:
+        retornar firma
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea coincide: booleano = falso
+        si (i + pl) <= n:
+            si subcadena(firma, i, i + pl) == param_t:
+                sea izq_ok: booleano = (i == 0)
+                si no izq_ok:
+                    sea cl: entero = caracter_en(firma, i - 1)
+                    izq_ok = (cl == 32 o cl == 58 o cl == 40 o cl == 44 o cl == 60)
+                sea der_ok: booleano = ((i + pl) == n)
+                si no der_ok:
+                    sea cr: entero = caracter_en(firma, i + pl)
+                    der_ok = (cr == 32 o cr == 41 o cr == 44 o cr == 58 o cr == 62)
+                si izq_ok y der_ok:
+                    coincide = verdadero
+        si coincide:
+            agregar_elemento(out, concreto)
+            i = i + pl
+        sino:
+            agregar_elemento(out, subcadena(firma, i, i + 1))
+            i = i + 1
+    retornar unir_textos(out)

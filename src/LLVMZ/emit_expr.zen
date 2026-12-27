@@ -1,0 +1,51 @@
+Lenguaje "español"
+Registrar "ZenEmitExpr"
+
+# ZenEmitExpr — Emisión de instrucciones LLVM IR para expresiones aritméticas, lógicas y comparaciones.
+# Port de src_rust/LLVMZ/emit_expr.rs.
+
+funcion emitir_op_binaria_i64_ir(reg_dest: texto, op: texto, lhs: texto, rhs: texto) -> texto:
+    si op == "+":
+        retornar "  " + reg_dest + " = add i64 " + lhs + ", " + rhs + "\n"
+    si op == "-":
+        retornar "  " + reg_dest + " = sub i64 " + lhs + ", " + rhs + "\n"
+    si op == "*":
+        retornar "  " + reg_dest + " = mul i64 " + lhs + ", " + rhs + "\n"
+    si op == "/":
+        retornar "  " + reg_dest + " = sdiv i64 " + lhs + ", " + rhs + "\n"
+    si op == "%":
+        retornar "  " + reg_dest + " = srem i64 " + lhs + ", " + rhs + "\n"
+    si op == "==":
+        retornar "  " + reg_dest + " = icmp eq i64 " + lhs + ", " + rhs + "\n"
+    si op == "!=":
+        retornar "  " + reg_dest + " = icmp ne i64 " + lhs + ", " + rhs + "\n"
+    si op == "<":
+        retornar "  " + reg_dest + " = icmp slt i64 " + lhs + ", " + rhs + "\n"
+    si op == "<=":
+        retornar "  " + reg_dest + " = icmp sle i64 " + lhs + ", " + rhs + "\n"
+    si op == ">":
+        retornar "  " + reg_dest + " = icmp sgt i64 " + lhs + ", " + rhs + "\n"
+    si op == ">=":
+        retornar "  " + reg_dest + " = icmp sge i64 " + lhs + ", " + rhs + "\n"
+    si op == "y" o op == "and" o op == "&&":
+        retornar "  " + reg_dest + " = and i1 " + lhs + ", " + rhs + "\n"
+    si op == "o" o op == "or" o op == "||":
+        retornar "  " + reg_dest + " = or i1 " + lhs + ", " + rhs + "\n"
+    retornar "  ; op desconocida: " + op + "\n"
+
+funcion emitir_op_binaria_f64_ir(reg_dest: texto, op: texto, lhs: texto, rhs: texto) -> texto:
+    si op == "+":
+        retornar "  " + reg_dest + " = fadd double " + lhs + ", " + rhs + "\n"
+    si op == "-":
+        retornar "  " + reg_dest + " = fsub double " + lhs + ", " + rhs + "\n"
+    si op == "*":
+        retornar "  " + reg_dest + " = fmul double " + lhs + ", " + rhs + "\n"
+    si op == "/":
+        retornar "  " + reg_dest + " = fdiv double " + lhs + ", " + rhs + "\n"
+    si op == "==":
+        retornar "  " + reg_dest + " = fcmp oeq double " + lhs + ", " + rhs + "\n"
+    si op == "<":
+        retornar "  " + reg_dest + " = fcmp olt double " + lhs + ", " + rhs + "\n"
+    si op == ">":
+        retornar "  " + reg_dest + " = fcmp ogt double " + lhs + ", " + rhs + "\n"
+    retornar "  ; fop desconocida: " + op + "\n"

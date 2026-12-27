@@ -1,0 +1,46 @@
+Lenguaje "español"
+Registrar "ZenCheckerCollections"
+
+# ZenCheckerCollections — Reglas de chequeo estático para Lista<T> y Mapa<K,V>.
+# Port de src_rust/core/checker/collections.rs.
+
+estructura ReglaMetodoColeccion:
+    coleccion: texto
+    metodo: texto
+    aridad: entero
+    tipo_retorno: texto
+    valido: booleano
+
+funcion resolver_metodo_lista(metodo: texto) -> ReglaMetodoColeccion:
+    si metodo == "push" o metodo == "agregar" o metodo == "agregar_elemento":
+        retornar ReglaMetodoColeccion("lista", metodo, 1, "entero", verdadero)
+    si metodo == "pop" o metodo == "quitar_ultimo":
+        retornar ReglaMetodoColeccion("lista", metodo, 0, "any", verdadero)
+    si metodo == "len" o metodo == "longitud":
+        retornar ReglaMetodoColeccion("lista", metodo, 0, "entero", verdadero)
+    si metodo == "map" o metodo == "mapear" o metodo == "filter" o metodo == "filtrar":
+        retornar ReglaMetodoColeccion("lista", metodo, 1, "lista", verdadero)
+    si metodo == "fold" o metodo == "reducir":
+        retornar ReglaMetodoColeccion("lista", metodo, 2, "any", verdadero)
+    si metodo == "contains" o metodo == "contiene":
+        retornar ReglaMetodoColeccion("lista", metodo, 1, "booleano", verdadero)
+    si metodo == "join" o metodo == "unir":
+        retornar ReglaMetodoColeccion("lista", metodo, 1, "texto", verdadero)
+    retornar ReglaMetodoColeccion("lista", metodo, -1, "error", falso)
+
+funcion resolver_metodo_mapa(metodo: texto) -> ReglaMetodoColeccion:
+    si metodo == "set" o metodo == "poner" o metodo == "establecer":
+        retornar ReglaMetodoColeccion("mapa", metodo, 2, "entero", verdadero)
+    si metodo == "get" o metodo == "obtener":
+        retornar ReglaMetodoColeccion("mapa", metodo, 1, "any", verdadero)
+    si metodo == "get_or" o metodo == "obtener_o":
+        retornar ReglaMetodoColeccion("mapa", metodo, 2, "any", verdadero)
+    si metodo == "has" o metodo == "contiene":
+        retornar ReglaMetodoColeccion("mapa", metodo, 1, "booleano", verdadero)
+    si metodo == "remove" o metodo == "eliminar":
+        retornar ReglaMetodoColeccion("mapa", metodo, 1, "entero", verdadero)
+    si metodo == "len" o metodo == "longitud":
+        retornar ReglaMetodoColeccion("mapa", metodo, 0, "entero", verdadero)
+    si metodo == "keys" o metodo == "claves" o metodo == "values" o metodo == "valores":
+        retornar ReglaMetodoColeccion("mapa", metodo, 0, "lista", verdadero)
+    retornar ReglaMetodoColeccion("mapa", metodo, -1, "error", falso)

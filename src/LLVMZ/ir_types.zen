@@ -1,0 +1,40 @@
+Lenguaje "español"
+Registrar "ZenIRTypes"
+
+# ZenIRTypes — Mapeo canónico de tipos Zen a tipos LLVM IR.
+# Port de src_rust/LLVMZ/ir_types.rs.
+
+funcion tipo_zen_a_llvm(nom: texto) -> texto:
+    si nom == "entero" o nom == "int" o nom == "i64":
+        retornar "i64"
+    si nom == "i32":
+        retornar "i32"
+    si nom == "i8" o nom == "byte":
+        retornar "i8"
+    si nom == "decimal" o nom == "float" o nom == "f64":
+        retornar "double"
+    si nom == "f32":
+        retornar "float"
+    si nom == "booleano" o nom == "bool":
+        retornar "i1"
+    si nom == "texto" o nom == "string" o nom == "str":
+        retornar "ptr"
+    si nom == "lista" o nom == "list" o nom == "mapa" o nom == "map":
+        retornar "ptr"
+    si nom == "puntero" o nom == "ptr" o nom == "closure":
+        retornar "ptr"
+    si nom == "vacio" o nom == "void":
+        retornar "void"
+    retornar "i64"
+
+funcion valor_cero_llvm(ir_tipo: texto) -> texto:
+    si ir_tipo == "double" o ir_tipo == "float":
+        retornar "0.0"
+    si ir_tipo == "ptr":
+        retornar "null"
+    si ir_tipo == "i1":
+        retornar "false"
+    retornar "0"
+
+funcion es_tipo_puntero_llvm(ir_tipo: texto) -> booleano:
+    retornar ir_tipo == "ptr"

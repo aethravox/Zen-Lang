@@ -1,0 +1,39 @@
+Lenguaje "español"
+Registrar "ZenRegistryClient"
+importar "registry.zen"
+importar "fs.zen"
+
+# ZenRegistryClient — Planificador de peticiones HTTP, descarga e instalación
+# de paquetes del registro oficial de Zen (port de src_rust/HZ/registry/client.rs e install.rs).
+
+estructura PlanPeticionRegistro:
+    metodo: texto
+    url: texto
+    comando_curl: texto
+    descripcion: texto
+
+funcion planear_busqueda_registro(base_url: texto, consulta: texto) -> PlanPeticionRegistro:
+    sea url: texto = construir_url_busqueda(base_url, consulta)
+    sea cmd: texto = "curl -fsSL " + escapar_sh_simple(url)
+    retornar PlanPeticionRegistro("GET", url, cmd, "Buscar paquetes en el registro Zen")
+
+funcion planear_info_paquete(base_url: texto, nombre: texto) -> PlanPeticionRegistro:
+    sea url: texto = construir_url_paquete(base_url, nombre)
+    sea cmd: texto = "curl -fsSL " + escapar_sh_simple(url)
+    retornar PlanPeticionRegistro("GET", url, cmd, "Consultar metadatos del paquete " + nombre)
+
+funcion planear_publicacion_paquete(base_url: texto, pkg: InfoPaqueteRegistro) -> PlanPeticionRegistro:
+    sea url: texto = normalizar_url_registro(base_url) + "/api/packages/publish"
+    sea payload: texto = construir_payload_publicacion(pkg)
+    sea cmd: texto = "curl -fsSL -X POST -H 'Content-Type: application/json' -d " + escapar_sh_simple(payload) + " " + escapar_sh_simple(url)
+    retornar PlanPeticionRegistro("POST", url, cmd, "Publicar " + pkg.nombre + " v" + pkg.version)
+
+funcion ruta_cache_paquete(nombre: texto, version: texto) -> texto:
+    retornar ".zen/packages/" + recortar_espacios(nombre) + "-" + recortar_espacios(version)
+
+funcion planear_clon_paquete(git_url: texto, git_ref: texto, destino: texto) -> texto:
+    sea cmd: texto = "git clone --depth 1"
+    si longitud_cadena(recortar_espacios(git_ref)) > 0:
+        cmd = cmd + " --branch " + escapar_sh_simple(git_ref)
+    cmd = cmd + " " + escapar_sh_simple(git_url) + " " + escapar_sh_simple(destino)
+    retornar cmd

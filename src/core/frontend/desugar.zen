@@ -1,0 +1,143 @@
+Lenguaje "español"
+Registrar "ZenDesugar"
+importar "../../tools/fs.zen"
+
+# ZenDesugar — Preprocesador/desugaring real en Zen puro:
+# Convierte `type`/`tipo`, `enum`/`enumeracion` y `match`/`elegir` a Zen núcleo ejecutable.
+# Port funcional de los pases de src_rust/core/parser/{decls_enums,decls_types,match_stmt}.rs.
+
+funcion dividir_lineas_zen(codigo: texto) -> lista:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(codigo)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
+            es_fin = (caracter_en(codigo, i) == 10)
+        si es_fin:
+            agregar_elemento(out, subcadena(codigo, ini, i))
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion contar_indent_linea(linea: texto) -> entero:
+    sea n: entero = longitud_cadena(linea)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(linea, i)
+        si c != 32:
+            retornar i
+        i = i + 1
+    retornar i
+
+funcion espacios_indent(n: entero) -> texto:
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        out = out + " "
+        i = i + 1
+    retornar out
+
+funcion quitar_dos_puntos_final(s: texto) -> texto:
+    sea t: texto = recortar_espacios(s)
+    si termina_en(t, ":"):
+        retornar recortar_espacios(subcadena(t, 0, longitud_cadena(t) - 1))
+    retornar t
+
+funcion desazucarar_codigo_zen(codigo: texto) -> texto:
+    sea lineas: lista = dividir_lineas_zen(codigo)
+    sea out: lista = []
+    sea en_enum: booleano = falso
+    sea enum_nombre: texto = ""
+    sea enum_indent: entero = 0
+    sea enum_tag: entero = 0
+    sea en_match: booleano = falso
+    sea match_expr: texto = ""
+    sea match_indent: entero = 0
+    sea match_primero: booleano = verdadero
+
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea lin: texto = lineas[i]
+        sea ind: entero = contar_indent_linea(lin)
+        sea trim: texto = recortar_espacios(lin)
+
+        si longitud_cadena(trim) == 0:
+            agregar_elemento(out, "")
+            i = i + 1
+            continuar
+
+        si en_enum y ind <= enum_indent:
+            en_enum = falso
+
+        si en_match y ind <= match_indent:
+            en_match = falso
+
+        si en_enum:
+            sea vnom: texto = quitar_dos_puntos_final(trim)
+            sea pos_p: entero = buscar_cadena(vnom, "(", 0)
+            si pos_p >= 0:
+                vnom = recortar_espacios(subcadena(vnom, 0, pos_p))
+            agregar_elemento(out, espacios_indent(enum_indent) + "sea " + enum_nombre + "_" + vnom + ": entero = " + entero_a_cadena(enum_tag))
+            enum_tag = enum_tag + 1
+            i = i + 1
+            continuar
+
+        si en_match:
+            sea pos_flecha: entero = buscar_cadena(trim, "=>", 0)
+            si pos_flecha >= 0:
+                sea patron: texto = recortar_espacios(subcadena(trim, 0, pos_flecha))
+                sea cuerpo: texto = recortar_espacios(subcadena(trim, pos_flecha + 2, longitud_cadena(trim)))
+                sea pref: texto = espacios_indent(match_indent)
+                si patron == "_":
+                    agregar_elemento(out, pref + "sino:")
+                sino si match_primero:
+                    agregar_elemento(out, pref + "si " + match_expr + " == " + patron + ":")
+                    match_primero = falso
+                sino:
+                    agregar_elemento(out, pref + "sino si " + match_expr + " == " + patron + ":")
+                agregar_elemento(out, pref + "    " + cuerpo)
+                i = i + 1
+                continuar
+
+        si empieza_con(trim, "enum ") o empieza_con(trim, "enumeracion "):
+            sea salto: entero = 5
+            si empieza_con(trim, "enumeracion "):
+                salto = 12
+            enum_nombre = quitar_dos_puntos_final(subcadena(trim, salto, longitud_cadena(trim)))
+            enum_indent = ind
+            enum_tag = 0
+            en_enum = verdadero
+            agregar_elemento(out, espacios_indent(ind) + "# enum " + enum_nombre + " (desazucarado)")
+            i = i + 1
+            continuar
+
+        si empieza_con(trim, "match ") o empieza_con(trim, "elegir "):
+            sea salto_m: entero = 6
+            si empieza_con(trim, "elegir "):
+                salto_m = 7
+            match_expr = quitar_dos_puntos_final(subcadena(trim, salto_m, longitud_cadena(trim)))
+            match_indent = ind
+            match_primero = verdadero
+            en_match = verdadero
+            agregar_elemento(out, espacios_indent(ind) + "# match " + match_expr + " (desazucarado)")
+            i = i + 1
+            continuar
+
+        si empieza_con(trim, "type ") o empieza_con(trim, "tipo "):
+            agregar_elemento(out, espacios_indent(ind) + "# alias: " + trim)
+            i = i + 1
+            continuar
+
+        agregar_elemento(out, lin)
+        i = i + 1
+
+    sea unido: texto = ""
+    sea k: entero = 0
+    mientras k < longitud(out):
+        si k > 0:
+            unido = unido + "\n"
+        unido = unido + out[k]
+        k = k + 1
+    retornar unido

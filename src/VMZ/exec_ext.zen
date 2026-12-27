@@ -1,0 +1,33 @@
+Lenguaje "español"
+Registrar "ZenVMExecExt"
+
+# ZenVMExecExt — Helpers de ejecución para valores etiquetados (enum / Option / Result)
+# y evaluación de ramas match en ZenVM.
+
+estructura ValorEtiquetado:
+    etiqueta: texto
+    payload_txt: texto
+    payload_num: entero
+    es_error: booleano
+
+funcion crear_ok_txt(v: texto) -> ValorEtiquetado:
+    retornar ValorEtiquetado("Ok", v, 0, falso)
+
+funcion crear_error_txt(msg: texto) -> ValorEtiquetado:
+    retornar ValorEtiquetado("Err", msg, 0, verdadero)
+
+funcion crear_alguno_num(n: entero) -> ValorEtiquetado:
+    retornar ValorEtiquetado("Some", "", n, falso)
+
+funcion crear_ninguno() -> ValorEtiquetado:
+    retornar ValorEtiquetado("None", "", 0, falso)
+
+funcion coincide_etiqueta(val: ValorEtiquetado, patron: texto) -> booleano:
+    si patron == "_":
+        retornar verdadero
+    retornar val.etiqueta == patron
+
+funcion desempaquetar_o_defecto(val: ValorEtiquetado, defecto: texto) -> texto:
+    si val.es_error o val.etiqueta == "None":
+        retornar defecto
+    retornar val.payload_txt

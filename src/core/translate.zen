@@ -1,0 +1,435 @@
+Lenguaje "español"
+Registrar "ZenTranslate"
+
+# ZenTranslate — Traductor automático ES <-> EN de código fuente Zen (port de src_rust/core/translate.rs).
+
+funcion es_inicio_ident_tr(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95 o c >= 128
+
+funcion es_cont_ident_tr(c: entero) -> booleano:
+    retornar es_inicio_ident_tr(c) o (c >= 48 y c <= 57)
+
+funcion traducir_palabra_a_en(p: texto) -> texto:
+    si p == "Lenguaje":
+        retornar "Language"
+    si p == "lenguaje":
+        retornar "language"
+    si p == "Plataforma":
+        retornar "Platform"
+    si p == "Memoria":
+        retornar "Memory"
+    si p == "Registrar":
+        retornar "Register"
+    si p == "funcion" o p == "función":
+        retornar "fn"
+    si p == "estructura":
+        retornar "struct"
+    si p == "enumeracion" o p == "enumeración":
+        retornar "enum"
+    si p == "elegir":
+        retornar "match"
+    si p == "implementar":
+        retornar "impl"
+    si p == "rasgo" o p == "interfaz":
+        retornar "trait"
+    si p == "constante":
+        retornar "const"
+    si p == "si":
+        retornar "if"
+    si p == "sino":
+        retornar "else"
+    si p == "entonces":
+        retornar "then"
+    si p == "mientras":
+        retornar "while"
+    si p == "hacer":
+        retornar "do"
+    si p == "bucle":
+        retornar "loop"
+    si p == "para":
+        retornar "for"
+    si p == "en":
+        retornar "in"
+    si p == "retornar":
+        retornar "return"
+    si p == "mostrar":
+        retornar "print"
+    si p == "importar":
+        retornar "import"
+    si p == "verdadero":
+        retornar "true"
+    si p == "falso":
+        retornar "false"
+    si p == "y":
+        retornar "and"
+    si p == "o":
+        retornar "or"
+    si p == "no":
+        retornar "not"
+    si p == "sea":
+        retornar "let"
+    si p == "reservar":
+        retornar "alloc"
+    si p == "liberar":
+        retornar "free"
+    si p == "romper":
+        retornar "break"
+    si p == "continuar":
+        retornar "continue"
+    si p == "fin":
+        retornar "end"
+    si p == "publico" o p == "público":
+        retornar "pub"
+    si p == "privado":
+        retornar "priv"
+    si p == "como":
+        retornar "as"
+    si p == "entero":
+        retornar "int"
+    si p == "decimal":
+        retornar "float"
+    si p == "booleano":
+        retornar "bool"
+    si p == "texto":
+        retornar "str"
+    si p == "puntero":
+        retornar "ptr"
+    si p == "lista":
+        retornar "list"
+    si p == "vacio" o p == "vacío":
+        retornar "void"
+    si p == "principal":
+        retornar "main"
+    si p == "abrir_ventana":
+        retornar "open_window"
+    si p == "dibujar_rect":
+        retornar "draw_rect"
+    si p == "dibujar_texto":
+        retornar "draw_text"
+    si p == "limpiar_ventana":
+        retornar "clear_window"
+    si p == "renderizar_ventana":
+        retornar "render_window"
+    si p == "longitud":
+        retornar "len"
+    si p == "agregar_elemento":
+        retornar "list_push"
+    si p == "sacar_elemento":
+        retornar "list_pop"
+    si p == "leer_archivo":
+        retornar "read_file"
+    si p == "escribir_archivo":
+        retornar "write_file"
+    si p == "existe_archivo":
+        retornar "file_exists"
+    si p == "es_directorio":
+        retornar "is_dir"
+    si p == "listar_dir":
+        retornar "list_dir"
+    si p == "crear_dir":
+        retornar "create_dir"
+    si p == "borrar_archivo":
+        retornar "delete_file"
+    si p == "longitud_cadena":
+        retornar "string_len"
+    si p == "caracter_en":
+        retornar "char_at"
+    si p == "subcadena":
+        retornar "substring"
+    si p == "codigo_a_cadena":
+        retornar "from_char_code"
+    si p == "unir_textos":
+        retornar "str_join"
+    si p == "entero_a_cadena":
+        retornar "int_to_str"
+    si p == "convertir_entero":
+        retornar "parse_int"
+    si p == "decimal_a_cadena":
+        retornar "float_to_str"
+    si p == "convertir_decimal":
+        retornar "parse_float"
+    si p == "buscar_cadena":
+        retornar "str_find"
+    si p == "cantidad_args":
+        retornar "argc"
+    si p == "obtener_arg":
+        retornar "argv"
+    si p == "obtener_env":
+        retornar "get_env"
+    si p == "leer_linea":
+        retornar "read_line"
+    si p == "mostrar_error":
+        retornar "eprint"
+    si p == "ejecutar_comando":
+        retornar "run_command"
+    si p == "salir":
+        retornar "exit_process"
+    si p == "tiempo_ms":
+        retornar "now_ms"
+    retornar p
+
+funcion traducir_palabra_a_es(p: texto) -> texto:
+    si p == "Language":
+        retornar "Lenguaje"
+    si p == "language":
+        retornar "lenguaje"
+    si p == "Platform":
+        retornar "Plataforma"
+    si p == "Memory":
+        retornar "Memoria"
+    si p == "Register":
+        retornar "Registrar"
+    si p == "fn" o p == "function" o p == "def":
+        retornar "funcion"
+    si p == "struct":
+        retornar "estructura"
+    si p == "enum":
+        retornar "enumeracion"
+    si p == "match":
+        retornar "elegir"
+    si p == "impl":
+        retornar "implementar"
+    si p == "trait":
+        retornar "rasgo"
+    si p == "const":
+        retornar "constante"
+    si p == "if":
+        retornar "si"
+    si p == "else":
+        retornar "sino"
+    si p == "then":
+        retornar "entonces"
+    si p == "while":
+        retornar "mientras"
+    si p == "do":
+        retornar "hacer"
+    si p == "loop":
+        retornar "bucle"
+    si p == "for":
+        retornar "para"
+    si p == "in":
+        retornar "en"
+    si p == "return":
+        retornar "retornar"
+    si p == "print":
+        retornar "mostrar"
+    si p == "import":
+        retornar "importar"
+    si p == "true":
+        retornar "verdadero"
+    si p == "false":
+        retornar "falso"
+    si p == "and":
+        retornar "y"
+    si p == "or":
+        retornar "o"
+    si p == "not":
+        retornar "no"
+    si p == "let":
+        retornar "sea"
+    si p == "alloc":
+        retornar "reservar"
+    si p == "free":
+        retornar "liberar"
+    si p == "break":
+        retornar "romper"
+    si p == "continue":
+        retornar "continuar"
+    si p == "end":
+        retornar "fin"
+    si p == "pub":
+        retornar "publico"
+    si p == "priv":
+        retornar "privado"
+    si p == "as":
+        retornar "como"
+    si p == "int" o p == "i64":
+        retornar "entero"
+    si p == "float" o p == "f64":
+        retornar "decimal"
+    si p == "bool":
+        retornar "booleano"
+    si p == "str" o p == "string":
+        retornar "texto"
+    si p == "ptr":
+        retornar "puntero"
+    si p == "list":
+        retornar "lista"
+    si p == "void":
+        retornar "vacio"
+    si p == "main":
+        retornar "principal"
+    si p == "open_window":
+        retornar "abrir_ventana"
+    si p == "draw_rect":
+        retornar "dibujar_rect"
+    si p == "draw_text":
+        retornar "dibujar_texto"
+    si p == "clear_window":
+        retornar "limpiar_ventana"
+    si p == "render_window":
+        retornar "renderizar_ventana"
+    si p == "len":
+        retornar "longitud"
+    si p == "list_push":
+        retornar "agregar_elemento"
+    si p == "list_pop":
+        retornar "sacar_elemento"
+    si p == "read_file":
+        retornar "leer_archivo"
+    si p == "write_file":
+        retornar "escribir_archivo"
+    si p == "file_exists":
+        retornar "existe_archivo"
+    si p == "is_dir":
+        retornar "es_directorio"
+    si p == "list_dir":
+        retornar "listar_dir"
+    si p == "create_dir":
+        retornar "crear_dir"
+    si p == "delete_file":
+        retornar "borrar_archivo"
+    si p == "string_len":
+        retornar "longitud_cadena"
+    si p == "char_at":
+        retornar "caracter_en"
+    si p == "substring":
+        retornar "subcadena"
+    si p == "from_char_code":
+        retornar "codigo_a_cadena"
+    si p == "str_join":
+        retornar "unir_textos"
+    si p == "int_to_str":
+        retornar "entero_a_cadena"
+    si p == "parse_int":
+        retornar "convertir_entero"
+    si p == "float_to_str":
+        retornar "decimal_a_cadena"
+    si p == "parse_float":
+        retornar "convertir_decimal"
+    si p == "str_find":
+        retornar "buscar_cadena"
+    si p == "argc":
+        retornar "cantidad_args"
+    si p == "argv":
+        retornar "obtener_arg"
+    si p == "get_env":
+        retornar "obtener_env"
+    si p == "read_line":
+        retornar "leer_linea"
+    si p == "eprint":
+        retornar "mostrar_error"
+    si p == "run_command":
+        retornar "ejecutar_comando"
+    si p == "exit_process":
+        retornar "salir"
+    si p == "now_ms":
+        retornar "tiempo_ms"
+    retornar p
+
+funcion traducir_codigo_zen(fuente: texto, destino_en: booleano) -> texto:
+    sea n: entero = longitud_cadena(fuente)
+    sea partes: lista = []
+    sea i: entero = 0
+    sea esperar_idioma: booleano = falso
+    sea prof_bloque: entero = 0
+
+    mientras i < n:
+        sea c: entero = caracter_en(fuente, i)
+
+        # Comentario de bloque /* ... */ anidado
+        si prof_bloque > 0:
+            si c == 47 y i + 1 < n y caracter_en(fuente, i + 1) == 42:
+                agregar_elemento(partes, "/*")
+                prof_bloque = prof_bloque + 1
+                i = i + 2
+                continuar
+            si c == 42 y i + 1 < n y caracter_en(fuente, i + 1) == 47:
+                agregar_elemento(partes, "*/")
+                prof_bloque = prof_bloque - 1
+                i = i + 2
+                continuar
+            agregar_elemento(partes, subcadena(fuente, i, i + 1))
+            i = i + 1
+            continuar
+
+        # Inicio de comentario de bloque /*
+        si c == 47 y i + 1 < n y caracter_en(fuente, i + 1) == 42:
+            agregar_elemento(partes, "/*")
+            prof_bloque = 1
+            i = i + 2
+            continuar
+
+        # Comentario de línea # o //
+        si c == 35 o (c == 47 y i + 1 < n y caracter_en(fuente, i + 1) == 47):
+            sea ini_c: entero = i
+            mientras i < n y caracter_en(fuente, i) != 10:
+                i = i + 1
+            agregar_elemento(partes, subcadena(fuente, ini_c, i))
+            continuar
+
+        # Literal de cadena "..." o '...'
+        si c == 34 o c == 39:
+            sea comilla: entero = c
+            sea ini_s: entero = i
+            i = i + 1
+            mientras i < n:
+                sea sc: entero = caracter_en(fuente, i)
+                si sc == 92 y i + 1 < n:
+                    i = i + 2
+                    continuar
+                si sc == comilla:
+                    i = i + 1
+                    romper
+                i = i + 1
+            sea lit: texto = subcadena(fuente, ini_s, i)
+            si esperar_idioma:
+                si destino_en:
+                    lit = "\"english\""
+                sino:
+                    lit = "\"español\""
+                esperar_idioma = falso
+            agregar_elemento(partes, lit)
+            continuar
+
+        # Salto de línea
+        si c == 10:
+            esperar_idioma = falso
+            agregar_elemento(partes, subcadena(fuente, i, i + 1))
+            i = i + 1
+            continuar
+
+        # Identificador o palabra clave
+        si es_inicio_ident_tr(c):
+            sea ini_w: entero = i
+            i = i + 1
+            mientras i < n y es_cont_ident_tr(caracter_en(fuente, i)):
+                i = i + 1
+            sea palabra: texto = subcadena(fuente, ini_w, i)
+            si palabra == "Lenguaje" o palabra == "Language" o palabra == "lenguaje" o palabra == "language":
+                esperar_idioma = verdadero
+            sea es_campo_y_o: booleano = falso
+            si destino_en y (palabra == "y" o palabra == "o"):
+                sea prev_p: entero = ini_w - 1
+                si prev_p >= 0 y caracter_en(fuente, prev_p) == 46:
+                    es_campo_y_o = verdadero
+                sea next_p: entero = i
+                mientras next_p < n y caracter_en(fuente, next_p) == 32:
+                    next_p = next_p + 1
+                si next_p < n:
+                    sea nc: entero = caracter_en(fuente, next_p)
+                    si nc == 58 o nc == 44 o nc == 41 o nc == 61:
+                        es_campo_y_o = verdadero
+            si es_campo_y_o:
+                agregar_elemento(partes, palabra)
+            sino si destino_en:
+                agregar_elemento(partes, traducir_palabra_a_en(palabra))
+            sino:
+                agregar_elemento(partes, traducir_palabra_a_es(palabra))
+            continuar
+
+        # Otros caracteres intactos
+        agregar_elemento(partes, subcadena(fuente, i, i + 1))
+        i = i + 1
+
+    retornar unir_textos(partes)

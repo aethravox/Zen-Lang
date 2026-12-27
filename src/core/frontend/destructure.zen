@@ -1,0 +1,37 @@
+Lenguaje "español"
+Registrar "ZenDestructure"
+importar "../../tools/fs.zen"
+
+# ZenDestructure — Desazucarado de desestructuración de tuplas/listas (`sea a, b = expr`).
+# Port de src_rust/core/parser/destructure.rs.
+
+funcion desestructurar_linea_zen(linea: texto) -> texto:
+    sea t: texto = recortar_espacios(linea)
+    si no empieza_con(t, "sea ") y no empieza_con(t, "let "):
+        retornar linea
+    sea pos_eq: entero = buscar_cadena(t, "=", 0)
+    si pos_eq < 0:
+        retornar linea
+    sea salto: entero = 4
+    sea izq: texto = recortar_espacios(subcadena(t, salto, pos_eq))
+    si buscar_cadena(izq, ",", 0) < 0:
+        retornar linea
+    sea der: texto = recortar_espacios(subcadena(t, pos_eq + 1, longitud_cadena(t)))
+    sea p: lista = []
+    agregar_elemento(p, "sea __tmp_des: lista = " + der + "\n")
+    sea ini: entero = 0
+    sea idx: entero = 0
+    sea i: entero = 0
+    sea n: entero = longitud_cadena(izq)
+    mientras i <= n:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
+            es_fin = (caracter_en(izq, i) == 44)
+        si es_fin:
+            sea nom: texto = recortar_espacios(subcadena(izq, ini, i))
+            si longitud_cadena(nom) > 0:
+                agregar_elemento(p, "sea " + nom + " = __tmp_des[" + entero_a_cadena(idx) + "]\n")
+                idx = idx + 1
+            ini = i + 1
+        i = i + 1
+    retornar unir_textos(p)

@@ -1,5 +1,5 @@
 # Make Zen (MZ) — Proyecto modular de Zen escrito en Zen
-nombre "zen_zen"
+nombre "zen"
 version "0.1.0"
 entrada "cli/Main.zen"
 plataforma "Linux, WebAssembly, Android, Windows, MacOS"

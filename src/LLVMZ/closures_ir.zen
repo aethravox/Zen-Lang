@@ -1,0 +1,33 @@
+Lenguaje "español"
+Registrar "ZenClosuresIR"
+
+# ZenClosuresIR — Emisor LLVM IR para closures y dispatch indirecto.
+# Port de src_rust/LLVMZ/closures_ir.rs.
+
+funcion emitir_closures_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang Closures Runtime IR\n")
+    agregar_elemento(p, "%zen.Closure = type { ptr, ptr }\n\n")
+    agregar_elemento(p, "define ptr @zen_closure_crear(ptr %fn_ptr, ptr %env_ptr) {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %mem = call ptr @zen_rt_alloc(i64 16)\n")
+    agregar_elemento(p, "  %fp = getelementptr inbounds %zen.Closure, ptr %mem, i32 0, i32 0\n")
+    agregar_elemento(p, "  store ptr %fn_ptr, ptr %fp, align 8\n")
+    agregar_elemento(p, "  %ep = getelementptr inbounds %zen.Closure, ptr %mem, i32 0, i32 1\n")
+    agregar_elemento(p, "  store ptr %env_ptr, ptr %ep, align 8\n")
+    agregar_elemento(p, "  ret ptr %mem\n")
+    agregar_elemento(p, "}\n\n")
+    agregar_elemento(p, "define ptr @zen_closure_env(ptr %cl) {\n")
+    agregar_elemento(p, "  %ep = getelementptr inbounds %zen.Closure, ptr %cl, i32 0, i32 1\n")
+    agregar_elemento(p, "  %env = load ptr, ptr %ep, align 8\n")
+    agregar_elemento(p, "  ret ptr %env\n")
+    agregar_elemento(p, "}\n\n")
+    agregar_elemento(p, "define i64 @zen_closure_invocar_i64_1(ptr %cl, i64 %a0) {\n")
+    agregar_elemento(p, "  %fp = getelementptr inbounds %zen.Closure, ptr %cl, i32 0, i32 0\n")
+    agregar_elemento(p, "  %fn = load ptr, ptr %fp, align 8\n")
+    agregar_elemento(p, "  %ep = getelementptr inbounds %zen.Closure, ptr %cl, i32 0, i32 1\n")
+    agregar_elemento(p, "  %env = load ptr, ptr %ep, align 8\n")
+    agregar_elemento(p, "  %r = call i64 %fn(ptr %env, i64 %a0)\n")
+    agregar_elemento(p, "  ret i64 %r\n")
+    agregar_elemento(p, "}\n")
+    retornar unir_textos(p)

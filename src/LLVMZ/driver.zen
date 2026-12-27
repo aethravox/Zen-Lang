@@ -1,0 +1,49 @@
+Lenguaje "español"
+Registrar "ZenDriver"
+importar "platform.zen"
+importar "linker.zen"
+
+# ZenDriver — Planificador de compilación con lotes paralelos (-j) y etapas --bootstrap.
+# Port de src_rust/LLVMZ/driver.rs.
+
+estructura PlanCompilacion:
+    entrada: texto
+    target: texto
+    triple: texto
+    jobs: entero
+    perfil: texto
+    bootstrap: booleano
+    etapas: lista
+    plan_enlace: PlanEnlace
+
+funcion construir_plan_compilacion(entrada: texto, target_spec: texto, jobs: entero, release: booleano, bootstrap: booleano) -> PlanCompilacion:
+    sea info: InfoTarget = resolver_target_zen(target_spec)
+    sea j: entero = jobs
+    si j < 1:
+        j = 1
+    sea perfil: texto = "debug (-O0)"
+    si release:
+        perfil = "release (-O3)"
+    sea etapas: lista = []
+    agregar_elemento(etapas, "1. Lexer + Parser + Desugar (enum/match/type)")
+    agregar_elemento(etapas, "2. Chequeo semántico + RAII + Genéricos")
+    agregar_elemento(etapas, "3. Emisión LLVM IR (" + info.triple + ")")
+    agregar_elemento(etapas, "4. Compilación de objetos (.o) con " + entero_a_cadena(j) + " hilo(s)")
+    si bootstrap:
+        agregar_elemento(etapas, "5. Bootstrap Stage-2 (compilar `zen` con el binario Stage-1)")
+        agregar_elemento(etapas, "6. Verificación de paridad Stage-1 vs Stage-2")
+    sino:
+        agregar_elemento(etapas, "5. Enlace nativo (" + elegir_linker_target(info.nombre) + ")")
+    sea libs: lista = []
+    sea pl: PlanEnlace = construir_plan_enlace(info.nombre, "zentarget/app.o", "app_zen", libs)
+    retornar PlanCompilacion(entrada, info.nombre, info.triple, j, perfil, bootstrap, etapas, pl)
+
+funcion formatear_plan_compilacion(pc: PlanCompilacion) -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "[ZenDriver] " + pc.entrada + " -> " + pc.target + " (" + pc.triple + ") [" + pc.perfil + "]\n")
+    sea i: entero = 0
+    mientras i < longitud(pc.etapas):
+        agregar_elemento(p, "  " + pc.etapas[i] + "\n")
+        i = i + 1
+    agregar_elemento(p, "  Linker: " + pc.plan_enlace.comando + "\n")
+    retornar unir_textos(p)

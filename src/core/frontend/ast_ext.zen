@@ -1,0 +1,80 @@
+Lenguaje "español"
+Registrar "ZenASTExt"
+importar "../../tools/fs.zen"
+
+# ZenASTExt — Descriptores y utilidades para construcciones avanzadas de Zen:
+# enum / enumeracion, match / elegir, impl, trait / rasgo, genéricos <T>, closures.
+# Port de src_rust/core/parser/{decls_enums,decls_impl,generics,match_stmt,closure}.rs.
+
+estructura VarianteEnum:
+    nombre: texto
+    tag: entero
+    tiene_payload: booleano
+
+estructura DescriptorEnum:
+    nombre: texto
+    variantes: lista
+
+estructura DescriptorImpl:
+    objetivo: texto
+    rasgo: texto
+    metodos: lista
+
+estructura DescriptorClosure:
+    id: entero
+    parametros: lista
+    capturas: lista
+
+funcion crear_enum_desc(nombre: texto) -> DescriptorEnum:
+    sea vs: lista = []
+    retornar DescriptorEnum(nombre, vs)
+
+funcion agregar_variante_enum(e: DescriptorEnum, nombre_var: texto, tiene_payload: booleano) -> DescriptorEnum:
+    sea tag: entero = longitud(e.variantes)
+    sea v: VarianteEnum = VarianteEnum(nombre_var, tag, tiene_payload)
+    sea vs: lista = e.variantes
+    agregar_elemento(vs, v)
+    retornar DescriptorEnum(e.nombre, vs)
+
+funcion buscar_tag_variante(e: DescriptorEnum, nombre_var: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(e.variantes):
+        sea v: VarianteEnum = e.variantes[i]
+        si v.nombre == nombre_var:
+            retornar v.tag
+        i = i + 1
+    retornar -1
+
+funcion es_declaracion_avanzada(linea: texto) -> texto:
+    sea t: texto = recortar_espacios(linea)
+    si empieza_con(t, "enum ") o empieza_con(t, "enumeracion "):
+        retornar "enum"
+    si empieza_con(t, "match ") o empieza_con(t, "elegir "):
+        retornar "match"
+    si empieza_con(t, "impl ") o empieza_con(t, "implementar "):
+        retornar "impl"
+    si empieza_con(t, "trait ") o empieza_con(t, "rasgo "):
+        retornar "trait"
+    si empieza_con(t, "type ") o empieza_con(t, "tipo "):
+        retornar "type_alias"
+    si empieza_con(t, "extern "):
+        retornar "extern"
+    retornar ""
+
+funcion contar_construcciones_avanzadas(codigo: texto) -> entero:
+    sea n: entero = longitud_cadena(codigo)
+    sea total: entero = 0
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
+            es_fin = (caracter_en(codigo, i) == 10)
+        si es_fin:
+            sea linea: texto = subcadena(codigo, ini, i)
+            sea kind: texto = es_declaracion_avanzada(linea)
+            si longitud_cadena(kind) > 0:
+                total = total + 1
+            ini = i + 1
+        i = i + 1
+    retornar total

@@ -1,12 +1,54 @@
 Lenguaje "español"
 Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
-
+importar "../src/tools/fs.zen"
 importar "../src/3DZ/mod.zen"
 importar "../src/FZ/mod.zen"
 importar "../src/RZ/mod.zen"
 importar "../src/SZ/mod.zen"
 importar "../src/VGZ/mod.zen"
 importar "../src/core/color.zen"
+importar "../src/core/translate.zen"
+importar "../src/core/diagnostics.zen"
+importar "../src/core/frontend/ast_ext.zen"
+importar "../src/core/frontend/builtins_catalog.zen"
+importar "../src/VMZ/collections.zen"
+importar "../src/VMZ/closures.zen"
+importar "../src/VMZ/exec_ext.zen"
+importar "../src/LLVMZ/platform.zen"
+importar "../src/LLVMZ/vgz_ir.zen"
+importar "../src/LLVMZ/rt_windows.zen"
+importar "../src/LLVMZ/rt_windows_io.zen"
+importar "../src/LLVMZ/rt_portable.zen"
+importar "../src/LLVMZ/linker.zen"
+importar "../src/LLVMZ/closures_ir.zen"
+importar "../src/LLVMZ/collections_ir.zen"
+importar "../src/LLVMZ/llvm_so.zen"
+importar "../src/LLVMZ/ir_types.zen"
+importar "../src/tools/apk_crypto.zen"
+importar "../src/tools/apk_dex_axml.zen"
+importar "../src/tools/apk_zip.zen"
+importar "../src/tools/apk_keystore.zen"
+importar "../src/tools/registry.zen"
+importar "../src/tools/registry_client.zen"
+importar "../src/cli/flags.zen"
+importar "../src/core/frontend/desugar.zen"
+importar "../src/core/frontend/generics.zen"
+importar "../src/core/frontend/destructure.zen"
+importar "../src/core/frontend/raii.zen"
+importar "../src/LLVMZ/rt_strings_ir.zen"
+importar "../src/LLVMZ/rt_lists_ir.zen"
+importar "../src/LLVMZ/rt_maps_ir.zen"
+importar "../src/LLVMZ/driver.zen"
+importar "../src/core/tokens.zen"
+importar "../src/core/ast.zen"
+importar "../src/core/checker/collections.zen"
+importar "../src/core/checker/expr.zen"
+importar "../src/core/frontend/loops_closure.zen"
+importar "../src/LLVMZ/rt_linux.zen"
+importar "../src/LLVMZ/emit_module.zen"
+importar "../src/LLVMZ/emit_expr.zen"
+importar "../src/LLVMZ/emit_call.zen"
+importar "../src/LLVMZ/list_hints.zen"
 
 funcion principal() -> entero:
     sea escena: Scene3D = nueva_escena_3d("MundoTest")
@@ -14,7 +56,6 @@ funcion principal() -> entero:
     mostrar resumen_escena(escena)
     si cantidad_nodos_escena(escena) != 1:
         retornar 1
-
     sea cuerpo: RigidBody = crear_cuerpo_rigido(0.0, 0.0, 2.0, 0.0, 1.0)
     cuerpo = paso_cuerpo_rigido(cuerpo, 9.8, 0.5)
     si no comprobar_aabb(0, 0, 10, 10, 5, 5, 10, 10):
@@ -22,26 +63,154 @@ funcion principal() -> entero:
     si comprobar_aabb(0, 0, 5, 5, 20, 20, 5, 5):
         retornar 3
     mostrar "[FZ] OK y=" + decimal_a_cadena(cuerpo.y)
-
     sea ep: Endpoint = endpoint_tcp("127.0.0.1", 8080)
     si no endpoint_valido(ep):
         retornar 4
     mostrar "[RZ] " + formatear_endpoint(ep)
-
     sea sh: ZenShader = shader_pbr_defecto("TestPBR")
-    sea wgsl: texto = shader_a_wgsl(sh)
-    sea glsl: texto = shader_a_glsl(sh)
-    si longitud_cadena(wgsl) < 50 o longitud_cadena(glsl) < 50:
+    si longitud_cadena(shader_a_wgsl(sh)) < 50 o longitud_cadena(shader_a_glsl(sh)) < 50:
         retornar 5
     mostrar "[SZ] WGSL+GLSL OK"
-
-    sea fb: Framebuffer = crear_framebuffer(4, 2)
+    sea fb: Framebuffer = crear_framebuffer(16, 9)
     fb = limpiar_framebuffer(fb, 10, 20, 30)
-    fb = rellenar_rect_fb(fb, 1, 0, 2, 2, 255, 100, 50)
-    sea ppm: texto = exportar_ppm_p3(fb)
-    si longitud_cadena(ppm) < 20:
+    fb = dibujar_texto_fb(fb, 1, 1, "HI", 1, 255, 255, 255)
+    si longitud_cadena(exportar_ppm_p3(fb)) < 40:
         retornar 6
-    mostrar "[VGZ] " + backend_hint_vgz("Android") + " PPM len=" + entero_a_cadena(longitud_cadena(ppm))
-
-    mostrar estado_cargo("OK", "Todos los módulos migrados verificados")
+    mostrar "[VGZ] Fuente 5x7 OK"
+    sea en_code: texto = traducir_codigo_zen("funcion principal():\n    mostrar \"hola\"\n", verdadero)
+    si longitud_cadena(en_code) < 10:
+        retornar 7
+    mostrar "[Translate] OK"
+    sea sm: SourceMapZen = crear_sourcemap()
+    sm = agregar_fuente_sm(sm, "demo.zen", "sea x: entero = 1")
+    sea diag: DiagnosticoZen = DiagnosticoZen("error", "ejemplo", SpanZen(0, 1, 5, 1))
+    si longitud_cadena(formatear_diagnostico(sm, diag)) < 20:
+        retornar 8
+    mostrar "[Diagnostics] OK"
+    sea mp: MapaTxt = crear_mapa_txt()
+    mp = mapa_poner(mp, "target", "linux-x86_64")
+    si no mapa_contiene(mp, "target") o mapa_obtener(mp, "target") != "linux-x86_64":
+        retornar 9
+    mostrar "[VMZCollections] Mapa OK"
+    sea tc: TablaClosures = crear_tabla_closures()
+    tc = registrar_closure(tc, "__zen_closure_0", 42)
+    si cantidad_closures(tc) != 1 o obtener_closure_fn(tc, 0) != "__zen_closure_0" o obtener_closure_entorno(tc, 0) != 42:
+        retornar 10
+    mostrar "[VMZClosures] Tabla OK"
+    sea tgt: InfoTarget = resolver_target_zen("android")
+    si no tgt.valido o longitud(listar_targets_soportados()) != 9:
+        retornar 11
+    mostrar "[Platform] 9 targets OK"
+    si longitud_cadena(emitir_vgz_helpers_ir()) < 200:
+        retornar 12
+    si longitud_cadena(emitir_runtime_nostd_windows_x64_ir()) < 200:
+        retornar 13
+    si longitud_cadena(emitir_runtime_portable_ir("wasm32")) < 200:
+        retornar 14
+    si longitud_cadena(emitir_runtime_portable_ir("android-arm64")) < 200:
+        retornar 15
+    si longitud_cadena(emitir_windows_io_ir()) < 200:
+        retornar 16
+    si longitud_cadena(emitir_closures_ir()) < 150:
+        retornar 17
+    si longitud_cadena(emitir_collections_ir()) < 150:
+        retornar 18
+    sea libs_v: lista = []
+    sea pl_w: PlanEnlace = construir_plan_enlace("windows", "app.obj", "miapp", libs_v)
+    si pl_w.linker != "lld-link" o pl_w.salida != "miapp.exe":
+        retornar 19
+    si tipo_zen_a_llvm("texto") != "ptr" o tipo_zen_a_llvm("entero") != "i64":
+        retornar 20
+    si longitud_cadena(resumen_libllvm()) < 10:
+        retornar 21
+    mostrar "[LLVMZ] Runtimes+IO+Linker+Closures+Collections+IRTypes OK"
+    sea hx: texto = entero_a_hex8(apk_signing_block_v2_id())
+    si hx != "7109871a":
+        mostrar "HEX FAIL: " + hx
+        retornar 22
+    sea b64: texto = codificar_base64_texto("Zen")
+    si b64 != "WmVu":
+        mostrar "B64 FAIL: " + b64
+        retornar 23
+    sea dx: CabeceraDex = generar_cabecera_dex("com.zen.app", 26)
+    si dx.checksum_adler32 <= 0:
+        retornar 24
+    sea plan_apk: PlanPaqueteApk = construir_plan_apk("Demo", "com.zen.demo", "arm64-v8a")
+    si longitud(plan_apk.entradas) != 4:
+        retornar 25
+    sea ks: ConfigKeystore = resolver_config_keystore("", "", "Demo")
+    si no ks.valido o jks_magic_hex() != "feedfeed":
+        retornar 26
+    mostrar "[APK] Crypto(hex/b64=" + b64 + "/adler32)+DEX+AXML+ZIP+Keystore OK"
+    sea pr: PlanPeticionRegistro = planear_busqueda_registro(url_registro_defecto(), "http")
+    si longitud_cadena(pr.url) < 15:
+        retornar 27
+    sea ed: DescriptorEnum = crear_enum_desc("Resultado")
+    ed = agregar_variante_enum(ed, "Ok", verdadero)
+    ed = agregar_variante_enum(ed, "Err", verdadero)
+    si buscar_tag_variante(ed, "Err") != 1:
+        retornar 28
+    si contar_construcciones_avanzadas("enum A:\ntrait B:\nimpl A:") != 3:
+        retornar 29
+    si contar_builtins_catalogo() < 30:
+        retornar 30
+    sea ve: ValorEtiquetado = crear_ok_txt("listo")
+    si no coincide_etiqueta(ve, "Ok") o desempaquetar_o_defecto(ve, "no") != "listo":
+        retornar 31
+    sea argv_t: lista = ["--release", "--target=wasm32", "-j", "4", "Main.zen"]
+    sea fl: FlagsCLI = parsear_flags_cli(argv_t, 0)
+    si fl.target != "wasm32" o fl.jobs != 4 o no fl.release:
+        retornar 32
+    mostrar "[Frontend+VMZ+CLI] ASTExt+Builtins+ExecExt+Flags+Registry OK"
+    sea src_ds: texto = "enum Estado:\n    Inicio\n    Fin\nmatch st:\n    0 => mostrar \"ok\"\n    _ => mostrar \"no\"\n"
+    sea out_ds: texto = desazucarar_codigo_zen(src_ds)
+    si buscar_cadena(out_ds, "sea Estado_Inicio: entero = 0", 0) < 0:
+        mostrar "DESUGAR ENUM FAIL: " + out_ds
+        retornar 33
+    si buscar_cadena(out_ds, "si st == 0:", 0) < 0:
+        mostrar "DESUGAR MATCH FAIL: " + out_ds
+        retornar 34
+    sea ig: InstanciaGenerica = crear_instancia_generica("id", "T", "entero")
+    si ig.nombre_mangled != "id__entero":
+        retornar 35
+    si sustituir_identificador_tipo("funcion id(x: T) -> T", "T", "entero") != "funcion id(x: entero) -> entero":
+        retornar 36
+    sea des_l: texto = desestructurar_linea_zen("sea a, b = par")
+    si buscar_cadena(des_l, "sea a = __tmp_des[0]", 0) < 0:
+        retornar 37
+    sea rr: ReporteRAII = analizar_raii_codigo("sea p = alloc(16)\nfree(p)")
+    si no rr.ok:
+        retornar 38
+    si longitud_cadena(emitir_rt_strings_ir()) < 200 o longitud_cadena(emitir_rt_lists_ir()) < 200 o longitud_cadena(emitir_rt_maps_ir()) < 150:
+        retornar 39
+    sea pc: PlanCompilacion = construir_plan_compilacion("Main.zen", "android", 4, verdadero, verdadero)
+    si longitud(pc.etapas) != 6 o pc.jobs != 4:
+        retornar 40
+    mostrar "[Desugar+Generics+Destructure+RAII+Driver+RTs] OK"
+    si clasificar_palabra_clave("elegir") != "KW_MATCH" o clasificar_palabra_clave("rasgo") != "KW_TRAIT":
+        retornar 41
+    sea rt_l: RefTipo = parsear_ref_tipo("Lista<texto>")
+    si no rt_l.es_lista o rt_l.param_generico != "texto":
+        retornar 42
+    sea rm_l: ReglaMetodoColeccion = resolver_metodo_lista("filter")
+    sea rm_m: ReglaMetodoColeccion = resolver_metodo_mapa("keys")
+    si no rm_l.valido o no rm_m.valido:
+        retornar 43
+    si inferir_tipo_binaria("+", "entero", "decimal") != "decimal" o inferir_tipo_binaria("==", "entero", "entero") != "booleano":
+        retornar 44
+    sea lam: InfoLambda = parsear_lambda_barra("|x| x * 2")
+    si no lam.valida o lam.params_raw != "x":
+        retornar 45
+    si buscar_cadena(desazucarar_for_c("for (i = 0; i < 10; i = i + 1):"), "mientras i < 10:", 0) < 0:
+        retornar 46
+    si longitud_cadena(emitir_runtime_nostd_linux_x64_ir()) < 500:
+        retornar 47
+    si sanitizar_simbolo_ir("mi-mod.zen") != "mi_mod_zen" o no es_intrinseco_builtin_ir("mostrar"):
+        retornar 48
+    si buscar_cadena(emitir_op_binaria_i64_ir("%r", "+", "%a", "%b"), "add i64", 0) < 0:
+        retornar 49
+    si simbolo_runtime_builtin("mostrar") != "@zen_rt_print_str" o simbolo_runtime_builtin("dibujar_rect") != "@vgz_dibujar_rect":
+        retornar 50
+    mostrar "[Core+LLVMZ] Tokens+AST+Checker+Loops+RTLinux+EmitIR+Hints OK"
+    mostrar estado_cargo("OK", "50/50 verificaciones migradas superadas")
     retornar 0

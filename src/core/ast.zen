@@ -1,0 +1,53 @@
+Lenguaje "español"
+Registrar "ZenAST"
+
+# ZenAST — Representación tipada del árbol de sintaxis abstracta de Zen.
+# Port de src_rust/core/ast.rs.
+
+estructura RefTipo:
+    nombre: texto
+    es_lista: booleano
+    es_mapa: booleano
+    es_opcional: booleano
+    param_generico: texto
+
+estructura NodoDecl:
+    clase: texto
+    nombre: texto
+    tipo_ret: texto
+    n_params: entero
+    linea: entero
+
+estructura ModuloAST:
+    ruta: texto
+    idioma: texto
+    declaraciones: lista
+    errores: lista
+
+funcion crear_modulo_ast(ruta: texto, idioma: texto) -> ModuloAST:
+    sea ds: lista = []
+    sea es: lista = []
+    retornar ModuloAST(ruta, idioma, ds, es)
+
+funcion agregar_decl_modulo(m: ModuloAST, clase: texto, nombre: texto, tipo_ret: texto, n_params: entero, linea: entero) -> ModuloAST:
+    sea ds: lista = m.declaraciones
+    agregar_elemento(ds, NodoDecl(clase, nombre, tipo_ret, n_params, linea))
+    retornar ModuloAST(m.ruta, m.idioma, ds, m.errores)
+
+funcion parsear_ref_tipo(raw: texto) -> RefTipo:
+    sea es_l: booleano = (raw == "lista" o raw == "list")
+    sea es_m: booleano = (raw == "mapa" o raw == "map" o raw == "Mapa")
+    sea es_o: booleano = (raw == "Opcion" o raw == "Option")
+    sea gen: texto = ""
+    sea p_lt: entero = buscar_cadena(raw, "<", 0)
+    sea p_gt: entero = buscar_cadena(raw, ">", 0)
+    si p_lt >= 0 y p_gt > p_lt:
+        gen = subcadena(raw, p_lt + 1, p_gt)
+        sea base: texto = subcadena(raw, 0, p_lt)
+        es_l = (base == "lista" o base == "Lista" o base == "List")
+        es_m = (base == "mapa" o base == "Mapa" o base == "Map")
+        es_o = (base == "Opcion" o base == "Option")
+    retornar RefTipo(raw, es_l, es_m, es_o, gen)
+
+funcion formatear_resumen_modulo_ast(m: ModuloAST) -> texto:
+    retornar "[AST] " + m.ruta + " (" + m.idioma + ") · " + entero_a_cadena(longitud(m.declaraciones)) + " decl(s), " + entero_a_cadena(longitud(m.errores)) + " error(es)"

@@ -1,0 +1,34 @@
+Lenguaje "español"
+Registrar "ZenRTStringsIR"
+
+# ZenRTStringsIR — Emisor LLVM IR para utilidades de cadenas no_std.
+# Port de src_rust/LLVMZ/rt_strings_ir.rs.
+
+funcion emitir_rt_strings_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang String Runtime IR (no_std)\n")
+    agregar_elemento(p, "define void @zen_rt_memcpy(ptr %dst, ptr %src, i64 %n) nounwind {\n")
+    agregar_elemento(p, "  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 8\n  br label %loop\n")
+    agregar_elemento(p, "loop:\n  %cur = load i64, ptr %i, align 8\n  %ok = icmp slt i64 %cur, %n\n  br i1 %ok, label %step, label %done\n")
+    agregar_elemento(p, "step:\n  %sp = getelementptr inbounds i8, ptr %src, i64 %cur\n  %b = load i8, ptr %sp, align 1\n")
+    agregar_elemento(p, "  %dp = getelementptr inbounds i8, ptr %dst, i64 %cur\n  store i8 %b, ptr %dp, align 1\n")
+    agregar_elemento(p, "  %nx = add i64 %cur, 1\n  store i64 %nx, ptr %i, align 8\n  br label %loop\n")
+    agregar_elemento(p, "done:\n  ret void\n}\n\n")
+    agregar_elemento(p, "define i64 @zen_rt_strlen(ptr %s) {\n")
+    agregar_elemento(p, "  %is_null = icmp eq ptr %s, null\n  br i1 %is_null, label %zero, label %init\n")
+    agregar_elemento(p, "zero:\n  ret i64 0\n")
+    agregar_elemento(p, "init:\n  %i = alloca i64, align 8\n  store i64 0, ptr %i, align 8\n  br label %loop\n")
+    agregar_elemento(p, "loop:\n  %cur = load i64, ptr %i, align 8\n  %cp = getelementptr inbounds i8, ptr %s, i64 %cur\n")
+    agregar_elemento(p, "  %ch = load i8, ptr %cp, align 1\n  %end = icmp eq i8 %ch, 0\n  br i1 %end, label %done, label %inc\n")
+    agregar_elemento(p, "inc:\n  %nx = add i64 %cur, 1\n  store i64 %nx, ptr %i, align 8\n  br label %loop\n")
+    agregar_elemento(p, "done:\n  %res = load i64, ptr %i, align 8\n  ret i64 %res\n}\n\n")
+    agregar_elemento(p, "define i64 @zen_rt_char_at(ptr %s, i64 %idx) {\n")
+    agregar_elemento(p, "  %ln = call i64 @zen_rt_strlen(ptr %s)\n  %neg = icmp slt i64 %idx, 0\n  %oob = icmp sge i64 %idx, %ln\n")
+    agregar_elemento(p, "  %bad = or i1 %neg, %oob\n  br i1 %bad, label %ret0, label %ok\n")
+    agregar_elemento(p, "ret0:\n  ret i64 0\n")
+    agregar_elemento(p, "ok:\n  %cp = getelementptr inbounds i8, ptr %s, i64 %idx\n  %ch = load i8, ptr %cp, align 1\n")
+    agregar_elemento(p, "  %r = zext i8 %ch to i64\n  ret i64 %r\n}\n\n")
+    agregar_elemento(p, "define ptr @zen_rt_from_char_code(i64 %code) {\n")
+    agregar_elemento(p, "  %buf = call ptr @zen_rt_alloc(i64 2)\n  %b = trunc i64 %code to i8\n  store i8 %b, ptr %buf, align 1\n")
+    agregar_elemento(p, "  %p1 = getelementptr inbounds i8, ptr %buf, i64 1\n  store i8 0, ptr %p1, align 1\n  ret ptr %buf\n}\n")
+    retornar unir_textos(p)

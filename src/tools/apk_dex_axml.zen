@@ -1,0 +1,50 @@
+Lenguaje "español"
+Registrar "ZenAPKDexAxml"
+importar "apk_crypto.zen"
+
+# ZenAPKDexAxml — Descriptores de cabecera DEX (035) y Android Binary XML (AXML).
+# Port de src_rust/HZ/apk/dex_axml.rs.
+
+estructura CabeceraDex:
+    magic: texto
+    tamano_archivo: entero
+    checksum_adler32: entero
+    endian_tag: entero
+    version_api: entero
+
+estructura DescriptorAxml:
+    paquete: texto
+    nombre_app: texto
+    version_nombre: texto
+    version_codigo: entero
+    min_sdk: entero
+    target_sdk: entero
+    permisos: lista
+    xml_fuente: texto
+
+funcion generar_cabecera_dex(clase_principal: texto, version_api: entero) -> CabeceraDex:
+    sea payload: texto = "dex-035:" + clase_principal + ":" + entero_a_cadena(version_api)
+    sea chk: entero = adler32_texto(payload)
+    sea tam: entero = 112 + longitud_cadena(payload)
+    retornar CabeceraDex("dex\n035\0", tam, chk, 305419896, version_api)
+
+funcion formatear_resumen_dex(h: CabeceraDex) -> texto:
+    retornar "DEX 035 · tamaño=" + entero_a_cadena(h.tamano_archivo) + "B · adler32=0x" + entero_a_hex8(h.checksum_adler32) + " · minAPI=" + entero_a_cadena(h.version_api)
+
+funcion construir_axml_descriptor(paquete: texto, nombre_app: texto, version_nombre: texto, version_codigo: entero, min_sdk: entero, target_sdk: entero, permisos: lista) -> DescriptorAxml:
+    sea q: texto = codigo_a_cadena(34)
+    sea p: lista = []
+    agregar_elemento(p, "<?xml version=" + q + "1.0" + q + " encoding=" + q + "utf-8" + q + "?>\n")
+    agregar_elemento(p, "<manifest xmlns:android=" + q + "http://schemas.android.com/apk/res/android" + q + " package=" + q + paquete + q + " android:versionCode=" + q + entero_a_cadena(version_codigo) + q + " android:versionName=" + q + version_nombre + q + ">\n")
+    agregar_elemento(p, "  <uses-sdk android:minSdkVersion=" + q + entero_a_cadena(min_sdk) + q + " android:targetSdkVersion=" + q + entero_a_cadena(target_sdk) + q + " />\n")
+    sea i: entero = 0
+    mientras i < longitud(permisos):
+        agregar_elemento(p, "  <uses-permission android:name=" + q + permisos[i] + q + " />\n")
+        i = i + 1
+    agregar_elemento(p, "  <application android:label=" + q + nombre_app + q + " android:hasCode=" + q + "true" + q + ">\n")
+    agregar_elemento(p, "    <activity android:name=" + q + "android.app.NativeActivity" + q + " android:exported=" + q + "true" + q + ">\n")
+    agregar_elemento(p, "      <meta-data android:name=" + q + "android.app.lib_name" + q + " android:value=" + q + nombre_app + q + " />\n")
+    agregar_elemento(p, "    </activity>\n")
+    agregar_elemento(p, "  </application>\n")
+    agregar_elemento(p, "</manifest>\n")
+    retornar DescriptorAxml(paquete, nombre_app, version_nombre, version_codigo, min_sdk, target_sdk, permisos, unir_textos(p))

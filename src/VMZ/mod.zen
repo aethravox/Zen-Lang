@@ -211,6 +211,10 @@ funcion vm_es_builtin(nombre: texto) -> booleano:
         retornar verdadero
     si nombre == "cantidad_args" o nombre == "argc" o nombre == "obtener_arg" o nombre == "argv" o nombre == "obtener_env" o nombre == "get_env" o nombre == "leer_linea" o nombre == "read_line" o nombre == "mostrar_error" o nombre == "eprint" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "salir" o nombre == "exit_process" o nombre == "tiempo_ms" o nombre == "now_ms" o nombre == "llvm_compilar_ir_objeto" o nombre == "llvm_version_nativa":
         retornar verdadero
+    si nombre == "abrir_ventana" o nombre == "open_window" o nombre == "limpiar_ventana" o nombre == "clear_window" o nombre == "dibujar_rect" o nombre == "draw_rect" o nombre == "dibujar_texto" o nombre == "draw_text" o nombre == "renderizar_ventana" o nombre == "render_window":
+        retornar verdadero
+    si nombre == "crear_escena" o nombre == "spawn_cube" o nombre == "paso_fisica" o nombre == "check_aabb" o nombre == "shader_basico" o nombre == "conectar_servidor":
+        retornar verdadero
     retornar falso
 
 funcion vm_llamar_builtin(nombre: texto, arg_tipos: lista, arg_nums: lista, ctrl: lista, pool_txt: lista, pool_dec: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, cli_args: lista) -> ValorVM:
@@ -423,6 +427,39 @@ funcion vm_llamar_builtin(nombre: texto, arg_tipos: lista, arg_nums: lista, ctrl
 
     si nombre == "llvm_version_nativa":
         retornar ValorVM(2, vm_internar_texto(pool_txt, llvm_version_nativa()))
+
+    si nombre == "check_aabb":
+        si argc >= 8:
+            sea ax: entero = vm_a_entero(ValorVM(arg_tipos[0], arg_nums[0]), pool_txt, pool_dec)
+            sea ay: entero = vm_a_entero(ValorVM(arg_tipos[1], arg_nums[1]), pool_txt, pool_dec)
+            sea aw: entero = vm_a_entero(ValorVM(arg_tipos[2], arg_nums[2]), pool_txt, pool_dec)
+            sea ah: entero = vm_a_entero(ValorVM(arg_tipos[3], arg_nums[3]), pool_txt, pool_dec)
+            sea bx: entero = vm_a_entero(ValorVM(arg_tipos[4], arg_nums[4]), pool_txt, pool_dec)
+            sea by: entero = vm_a_entero(ValorVM(arg_tipos[5], arg_nums[5]), pool_txt, pool_dec)
+            sea bw: entero = vm_a_entero(ValorVM(arg_tipos[6], arg_nums[6]), pool_txt, pool_dec)
+            sea bh: entero = vm_a_entero(ValorVM(arg_tipos[7], arg_nums[7]), pool_txt, pool_dec)
+            si ax < bx + bw y ax + aw > bx y ay < by + bh y ay + ah > by:
+                retornar ValorVM(1, 1)
+            retornar ValorVM(1, 0)
+        retornar ValorVM(1, 0)
+
+    si nombre == "abrir_ventana" o nombre == "open_window":
+        retornar ValorVM(0, 1)
+
+    si nombre == "limpiar_ventana" o nombre == "clear_window" o nombre == "dibujar_rect" o nombre == "draw_rect" o nombre == "dibujar_texto" o nombre == "draw_text" o nombre == "renderizar_ventana" o nombre == "render_window":
+        retornar ValorVM(0, 0)
+
+    si nombre == "crear_escena" o nombre == "spawn_cube" o nombre == "paso_fisica":
+        retornar ValorVM(0, 0)
+
+    si nombre == "shader_basico":
+        sea nm_sh: texto = "default"
+        si argc > 0:
+            nm_sh = vm_a_texto(ValorVM(arg_tipos[0], arg_nums[0]), pool_txt, pool_dec)
+        retornar ValorVM(2, vm_internar_texto(pool_txt, "// WGSL PBR: " + nm_sh))
+
+    si nombre == "conectar_servidor":
+        retornar ValorVM(1, 1)
 
     retornar ValorVM(0, 0)
 

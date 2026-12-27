@@ -1,0 +1,82 @@
+Lenguaje "español"
+Registrar "ZenDeps"
+importar "ZenFS"
+
+# ZenDeps — Validación de URLs Git, hashing FNV-1a y generación de Zen.lock (port base de src_rust/HZ/deps.rs).
+
+estructura DepResuelta:
+    nombre: texto
+    origen: texto
+    fuente: texto
+    hash_lock: texto
+
+funcion validar_url_git_zen(url: texto) -> booleano:
+    sea t: texto = recortar_espacios(url)
+    si longitud_cadena(t) < 8:
+        retornar falso
+    si empieza_con(t, "https://") o empieza_con(t, "git@") o empieza_con(t, "ssh://"):
+        retornar verdadero
+    retornar falso
+
+funcion hash_fnv1a_texto(h_ini: entero, s: texto) -> entero:
+    sea h: entero = h_ini
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        h = ((h ^ c) * 131 + c) % 2147483647
+        si h < 0:
+            h = 0 - h
+        i = i + 1
+    retornar h
+
+funcion hash_dependencia_zen(nombre: texto, fuente: texto) -> texto:
+    sea h: entero = 216613626
+    h = hash_fnv1a_texto(h, nombre)
+    h = hash_fnv1a_texto(h, ":")
+    h = hash_fnv1a_texto(h, fuente)
+    retornar entero_a_cadena(h)
+
+funcion parsear_dependencia_linea(linea: texto) -> DepResuelta:
+    sea t: texto = recortar_espacios(linea)
+    si no empieza_con(t, "dep "):
+        retornar DepResuelta("", "", "", "")
+    sea resto: texto = recortar_espacios(subcadena(t, 4, longitud_cadena(t)))
+    sea nr: entero = longitud_cadena(resto)
+    sea i: entero = 0
+    mientras i < nr y caracter_en(resto, i) != 32:
+        i = i + 1
+    sea dep_nom: texto = subcadena(resto, 0, i)
+    sea cola: texto = recortar_espacios(subcadena(resto, i, nr))
+    sea origen: texto = "ruta"
+    sea fuente: texto = ""
+    si empieza_con(cola, "git "):
+        origen = "git"
+        fuente = quitar_comillas(subcadena(cola, 4, longitud_cadena(cola)))
+    sino si empieza_con(cola, "ruta "):
+        origen = "ruta"
+        fuente = quitar_comillas(subcadena(cola, 5, longitud_cadena(cola)))
+    sino si empieza_con(cola, "path "):
+        origen = "ruta"
+        fuente = quitar_comillas(subcadena(cola, 5, longitud_cadena(cola)))
+    sino:
+        fuente = quitar_comillas(cola)
+    retornar DepResuelta(dep_nom, origen, fuente, hash_dependencia_zen(dep_nom, fuente))
+
+funcion generar_zen_lock_texto(paquete: texto, version: texto, deps: lista) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea q: texto = codigo_a_cadena(34)
+    sea out: texto = "# Zen.lock — Archivo generado automáticamente por HZ (no editar a mano)" + nl
+    out = out + "paquete = " + q + paquete + q + nl
+    out = out + "version = " + q + version + q + nl + nl
+    sea i: entero = 0
+    sea nd: entero = longitud(deps)
+    mientras i < nd:
+        sea d: DepResuelta = deps[i]
+        out = out + "[[dependencia]]" + nl
+        out = out + "nombre = " + q + d.nombre + q + nl
+        out = out + "origen = " + q + d.origen + q + nl
+        out = out + "fuente = " + q + d.fuente + q + nl
+        out = out + "hash = " + q + d.hash_lock + q + nl + nl
+        i = i + 1
+    retornar out

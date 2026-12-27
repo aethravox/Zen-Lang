@@ -1,0 +1,26 @@
+Lenguaje "español"
+Registrar "ZenListHints"
+
+# ZenListHints — Inferencia estática de tipo de elemento para listas y mapas en LLVMZ.
+# Port de src_rust/LLVMZ/list_hints.rs y list_expr_hints.rs.
+
+estructura HintColeccion:
+    variable: texto
+    es_mapa: booleano
+    elem_es_texto: booleano
+    clave_es_texto: booleano
+
+funcion crear_hint_lista(nombre: texto, elem_es_texto: booleano) -> HintColeccion:
+    retornar HintColeccion(nombre, falso, elem_es_texto, falso)
+
+funcion crear_hint_mapa(nombre: texto, clave_es_texto: booleano, val_es_texto: booleano) -> HintColeccion:
+    retornar HintColeccion(nombre, verdadero, val_es_texto, clave_es_texto)
+
+funcion buscar_hint_coleccion(hints: lista, nombre: texto) -> HintColeccion:
+    sea i: entero = 0
+    mientras i < longitud(hints):
+        sea h: HintColeccion = hints[i]
+        si h.variable == nombre:
+            retornar h
+        i = i + 1
+    retornar HintColeccion(nombre, falso, falso, falso)

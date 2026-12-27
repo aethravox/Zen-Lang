@@ -1,0 +1,89 @@
+Lenguaje "español"
+Registrar "ZenVMCollections"
+
+# ZenVMCollections — Mapa<K,V> y utilidades funcionales de listas para ZenVM (port de src_rust/VMZ/collections.rs).
+
+estructura MapaTxt:
+    claves: lista
+    valores: lista
+
+funcion crear_mapa_txt() -> MapaTxt:
+    sea cs: lista = []
+    sea vs: lista = []
+    retornar MapaTxt(cs, vs)
+
+funcion mapa_indice_clave(m: MapaTxt, clave: texto) -> entero:
+    sea n: entero = longitud(m.claves)
+    sea i: entero = 0
+    mientras i < n:
+        si m.claves[i] == clave:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion mapa_contiene(m: MapaTxt, clave: texto) -> booleano:
+    retornar mapa_indice_clave(m, clave) >= 0
+
+funcion mapa_longitud(m: MapaTxt) -> entero:
+    retornar longitud(m.claves)
+
+funcion mapa_poner(m: MapaTxt, clave: texto, valor: texto) -> MapaTxt:
+    sea idx: entero = mapa_indice_clave(m, clave)
+    sea cs: lista = m.claves
+    sea vs: lista = m.valores
+    si idx >= 0:
+        vs[idx] = valor
+        retornar MapaTxt(cs, vs)
+    agregar_elemento(cs, clave)
+    agregar_elemento(vs, valor)
+    retornar MapaTxt(cs, vs)
+
+funcion mapa_obtener_o(m: MapaTxt, clave: texto, defecto: texto) -> texto:
+    sea idx: entero = mapa_indice_clave(m, clave)
+    si idx >= 0:
+        retornar m.valores[idx]
+    retornar defecto
+
+funcion mapa_obtener(m: MapaTxt, clave: texto) -> texto:
+    retornar mapa_obtener_o(m, clave, "")
+
+funcion mapa_eliminar(m: MapaTxt, clave: texto) -> MapaTxt:
+    sea n: entero = longitud(m.claves)
+    sea nc: lista = []
+    sea nv: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        si m.claves[i] != clave:
+            agregar_elemento(nc, m.claves[i])
+            agregar_elemento(nv, m.valores[i])
+        i = i + 1
+    retornar MapaTxt(nc, nv)
+
+funcion lista_contiene_txt(items: lista, objetivo: texto) -> booleano:
+    sea n: entero = longitud(items)
+    sea i: entero = 0
+    mientras i < n:
+        si items[i] == objetivo:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion lista_contiene_ent(items: lista, objetivo: entero) -> booleano:
+    sea n: entero = longitud(items)
+    sea i: entero = 0
+    mientras i < n:
+        si items[i] == objetivo:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion lista_unir_con(items: lista, separador: texto) -> texto:
+    sea n: entero = longitud(items)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        si i > 0:
+            out = out + separador
+        out = out + items[i]
+        i = i + 1
+    retornar out

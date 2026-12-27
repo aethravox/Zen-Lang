@@ -1,0 +1,49 @@
+Lenguaje "español"
+Registrar "ZenLLVMSo"
+
+# ZenLLVMSo — Descubrimiento de libLLVM.so y catálogo de símbolos C-API.
+# Port de src_rust/LLVMZ/llvm_so.rs.
+
+funcion rutas_candidatas_libllvm() -> lista:
+    sea cs: lista = []
+    agregar_elemento(cs, "/usr/lib/x86_64-linux-gnu/libLLVM-23.so.1")
+    agregar_elemento(cs, "/usr/lib/x86_64-linux-gnu/libLLVM-21.so.1")
+    agregar_elemento(cs, "/usr/lib/x86_64-linux-gnu/libLLVM-19.so.1")
+    agregar_elemento(cs, "/usr/lib/x86_64-linux-gnu/libLLVM-18.so.1")
+    agregar_elemento(cs, "/usr/lib/x86_64-linux-gnu/libLLVM-17.so.1")
+    agregar_elemento(cs, "/usr/lib/x86_64-linux-gnu/libLLVM-15.so.1")
+    agregar_elemento(cs, "/usr/lib/llvm-18/lib/libLLVM.so")
+    agregar_elemento(cs, "/usr/lib/llvm-15/lib/libLLVM.so")
+    agregar_elemento(cs, "/opt/homebrew/opt/llvm/lib/libLLVM.dylib")
+    retornar cs
+
+funcion simbolos_c_api_llvm() -> lista:
+    sea ss: lista = []
+    agregar_elemento(ss, "LLVMContextCreate")
+    agregar_elemento(ss, "LLVMContextDispose")
+    agregar_elemento(ss, "LLVMCreateMemoryBufferWithMemoryRangeCopy")
+    agregar_elemento(ss, "LLVMParseIRInContext")
+    agregar_elemento(ss, "LLVMDisposeModule")
+    agregar_elemento(ss, "LLVMGetTargetFromTriple")
+    agregar_elemento(ss, "LLVMCreateTargetMachine")
+    agregar_elemento(ss, "LLVMTargetMachineEmitToFile")
+    agregar_elemento(ss, "LLVMDisposeTargetMachine")
+    agregar_elemento(ss, "LLVMDisposeMessage")
+    retornar ss
+
+funcion detectar_libllvm_sistema() -> texto:
+    sea cs: lista = rutas_candidatas_libllvm()
+    sea i: entero = 0
+    mientras i < longitud(cs):
+        sea r: texto = cs[i]
+        si existe_archivo(r):
+            retornar r
+        i = i + 1
+    retornar ""
+
+funcion resumen_libllvm() -> texto:
+    sea encontrada: texto = detectar_libllvm_sistema()
+    sea n_sim: entero = longitud(simbolos_c_api_llvm())
+    si longitud_cadena(encontrada) > 0:
+        retornar "libLLVM detectada: " + encontrada + " (" + entero_a_cadena(n_sim) + " símbolos C-API requeridos)"
+    retornar "libLLVM no encontrada en rutas estándar (" + entero_a_cadena(n_sim) + " símbolos C-API requeridos)"

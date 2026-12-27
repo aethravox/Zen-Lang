@@ -1,0 +1,91 @@
+Lenguaje "español"
+Registrar "ZenCLIFlags"
+importar "../tools/fs.zen"
+
+# ZenCLIFlags — Parser unificado de flags para la CLI `zen`.
+# Port de src_rust/cli/flags.rs.
+
+estructura FlagsCLI:
+    target: texto
+    jobs: entero
+    release: booleano
+    bootstrap: booleano
+    rebuild: booleano
+    no_apk: booleano
+    verbose: booleano
+    quiet: booleano
+    registry: texto
+    salida: texto
+    keystore: texto
+    color: texto
+    posicionales: lista
+
+funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
+    sea target: texto = ""
+    sea jobs: entero = 1
+    sea release: booleano = falso
+    sea bootstrap: booleano = falso
+    sea rebuild: booleano = falso
+    sea no_apk: booleano = falso
+    sea verbose: booleano = falso
+    sea quiet: booleano = falso
+    sea registry: texto = ""
+    sea salida: texto = ""
+    sea keystore: texto = ""
+    sea color: texto = "auto"
+    sea pos: lista = []
+
+    sea i: entero = inicio
+    sea n: entero = longitud(args)
+    mientras i < n:
+        sea a: texto = args[i]
+        si a == "--release" o a == "-r":
+            release = verdadero
+        sino si a == "--bootstrap":
+            bootstrap = verdadero
+        sino si a == "--rebuild":
+            rebuild = verdadero
+        sino si a == "--no-apk":
+            no_apk = verdadero
+        sino si a == "--verbose" o a == "-v":
+            verbose = verdadero
+        sino si a == "--quiet" o a == "-q":
+            quiet = verdadero
+        sino si a == "--target" y (i + 1) < n:
+            i = i + 1
+            target = args[i]
+        sino si empieza_con(a, "--target="):
+            target = subcadena(a, 9, longitud_cadena(a))
+        sino si (a == "-j" o a == "--jobs") y (i + 1) < n:
+            i = i + 1
+            jobs = convertir_entero(args[i])
+            si jobs < 1:
+                jobs = 1
+        sino si a == "--registry" y (i + 1) < n:
+            i = i + 1
+            registry = args[i]
+        sino si (a == "-o" o a == "--output") y (i + 1) < n:
+            i = i + 1
+            salida = args[i]
+        sino si a == "--keystore" y (i + 1) < n:
+            i = i + 1
+            keystore = args[i]
+        sino si a == "--color" y (i + 1) < n:
+            i = i + 1
+            color = args[i]
+        sino:
+            agregar_elemento(pos, a)
+        i = i + 1
+
+    retornar FlagsCLI(target, jobs, release, bootstrap, rebuild, no_apk, verbose, quiet, registry, salida, keystore, color, pos)
+
+funcion bool_a_si_no(v: booleano) -> texto:
+    si v:
+        retornar "si"
+    retornar "no"
+
+funcion formatear_flags_resumen(f: FlagsCLI) -> texto:
+    sea tgt: texto = f.target
+    si longitud_cadena(tgt) == 0:
+        tgt = "host"
+    retornar "target=" + tgt + " jobs=" + entero_a_cadena(f.jobs) + " release=" + bool_a_si_no(f.release) + " bootstrap=" + bool_a_si_no(f.bootstrap) + " no_apk=" + bool_a_si_no(f.no_apk)

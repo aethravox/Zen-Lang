@@ -1,0 +1,31 @@
+Lenguaje "español"
+Registrar "ZenAPKBuilder"
+importar "fs.zen"
+importar "apk_crypto.zen"
+importar "apk_dex_axml.zen"
+importar "apk_zip.zen"
+importar "apk_keystore.zen"
+
+# ZenAPKBuilder — Constructor real de artefactos de paquete Android en zentarget/apk/.
+# Port coordinador de src_rust/HZ/apk/mod.rs.
+
+funcion construir_artefactos_apk(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto) -> entero:
+    crear_dir(dir_salida)
+    sea perms: lista = []
+    agregar_elemento(perms, "android.permission.INTERNET")
+    sea axml: DescriptorAxml = construir_axml_descriptor(paquete, nombre_app, "1.0.0", 1, 24, 34, perms)
+    sea ruta_mf: texto = unir_ruta(dir_salida, "AndroidManifest.xml")
+    escribir_archivo(ruta_mf, axml.xml_fuente)
+    sea dex: CabeceraDex = generar_cabecera_dex(paquete, 26)
+    sea ruta_dex: texto = unir_ruta(dir_salida, "classes.dex.meta")
+    escribir_archivo(ruta_dex, formatear_resumen_dex(dex) + "\n")
+    sea plan: PlanPaqueteApk = construir_plan_apk(nombre_app, paquete, abi)
+    sea ks: ConfigKeystore = resolver_config_keystore("", "", nombre_app)
+    sea ruta_plan: texto = unir_ruta(dir_salida, "APK_BUILD_PLAN.txt")
+    sea rep: texto = formatear_plan_apk(plan) + "Keystore: " + ks.ruta + " (" + ks.dn + ", jks=0x" + jks_magic_hex() + ")\n"
+    escribir_archivo(ruta_plan, rep)
+    mostrar "[ZenAPKBuilder] Artefactos escritos en: " + dir_salida
+    mostrar "  - " + ruta_mf
+    mostrar "  - " + ruta_dex
+    mostrar "  - " + ruta_plan
+    retornar 0

@@ -1,0 +1,25 @@
+Lenguaje "español"
+Registrar "ZenCLISystem"
+importar "ZenFS"
+importar "ZenLLVMSo"
+importar "ZenBuiltinsCatalog"
+importar "ZenLinker"
+
+# ZenCLISystem — Comandos `system`, `llvm-so`, `linker-cmd`, `llvm-zen` y `enlazar-ir`.
+# Port de src_rust/cli/system_translate.rs y subcomandos de build en src_rust/cli/build.rs.
+
+funcion cli_system_info() -> entero:
+    mostrar "=== Zen System Info ==="
+    mostrar "  CLI: zen (modular 100% Zen)"
+    mostrar "  " + resumen_libllvm()
+    mostrar "  Builtins catalogados (ES/EN): " + entero_a_cadena(contar_builtins_catalogo())
+    retornar 0
+
+funcion cli_linker_cmd(spec: texto, obj_ruta: texto, base_nom: texto) -> entero:
+    sea libs: lista = []
+    sea plan: PlanEnlace = construir_plan_enlace(spec, obj_ruta, base_nom, libs)
+    mostrar "[ZenLinker] Target: " + plan.target + " (" + plan.descripcion + ")"
+    mostrar "  Linker: " + plan.linker
+    mostrar "  Salida: " + plan.salida
+    mostrar "  Cmd: " + plan.comando
+    retornar 0

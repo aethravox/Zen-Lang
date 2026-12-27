@@ -1,0 +1,74 @@
+Lenguaje "español"
+Registrar "ZenPlatform"
+
+# ZenPlatform — Matriz de targets multiplataforma de LLVMZ (port de src_rust/LLVMZ/platform.rs).
+
+estructura InfoTarget:
+    nombre: texto
+    triple: texto
+    android_abi: texto
+    ext_binario: texto
+    es_wasm: booleano
+    valido: booleano
+
+funcion normalizar_alias_target(alias: texto) -> texto:
+    si alias == "linux" o alias == "linux64" o alias == "linux-x64" o alias == "linux-x86_64" o alias == "linuxx8664":
+        retornar "linux-x86_64"
+    si alias == "linux-arm64" o alias == "linuxarm64" o alias == "linux-aarch64":
+        retornar "linux-arm64"
+    si alias == "android" o alias == "android64" o alias == "android-arm64" o alias == "arm64-v8a":
+        retornar "android-arm64"
+    si alias == "android32" o alias == "android-arm32" o alias == "armv7" o alias == "armeabi-v7a":
+        retornar "android-arm32"
+    si alias == "android-x86_64" o alias == "android-x64" o alias == "android8664":
+        retornar "android-x86_64"
+    si alias == "windows" o alias == "win" o alias == "win64" o alias == "windows64" o alias == "windows-x64" o alias == "windows-x86_64":
+        retornar "windows-x86_64"
+    si alias == "macos" o alias == "mac" o alias == "darwin" o alias == "macos-arm64" o alias == "apple-arm64":
+        retornar "macos-arm64"
+    si alias == "macos64" o alias == "macos-x64" o alias == "macos-x86_64":
+        retornar "macos-x86_64"
+    si alias == "wasm" o alias == "wasm32" o alias == "webassembly":
+        retornar "wasm32"
+    retornar alias
+
+funcion resolver_target_zen(spec: texto) -> InfoTarget:
+    sea norm: texto = normalizar_alias_target(spec)
+    si norm == "linux-x86_64":
+        retornar InfoTarget("linux-x86_64", "x86_64-unknown-linux-gnu", "", "", falso, verdadero)
+    si norm == "linux-arm64":
+        retornar InfoTarget("linux-arm64", "aarch64-unknown-linux-gnu", "", "", falso, verdadero)
+    si norm == "android-arm64":
+        retornar InfoTarget("android-arm64", "aarch64-linux-android", "arm64-v8a", ".so", falso, verdadero)
+    si norm == "android-arm32":
+        retornar InfoTarget("android-arm32", "armv7a-linux-androideabi", "armeabi-v7a", ".so", falso, verdadero)
+    si norm == "android-x86_64":
+        retornar InfoTarget("android-x86_64", "x86_64-linux-android", "x86_64", ".so", falso, verdadero)
+    si norm == "windows-x86_64":
+        retornar InfoTarget("windows-x86_64", "x86_64-pc-windows-msvc", "", ".exe", falso, verdadero)
+    si norm == "macos-arm64":
+        retornar InfoTarget("macos-arm64", "aarch64-apple-darwin", "", "", falso, verdadero)
+    si norm == "macos-x86_64":
+        retornar InfoTarget("macos-x86_64", "x86_64-apple-darwin", "", "", falso, verdadero)
+    si norm == "wasm32":
+        retornar InfoTarget("wasm32", "wasm32-unknown-unknown", "", ".wasm", verdadero, verdadero)
+    retornar InfoTarget(spec, "", "", "", falso, falso)
+
+funcion listar_targets_soportados() -> lista:
+    sea ts: lista = []
+    agregar_elemento(ts, "linux-x86_64")
+    agregar_elemento(ts, "linux-arm64")
+    agregar_elemento(ts, "android-arm64")
+    agregar_elemento(ts, "android-arm32")
+    agregar_elemento(ts, "android-x86_64")
+    agregar_elemento(ts, "windows-x86_64")
+    agregar_elemento(ts, "macos-arm64")
+    agregar_elemento(ts, "macos-x86_64")
+    agregar_elemento(ts, "wasm32")
+    retornar ts
+
+funcion nombre_salida_target(base_nom: texto, spec: texto) -> texto:
+    sea info: InfoTarget = resolver_target_zen(spec)
+    si info.android_abi != "":
+        retornar "lib" + base_nom + info.ext_binario
+    retornar base_nom + info.ext_binario

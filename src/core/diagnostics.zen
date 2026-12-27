@@ -1,0 +1,99 @@
+Lenguaje "español"
+Registrar "ZenDiagnostics"
+
+# ZenDiagnostics — SourceMap, Spans y formateador de diagnósticos (port de src_rust/core/diagnostics.rs).
+
+estructura SpanZen:
+    archivo_id: entero
+    linea: entero
+    columna: entero
+    largo: entero
+
+estructura DiagnosticoZen:
+    severidad: texto
+    mensaje: texto
+    span: SpanZen
+
+estructura SourceMapZen:
+    rutas: lista
+    fuentes: lista
+
+funcion resolver_idioma_directiva(valor: texto) -> texto:
+    si valor == "english" o valor == "en" o valor == "ingles" o valor == "inglés":
+        retornar "english"
+    retornar "español"
+
+funcion resolver_modo_memoria_directiva(valor: texto) -> texto:
+    si valor == "manual":
+        retornar "manual"
+    retornar "auto"
+
+funcion crear_span_dummy() -> SpanZen:
+    retornar SpanZen(0, 1, 1, 1)
+
+funcion crear_sourcemap() -> SourceMapZen:
+    sea ls_r: lista = []
+    sea ls_f: lista = []
+    retornar SourceMapZen(ls_r, ls_f)
+
+funcion agregar_fuente_sm(sm: SourceMapZen, ruta: texto, codigo: texto) -> SourceMapZen:
+    sea rs: lista = sm.rutas
+    sea fs: lista = sm.fuentes
+    agregar_elemento(rs, ruta)
+    agregar_elemento(fs, codigo)
+    retornar SourceMapZen(rs, fs)
+
+funcion extraer_linea_texto(codigo: texto, num_linea: entero) -> texto:
+    si num_linea < 1:
+        retornar ""
+    sea n: entero = longitud_cadena(codigo)
+    sea actual: entero = 1
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(codigo, i) == 10:
+            si actual == num_linea:
+                retornar subcadena(codigo, ini, i)
+            actual = actual + 1
+            ini = i + 1
+        i = i + 1
+    retornar ""
+
+funcion crear_caret_linea(columna: entero, largo: entero) -> texto:
+    sea out: texto = ""
+    sea pad: entero = columna - 1
+    si pad < 0:
+        pad = 0
+    sea i: entero = 0
+    mientras i < pad:
+        out = out + " "
+        i = i + 1
+    sea w: entero = largo
+    si w < 1:
+        w = 1
+    sea j: entero = 0
+    mientras j < w:
+        out = out + "^"
+        j = j + 1
+    retornar out
+
+funcion formatear_diagnostico(sm: SourceMapZen, diag: DiagnosticoZen) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea ruta: texto = "<fuente>"
+    sea linea_src: texto = ""
+    sea sp: SpanZen = diag.span
+    si sp.archivo_id >= 0 y sp.archivo_id < longitud(sm.rutas):
+        ruta = sm.rutas[sp.archivo_id]
+        linea_src = extraer_linea_texto(sm.fuentes[sp.archivo_id], sp.linea)
+    sea head: texto = diag.severidad + ": " + diag.mensaje + " (" + ruta + ":" + entero_a_cadena(sp.linea) + ":" + entero_a_cadena(sp.columna) + ")"
+    si longitud_cadena(linea_src) == 0:
+        retornar head
+    sea num_s: texto = entero_a_cadena(sp.linea)
+    sea out: texto = head + nl + "  " + num_s + " | " + linea_src + nl
+    sea sep: texto = ""
+    sea k: entero = 0
+    mientras k < longitud_cadena(num_s):
+        sep = sep + " "
+        k = k + 1
+    out = out + "  " + sep + " | " + crear_caret_linea(sp.columna, sp.largo)
+    retornar out

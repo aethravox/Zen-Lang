@@ -1,0 +1,54 @@
+Lenguaje "español"
+Registrar "ZenAPKZip"
+importar "apk_crypto.zen"
+
+# ZenAPKZip — Planificador de entradas ZIP (alineadas a 4 bytes / 4096 para .so)
+# y bloque de firma APK Signature Scheme v2.
+# Port de src_rust/HZ/apk/zip_sign.rs.
+
+estructura EntradaZipApk:
+    ruta_interna: texto
+    tamano: entero
+    crc_resumen: entero
+    alineacion: entero
+    metodo: texto
+
+estructura PlanPaqueteApk:
+    nombre_archivo: texto
+    entradas: lista
+    bloque_firma_v2_id: entero
+    tamano_estimado: entero
+
+funcion crear_entrada_zip(ruta_interna: texto, contenido_muestra: texto, es_so: booleano) -> EntradaZipApk:
+    sea align: entero = 4
+    sea metodo: texto = "DEFLATE"
+    si es_so:
+        align = 4096
+        metodo = "STORED"
+    sea sz: entero = longitud_cadena(contenido_muestra)
+    sea crc: entero = checksum_zip_simple(contenido_muestra)
+    retornar EntradaZipApk(ruta_interna, sz, crc, align, metodo)
+
+funcion construir_plan_apk(nombre_app: texto, paquete: texto, abi: texto) -> PlanPaqueteApk:
+    sea es: lista = []
+    agregar_elemento(es, crear_entrada_zip("AndroidManifest.xml", paquete + ":" + nombre_app, falso))
+    agregar_elemento(es, crear_entrada_zip("classes.dex", "dex035:" + paquete, falso))
+    agregar_elemento(es, crear_entrada_zip("lib/" + abi + "/lib" + nombre_app + ".so", "ELF:" + abi + ":" + nombre_app, verdadero))
+    agregar_elemento(es, crear_entrada_zip("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nCreated-By: zen", falso))
+    sea total: entero = 0
+    sea i: entero = 0
+    mientras i < longitud(es):
+        sea ent: EntradaZipApk = es[i]
+        total = total + ent.tamano + 64
+        i = i + 1
+    retornar PlanPaqueteApk(nombre_app + ".apk", es, apk_signing_block_v2_id(), total)
+
+funcion formatear_plan_apk(plan: PlanPaqueteApk) -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "[APK Plan] " + plan.nombre_archivo + " (" + entero_a_cadena(longitud(plan.entradas)) + " entradas, v2-id=0x" + entero_a_hex8(plan.bloque_firma_v2_id) + ")\n")
+    sea i: entero = 0
+    mientras i < longitud(plan.entradas):
+        sea e: EntradaZipApk = plan.entradas[i]
+        agregar_elemento(p, "  - " + e.ruta_interna + " [" + e.metodo + ", align=" + entero_a_cadena(e.alineacion) + ", crc=0x" + entero_a_hex8(e.crc_resumen) + "]\n")
+        i = i + 1
+    retornar unir_textos(p)

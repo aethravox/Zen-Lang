@@ -1,0 +1,57 @@
+Lenguaje "español"
+Registrar "ZenLoopsClosure"
+importar "../../tools/fs.zen"
+
+# ZenLoopsClosure — Desugaring de bucles `for` estilo C, `do/while` y closures `|x| expr`.
+# Port funcional de src_rust/core/parser/{loops,closure}.rs.
+
+estructura InfoLambda:
+    params_raw: texto
+    cuerpo: texto
+    valida: booleano
+
+funcion parsear_lambda_barra(expr: texto) -> InfoLambda:
+    sea t: texto = recortar_espacios(expr)
+    si no empieza_con(t, "|"):
+        retornar InfoLambda("", "", falso)
+    sea pos_cierre: entero = buscar_cadena(t, "|", 1)
+    si pos_cierre < 0:
+        retornar InfoLambda("", "", falso)
+    sea params_r: texto = recortar_espacios(subcadena(t, 1, pos_cierre))
+    sea cuerpo_r: texto = recortar_espacios(subcadena(t, pos_cierre + 1, longitud_cadena(t)))
+    si empieza_con(cuerpo_r, "=>"):
+        cuerpo_r = recortar_espacios(subcadena(cuerpo_r, 2, longitud_cadena(cuerpo_r)))
+    retornar InfoLambda(params_r, cuerpo_r, longitud_cadena(cuerpo_r) > 0)
+
+funcion desazucarar_for_c(cabecera: texto) -> texto:
+    sea t: texto = recortar_espacios(cabecera)
+    si no empieza_con(t, "for (") y no empieza_con(t, "para ("):
+        retornar cabecera
+    sea p_ini: entero = buscar_cadena(t, "(", 0)
+    sea p_fin: entero = buscar_cadena(t, ")", p_ini)
+    si p_ini < 0 o p_fin <= p_ini:
+        retornar cabecera
+    sea interior: texto = subcadena(t, p_ini + 1, p_fin)
+    sea s1: entero = buscar_cadena(interior, ";", 0)
+    si s1 < 0:
+        retornar cabecera
+    sea s2: entero = buscar_cadena(interior, ";", s1 + 1)
+    si s2 < 0:
+        retornar cabecera
+    sea init_s: texto = recortar_espacios(subcadena(interior, 0, s1))
+    sea cond_s: texto = recortar_espacios(subcadena(interior, s1 + 1, s2))
+    sea step_s: texto = recortar_espacios(subcadena(interior, s2 + 1, longitud_cadena(interior)))
+    retornar "sea " + init_s + "\nmientras " + cond_s + ":\n    # paso: " + step_s
+
+funcion desazucarar_ternario_simple(expr: texto) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    sea pq: entero = buscar_cadena(t, "?", 0)
+    si pq < 0:
+        retornar expr
+    sea pc: entero = buscar_cadena(t, ":", pq + 1)
+    si pc < 0:
+        retornar expr
+    sea cond: texto = recortar_espacios(subcadena(t, 0, pq))
+    sea rama_v: texto = recortar_espacios(subcadena(t, pq + 1, pc))
+    sea rama_f: texto = recortar_espacios(subcadena(t, pc + 1, longitud_cadena(t)))
+    retornar "si " + cond + ":\n    " + rama_v + "\nsino:\n    " + rama_f

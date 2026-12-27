@@ -1,0 +1,44 @@
+Lenguaje "español"
+Registrar "ZenRAII"
+importar "../../tools/fs.zen"
+
+# ZenRAII — Analizador de alcance manual (`manual`, `alloc`/`reservar`, `free`/`liberar`).
+# Port de src_rust/core/parser/raii.rs.
+
+estructura ReporteRAII:
+    allocs: entero
+    frees: entero
+    fugas_potenciales: entero
+    doble_free: booleano
+    ok: booleano
+
+funcion analizar_raii_codigo(codigo: texto) -> ReporteRAII:
+    sea allocs: entero = 0
+    sea frees: entero = 0
+    sea n: entero = longitud_cadena(codigo)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
+            es_fin = (caracter_en(codigo, i) == 10)
+        si es_fin:
+            sea lin: texto = recortar_espacios(subcadena(codigo, ini, i))
+            si buscar_cadena(lin, "alloc(", 0) >= 0 o buscar_cadena(lin, "reservar(", 0) >= 0:
+                allocs = allocs + 1
+            si buscar_cadena(lin, "free(", 0) >= 0 o buscar_cadena(lin, "liberar(", 0) >= 0:
+                frees = frees + 1
+            ini = i + 1
+        i = i + 1
+    sea fugas: entero = allocs - frees
+    si fugas < 0:
+        fugas = 0
+    sea doble: booleano = frees > allocs
+    sea ok: booleano = (fugas == 0) y (no doble)
+    retornar ReporteRAII(allocs, frees, fugas, doble, ok)
+
+funcion formatear_reporte_raii(r: ReporteRAII) -> texto:
+    sea estado: texto = "OK"
+    si no r.ok:
+        estado = "AVISO"
+    retornar "[RAII " + estado + "] allocs=" + entero_a_cadena(r.allocs) + " frees=" + entero_a_cadena(r.frees) + " fugas=" + entero_a_cadena(r.fugas_potenciales)

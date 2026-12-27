@@ -1,0 +1,33 @@
+Lenguaje "español"
+Registrar "ZenVMClosures"
+
+# ZenVMClosures — Tabla de closures y captura de entorno para ZenVM (port de src_rust/VMZ/closures.rs).
+
+estructura TablaClosures:
+    nombres_fn: lista
+    ids_entorno: lista
+
+funcion crear_tabla_closures() -> TablaClosures:
+    sea nf: lista = []
+    sea ie: lista = []
+    retornar TablaClosures(nf, ie)
+
+funcion registrar_closure(tabla: TablaClosures, nombre_fn: texto, id_entorno: entero) -> TablaClosures:
+    sea nf: lista = tabla.nombres_fn
+    sea ie: lista = tabla.ids_entorno
+    agregar_elemento(nf, nombre_fn)
+    agregar_elemento(ie, id_entorno)
+    retornar TablaClosures(nf, ie)
+
+funcion cantidad_closures(tabla: TablaClosures) -> entero:
+    retornar longitud(tabla.nombres_fn)
+
+funcion obtener_closure_fn(tabla: TablaClosures, id: entero) -> texto:
+    si id < 0 o id >= longitud(tabla.nombres_fn):
+        retornar ""
+    retornar tabla.nombres_fn[id]
+
+funcion obtener_closure_entorno(tabla: TablaClosures, id: entero) -> entero:
+    si id < 0 o id >= longitud(tabla.ids_entorno):
+        retornar -1
+    retornar tabla.ids_entorno[id]
