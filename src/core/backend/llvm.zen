@@ -2632,17 +2632,23 @@ funcion compilar_proyecto_llvm_interno(fuente_principal: texto, fuentes_registra
         retornar programa_principal
 
     sea alias_modulos: lista = []
+    sea fuentes_modulos: lista = []
     sea programas_modulos: lista = []
     para i en 0..longitud(fuentes_registradas):
-        sea programa_modulo: lista = parsear_sentencias(tokenizar(fuentes_registradas[i]))
+        sea fuente_mod_actual: texto = fuentes_registradas[i]
+        sea programa_modulo: lista = parsear_sentencias(tokenizar(fuente_mod_actual))
         si longitud(programa_modulo) > 0 y programa_modulo[0].tipo == 0:
             retornar programa_modulo
         sea alias: texto = alias_registrado_llvm(programa_modulo)
         si alias == "":
             retornar error_llvm("cada módulo importable debe declarar Registrar con un alias")
-        si buscar_alias_modulo_llvm(alias_modulos, alias) >= 0:
+        sea idx_dup: entero = buscar_alias_modulo_llvm(alias_modulos, alias)
+        si idx_dup >= 0:
+            si fuentes_modulos[idx_dup] == fuente_mod_actual:
+                continuar
             retornar error_llvm("alias de módulo duplicado: " + alias)
         agregar_elemento(alias_modulos, alias)
+        agregar_elemento(fuentes_modulos, fuente_mod_actual)
         agregar_elemento(programas_modulos, programa_modulo)
 
     sea programa_total: lista = []

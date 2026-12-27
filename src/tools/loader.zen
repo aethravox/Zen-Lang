@@ -291,7 +291,7 @@ funcion registrar_alias_desde_archivos(archivos: lista, alias_reg: lista, rutas_
     sea nt: entero = longitud(archivos)
     sea ti: entero = 0
     mientras ti < nt:
-        sea f_ruta: texto = archivos[ti]
+        sea f_ruta: texto = normalizar_ruta_fs(archivos[ti])
         sea src_f: texto = leer_archivo(f_ruta)
         sea reg: texto = leer_alias_registrado_fuente(src_f)
         si longitud_cadena(reg) > 0:
@@ -300,7 +300,7 @@ funcion registrar_alias_desde_archivos(archivos: lista, alias_reg: lista, rutas_
                 agregar_elemento(alias_reg, reg)
                 agregar_elemento(rutas_reg, f_ruta)
             sino:
-                sea prev_ruta: texto = rutas_reg[prev_idx]
+                sea prev_ruta: texto = normalizar_ruta_fs(rutas_reg[prev_idx])
                 si prev_ruta != f_ruta:
                     sea msg_c: texto = "módulo '" + reg + "' registrado múltiples veces ('" + prev_ruta + "' prevalece sobre '" + f_ruta + "')"
                     agregar_elemento(conflictos, msg_c)
@@ -310,11 +310,12 @@ funcion registrar_alias_desde_archivos(archivos: lista, alias_reg: lista, rutas_
     retornar longitud(conflictos)
 
 funcion es_en_algun_dep_ldr(ruta: texto, dep_rutas: lista) -> booleano:
+    sea ruta_n: texto = normalizar_ruta_fs(ruta)
     sea i: entero = 0
     mientras i < longitud(dep_rutas):
         sea d: texto = normalizar_ruta_fs(dep_rutas[i])
         si longitud_cadena(d) > 0:
-            si ruta == d o empieza_con(ruta, d + "/"):
+            si ruta_n == d o empieza_con(ruta_n, d + "/"):
                 retornar verdadero
         i = i + 1
     retornar falso
@@ -352,12 +353,13 @@ funcion listar_conflictos_registrar_proyecto(entrada: texto) -> lista:
 
 funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
     sea modulos: lista = []
-    si no existe_archivo(entrada):
+    sea entrada_limpia: texto = normalizar_ruta_fs(entrada)
+    si no existe_archivo(entrada_limpia):
         retornar modulos
-    sea raices: lista = recolectar_raices_busqueda(entrada)
+    sea raices: lista = recolectar_raices_busqueda(entrada_limpia)
     sea dep_nombres: lista = []
     sea dep_rutas: lista = []
-    cargar_raices_deps_loader(entrada, dep_nombres, dep_rutas)
+    cargar_raices_deps_loader(entrada_limpia, dep_nombres, dep_rutas)
     sea todos_zen: lista = []
     sea nr: entero = longitud(raices)
     sea ri: entero = 0
@@ -366,8 +368,9 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
         sea nl: entero = longitud(lista_r)
         sea li: entero = 0
         mientras li < nl:
-            si no es_en_algun_dep_ldr(lista_r[li], dep_rutas):
-                agregar_texto_unico(todos_zen, lista_r[li])
+            sea item_r: texto = normalizar_ruta_fs(lista_r[li])
+            si no es_en_algun_dep_ldr(item_r, dep_rutas):
+                agregar_texto_unico(todos_zen, item_r)
             li = li + 1
         ri = ri + 1
     sea di: entero = 0
@@ -376,23 +379,23 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
         sea nd_l: entero = longitud(lista_d)
         sea lj: entero = 0
         mientras lj < nd_l:
-            agregar_texto_unico(todos_zen, lista_d[lj])
+            agregar_texto_unico(todos_zen, normalizar_ruta_fs(lista_d[lj]))
             lj = lj + 1
         di = di + 1
     sea alias_reg: lista = []
     sea rutas_reg: lista = []
     sea conflictos: lista = []
     registrar_alias_desde_archivos(todos_zen, alias_reg, rutas_reg, conflictos, verdadero)
-    sea cola: lista = [entrada]
+    sea cola: lista = [entrada_limpia]
     sea visitados: lista = []
     sea cursor: entero = 0
     mientras cursor < longitud(cola):
-        sea actual: texto = cola[cursor]
+        sea actual: texto = normalizar_ruta_fs(cola[cursor])
         cursor = cursor + 1
         si indice_texto_en_lista(visitados, actual) >= 0:
             continuar
         agregar_elemento(visitados, actual)
-        si actual != entrada y indice_texto_en_lista(modulos, actual) < 0:
+        si actual != entrada_limpia y indice_texto_en_lista(modulos, actual) < 0:
             agregar_elemento(modulos, actual)
         sea dir_act: texto = directorio_padre(actual)
         sea imps: lista = extraer_imports_fuente(leer_archivo(actual))
@@ -402,8 +405,9 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
             sea spec: texto = imps[ii]
             sea resuelto: texto = resolver_import_con_deps(spec, dir_act, raices, alias_reg, rutas_reg, dep_nombres, dep_rutas)
             si longitud_cadena(resuelto) > 0:
-                si indice_texto_en_lista(visitados, resuelto) < 0:
-                    agregar_elemento(cola, resuelto)
+                sea resuelto_n: texto = normalizar_ruta_fs(resuelto)
+                si indice_texto_en_lista(visitados, resuelto_n) < 0:
+                    agregar_elemento(cola, resuelto_n)
             sino:
                 mostrar texto_amarillo("advertencia:") + " no se encontró el módulo importado '" + spec + "' desde " + actual
             ii = ii + 1

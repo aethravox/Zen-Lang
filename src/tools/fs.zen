@@ -126,18 +126,64 @@ funcion ordenar_textos_asc_fs(items: lista) -> lista:
 funcion unir_ruta(base: texto, hijo: texto) -> texto:
     sea nb: entero = longitud_cadena(base)
     si nb == 0 o base == ".":
-        retornar hijo
+        retornar normalizar_ruta_fs(hijo)
     si caracter_en(base, nb - 1) == 47:
-        retornar base + hijo
-    retornar base + "/" + hijo
+        retornar normalizar_ruta_fs(base + hijo)
+    retornar normalizar_ruta_fs(base + "/" + hijo)
 
 funcion normalizar_ruta_fs(ruta: texto) -> texto:
     sea n: entero = longitud_cadena(ruta)
     si n == 0:
         retornar "."
-    mientras n > 1 y (caracter_en(ruta, n - 1) == 47 o caracter_en(ruta, n - 1) == 92):
-        n = n - 1
-    retornar subcadena(ruta, 0, n)
+    sea es_abs: booleano = (caracter_en(ruta, 0) == 47 o caracter_en(ruta, 0) == 92)
+    sea segs: lista = []
+    sea inicio: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_sep: booleano = (i == n)
+        si i < n:
+            sea c: entero = caracter_en(ruta, i)
+            si c == 47 o c == 92:
+                es_sep = verdadero
+        si es_sep:
+            si i > inicio:
+                sea seg: texto = subcadena(ruta, inicio, i)
+                si seg != ".":
+                    si seg == "..":
+                        sea n_segs: entero = longitud(segs)
+                        sea puede_subir: booleano = falso
+                        si n_segs > 0:
+                            sea ult_seg: texto = segs[n_segs - 1]
+                            si ult_seg != "..":
+                                puede_subir = verdadero
+                        si puede_subir:
+                            sea copia: lista = []
+                            sea k: entero = 0
+                            mientras k < n_segs - 1:
+                                agregar_elemento(copia, segs[k])
+                                k = k + 1
+                            segs = copia
+                        sino si no es_abs:
+                            agregar_elemento(segs, "..")
+                    sino:
+                        agregar_elemento(segs, seg)
+            inicio = i + 1
+        i = i + 1
+    sea total: entero = longitud(segs)
+    si total == 0:
+        si es_abs:
+            retornar "/"
+        retornar "."
+    sea partes: lista = []
+    si es_abs:
+        agregar_elemento(partes, "/")
+    sea j: entero = 0
+    mientras j < total:
+        si j > 0:
+            agregar_elemento(partes, "/")
+        agregar_elemento(partes, segs[j])
+        j = j + 1
+    retornar unir_textos(partes)
 
 funcion directorio_padre(ruta: texto) -> texto:
     sea limpia: texto = normalizar_ruta_fs(ruta)
