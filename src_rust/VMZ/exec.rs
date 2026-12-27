@@ -421,11 +421,19 @@ pub(super) fn eval_expr(
                     }
                 }
                 BinOp::Mod => {
-                    let d = r.as_i64();
-                    if d == 0 {
-                        return Err(Diagnostic::new(*span, Lang::Spanish, "Módulo entre cero"));
+                    if matches!(l, Val::Float(_)) || matches!(r, Val::Float(_)) {
+                        let d = r.as_f64();
+                        if d == 0.0 {
+                            return Err(Diagnostic::new(*span, Lang::Spanish, "Módulo entre cero"));
+                        }
+                        Ok(Val::Float(l.as_f64() % d))
+                    } else {
+                        let d = r.as_i64();
+                        if d == 0 {
+                            return Err(Diagnostic::new(*span, Lang::Spanish, "Módulo entre cero"));
+                        }
+                        Ok(Val::Int(l.as_i64() % d))
                     }
-                    Ok(Val::Int(l.as_i64() % d))
                 }
                 BinOp::BitAnd => Ok(Val::Int(l.as_i64() & r.as_i64())),
                 BinOp::BitOr => Ok(Val::Int(l.as_i64() | r.as_i64())),

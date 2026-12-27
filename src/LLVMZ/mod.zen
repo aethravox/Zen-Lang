@@ -3,11 +3,18 @@ Registrar "ZenLLVMZ"
 importar "ZenLLVM"
 importar "ZenLoader"
 importar "ZenFS"
+importar "ZenRTNostd"
 
 # ZenLLVMZ — Módulo driver de backend LLVM escrito en Zen (vive en src/LLVMZ/).
+# Compila IR LLVM directamente en proceso via libLLVM.so (con fallback opcional a llc)
+# y enlaza ejecutables nativos con ld.lld (no_std estático por defecto; enlace FFI solo si usa @zen_rt_llvm_).
 
 funcion info_llvm() -> entero:
-    mostrar "[LLVMZ] Backend LLVM en Zen activo"
+    sea ver_nat: texto = llvm_version_nativa()
+    si longitud_cadena(ver_nat) > 0:
+        mostrar "[LLVMZ] Backend LLVM en Zen activo (" + ver_nat + ")"
+    sino:
+        mostrar "[LLVMZ] Backend LLVM en Zen activo"
     retornar 23
 
 funcion hash_fuente_llvmz(h_ini: entero, src: texto) -> entero:
@@ -35,6 +42,88 @@ funcion calcular_firma_proyecto_llvmz(entrada: texto, mods: lista) -> texto:
             h = hash_fuente_llvmz(h, leer_archivo(ruta_m))
         i = i + 1
     retornar entero_a_cadena(total_m + 1) + ":" + entero_a_cadena(h)
+
+funcion probar_herramienta_llvmz(cand: texto) -> booleano:
+    si longitud_cadena(cand) == 0:
+        retornar falso
+    sea rc: entero = ejecutar_comando(escapar_sh_simple(cand) + " --version >/dev/null 2>&1")
+    retornar rc == 0
+
+funcion buscar_enlazador_nativo_llvmz() -> texto:
+    sea cands: lista = []
+    si cantidad_args() > 0:
+        sea arg0: texto = obtener_arg(0)
+        sea exe_dir: texto = directorio_padre(arg0)
+        si longitud_cadena(exe_dir) > 0 y exe_dir != ".":
+            agregar_elemento(cands, unir_ruta(exe_dir, "ld.lld-23"))
+            agregar_elemento(cands, unir_ruta(exe_dir, "ld.lld"))
+            agregar_elemento(cands, unir_ruta(unir_ruta(exe_dir, "llvm/bin"), "ld.lld-23"))
+            agregar_elemento(cands, unir_ruta(unir_ruta(exe_dir, "llvm/bin"), "ld.lld"))
+    sea home: texto = obtener_env("HOME")
+    si longitud_cadena(home) > 0:
+        sea home_bin: texto = unir_ruta(home, ".zen/llvm/bin")
+        agregar_elemento(cands, unir_ruta(home_bin, "ld.lld-23"))
+        agregar_elemento(cands, unir_ruta(home_bin, "ld.lld"))
+    sea n_abs: entero = longitud(cands)
+    sea i: entero = 0
+    mientras i < n_abs:
+        sea c_abs: texto = cands[i]
+        si existe_archivo(c_abs) y probar_herramienta_llvmz(c_abs):
+            retornar c_abs
+        i = i + 1
+    si probar_herramienta_llvmz("ld.lld-23"):
+        retornar "ld.lld-23"
+    si probar_herramienta_llvmz("ld.lld"):
+        retornar "ld.lld"
+    si probar_herramienta_llvmz("ld"):
+        retornar "ld"
+    retornar ""
+
+funcion buscar_llc_fallback_llvmz() -> texto:
+    sea home: texto = obtener_env("HOME")
+    si longitud_cadena(home) > 0:
+        sea c_h23: texto = unir_ruta(home, ".zen/llvm/bin/llc-23")
+        si existe_archivo(c_h23) y probar_herramienta_llvmz(c_h23):
+            retornar c_h23
+        sea c_h: texto = unir_ruta(home, ".zen/llvm/bin/llc")
+        si existe_archivo(c_h) y probar_herramienta_llvmz(c_h):
+            retornar c_h
+    si probar_herramienta_llvmz("llc-23"):
+        retornar "llc-23"
+    si probar_herramienta_llvmz("llc"):
+        retornar "llc"
+    retornar ""
+
+funcion compilar_modulo_ir_objeto_llvmz(ir_path: texto, obj_path: texto, hash_path: texto, ir_code: texto, tag: texto, es_release: booleano, escribir_ir: booleano) -> entero:
+    sea opt_tag: texto = "O2"
+    sea flags: entero = 0
+    si es_release:
+        opt_tag = "O3"
+        flags = 1
+    sea clave: texto = tag + ":" + opt_tag + ":" + entero_a_cadena(longitud_cadena(ir_code)) + ":" + entero_a_cadena(hash_fuente_llvmz(5381, ir_code))
+    si existe_archivo(obj_path) y existe_archivo(hash_path):
+        si leer_archivo(hash_path) == clave:
+            retornar 2
+
+    si escribir_ir:
+        si escribir_archivo(ir_path, ir_code) != 1:
+            mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo escribir IR: " + ir_path
+            retornar 1
+
+    sea rc_nat: entero = llvm_compilar_ir_objeto(ir_code, obj_path, "x86_64-unknown-linux-gnu", flags)
+    si rc_nat == 0:
+        escribir_archivo(hash_path, clave)
+        retornar 0
+
+    sea llc_bin: texto = buscar_llc_fallback_llvmz()
+    si longitud_cadena(llc_bin) > 0:
+        sea cmd_llc: texto = escapar_sh_simple(llc_bin) + " -mtriple=x86_64-unknown-linux-gnu -filetype=obj -" + opt_tag + " " + escapar_sh_simple(ir_path) + " -o " + escapar_sh_simple(obj_path)
+        si ejecutar_comando(cmd_llc) == 0:
+            escribir_archivo(hash_path, clave)
+            retornar 0
+
+    mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo compilar " + ir_path + " con libLLVM.so ni llc"
+    retornar 1
 
 funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -> entero:
     si no existe_archivo(entrada):
@@ -96,21 +185,85 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
     retornar 0
 
 funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
+    sea t_bin_ini: entero = tiempo_ms()
     sea dest_ll: texto = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
     sea rc_ir: entero = compilar_proyecto_ir(entrada, dest_ll, [])
     si rc_ir != 0:
         retornar rc_ir
 
+    sea ir_code: texto = leer_archivo(dest_ll)
+    si longitud_cadena(ir_code) == 0:
+        mostrar texto_rojo("[LLVMZ] Error:") + " IR vacío en " + dest_ll
+        retornar 1
+
     sea out_dir: texto = "zentarget/linux-x86_64"
-    sea cmd: texto = "zen enlazar-ir " + escapar_sh_simple(dest_ll) + " " + escapar_sh_simple(out_dir)
-    si es_release:
-        cmd = cmd + " --release"
-    sea rc_link: entero = ejecutar_comando(cmd)
-    si rc_link != 0:
-        retornar rc_link
+    sea ir_dir: texto = unir_ruta(out_dir, "ir")
+    sea obj_dir: texto = unir_ruta(out_dir, "obj")
+    crear_dir(out_dir)
+    crear_dir(ir_dir)
+    crear_dir(obj_dir)
+
+    sea ir_obj: texto = unir_ruta(obj_dir, "zen_backend_generated.o")
+    sea ir_hash: texto = unir_ruta(obj_dir, "zen_backend_generated.hash")
+    sea rc_user: entero = compilar_modulo_ir_objeto_llvmz(dest_ll, ir_obj, ir_hash, ir_code, "user-v1", es_release, falso)
+    si rc_user == 1:
+        retornar 1
+
+    sea rt_ir: texto = emitir_runtime_nostd_linux_x64_ir()
+    sea rt_ll: texto = unir_ruta(ir_dir, "0_zen_nostd_rt.ll")
+    sea rt_obj: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.o")
+    sea rt_hash: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.hash")
+    sea rc_rt: entero = compilar_modulo_ir_objeto_llvmz(rt_ll, rt_obj, rt_hash, rt_ir, "nostd-v1", es_release, verdadero)
+    si rc_rt == 1:
+        retornar 1
+
+    sea bin_path: texto = unir_ruta(out_dir, "app_zen_backend")
+    sea usa_llvm_so: booleano = buscar_cadena(ir_code, "call i64 @zen_rt_llvm_", 0) >= 0 o buscar_cadena(ir_code, "call ptr @zen_rt_llvm_", 0) >= 0
+
+    si usa_llvm_so:
+        sea ffi_ir: texto = emitir_ffi_entry_linux_x64_ir()
+        sea ffi_ll: texto = unir_ruta(ir_dir, "0b_zen_ffi_entry.ll")
+        sea ffi_obj: texto = unir_ruta(obj_dir, "0b_zen_ffi_entry.o")
+        sea ffi_hash: texto = unir_ruta(obj_dir, "0b_zen_ffi_entry.hash")
+        sea rc_ffi: entero = compilar_modulo_ir_objeto_llvmz(ffi_ll, ffi_obj, ffi_hash, ffi_ir, "ffi-entry-v1", es_release, verdadero)
+        si rc_ffi == 1:
+            retornar 1
+
+        sea so_ir: texto = emitir_llvm_so_bridge_linux_x64_ir()
+        sea so_ll: texto = unir_ruta(ir_dir, "0c_zen_llvm_so.ll")
+        sea so_obj: texto = unir_ruta(obj_dir, "0c_zen_llvm_so.o")
+        sea so_hash: texto = unir_ruta(obj_dir, "0c_zen_llvm_so.hash")
+        sea rc_so: entero = compilar_modulo_ir_objeto_llvmz(so_ll, so_obj, so_hash, so_ir, "llvm-so-v1", es_release, verdadero)
+        si rc_so == 1:
+            retornar 1
+
+        si no (rc_user == 2 y rc_rt == 2 y rc_ffi == 2 y rc_so == 2 y existe_archivo(bin_path)):
+            sea linker_dyn: texto = buscar_enlazador_nativo_llvmz()
+            si longitud_cadena(linker_dyn) == 0:
+                mostrar texto_rojo("[LLVMZ] Error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
+                retornar 1
+            sea cmd_dyn: texto = escapar_sh_simple(linker_dyn) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _zen_ffi_start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ffi_obj) + " " + escapar_sh_simple(so_obj) + " " + escapar_sh_simple(ir_obj) + " -lc -o " + escapar_sh_simple(bin_path)
+            sea rc_ld_dyn: entero = ejecutar_comando(cmd_dyn)
+            si rc_ld_dyn != 0:
+                retornar rc_ld_dyn
+    sino:
+        si no (rc_user == 2 y rc_rt == 2 y existe_archivo(bin_path)):
+            sea linker_st: texto = buscar_enlazador_nativo_llvmz()
+            si longitud_cadena(linker_st) == 0:
+                mostrar texto_rojo("[LLVMZ] Error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
+                retornar 1
+            sea cmd_st: texto = escapar_sh_simple(linker_st) + " -static -e _start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ir_obj) + " -o " + escapar_sh_simple(bin_path)
+            sea rc_ld_st: entero = ejecutar_comando(cmd_st)
+            si rc_ld_st != 0:
+                retornar rc_ld_st
+
+    sea dt_bin: entero = tiempo_ms() - t_bin_ini
+    si usa_llvm_so:
+        mostrar texto_verde("  Enlazado") + " " + texto_cian(bin_path) + " (ELF x86_64 + libLLVM.so) en " + formatear_duracion_ms(dt_bin)
+    sino:
+        mostrar texto_verde("  Enlazado") + " " + texto_cian(bin_path) + " (no_std estático x86_64, sin libc) en " + formatear_duracion_ms(dt_bin)
 
     si ejecutar_despues:
-        sea bin_path: texto = unir_ruta(out_dir, "app_zen_backend")
         sea cmd_run: texto = escapar_sh_simple(bin_path)
         si longitud_cadena(extra_args) > 0:
             cmd_run = cmd_run + " " + extra_args

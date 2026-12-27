@@ -330,6 +330,19 @@ pub(super) fn call_fn(
                 .unwrap_or(0);
             return Ok(Val::Int(ms));
         }
+        "llvm_compilar_ir_objeto" => {
+            let ir = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            let obj = args.get(1).map(|v| v.display_str()).unwrap_or_default();
+            let tri = args
+                .get(2)
+                .map(|v| v.display_str())
+                .unwrap_or_else(|| "x86_64-unknown-linux-gnu".to_string());
+            let flg = args.get(3).map(|v| v.as_i64()).unwrap_or(0);
+            return Ok(Val::Int(crate::llvmz::vm_compile_ir_to_obj(&ir, &obj, &tri, flg)));
+        }
+        "llvm_version_nativa" => {
+            return Ok(Val::Str(crate::llvmz::vm_native_llvm_version()));
+        }
         "renderizar_ventana" | "render_window" => {
             if let Some(fb) = state.framebuffer.as_ref() {
                 let bytes = fb.to_ppm_bytes();

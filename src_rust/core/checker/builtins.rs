@@ -619,5 +619,19 @@ pub fn builtin_fn_sigs() -> HashMap<String, FnSig> {
             ret: ZenType::Int,
         },
     );
+    m.insert(
+        "llvm_compilar_ir_objeto".into(),
+        FnSig {
+            params: vec![ZenType::Str, ZenType::Str, ZenType::Str, ZenType::Int],
+            ret: ZenType::Int,
+        },
+    );
+    m.insert(
+        "llvm_version_nativa".into(),
+        FnSig {
+            params: vec![],
+            ret: ZenType::Str,
+        },
+    );
     m
 }

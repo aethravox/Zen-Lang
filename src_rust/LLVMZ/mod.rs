@@ -37,3 +37,26 @@ pub use driver::{
     compile_target_with_profile, detect_jobs, detect_llvm_version,
 };
 pub use platform::{ModuleBuildStatus, TargetBuildResult, TargetPlatform};
+
+pub fn vm_native_llvm_version() -> String {
+    llvm_so::detected_llvm_lib_version().unwrap_or_default()
+}
+
+pub fn vm_compile_ir_to_obj(ir_code: &str, obj_path: &str, triple: &str, flags: i64) -> i64 {
+    let release = (flags & 1) != 0;
+    let needs_pic = ((flags >> 1) & 1) != 0;
+    match llvm_so::try_compile_ir_to_obj(
+        ir_code,
+        std::path::Path::new(obj_path),
+        triple,
+        needs_pic,
+        release,
+    ) {
+        Some(Ok(())) => 0,
+        Some(Err(err)) => {
+            eprintln!("{}", err);
+            -5
+        }
+        None => -1,
+    }
+}

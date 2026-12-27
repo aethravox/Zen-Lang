@@ -362,6 +362,23 @@ pub(super) fn emit_expr_call(
             }
             return ("0".to_string(), IrValKind::I64);
         }
+        "llvm_compilar_ir_objeto" => {
+            let ir = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
+            let obj = arg_as(&arg_regs, 1, IrValKind::Ptr, out, ctx);
+            let tri = arg_as(&arg_regs, 2, IrValKind::Ptr, out, ctx);
+            let flg = arg_as(&arg_regs, 3, IrValKind::I64, out, ctx);
+            let res = ctx.next_tmp();
+            out.push_str(&format!(
+                "  {} = call i64 @zen_rt_llvm_compile_obj(ptr {}, ptr {}, ptr {}, i64 {})\n",
+                res, ir, obj, tri, flg
+            ));
+            return (res, IrValKind::I64);
+        }
+        "llvm_version_nativa" => {
+            let res = ctx.next_tmp();
+            out.push_str(&format!("  {} = call ptr @zen_rt_llvm_version()\n", res));
+            return (res, IrValKind::Ptr);
+        }
         _ => {}
     }
 

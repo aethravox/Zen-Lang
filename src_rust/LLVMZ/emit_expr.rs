@@ -421,7 +421,10 @@ pub(super) fn emit_expr(
                         (tmp, IrValKind::F64)
                     }
                     BinOp::Mod => {
-                        out.push_str(&format!("  {} = frem double {}, {}\n", tmp, lf, rf));
+                        out.push_str(&format!(
+                            "  {} = call double @zen_rt_fmod(double {}, double {})\n",
+                            tmp, lf, rf
+                        ));
                         (tmp, IrValKind::F64)
                     }
                     BinOp::Eq | BinOp::Neq | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {

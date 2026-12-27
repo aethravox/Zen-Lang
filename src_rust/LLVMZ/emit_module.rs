@@ -279,6 +279,7 @@ pub(super) fn emit_module_ir_with_externs(
     header.push_str("declare ptr @zen_rt_f64_to_str(double)\n");
     header.push_str("declare void @zen_rt_print_f64(double)\n");
     header.push_str("declare double @zen_rt_parse_f64(ptr)\n");
+    header.push_str("declare double @zen_rt_fmod(double, double)\n");
     header.push_str("declare void @zen_rt_panic_div_zero()\n");
     header.push_str("declare i64 @zen_rt_parse_int(ptr)\n");
     header.push_str("declare i64 @zen_rt_str_find(ptr, ptr, i64)\n");
@@ -315,6 +316,8 @@ pub(super) fn emit_module_ir_with_externs(
     header.push_str("declare ptr @zen_rt_read_line()\n");
     header.push_str("declare void @zen_rt_eprint_str(ptr)\n");
     header.push_str("declare void @zen_rt_eprint_i64(i64)\n");
+    header.push_str("declare i64 @zen_rt_llvm_compile_obj(ptr, ptr, ptr, i64)\n");
+    header.push_str("declare ptr @zen_rt_llvm_version()\n");
     header.push_str("declare i64 @vgz_abrir_ventana(i64, i64, ptr)\n");
     header.push_str("declare i64 @vgz_dibujar_rect(i64, i64, i64, i64, i64, i64, i64)\n");
     header.push_str("declare i64 @vgz_dibujar_texto(i64, i64, ptr, i64, i64, i64, i64)\n");
@@ -479,6 +482,8 @@ pub(super) fn is_builtin_intrinsic(name: &str) -> bool {
             | "read_line"
             | "mostrar_error"
             | "eprint"
+            | "llvm_compilar_ir_objeto"
+            | "llvm_version_nativa"
     )
 }
 

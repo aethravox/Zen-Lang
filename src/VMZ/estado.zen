@@ -3,7 +3,7 @@ Registrar "ZenVMEstado"
 
 # ZenVMEstado — Tipos de valor y utilidades de estado para la VM escrita en Zen.
 # Representa valores mediante (tipo, num) sobre pools planos compatibles con no_std.
-# Tipos: 0 = entero, 1 = booleano, 2 = texto, 3 = lista, 4 = estructura, -1 = vacio.
+# Tipos: 0 = entero, 1 = booleano, 2 = texto, 3 = lista, 4 = estructura, 5 = flotante, -1 = vacio.
 # Indices ctrl:
 #  0: flujo (0=normal, 1=retornar, 2=romper, 3=continuar, 4=error)
 #  1: ret_tipo, 2: ret_num, 3: pasos, 4: max_pasos,
@@ -41,17 +41,40 @@ funcion vm_obtener_texto(pool_txt: lista, id: entero) -> texto:
         retornar ""
     retornar pool_txt[id]
 
-funcion vm_a_entero(v: ValorVM, pool_txt: lista) -> entero:
+funcion vm_internar_decimal(pool_dec: lista, d: decimal) -> entero:
+    agregar_elemento(pool_dec, d)
+    retornar longitud(pool_dec) - 1
+
+funcion vm_obtener_decimal(pool_dec: lista, id: entero) -> decimal:
+    si id < 0 o id >= longitud(pool_dec):
+        retornar 0.0
+    sea val: decimal = pool_dec[id]
+    retornar val
+
+funcion vm_a_decimal(v: ValorVM, pool_txt: lista, pool_dec: lista) -> decimal:
+    si v.tipo == 5:
+        retornar vm_obtener_decimal(pool_dec, v.num)
+    si v.tipo == 2:
+        retornar convertir_decimal(vm_obtener_texto(pool_txt, v.num))
+    retornar v.num + 0.0
+
+funcion vm_a_entero(v: ValorVM, pool_txt: lista, pool_dec: lista) -> entero:
+    si v.tipo == 5:
+        retornar convertir_entero(decimal_a_cadena(vm_obtener_decimal(pool_dec, v.num)))
     si v.tipo == 2:
         retornar convertir_entero(vm_obtener_texto(pool_txt, v.num))
     retornar v.num
 
-funcion vm_es_verdad(v: ValorVM, pool_txt: lista) -> booleano:
+funcion vm_es_verdad(v: ValorVM, pool_txt: lista, pool_dec: lista) -> booleano:
+    si v.tipo == 5:
+        retornar vm_obtener_decimal(pool_dec, v.num) != 0.0
     si v.tipo == 2:
         retornar longitud_cadena(vm_obtener_texto(pool_txt, v.num)) > 0
     retornar v.num != 0
 
-funcion vm_a_texto(v: ValorVM, pool_txt: lista) -> texto:
+funcion vm_a_texto(v: ValorVM, pool_txt: lista, pool_dec: lista) -> texto:
+    si v.tipo == 5:
+        retornar decimal_a_cadena(vm_obtener_decimal(pool_dec, v.num))
     si v.tipo == 2:
         retornar vm_obtener_texto(pool_txt, v.num)
     si v.tipo == 1:
