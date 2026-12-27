@@ -1,20 +1,50 @@
 Lenguaje "español"
 Registrar "ZenCheckerExpr"
 
-# ZenCheckerExpr — Inferencia de tipos para expresiones binarias y unarias.
+# ZenCheckerExpr — Inferencia de tipos para expresiones binarias, unarias, índices y asignaciones.
 # Port de src_rust/core/checker/expr.rs.
 
 funcion es_tipo_numerico(t: texto) -> booleano:
     retornar t == "entero" o t == "decimal" o t == "int" o t == "float" o t == "i64" o t == "f64"
 
+funcion es_comparable_tipo(op: texto, izq: texto, der: texto) -> booleano:
+    si izq == "desconocido" o der == "desconocido" o izq == "any" o der == "any":
+        retornar verdadero
+    si op == "==" o op == "!=":
+        retornar (izq == der) o (es_tipo_numerico(izq) y es_tipo_numerico(der))
+    retornar es_tipo_numerico(izq) y es_tipo_numerico(der)
+
+funcion es_asignacion_compatible(esperado: texto, encontrado: texto) -> booleano:
+    si esperado == "" o esperado == "any" o esperado == "desconocido":
+        retornar verdadero
+    si encontrado == "any" o encontrado == "desconocido":
+        retornar verdadero
+    si esperado == encontrado:
+        retornar verdadero
+    si esperado == "decimal" y encontrado == "entero":
+        retornar verdadero
+    retornar falso
+
+funcion inferir_tipo_indice(contenedor: texto, tipo_idx: texto) -> texto:
+    si tipo_idx != "entero" y tipo_idx != "int" y tipo_idx != "desconocido":
+        si contenedor == "lista":
+            retornar "error"
+    si contenedor == "texto" o contenedor == "string":
+        retornar "entero"
+    retornar "any"
+
 funcion inferir_tipo_binaria(op: texto, izq: texto, der: texto) -> texto:
     si op == "==" o op == "!=" o op == "<" o op == "<=" o op == ">" o op == ">=":
-        retornar "booleano"
+        si es_comparable_tipo(op, izq, der):
+            retornar "booleano"
+        retornar "error"
     si op == "y" o op == "o" o op == "and" o op == "or" o op == "&&" o op == "||":
         retornar "booleano"
     si op == "+" y (izq == "texto" o der == "texto"):
         retornar "texto"
     si op == "+" o op == "-" o op == "*" o op == "/" o op == "%":
+        si izq == "desconocido" o der == "desconocido":
+            retornar "desconocido"
         si izq == "decimal" o der == "decimal" o izq == "f64" o der == "f64":
             retornar "decimal"
         si es_tipo_numerico(izq) y es_tipo_numerico(der):
@@ -26,6 +56,8 @@ funcion inferir_tipo_unaria(op: texto, operando: texto) -> texto:
     si op == "no" o op == "not" o op == "!":
         retornar "booleano"
     si op == "-":
+        si operando == "desconocido":
+            retornar "desconocido"
         si es_tipo_numerico(operando):
             retornar operando
         retornar "error"

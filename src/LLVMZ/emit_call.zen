@@ -1,29 +1,64 @@
 Lenguaje "español"
 Registrar "ZenEmitCall"
+
 importar "emit_module.zen"
 
-# ZenEmitCall — Lowering de llamadas a builtins e invocaciones de usuario a LLVM IR.
+# ZenEmitCall — Lowering completo de builtins ES/EN y llamadas de usuario a LLVM IR.
 # Port de src_rust/LLVMZ/emit_call.rs.
 
 funcion simbolo_runtime_builtin(nombre: texto) -> texto:
     si nombre == "mostrar" o nombre == "print":
         retornar "@zen_rt_print_str"
+    si nombre == "mostrar_error" o nombre == "eprint":
+        retornar "@zen_rt_eprint_str"
     si nombre == "leer_archivo" o nombre == "read_file":
         retornar "@zen_rt_read_file"
     si nombre == "escribir_archivo" o nombre == "write_file":
         retornar "@zen_rt_write_file"
     si nombre == "existe_archivo" o nombre == "file_exists":
         retornar "@zen_rt_file_exists"
+    si nombre == "es_directorio" o nombre == "is_dir":
+        retornar "@zen_rt_is_dir"
+    si nombre == "listar_dir" o nombre == "list_dir":
+        retornar "@zen_rt_list_dir"
     si nombre == "crear_dir" o nombre == "create_dir":
         retornar "@zen_rt_create_dir"
+    si nombre == "borrar_archivo" o nombre == "delete_file":
+        retornar "@zen_rt_delete_file"
     si nombre == "entero_a_cadena" o nombre == "int_to_str":
         retornar "@zen_rt_int_to_str"
     si nombre == "convertir_entero" o nombre == "parse_int":
         retornar "@zen_rt_parse_int"
+    si nombre == "decimal_a_cadena" o nombre == "float_to_str":
+        retornar "@zen_rt_float_to_str"
+    si nombre == "convertir_decimal" o nombre == "parse_float":
+        retornar "@zen_rt_parse_float"
     si nombre == "longitud" o nombre == "len":
         retornar "@zen_rt_list_len"
+    si nombre == "agregar_elemento" o nombre == "push" o nombre == "list_push":
+        retornar "@zen_rt_list_push"
+    si nombre == "sacar_elemento" o nombre == "list_pop":
+        retornar "@zen_rt_list_pop"
     si nombre == "longitud_cadena" o nombre == "string_len":
         retornar "@zen_rt_strlen"
+    si nombre == "subcadena" o nombre == "substring":
+        retornar "@zen_rt_substr"
+    si nombre == "buscar_cadena" o nombre == "str_find":
+        retornar "@zen_rt_str_find"
+    si nombre == "caracter_en" o nombre == "char_at":
+        retornar "@zen_rt_char_at"
+    si nombre == "codigo_a_cadena" o nombre == "from_char_code":
+        retornar "@zen_rt_from_char_code"
+    si nombre == "unir_textos" o nombre == "str_join":
+        retornar "@zen_rt_str_join"
+    si nombre == "ejecutar_comando" o nombre == "run_command":
+        retornar "@zen_rt_exec"
+    si nombre == "obtener_env" o nombre == "get_env":
+        retornar "@zen_rt_env_get"
+    si nombre == "cantidad_args" o nombre == "argc":
+        retornar "@zen_rt_argc"
+    si nombre == "obtener_arg" o nombre == "argv":
+        retornar "@zen_rt_argv"
     si nombre == "tiempo_ms" o nombre == "now_ms":
         retornar "@zen_rt_time_ms"
     si nombre == "salir" o nombre == "exit_process":
@@ -37,6 +72,17 @@ funcion simbolo_runtime_builtin(nombre: texto) -> texto:
     si nombre == "dibujar_texto" o nombre == "draw_text":
         retornar "@vgz_dibujar_texto"
     retornar "@" + sanitizar_simbolo_ir(nombre)
+
+funcion tipo_retorno_builtin_ir(nombre: texto) -> texto:
+    si nombre == "mostrar" o nombre == "print" o nombre == "mostrar_error" o nombre == "eprint" o nombre == "salir" o nombre == "exit_process":
+        retornar "void"
+    si nombre == "leer_archivo" o nombre == "read_file" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "decimal_a_cadena" o nombre == "float_to_str" o nombre == "subcadena" o nombre == "substring" o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "unir_textos" o nombre == "str_join" o nombre == "obtener_env" o nombre == "get_env" o nombre == "obtener_arg" o nombre == "argv" o nombre == "listar_dir" o nombre == "list_dir":
+        retornar "ptr"
+    si nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir":
+        retornar "i1"
+    si nombre == "convertir_decimal" o nombre == "parse_float":
+        retornar "double"
+    retornar "i64"
 
 funcion emitir_llamada_ir(reg_dest: texto, ret_ir: texto, callee: texto, args_ir: texto) -> texto:
     sea sym: texto = simbolo_runtime_builtin(callee)

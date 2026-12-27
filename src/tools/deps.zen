@@ -1,8 +1,12 @@
 Lenguaje "español"
 Registrar "ZenDeps"
 importar "fs.zen"
+importar "registry.zen"
+importar "registry_client.zen"
 
-# ZenDeps — Validación de URLs Git, hashing FNV-1a y generación de Zen.lock (port base de src_rust/HZ/deps.rs).
+# ZenDeps — Validación de URLs Git, hashing FNV-1a, resolución recursiva de dependencias
+# (ruta, git, registro), actualización de Make.mz y generación real de Zen.lock.
+# Port de src_rust/HZ/deps.rs.
 
 estructura DepResuelta:
     nombre: texto
@@ -10,11 +14,41 @@ estructura DepResuelta:
     fuente: texto
     hash_lock: texto
 
+estructura DepProyectoResuelta:
+    nombre: texto
+    origen: texto
+    fuente: texto
+    rama: texto
+    ruta_raiz: texto
+    hash_lock: texto
+    cacheada: booleano
+    error: texto
+
+estructura InfoManifiestoDeps:
+    ruta_archivo: texto
+    nombre: texto
+    version: texto
+    deps: lista
+    ramas: lista
+
 funcion validar_url_git_zen(url: texto) -> booleano:
     sea t: texto = recortar_espacios(url)
     si longitud_cadena(t) < 8:
         retornar falso
     si empieza_con(t, "https://") o empieza_con(t, "git@") o empieza_con(t, "ssh://"):
+        retornar verdadero
+    retornar falso
+
+funcion es_spec_version_zen(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    si empieza_con(t, "v"):
+        t = subcadena(t, 1, longitud_cadena(t))
+    si longitud_cadena(t) == 0:
+        retornar falso
+    sea primero: entero = caracter_en(t, 0)
+    si primero < 48 o primero > 57:
+        retornar falso
+    si buscar_cadena(t, ".", 0) > 0:
         retornar verdadero
     retornar falso
 
@@ -37,6 +71,26 @@ funcion hash_dependencia_zen(nombre: texto, fuente: texto) -> texto:
     h = hash_fnv1a_texto(h, fuente)
     retornar entero_a_cadena(h)
 
+funcion hash_dir_zen_deps(dir_raiz: texto) -> texto:
+    si no es_directorio(dir_raiz):
+        retornar "0"
+    sea entradas: lista = ordenar_textos_asc_fs(listar_dir(dir_raiz))
+    sea h: entero = 216613626
+    sea i: entero = 0
+    sea n: entero = longitud(entradas)
+    mientras i < n:
+        sea nom: texto = entradas[i]
+        si no es_carpeta_omitida_fs(nom):
+            sea sub: texto = unir_ruta(dir_raiz, nom)
+            si termina_en(nom, ".zen"):
+                h = hash_fnv1a_texto(h, nom)
+                h = hash_fnv1a_texto(h, leer_archivo(sub))
+            sino si es_directorio(sub):
+                h = hash_fnv1a_texto(h, nom)
+                h = hash_fnv1a_texto(h, hash_dir_zen_deps(sub))
+        i = i + 1
+    retornar entero_a_cadena(h)
+
 funcion extraer_campo_llave_dep(cola: texto, clave: texto) -> texto:
     sea p: entero = buscar_cadena(cola, clave, 0)
     si p < 0:
@@ -51,6 +105,47 @@ funcion extraer_campo_llave_dep(cola: texto, clave: texto) -> texto:
             retornar subcadena(cola, p_q1 + 1, p_q2)
     retornar ""
 
+funcion extraer_rama_despues_clave(cola: texto, clave: texto) -> texto:
+    sea p: entero = buscar_cadena(cola, clave, 0)
+    si p < 0:
+        retornar ""
+    sea q: texto = codigo_a_cadena(34)
+    sea p_q1: entero = buscar_cadena(cola, q, p + longitud_cadena(clave))
+    si p_q1 >= 0:
+        sea p_q2: entero = buscar_cadena(cola, q, p_q1 + 1)
+        si p_q2 > p_q1:
+            retornar subcadena(cola, p_q1 + 1, p_q2)
+    retornar ""
+
+funcion extraer_rama_dependencia(linea: texto) -> texto:
+    sea b1: texto = extraer_campo_llave_dep(linea, "branch")
+    si longitud_cadena(b1) > 0:
+        retornar b1
+    sea b2: texto = extraer_campo_llave_dep(linea, "rama")
+    si longitud_cadena(b2) > 0:
+        retornar b2
+    sea b3: texto = extraer_campo_llave_dep(linea, "tag")
+    si longitud_cadena(b3) > 0:
+        retornar b3
+    sea s1: texto = extraer_rama_despues_clave(linea, " rama ")
+    si longitud_cadena(s1) > 0:
+        retornar s1
+    sea s2: texto = extraer_rama_despues_clave(linea, " branch ")
+    si longitud_cadena(s2) > 0:
+        retornar s2
+    retornar extraer_rama_despues_clave(linea, " tag ")
+
+funcion quitar_clausula_rama_cola(cola: texto) -> texto:
+    sea out: texto = cola
+    sea claves: lista = [" rama ", " branch ", " tag "]
+    sea ci: entero = 0
+    mientras ci < longitud(claves):
+        sea p: entero = buscar_cadena(out, claves[ci], 0)
+        si p >= 0:
+            out = recortar_espacios(subcadena(out, 0, p))
+        ci = ci + 1
+    retornar out
+
 funcion parsear_dependencia_entrada(linea: texto, exigir_prefijo_dep: booleano) -> DepResuelta:
     sea t: texto = recortar_espacios(linea)
     si longitud_cadena(t) == 0:
@@ -62,7 +157,6 @@ funcion parsear_dependencia_entrada(linea: texto, exigir_prefijo_dep: booleano) 
         resto = recortar_espacios(subcadena(t, 12, longitud_cadena(t)))
     sino si exigir_prefijo_dep:
         retornar DepResuelta("", "", "", "")
-
     sea p_eq: entero = buscar_cadena(resto, "=", 0)
     si p_eq > 0:
         sea dep_n_eq: texto = recortar_espacios(subcadena(resto, 0, p_eq))
@@ -79,14 +173,17 @@ funcion parsear_dependencia_entrada(linea: texto, exigir_prefijo_dep: booleano) 
         si longitud_cadena(v_ver) > 0:
             retornar DepResuelta(dep_n_eq, "registro", v_ver, hash_dependencia_zen(dep_n_eq, v_ver))
         sea simple_v: texto = quitar_comillas(cola_eq)
-        retornar DepResuelta(dep_n_eq, "registro", simple_v, hash_dependencia_zen(dep_n_eq, simple_v))
-
+        si validar_url_git_zen(simple_v):
+            retornar DepResuelta(dep_n_eq, "git", simple_v, hash_dependencia_zen(dep_n_eq, simple_v))
+        si es_spec_version_zen(simple_v):
+            retornar DepResuelta(dep_n_eq, "registro", simple_v, hash_dependencia_zen(dep_n_eq, simple_v))
+        retornar DepResuelta(dep_n_eq, "ruta", simple_v, hash_dependencia_zen(dep_n_eq, simple_v))
     sea nr: entero = longitud_cadena(resto)
     sea i: entero = 0
     mientras i < nr y caracter_en(resto, i) != 32:
         i = i + 1
     sea dep_nom: texto = subcadena(resto, 0, i)
-    sea cola: texto = recortar_espacios(subcadena(resto, i, nr))
+    sea cola: texto = quitar_clausula_rama_cola(recortar_espacios(subcadena(resto, i, nr)))
     sea origen: texto = "ruta"
     sea fuente: texto = ""
     si empieza_con(cola, "git "):
@@ -100,10 +197,164 @@ funcion parsear_dependencia_entrada(linea: texto, exigir_prefijo_dep: booleano) 
         fuente = quitar_comillas(subcadena(cola, 5, longitud_cadena(cola)))
     sino:
         fuente = quitar_comillas(cola)
+        si validar_url_git_zen(fuente):
+            origen = "git"
+        sino si es_spec_version_zen(fuente):
+            origen = "registro"
     retornar DepResuelta(dep_nom, origen, fuente, hash_dependencia_zen(dep_nom, fuente))
 
 funcion parsear_dependencia_linea(linea: texto) -> DepResuelta:
     retornar parsear_dependencia_entrada(linea, verdadero)
+
+funcion buscar_archivo_manifiesto_deps(dir_base: texto) -> texto:
+    sea cands: lista = ["Make.mz", "Zen.mz", "make.mz", "zen.mz"]
+    sea i: entero = 0
+    mientras i < longitud(cands):
+        sea p: texto = unir_ruta(dir_base, cands[i])
+        si existe_archivo(p) y no es_directorio(p):
+            retornar p
+        i = i + 1
+    retornar ""
+
+funcion extraer_valor_simple_mz_deps(linea: texto) -> texto:
+    sea p_eq: entero = buscar_cadena(linea, "=", 0)
+    si p_eq > 0:
+        retornar quitar_comillas(subcadena(linea, p_eq + 1, longitud_cadena(linea)))
+    sea p_sp: entero = buscar_cadena(linea, " ", 0)
+    si p_sp > 0:
+        retornar quitar_comillas(subcadena(linea, p_sp + 1, longitud_cadena(linea)))
+    retornar ""
+
+funcion leer_manifiesto_deps_zen(dir_proyecto: texto) -> InfoManifiestoDeps:
+    sea mf: texto = buscar_archivo_manifiesto_deps(dir_proyecto)
+    sea deps: lista = []
+    sea ramas: lista = []
+    si longitud_cadena(mf) == 0:
+        retornar InfoManifiestoDeps("", "proyecto_zen", "0.1.0", deps, ramas)
+    sea nom: texto = "proyecto_zen"
+    sea ver: texto = "0.1.0"
+    sea en_deps: booleano = falso
+    sea lineas: lista = dividir_lineas_fs(leer_archivo(mf))
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = recortar_espacios(lineas[i])
+        si longitud_cadena(ln) > 0 y no empieza_con(ln, "#") y no empieza_con(ln, "//"):
+            si empieza_con(ln, "[") y termina_en(ln, "]"):
+                sea sec: texto = a_minusculas_ascii_fs(recortar_espacios(subcadena(ln, 1, longitud_cadena(ln) - 1)))
+                en_deps = (sec == "dependencias" o sec == "dependencies" o sec == "deps")
+            sino:
+                sea lw: texto = a_minusculas_ascii_fs(ln)
+                si empieza_con(lw, "dep ") o empieza_con(lw, "dependencia ") o empieza_con(lw, "dependency "):
+                    sea d1: DepResuelta = parsear_dependencia_entrada(ln, falso)
+                    si longitud_cadena(d1.nombre) > 0:
+                        agregar_elemento(deps, d1)
+                        agregar_elemento(ramas, extraer_rama_dependencia(ln))
+                sino si en_deps:
+                    sea d2: DepResuelta = parsear_dependencia_entrada(ln, falso)
+                    si longitud_cadena(d2.nombre) > 0:
+                        agregar_elemento(deps, d2)
+                        agregar_elemento(ramas, extraer_rama_dependencia(ln))
+                sino si empieza_con(lw, "nombre ") o empieza_con(lw, "nombre=") o empieza_con(lw, "name ") o empieza_con(lw, "name="):
+                    sea vn: texto = extraer_valor_simple_mz_deps(ln)
+                    si longitud_cadena(vn) > 0:
+                        nom = vn
+                sino si empieza_con(lw, "version ") o empieza_con(lw, "version="):
+                    sea vv: texto = extraer_valor_simple_mz_deps(ln)
+                    si longitud_cadena(vv) > 0:
+                        ver = vv
+        i = i + 1
+    retornar InfoManifiestoDeps(mf, nom, ver, deps, ramas)
+
+funcion leer_git_head_deps(dir_repo: texto) -> texto:
+    sea res: ResultadoComandoFS = capturar_comando_fs("git -C " + escapar_sh_simple(dir_repo) + " rev-parse HEAD")
+    si res.codigo == 0:
+        sea rev: texto = recortar_espacios(res.salida)
+        si longitud_cadena(rev) >= 8:
+            retornar rev
+    retornar ""
+
+funcion indice_visitado_deps(lista_v: lista, item: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(lista_v):
+        si lista_v[i] == item:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion resolver_deps_recursivo_zen(dir_base: texto, dir_deps: texto, forzar: booleano, visitados: lista, salida: lista) -> entero:
+    sea info: InfoManifiestoDeps = leer_manifiesto_deps_zen(dir_base)
+    sea nd: entero = longitud(info.deps)
+    sea i: entero = 0
+    mientras i < nd:
+        sea dep: DepResuelta = info.deps[i]
+        sea rama: texto = info.ramas[i]
+        si indice_visitado_deps(visitados, dep.nombre) < 0:
+            agregar_elemento(visitados, dep.nombre)
+            sea safe: texto = sanitizar_nombre_paquete_reg(dep.nombre)
+            si longitud_cadena(safe) == 0:
+                agregar_elemento(salida, DepProyectoResuelta(dep.nombre, dep.origen, dep.fuente, rama, "", dep.hash_lock, falso, "Nombre de dependencia inválido: " + dep.nombre))
+            sino si dep.origen == "ruta":
+                sea cand: texto = dep.fuente
+                si no empieza_con(cand, "/"):
+                    cand = unir_ruta(dir_base, dep.fuente)
+                si no es_directorio(cand):
+                    agregar_elemento(salida, DepProyectoResuelta(dep.nombre, "ruta", dep.fuente, rama, cand, dep.hash_lock, falso, "No se encontró carpeta local: " + cand))
+                sino:
+                    sea h_dir: texto = hash_dir_zen_deps(cand)
+                    agregar_elemento(salida, DepProyectoResuelta(dep.nombre, "ruta", dep.fuente, rama, cand, h_dir, verdadero, ""))
+                    resolver_deps_recursivo_zen(cand, dir_deps, forzar, visitados, salida)
+            sino si dep.origen == "git":
+                sea dest_git: texto = unir_ruta(dir_deps, safe)
+                sea ok_git: booleano = validar_url_git_zen(dep.fuente)
+                si no ok_git:
+                    agregar_elemento(salida, DepProyectoResuelta(dep.nombre, "git", dep.fuente, rama, dest_git, dep.hash_lock, falso, "URL Git inválida: " + dep.fuente))
+                sino:
+                    sea cache_hit: booleano = es_directorio(unir_ruta(dest_git, ".git")) y no forzar
+                    sea err_git: texto = ""
+                    si no cache_hit:
+                        sea res_cl: ResultadoComandoFS = clonar_repo_git_reg(dep.fuente, rama, dest_git)
+                        si res_cl.codigo != 0:
+                            err_git = "Error clonando " + dep.fuente + ": " + res_cl.salida
+                    si longitud_cadena(err_git) > 0:
+                        agregar_elemento(salida, DepProyectoResuelta(dep.nombre, "git", dep.fuente, rama, dest_git, dep.hash_lock, falso, err_git))
+                    sino:
+                        sea rev_g: texto = leer_git_head_deps(dest_git)
+                        si longitud_cadena(rev_g) == 0:
+                            rev_g = hash_dir_zen_deps(dest_git)
+                        agregar_elemento(salida, DepProyectoResuelta(dep.nombre, "git", dep.fuente, rama, dest_git, rev_g, cache_hit, ""))
+                        resolver_deps_recursivo_zen(dest_git, dir_deps, forzar, visitados, salida)
+            sino:
+                sea dest_reg: texto = unir_ruta(dir_deps, safe)
+                sea marker: texto = unir_ruta(dest_reg, ".zen_registry_version")
+                sea cache_reg: booleano = falso
+                si no forzar y es_directorio(unir_ruta(dest_reg, ".git")) y existe_archivo(marker):
+                    si recortar_espacios(leer_archivo(marker)) == recortar_espacios(dep.fuente):
+                        cache_reg = verdadero
+                sea err_reg: texto = ""
+                sea rama_eff: texto = rama
+                si no cache_reg:
+                    sea rr: ResultadoResolucionRegistro = resolver_paquete_registro(dep.nombre, dep.fuente, url_registro_defecto())
+                    si no rr.ok:
+                        err_reg = rr.error
+                    sino si no validar_url_git_zen(rr.info.git_url):
+                        err_reg = "Registro devolvió URL Git inválida: " + rr.info.git_url
+                    sino:
+                        rama_eff = rr.info.git_ref
+                        sea res_cr: ResultadoComandoFS = clonar_repo_git_reg(rr.info.git_url, rr.info.git_ref, dest_reg)
+                        si res_cr.codigo != 0:
+                            err_reg = "Error clonando paquete de registro: " + res_cr.salida
+                        sino:
+                            escribir_archivo(marker, dep.fuente + codigo_a_cadena(10))
+                si longitud_cadena(err_reg) > 0:
+                    agregar_elemento(salida, DepProyectoResuelta(dep.nombre, "registro", dep.fuente, rama_eff, dest_reg, dep.hash_lock, falso, err_reg))
+                sino:
+                    sea rev_r: texto = leer_git_head_deps(dest_reg)
+                    si longitud_cadena(rev_r) == 0:
+                        rev_r = hash_dir_zen_deps(dest_reg)
+                    agregar_elemento(salida, DepProyectoResuelta(dep.nombre, "registro", dep.nombre + "@" + dep.fuente, rama_eff, dest_reg, rev_r, cache_reg, ""))
+                    resolver_deps_recursivo_zen(dest_reg, dir_deps, forzar, visitados, salida)
+        i = i + 1
+    retornar longitud(salida)
 
 funcion generar_zen_lock_texto(paquete: texto, version: texto, deps: lista) -> texto:
     sea nl: texto = codigo_a_cadena(10)
@@ -122,3 +373,114 @@ funcion generar_zen_lock_texto(paquete: texto, version: texto, deps: lista) -> t
         out = out + "hash = " + q + d.hash_lock + q + nl + nl
         i = i + 1
     retornar out
+
+funcion generar_zen_lock_proyecto_texto(paquete: texto, version: texto, deps_proy: lista) -> texto:
+    sea simple: lista = []
+    sea i: entero = 0
+    mientras i < longitud(deps_proy):
+        sea dp: DepProyectoResuelta = deps_proy[i]
+        agregar_elemento(simple, DepResuelta(dp.nombre, dp.origen, dp.fuente, dp.hash_lock))
+        i = i + 1
+    retornar generar_zen_lock_texto(paquete, version, simple)
+
+funcion resolver_dependencias_proyecto_zen(dir_proyecto: texto, dir_zentarget: texto, forzar: booleano) -> lista:
+    sea salida: lista = []
+    sea info: InfoManifiestoDeps = leer_manifiesto_deps_zen(dir_proyecto)
+    si longitud_cadena(info.ruta_archivo) == 0 o longitud(info.deps) == 0:
+        retornar salida
+    sea dir_deps: texto = unir_ruta(dir_zentarget, "deps")
+    asegurar_dir_recursivo_fs(dir_deps)
+    sea visitados: lista = []
+    resolver_deps_recursivo_zen(dir_proyecto, dir_deps, forzar, visitados, salida)
+    sea lock_txt: texto = generar_zen_lock_proyecto_texto(info.nombre, info.version, salida)
+    escribir_archivo(unir_ruta(dir_proyecto, "Zen.lock"), lock_txt)
+    retornar salida
+
+funcion agregar_dependencia_manifiesto_zen(dir_proyecto: texto, nombre: texto, destino: texto, rama: texto) -> texto:
+    sea safe: texto = sanitizar_nombre_paquete_reg(nombre)
+    si longitud_cadena(safe) == 0:
+        retornar ""
+    sea mf: texto = buscar_archivo_manifiesto_deps(dir_proyecto)
+    sea q: texto = codigo_a_cadena(34)
+    sea nl: texto = codigo_a_cadena(10)
+    si longitud_cadena(mf) == 0:
+        mf = unir_ruta(dir_proyecto, "Make.mz")
+        escribir_archivo(mf, "# Make Zen (MZ)" + nl + "nombre " + q + "proyecto_zen" + q + nl + "version " + q + "0.1.0" + q + nl + "entrada " + q + "Main.zen" + q + nl + nl + "[dependencias]" + nl)
+    sea linea_dep: texto = ""
+    si validar_url_git_zen(destino):
+        linea_dep = "dep " + safe + " git " + q + destino + q
+        si longitud_cadena(recortar_espacios(rama)) > 0:
+            linea_dep = linea_dep + " rama " + q + recortar_espacios(rama) + q
+    sino si es_spec_version_zen(destino):
+        linea_dep = "dep " + safe + " " + q + destino + q
+    sino:
+        linea_dep = "dep " + safe + " ruta " + q + destino + q
+    sea lineas: lista = dividir_lineas_fs(leer_archivo(mf))
+    sea nuevas: lista = []
+    sea reemplazado: booleano = falso
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = lineas[i]
+        sea tr: texto = recortar_espacios(ln)
+        sea d_ex: DepResuelta = parsear_dependencia_entrada(tr, falso)
+        si d_ex.nombre == safe y (empieza_con(tr, "dep ") o empieza_con(tr, "dependencia ") o buscar_cadena(tr, "=", 0) > 0):
+            agregar_elemento(nuevas, linea_dep)
+            reemplazado = verdadero
+        sino:
+            agregar_elemento(nuevas, ln)
+        i = i + 1
+    si no reemplazado:
+        sea idx_sec: entero = -1
+        sea j: entero = 0
+        mientras j < longitud(nuevas):
+            sea sj: texto = a_minusculas_ascii_fs(recortar_espacios(nuevas[j]))
+            si sj == "[dependencias]" o sj == "[dependencies]" o sj == "[deps]":
+                idx_sec = j
+            j = j + 1
+        si idx_sec >= 0:
+            sea con_sec: lista = []
+            sea k: entero = 0
+            mientras k < longitud(nuevas):
+                agregar_elemento(con_sec, nuevas[k])
+                si k == idx_sec:
+                    agregar_elemento(con_sec, linea_dep)
+                k = k + 1
+            nuevas = con_sec
+        sino:
+            agregar_elemento(nuevas, "")
+            agregar_elemento(nuevas, "[dependencias]")
+            agregar_elemento(nuevas, linea_dep)
+    sea partes_out: lista = []
+    sea m: entero = 0
+    mientras m < longitud(nuevas):
+        agregar_elemento(partes_out, nuevas[m] + nl)
+        m = m + 1
+    escribir_archivo(mf, unir_textos(partes_out))
+    retornar mf
+
+funcion quitar_dependencia_manifiesto_zen(dir_proyecto: texto, nombre: texto) -> booleano:
+    sea mf: texto = buscar_archivo_manifiesto_deps(dir_proyecto)
+    si longitud_cadena(mf) == 0:
+        retornar falso
+    sea lineas: lista = dividir_lineas_fs(leer_archivo(mf))
+    sea nuevas: lista = []
+    sea quitado: booleano = falso
+    sea nl: texto = codigo_a_cadena(10)
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = lineas[i]
+        sea tr: texto = recortar_espacios(ln)
+        sea d_ex: DepResuelta = parsear_dependencia_entrada(tr, falso)
+        si d_ex.nombre == nombre y (empieza_con(tr, "dep ") o empieza_con(tr, "dependencia ") o buscar_cadena(tr, "=", 0) > 0):
+            quitado = verdadero
+        sino:
+            agregar_elemento(nuevas, ln)
+        i = i + 1
+    si quitado:
+        sea partes_out: lista = []
+        sea m: entero = 0
+        mientras m < longitud(nuevas):
+            agregar_elemento(partes_out, nuevas[m] + nl)
+            m = m + 1
+        escribir_archivo(mf, unir_textos(partes_out))
+    retornar quitado

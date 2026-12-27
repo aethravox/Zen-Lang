@@ -1,43 +1,100 @@
 Lenguaje "español"
 Registrar "ZenCLIPkg"
-importar "ZenFS"
-importar "ZenRegistry"
-importar "ZenRegistryClient"
-importar "ZenDeps"
+importar "../tools/fs.zen"
+importar "../tools/registry.zen"
+importar "../tools/registry_client.zen"
+importar "../tools/registry_install.zen"
+importar "../tools/deps.zen"
 
 # ZenCLIPkg — Comandos de gestión de paquetes para `zen`:
-# add, install, uninstall, list, login, logout, publish.
-# Port de src_rust/cli/pkg.rs y src_rust/cli/registry_cmds.rs.
+# add, install, uninstall, list, search, login, logout, publish.
+# Port real de src_rust/cli/pkg.rs y src_rust/cli/registry_cmds.rs.
 
 funcion cli_pkg_list() -> entero:
-    mostrar "[zen list] Dependencias configuradas en Make.mz / Zen.lock"
-    si existe_archivo("Zen.lock"):
-        mostrar leer_archivo("Zen.lock")
-        retornar 0
-    mostrar "  (sin Zen.lock en el directorio actual)"
-    retornar 0
-
-funcion cli_pkg_add(nombre: texto, version: texto, base_url: texto) -> entero:
-    sea n: texto = recortar_espacios(nombre)
-    si longitud_cadena(n) == 0:
-        mostrar "uso: zen add <paquete> [version]"
-        retornar 1
-    sea v: texto = recortar_espacios(version)
-    si longitud_cadena(v) == 0:
-        v = "latest"
-    sea plan: PlanPeticionRegistro = planear_info_paquete(base_url, n)
-    sea dest: texto = ruta_cache_paquete(n, v)
-    mostrar "[zen add] " + n + " @ " + v
-    mostrar "  API: " + plan.url
-    mostrar "  Cache: " + dest
-    retornar 0
-
-funcion cli_pkg_install(base_url: texto) -> entero:
-    mostrar "[zen install] Registro: " + normalizar_url_registro(base_url)
-    si existe_archivo("Make.mz"):
-        mostrar "  Make.mz detectado — verificando dependencias locales y cacheadas"
+    mostrar "[zen list] Dependencias del proyecto y módulos globales:"
+    sea info: InfoManifiestoDeps = leer_manifiesto_deps_zen(".")
+    si longitud_cadena(info.ruta_archivo) > 0:
+        mostrar "  Manifiesto: " + info.ruta_archivo + " (" + info.nombre + " v" + info.version + ")"
+        si longitud(info.deps) == 0:
+            mostrar "  (sin dependencias declaradas en Make.mz)"
+        sino:
+            sea i: entero = 0
+            mientras i < longitud(info.deps):
+                sea d: DepResuelta = info.deps[i]
+                mostrar "  - " + d.nombre + " [" + d.origen + "] " + d.fuente
+                i = i + 1
     sino:
-        mostrar "  Aviso: no se encontró Make.mz en el directorio actual"
+        mostrar "  (sin Make.mz en el directorio actual)"
+    si existe_archivo("Zen.lock"):
+        mostrar "  Zen.lock: presente"
+    sea globales: lista = listar_modulos_globales_zen()
+    mostrar "  Módulos globales (" + modulos_globales_dir_reg() + "):"
+    si longitud(globales) == 0:
+        mostrar "    (ninguno instalado)"
+    sino:
+        sea j: entero = 0
+        mientras j < longitud(globales):
+            mostrar "    * " + globales[j]
+            j = j + 1
+    retornar 0
+
+funcion cli_pkg_add(nombre: texto, destino_o_ver: texto, rama: texto, base_url: texto) -> entero:
+    sea n: texto = recortar_espacios(nombre)
+    sea dest: texto = recortar_espacios(destino_o_ver)
+    si longitud_cadena(n) == 0 o longitud_cadena(dest) == 0:
+        mostrar "uso: zen add <paquete> <ruta|url_git|version> [--rama <rama>]"
+        retornar 1
+    sea mf: texto = agregar_dependencia_manifiesto_zen(".", n, dest, rama)
+    si longitud_cadena(mf) == 0:
+        mostrar texto_rojo("error:") + " nombre de paquete inválido '" + n + "'"
+        retornar 1
+    mostrar "[HZ · Cargo] Dependencia '" + n + "' agregada en " + mf
+    sea resueltas: lista = resolver_dependencias_proyecto_zen(".", "zentarget", falso)
+    sea i: entero = 0
+    mientras i < longitud(resueltas):
+        sea p: DepProyectoResuelta = resueltas[i]
+        si longitud_cadena(p.error) > 0:
+            mostrar texto_rojo("  [ERROR] ") + p.nombre + ": " + p.error
+            retornar 1
+        sea tag: texto = "DESCARGADO"
+        si p.cacheada:
+            tag = "LOCKED"
+        mostrar "  [" + tag + "] " + p.nombre + " -> " + p.ruta_raiz + " (hash " + p.hash_lock + ")"
+        i = i + 1
+    retornar 0
+
+funcion cli_pkg_install(paquete: texto, version: texto, forzar: booleano, base_url: texto) -> entero:
+    sea p_nom: texto = recortar_espacios(paquete)
+    si longitud_cadena(p_nom) > 0:
+        sea ver: texto = recortar_espacios(version)
+        si longitud_cadena(ver) == 0:
+            ver = "latest"
+        sea r_glob: ResultadoInstallGlobal = instalar_paquete_global_zen(p_nom, ver, base_url, forzar)
+        si no r_glob.ok:
+            mostrar texto_rojo("[zen install] Error: ") + r_glob.error
+            retornar 1
+        sea est_tag: texto = "INSTALADO"
+        si r_glob.cacheado:
+            est_tag = "CACHEADO"
+        mostrar "[zen install] [" + est_tag + "] " + r_glob.paquete + " v" + r_glob.version + " -> " + r_glob.ruta_modulo
+        retornar 0
+    sea info: InfoManifiestoDeps = leer_manifiesto_deps_zen(".")
+    si longitud_cadena(info.ruta_archivo) == 0:
+        mostrar texto_amarillo("[zen install]") + " No se encontró Make.mz en el directorio actual."
+        retornar 1
+    mostrar "[zen install] Resolviendo dependencias de " + info.ruta_archivo + "..."
+    sea resueltas: lista = resolver_dependencias_proyecto_zen(".", "zentarget", forzar)
+    sea i: entero = 0
+    mientras i < longitud(resueltas):
+        sea p: DepProyectoResuelta = resueltas[i]
+        si longitud_cadena(p.error) > 0:
+            mostrar texto_rojo("  [ERROR] ") + p.nombre + ": " + p.error
+            retornar 1
+        sea tag: texto = "DESCARGADO"
+        si p.cacheada:
+            tag = "CACHEADO"
+        mostrar "  [" + tag + "] " + p.nombre + " (" + p.origen + ") -> " + p.ruta_raiz
+        i = i + 1
     retornar 0
 
 funcion cli_pkg_uninstall(nombre: texto) -> entero:
@@ -45,12 +102,32 @@ funcion cli_pkg_uninstall(nombre: texto) -> entero:
     si longitud_cadena(n) == 0:
         mostrar "uso: zen uninstall <paquete>"
         retornar 1
-    mostrar "[zen uninstall] Paquete marcado para eliminar de Make.mz: " + n
+    sea quit_global: booleano = desinstalar_paquete_global_zen(n)
+    sea quit_mf: booleano = quitar_dependencia_manifiesto_zen(".", n)
+    si quit_global o quit_mf:
+        si quit_global:
+            mostrar "[zen uninstall] Módulo global eliminado: " + n
+        si quit_mf:
+            mostrar "[zen uninstall] Dependencia removida de Make.mz: " + n
+        retornar 0
+    mostrar texto_amarillo("[zen uninstall]") + " No se encontró '" + n + "' en Make.mz ni en módulos globales."
+    retornar 1
+
+funcion cli_pkg_search(consulta: texto, base_url: texto) -> entero:
+    sea q: texto = recortar_espacios(consulta)
+    si longitud_cadena(q) == 0:
+        mostrar "uso: zen search <texto>"
+        retornar 1
+    sea res: ResultadoRegistroHTTP = buscar_paquetes_registro(q, base_url)
+    si no res.ok:
+        mostrar texto_rojo("[zen search] ") + res.error
+        retornar 1
+    mostrar res.cuerpo
     retornar 0
 
 funcion cli_pkg_login(base_url: texto) -> entero:
     mostrar "[zen login] Registro: " + normalizar_url_registro(base_url)
-    mostrar "  Credenciales se almacenan vía variable de entorno ZEN_REGISTRY_TOKEN (no en disco plano)."
+    mostrar "  Credenciales configuradas vía variable de entorno ZEN_REGISTRY_TOKEN."
     retornar 0
 
 funcion cli_pkg_logout() -> entero:
@@ -58,12 +135,25 @@ funcion cli_pkg_logout() -> entero:
     retornar 0
 
 funcion cli_pkg_publish(nombre: texto, version: texto, git_url: texto, base_url: texto) -> entero:
-    si longitud_cadena(recortar_espacios(nombre)) == 0:
+    si longitud_cadena(recortar_espacios(nombre)) == 0 o longitud_cadena(recortar_espacios(git_url)) == 0:
         mostrar "uso: zen publish <nombre> <version> <git_url>"
         retornar 1
-    sea pkg: InfoPaqueteRegistro = InfoPaqueteRegistro(nombre, version, git_url, "main")
-    sea plan: PlanPeticionRegistro = planear_publicacion_paquete(base_url, pkg)
-    mostrar "[zen publish] " + plan.descripcion
-    mostrar "  URL: " + plan.url
-    mostrar "  Payload: " + construir_payload_publicacion(pkg)
+    sea pub_ok: texto = validar_nombre_publicable_reg(nombre)
+    si longitud_cadena(pub_ok) == 0:
+        mostrar texto_rojo("[zen publish]") + " El nombre '" + nombre + "' es inválido o está reservado para módulos oficiales."
+        retornar 1
+    sea pkg: InfoPaqueteRegistro = InfoPaqueteRegistro(pub_ok, version, git_url, "main")
+    sea url: texto = construir_url_publicacion(base_url)
+    sea payload: texto = construir_payload_publicacion(pkg)
+    sea tok: texto = obtener_env("ZEN_REGISTRY_TOKEN")
+    si longitud_cadena(recortar_espacios(tok)) == 0:
+        mostrar "[zen publish] Plan generado (define ZEN_REGISTRY_TOKEN para enviar):"
+        mostrar "  URL: " + url
+        mostrar "  Payload: " + payload
+        retornar 0
+    sea res: ResultadoRegistroHTTP = http_post_json_registro(url, payload, tok)
+    si no res.ok:
+        mostrar texto_rojo("[zen publish] ") + res.error
+        retornar 1
+    mostrar "[zen publish] Publicado correctamente: " + pub_ok + " v" + version
     retornar 0

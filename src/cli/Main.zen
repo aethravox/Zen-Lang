@@ -120,7 +120,7 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen llvm-so                                    Detecta libLLVM y símbolos C-API"
     mostrar "  zen apk-plan [app] [pkg] [abi]                 Planifica estructura ZIP/DEX/AXML/v2"
     mostrar "  zen system                                     Información del entorno y builtins"
-    mostrar "  zen add|install|uninstall|list|login|logout|publish  Gestión de paquetes (HZ/Registry)"
+    mostrar "  zen add|install|uninstall|list|search|login|logout|publish  Gestión de paquetes (HZ/Registry)"
     mostrar "  zen llvm-zen | enlazar-ir                      Alias de generación/enlace LLVM IR"
     mostrar "  zen desugar <archivo.zen>                      Desazucara enum/match/type a Zen núcleo"
     mostrar "  zen raii-check <archivo.zen>                   Analiza alloc/free y posibles fugas"
@@ -560,28 +560,55 @@ funcion principal() -> entero:
         sea dx_a: CabeceraDex = generar_cabecera_dex(ap_pkg, 26)
         mostrar formatear_resumen_dex(dx_a)
         retornar 0
-    si cmd == "list":
+    si cmd == "list" o cmd == "listar":
         retornar cli_pkg_list()
-    si cmd == "add":
+    si cmd == "add" o cmd == "agregar":
         sea n_add: texto = ""
         sea v_add: texto = ""
+        sea r_add: texto = ""
         si total >= 3:
             n_add = obtener_arg(2)
         si total >= 4:
             v_add = obtener_arg(3)
-        retornar cli_pkg_add(n_add, v_add, url_registro_defecto())
-    si cmd == "install":
-        retornar cli_pkg_install(url_registro_defecto())
-    si cmd == "uninstall":
+        sea ia: entero = 4
+        mientras ia + 1 < total:
+            sea fa: texto = obtener_arg(ia)
+            si fa == "--rama" o fa == "--branch" o fa == "--tag":
+                r_add = obtener_arg(ia + 1)
+                ia = ia + 2
+            sino:
+                ia = ia + 1
+        retornar cli_pkg_add(n_add, v_add, r_add, url_registro_defecto())
+    si cmd == "install" o cmd == "instalar":
+        sea p_ins: texto = ""
+        sea v_ins: texto = ""
+        sea f_ins: booleano = falso
+        sea ii: entero = 2
+        mientras ii < total:
+            sea fi: texto = obtener_arg(ii)
+            si fi == "--refresh" o fi == "--actualizar" o fi == "-f":
+                f_ins = verdadero
+            sino si longitud_cadena(p_ins) == 0:
+                p_ins = fi
+            sino si longitud_cadena(v_ins) == 0:
+                v_ins = fi
+            ii = ii + 1
+        retornar cli_pkg_install(p_ins, v_ins, f_ins, url_registro_defecto())
+    si cmd == "uninstall" o cmd == "desinstalar":
         sea n_un: texto = ""
         si total >= 3:
             n_un = obtener_arg(2)
         retornar cli_pkg_uninstall(n_un)
+    si cmd == "search" o cmd == "buscar":
+        sea q_s: texto = ""
+        si total >= 3:
+            q_s = obtener_arg(2)
+        retornar cli_pkg_search(q_s, url_registro_defecto())
     si cmd == "login":
         retornar cli_pkg_login(url_registro_defecto())
     si cmd == "logout":
         retornar cli_pkg_logout()
-    si cmd == "publish":
+    si cmd == "publish" o cmd == "publicar":
         sea pn: texto = ""
         sea pv: texto = "0.1.0"
         sea pg: texto = ""

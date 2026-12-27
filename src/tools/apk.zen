@@ -1,10 +1,12 @@
 Lenguaje "español"
 Registrar "ZenAPK"
+
 importar "ZenFS"
 importar "ZenManifest"
+importar "apk_builder.zen"
 
 # ZenAPK — Herramienta APK integrada dentro de Zen (src/tools/).
-# Valida la entrada .zen, lee Manifest.zm y coordina el empaquetado/firma APK v2.
+# Valida la entrada .zen, lee Manifest.zm y construye el paquete .apk binario firmado en disco.
 
 estructura InfoApk:
     entrada: texto
@@ -15,25 +17,23 @@ estructura InfoApk:
     codigo_version: entero
     ok: booleano
 
-funcion preparar_apk_zen(entrada: texto) -> InfoApk:
-    si no existe_archivo(entrada):
-        retornar InfoApk(entrada, "Manifest.zm", "zen_app", "com.zen.app", "1.0", 1, falso)
-    sea dir_ent: texto = directorio_padre(entrada)
+funcion preparar_apk_zen(ruta_ent: texto) -> InfoApk:
+    si no existe_archivo(ruta_ent):
+        retornar InfoApk(ruta_ent, "Manifest.zm", "zen_app", "com.zen.app", "1.0", 1, falso)
+    sea dir_ent: texto = directorio_padre(ruta_ent)
     sea mf_ruta: texto = unir_ruta(dir_ent, "Manifest.zm")
     si no existe_archivo(mf_ruta):
         mf_ruta = "Manifest.zm"
-    sea base_nom: texto = nombre_base_sin_ext(entrada)
+    sea base_nom: texto = nombre_base_sin_ext(ruta_ent)
     sea mf: ConfigManifestZm = parsear_manifest_zm(mf_ruta, base_nom)
-    retornar InfoApk(entrada, mf_ruta, mf.nombre, mf.paquete, mf.version, mf.codigo_version, verdadero)
+    retornar InfoApk(ruta_ent, mf_ruta, mf.nombre, mf.paquete, mf.version, mf.codigo_version, verdadero)
 
-funcion ejecutar_apk_zen(entrada: texto, keystore: texto) -> entero:
-    sea info: InfoApk = preparar_apk_zen(entrada)
+funcion ejecutar_apk_zen(ruta_ent: texto, keystore: texto) -> entero:
+    sea info: InfoApk = preparar_apk_zen(ruta_ent)
     si no info.ok:
-        mostrar "[ZenAPK] Error: no existe el archivo de entrada: " + entrada
+        mostrar "[ZenAPK] Error: no existe el archivo de entrada: " + ruta_ent
         retornar 1
-
-    mostrar "[ZenAPK] Preparando paquete Android: " + info.nombre + " (" + info.paquete + ") v" + info.version
-    sea cmd: texto = "zen apk " + escapar_sh_simple(entrada)
+    mostrar "[ZenAPK] Empaquetando Android APK v2: " + info.nombre + " (" + info.paquete + ") v" + info.version
     si longitud_cadena(keystore) > 0:
-        cmd = cmd + " --keystore " + escapar_sh_simple(keystore)
-    retornar ejecutar_comando(cmd)
+        mostrar "[ZenAPK] Keystore indicado: " + keystore
+    retornar construir_artefactos_apk(info.nombre, info.paquete, "arm64-v8a", "zentarget/apk")

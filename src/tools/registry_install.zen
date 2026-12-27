@@ -2,10 +2,11 @@ Lenguaje "español"
 Registrar "ZenRegistryInstall"
 importar "fs.zen"
 importar "deps.zen"
+importar "registry.zen"
 importar "registry_client.zen"
 
-# ZenRegistryInstall — Verificador de caché y generador de entrada Zen.lock para instalación local.
-# Port de src_rust/HZ/registry/install.rs.
+# ZenRegistryInstall — Instalador global de módulos (~/.zen/modules/), caché,
+# desinstalación y planificador local. Port de src_rust/HZ/registry/install.rs.
 
 estructura PlanInstalacion:
     paquete: texto
@@ -15,10 +16,77 @@ estructura PlanInstalacion:
     comando_clon: texto
     linea_lock: texto
 
+estructura ResultadoInstallGlobal:
+    ok: booleano
+    paquete: texto
+    version: texto
+    ruta_modulo: texto
+    git_url: texto
+    git_ref: texto
+    cacheado: booleano
+    error: texto
+
 funcion planear_instalacion_paquete(nombre: texto, version: texto, git_url: texto, git_ref: texto) -> PlanInstalacion:
     sea dest: texto = ruta_cache_paquete(nombre, version)
-    sea ya: booleano = existe_archivo(unir_ruta(dest, "Make.mz"))
+    sea ya: booleano = existe_archivo(unir_ruta(dest, "Make.mz")) o es_directorio(unir_ruta(dest, ".git"))
     sea cmd: texto = planear_clon_paquete(git_url, git_ref, dest)
     sea h: texto = hash_dependencia_zen(nombre, git_url)
     sea lock: texto = nombre + " = " + git_url + " #" + h
     retornar PlanInstalacion(nombre, version, dest, ya, cmd, lock)
+
+funcion instalar_paquete_global_zen(nombre: texto, version: texto, base_url: texto, forzar: booleano) -> ResultadoInstallGlobal:
+    sea safe: texto = sanitizar_nombre_paquete_reg(nombre)
+    si longitud_cadena(safe) == 0:
+        retornar ResultadoInstallGlobal(falso, nombre, version, "", "", "", falso, "Nombre de paquete inválido: " + nombre)
+    sea ver_req: texto = recortar_espacios(version)
+    si longitud_cadena(ver_req) == 0:
+        ver_req = "latest"
+    sea mods_dir: texto = modulos_globales_dir_reg()
+    asegurar_dir_recursivo_fs(mods_dir)
+    sea dest: texto = unir_ruta(mods_dir, safe)
+    sea marker: texto = unir_ruta(dest, ".zen_registry_version")
+    si no forzar y es_directorio(dest) y existe_archivo(marker):
+        sea v_act: texto = recortar_espacios(leer_archivo(marker))
+        si v_act == ver_req o (ver_req == "latest" y longitud_cadena(v_act) > 0):
+            retornar ResultadoInstallGlobal(verdadero, safe, v_act, dest, "", "", verdadero, "")
+    sea rr: ResultadoResolucionRegistro = resolver_paquete_registro(safe, ver_req, base_url)
+    si no rr.ok:
+        retornar ResultadoInstallGlobal(falso, safe, ver_req, dest, "", "", falso, rr.error)
+    si no validar_url_git_zen(rr.info.git_url):
+        retornar ResultadoInstallGlobal(falso, safe, rr.info.version, dest, rr.info.git_url, rr.info.git_ref, falso, "URL Git rechazada por seguridad: " + rr.info.git_url)
+    sea res_cl: ResultadoComandoFS = clonar_repo_git_reg(rr.info.git_url, rr.info.git_ref, dest)
+    si res_cl.codigo != 0:
+        retornar ResultadoInstallGlobal(falso, safe, rr.info.version, dest, rr.info.git_url, rr.info.git_ref, falso, res_cl.salida)
+    escribir_archivo(marker, rr.info.version + codigo_a_cadena(10))
+    retornar ResultadoInstallGlobal(verdadero, safe, rr.info.version, dest, rr.info.git_url, rr.info.git_ref, falso, "")
+
+funcion desinstalar_paquete_global_zen(nombre: texto) -> booleano:
+    sea safe: texto = sanitizar_nombre_paquete_reg(nombre)
+    si longitud_cadena(safe) == 0:
+        retornar falso
+    sea dest: texto = unir_ruta(modulos_globales_dir_reg(), safe)
+    si no es_directorio(dest):
+        retornar falso
+    limpiar_directorio_recursivo(dest)
+    retornar verdadero
+
+funcion listar_modulos_globales_zen() -> lista:
+    sea mods_dir: texto = modulos_globales_dir_reg()
+    sea out: lista = []
+    si no es_directorio(mods_dir):
+        retornar out
+    sea entradas: lista = ordenar_textos_asc_fs(listar_dir(mods_dir))
+    sea i: entero = 0
+    mientras i < longitud(entradas):
+        sea nom: texto = entradas[i]
+        sea sub: texto = unir_ruta(mods_dir, nom)
+        si nom != "." y nom != ".." y es_directorio(sub):
+            sea mk: texto = unir_ruta(sub, ".zen_registry_version")
+            sea ver: texto = "local"
+            si existe_archivo(mk):
+                sea vr: texto = recortar_espacios(leer_archivo(mk))
+                si longitud_cadena(vr) > 0:
+                    ver = vr
+            agregar_elemento(out, nom + " (" + ver + ") -> " + sub)
+        i = i + 1
+    retornar out

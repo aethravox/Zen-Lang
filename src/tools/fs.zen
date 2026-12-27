@@ -238,3 +238,60 @@ funcion formatear_duracion_ms(ms: entero) -> texto:
     si cent < 10:
         cent_txt = "0" + cent_txt
     retornar entero_a_cadena(segs) + "." + cent_txt + "s"
+
+estructura ResultadoComandoFS:
+    codigo: entero
+    salida: texto
+
+funcion capturar_comando_fs(cmd: texto) -> ResultadoComandoFS:
+    sea tmp: texto = "/tmp/zen_cmd_" + entero_a_cadena(tiempo_ms()) + ".out"
+    sea rc: entero = ejecutar_comando(cmd + " > " + escapar_sh_simple(tmp) + " 2>&1")
+    sea out: texto = ""
+    si existe_archivo(tmp):
+        out = leer_archivo(tmp)
+        borrar_archivo(tmp)
+    retornar ResultadoComandoFS(rc, out)
+
+funcion asegurar_dir_recursivo_fs(ruta: texto) -> entero:
+    sea limpia: texto = normalizar_ruta_fs(ruta)
+    si longitud_cadena(limpia) == 0 o limpia == "." o limpia == "/":
+        retornar 0
+    si es_directorio(limpia):
+        retornar 0
+    sea padre: texto = directorio_padre(limpia)
+    si padre != limpia y padre != "." y longitud_cadena(padre) > 0:
+        asegurar_dir_recursivo_fs(padre)
+    retornar crear_dir(limpia)
+
+funcion dividir_lineas_fs(texto_in: texto) -> lista:
+    sea lineas: lista = []
+    sea n: entero = longitud_cadena(texto_in)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_sep: booleano = (i == n)
+        si i < n:
+            si caracter_en(texto_in, i) == 10:
+                es_sep = verdadero
+        si es_sep:
+            sea linea: texto = subcadena(texto_in, ini, i)
+            sea nl: entero = longitud_cadena(linea)
+            si nl > 0 y caracter_en(linea, nl - 1) == 13:
+                linea = subcadena(linea, 0, nl - 1)
+            agregar_elemento(lineas, linea)
+            ini = i + 1
+        i = i + 1
+    retornar lineas
+
+funcion a_minusculas_ascii_fs(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea partes: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c >= 65 y c <= 90:
+            agregar_elemento(partes, codigo_a_cadena(c + 32))
+        sino:
+            agregar_elemento(partes, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(partes)

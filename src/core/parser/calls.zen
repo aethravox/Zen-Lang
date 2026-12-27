@@ -1,8 +1,9 @@
 Lenguaje "español"
 Registrar "ZenParserCalls"
+
 importar "../../tools/fs.zen"
 
-# ZenParserCalls — Análisis de argumentos de llamada (posicionales y nombrados clave=valor).
+# ZenParserCalls — Análisis de argumentos de llamada respetando comillas y paréntesis anidados.
 # Port de src_rust/core/parser/calls.rs.
 
 estructura InfoLlamada:
@@ -11,21 +12,57 @@ estructura InfoLlamada:
     n_args: entero
     tiene_nombrados: booleano
 
+funcion extraer_lista_args_call(raw: texto) -> lista:
+    sea out: lista = []
+    sea t: texto = recortar_espacios(raw)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar out
+    sea ini: entero = 0
+    sea prof: entero = 0
+    sea en_com: booleano = falso
+    sea esc: booleano = falso
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si en_com:
+            si esc:
+                esc = falso
+            sino si c == 92:
+                esc = verdadero
+            sino si c == 34:
+                en_com = falso
+        sino:
+            si c == 34:
+                en_com = verdadero
+            sino si c == 40 o c == 91 o c == 123:
+                prof = prof + 1
+            sino si c == 41 o c == 93 o c == 125:
+                si prof > 0:
+                    prof = prof - 1
+            sino si c == 44 y prof == 0:
+                agregar_elemento(out, recortar_espacios(subcadena(t, ini, i)))
+                ini = i + 1
+        i = i + 1
+    agregar_elemento(out, recortar_espacios(subcadena(t, ini, n)))
+    retornar out
+
 funcion analizar_llamada_simple(expr: texto) -> InfoLlamada:
     sea t: texto = recortar_espacios(expr)
     sea p_ini: entero = buscar_cadena(t, "(", 0)
-    sea p_cierre: entero = buscar_cadena(t, ")", 0)
-    si p_ini <= 0 o p_cierre < p_ini:
+    sea n: entero = longitud_cadena(t)
+    sea p_cierre: entero = n - 1
+    si p_ini <= 0 o p_cierre < p_ini o caracter_en(t, p_cierre) != 41:
         retornar InfoLlamada("", "", 0, falso)
     sea nom: texto = recortar_espacios(subcadena(t, 0, p_ini))
     sea raw: texto = recortar_espacios(subcadena(t, p_ini + 1, p_cierre))
     si longitud_cadena(raw) == 0:
         retornar InfoLlamada(nom, "", 0, falso)
-    sea comas: entero = 1
+    sea args_l: lista = extraer_lista_args_call(raw)
+    sea tiene_eq: booleano = falso
     sea i: entero = 0
-    mientras i < longitud_cadena(raw):
-        si caracter_en(raw, i) == 44:
-            comas = comas + 1
+    mientras i < longitud(args_l):
+        si buscar_cadena(args_l[i], "=", 0) >= 0:
+            tiene_eq = verdadero
         i = i + 1
-    sea tiene_eq: booleano = buscar_cadena(raw, "=", 0) >= 0
-    retornar InfoLlamada(nom, raw, comas, tiene_eq)
+    retornar InfoLlamada(nom, raw, longitud(args_l), tiene_eq)

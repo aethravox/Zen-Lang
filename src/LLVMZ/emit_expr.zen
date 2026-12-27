@@ -1,7 +1,7 @@
 Lenguaje "español"
 Registrar "ZenEmitExpr"
 
-# ZenEmitExpr — Emisión de instrucciones LLVM IR para expresiones aritméticas, lógicas y comparaciones.
+# ZenEmitExpr — Emisión de instrucciones LLVM IR para expresiones aritméticas, unarias, lógicas y constantes.
 # Port de src_rust/LLVMZ/emit_expr.rs.
 
 funcion emitir_op_binaria_i64_ir(reg_dest: texto, op: texto, lhs: texto, rhs: texto) -> texto:
@@ -44,8 +44,26 @@ funcion emitir_op_binaria_f64_ir(reg_dest: texto, op: texto, lhs: texto, rhs: te
         retornar "  " + reg_dest + " = fdiv double " + lhs + ", " + rhs + "\n"
     si op == "==":
         retornar "  " + reg_dest + " = fcmp oeq double " + lhs + ", " + rhs + "\n"
+    si op == "!=":
+        retornar "  " + reg_dest + " = fcmp one double " + lhs + ", " + rhs + "\n"
     si op == "<":
         retornar "  " + reg_dest + " = fcmp olt double " + lhs + ", " + rhs + "\n"
+    si op == "<=":
+        retornar "  " + reg_dest + " = fcmp ole double " + lhs + ", " + rhs + "\n"
     si op == ">":
         retornar "  " + reg_dest + " = fcmp ogt double " + lhs + ", " + rhs + "\n"
+    si op == ">=":
+        retornar "  " + reg_dest + " = fcmp oge double " + lhs + ", " + rhs + "\n"
     retornar "  ; fop desconocida: " + op + "\n"
+
+funcion emitir_op_unaria_ir(reg_dest: texto, op: texto, tipo_ir: texto, val: texto) -> texto:
+    si op == "-" y tipo_ir == "i64":
+        retornar "  " + reg_dest + " = sub i64 0, " + val + "\n"
+    si op == "-" y tipo_ir == "double":
+        retornar "  " + reg_dest + " = fneg double " + val + "\n"
+    si op == "no" o op == "not" o op == "!":
+        retornar "  " + reg_dest + " = xor i1 " + val + ", true\n"
+    retornar "  ; unaria no soportada: " + op + "\n"
+
+funcion emitir_cmp_cadena_ir(reg_dest: texto, s1: texto, s2: texto) -> texto:
+    retornar "  " + reg_dest + " = call i1 @zen_rt_str_eq(ptr " + s1 + ", ptr " + s2 + ")\n"

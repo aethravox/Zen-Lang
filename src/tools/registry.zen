@@ -2,7 +2,8 @@ Lenguaje "español"
 Registrar "ZenRegistry"
 importar "fs.zen"
 
-# ZenRegistry — Cliente/helpers de registro de paquetes y módulos oficiales (port de src_rust/HZ/registry/).
+# ZenRegistry — Cliente/helpers de registro de paquetes, rutas ~/.zen y módulos oficiales.
+# Port de src_rust/HZ/registry/mod.rs.
 
 estructura InfoPaqueteRegistro:
     nombre: texto
@@ -24,14 +25,60 @@ funcion normalizar_url_registro(url: texto) -> texto:
         n = n - 1
     retornar t
 
+funcion sanitizar_nombre_paquete_reg(nombre: texto) -> texto:
+    sea t: texto = recortar_espacios(nombre)
+    sea n: entero = longitud_cadena(t)
+    si n == 0 o t == "." o t == "..":
+        retornar ""
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        sea es_letra_min: booleano = (c >= 97 y c <= 122)
+        sea es_letra_may: booleano = (c >= 65 y c <= 90)
+        sea es_dig: booleano = (c >= 48 y c <= 57)
+        si no (es_letra_min o es_letra_may o es_dig o c == 95 o c == 45):
+            retornar ""
+        i = i + 1
+    retornar t
+
 funcion es_modulo_oficial_reservado(nombre: texto) -> booleano:
-    si nombre == "3dz" o nombre == "fz" o nombre == "hz" o nombre == "llvmz" o nombre == "rz" o nombre == "sz" o nombre == "vgz" o nombre == "vmz":
+    sea norm: texto = a_minusculas_ascii_fs(recortar_espacios(nombre))
+    si termina_en(norm, "zl"):
         retornar verdadero
-    si nombre == "3dzl" o nombre == "fzl" o nombre == "hzl" o nombre == "llvmzl" o nombre == "rzl" o nombre == "szl" o nombre == "vgzl" o nombre == "vmzl":
+    si norm == "3dz" o norm == "fz" o norm == "hz" o norm == "llvmz" o norm == "rz" o norm == "sz" o norm == "vgz" o norm == "vmz":
         retornar verdadero
-    si nombre == "zen" o nombre == "std" o nombre == "core":
+    si norm == "zen" o norm == "std" o norm == "core":
         retornar verdadero
     retornar falso
+
+funcion validar_nombre_publicable_reg(nombre: texto) -> texto:
+    sea safe: texto = sanitizar_nombre_paquete_reg(nombre)
+    si longitud_cadena(safe) == 0:
+        retornar ""
+    si es_modulo_oficial_reservado(safe):
+        retornar ""
+    retornar safe
+
+funcion zen_home_dir_reg() -> texto:
+    sea zh: texto = obtener_env("ZEN_HOME")
+    si longitud_cadena(recortar_espacios(zh)) > 0:
+        retornar normalizar_ruta_fs(zh)
+    sea home: texto = obtener_env("HOME")
+    si longitud_cadena(recortar_espacios(home)) > 0:
+        retornar unir_ruta(normalizar_ruta_fs(home), ".zen")
+    sea prof: texto = obtener_env("USERPROFILE")
+    si longitud_cadena(recortar_espacios(prof)) > 0:
+        retornar unir_ruta(normalizar_ruta_fs(prof), ".zen")
+    retornar ".zen"
+
+funcion modulos_globales_dir_reg() -> texto:
+    retornar unir_ruta(zen_home_dir_reg(), "modules")
+
+funcion bin_globales_dir_reg() -> texto:
+    retornar unir_ruta(zen_home_dir_reg(), "bin")
+
+funcion targets_globales_dir_reg() -> texto:
+    retornar unir_ruta(zen_home_dir_reg(), "targets")
 
 funcion grupos_targets_oficiales() -> lista:
     sea gs: lista = []
@@ -42,11 +89,38 @@ funcion grupos_targets_oficiales() -> lista:
     agregar_elemento(gs, "wasm")
     retornar gs
 
+funcion codificar_url_simple_reg(s: texto) -> texto:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    sea partes: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c == 32:
+            agregar_elemento(partes, "%20")
+        sino si c == 38:
+            agregar_elemento(partes, "%26")
+        sino si c == 61:
+            agregar_elemento(partes, "%3D")
+        sino:
+            agregar_elemento(partes, subcadena(t, i, i + 1))
+        i = i + 1
+    retornar unir_textos(partes)
+
 funcion construir_url_busqueda(base_url: texto, consulta: texto) -> texto:
-    retornar normalizar_url_registro(base_url) + "/api/search?q=" + recortar_espacios(consulta)
+    retornar normalizar_url_registro(base_url) + "/api/zen/packages/search?q=" + codificar_url_simple_reg(consulta)
 
 funcion construir_url_paquete(base_url: texto, nombre: texto) -> texto:
-    retornar normalizar_url_registro(base_url) + "/api/packages/" + recortar_espacios(nombre)
+    retornar normalizar_url_registro(base_url) + "/api/zen/packages/" + recortar_espacios(nombre)
+
+funcion construir_url_paquete_version(base_url: texto, nombre: texto, version: texto) -> texto:
+    sea v: texto = recortar_espacios(version)
+    si empieza_con(v, "v"):
+        v = subcadena(v, 1, longitud_cadena(v))
+    retornar normalizar_url_registro(base_url) + "/api/zen/packages/" + recortar_espacios(nombre) + "/" + v
+
+funcion construir_url_publicacion(base_url: texto) -> texto:
+    retornar normalizar_url_registro(base_url) + "/api/zen/packages/publish"
 
 funcion construir_payload_publicacion(pkg: InfoPaqueteRegistro) -> texto:
     sea q: texto = codigo_a_cadena(34)

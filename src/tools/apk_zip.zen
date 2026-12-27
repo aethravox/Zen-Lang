@@ -1,11 +1,12 @@
 Lenguaje "español"
 Registrar "ZenAPKZip"
 
+importar "fs.zen"
 importar "apk_crypto.zen"
+importar "apk_keystore.zen"
 
-# ZenAPKZip — Planificador y empaquetador binario ZIP alineado (4B / 4096B .so)
-# con Local File Headers, Central Directory, EOCD y bloque APK Signature Scheme v2.
-# Port de src_rust/HZ/apk/zip_sign.rs.
+# ZenAPKZip — Empaquetador ZIP alineado (4B / 4096B .so) + Firma real APK Signature Scheme v2.
+# Port completo de src_rust/HZ/apk/zip_sign.rs.
 
 estructura EntradaZipApk:
     ruta_interna: texto
@@ -24,6 +25,11 @@ estructura EntradaBinariaZip:
     ruta_interna: texto
     datos: lista
     alineacion: entero
+
+estructura PartesZipApk:
+    entries_bytes: lista
+    cd_bytes: lista
+    entry_count: entero
 
 funcion crear_entrada_zip(ruta_interna: texto, contenido_muestra: texto, es_so: booleano) -> EntradaZipApk:
     sea align: entero = 4
@@ -71,7 +77,7 @@ funcion construir_eocd_bytes(total_entradas: entero, cd_size: entero, cd_offset:
     push_u16_le(eocd, 0)
     retornar eocd
 
-funcion construir_zip_apk_bytes(entradas_bin: lista) -> lista:
+funcion construir_partes_zip_apk(entradas_bin: lista) -> PartesZipApk:
     sea entries_bytes: lista = []
     sea cd_bytes: lista = []
     sea n: entero = longitud(entradas_bin)
@@ -91,7 +97,6 @@ funcion construir_zip_apk_bytes(entradas_bin: lista) -> lista:
         sea sz: entero = longitud(ent.datos)
         sea local_off: entero = longitud(entries_bytes)
 
-        # Local File Header (0x04034b50) - STORED
         push_u32_le(entries_bytes, 67324752)
         push_u16_le(entries_bytes, 20)
         push_u16_le(entries_bytes, 0)
@@ -107,7 +112,6 @@ funcion construir_zip_apk_bytes(entradas_bin: lista) -> lista:
         push_ceros(entries_bytes, pad)
         push_lista_bytes(entries_bytes, ent.datos)
 
-        # Central Directory Header (0x02014b50)
         push_u32_le(cd_bytes, 33639248)
         push_u16_le(cd_bytes, 20)
         push_u16_le(cd_bytes, 20)
@@ -127,13 +131,132 @@ funcion construir_zip_apk_bytes(entradas_bin: lista) -> lista:
         push_u32_le(cd_bytes, local_off)
         push_bytes_texto(cd_bytes, ent.ruta_interna)
         i = i + 1
+    retornar PartesZipApk(entries_bytes, cd_bytes, n)
 
-    sea cd_off: entero = longitud(entries_bytes)
-    sea cd_sz: entero = longitud(cd_bytes)
-    sea eocd: lista = construir_eocd_bytes(n, cd_sz, cd_off)
-
+funcion construir_zip_apk_bytes(entradas_bin: lista) -> lista:
+    sea partes: PartesZipApk = construir_partes_zip_apk(entradas_bin)
+    sea cd_off: entero = longitud(partes.entries_bytes)
+    sea cd_sz: entero = longitud(partes.cd_bytes)
+    sea eocd: lista = construir_eocd_bytes(partes.entry_count, cd_sz, cd_off)
     sea out: lista = []
-    push_lista_bytes(out, entries_bytes)
-    push_lista_bytes(out, cd_bytes)
+    push_lista_bytes(out, partes.entries_bytes)
+    push_lista_bytes(out, partes.cd_bytes)
     push_lista_bytes(out, eocd)
     retornar out
+
+funcion firmar_sha256_rsa_openssl(datos: lista, key_pem: texto, work_dir: texto) -> lista:
+    sea in_p: texto = unir_ruta(work_dir, ".tmp_v2_in.bin")
+    sea sig_p: texto = unir_ruta(work_dir, ".tmp_v2_sig.bin")
+    escribir_archivo_bytes_b64(in_p, datos)
+    sea rc: entero = ejecutar_comando("openssl dgst -sha256 -sign " + escapar_sh_simple(key_pem) + " -out " + escapar_sh_simple(sig_p) + " " + escapar_sh_simple(in_p) + " 2>/dev/null")
+    sea sig: lista = []
+    si rc == 0:
+        sig = leer_archivo_bytes_od(sig_p)
+    borrar_archivo(in_p)
+    borrar_archivo(sig_p)
+    retornar sig
+
+funcion digest_chunk_apk_v2(sec: lista, chunk_digests: lista, work_dir: texto) -> entero:
+    sea n: entero = longitud(sec)
+    sea chunk_max: entero = 1048576
+    sea off: entero = 0
+    sea count: entero = 0
+    mientras off < n:
+        sea end_off: entero = off + chunk_max
+        si end_off > n:
+            end_off = n
+        sea clen: entero = end_off - off
+        sea inp: lista = []
+        push_u8(inp, 165)
+        push_u32_le(inp, clen)
+        sea k: entero = off
+        mientras k < end_off:
+            agregar_elemento(inp, sec[k])
+            k = k + 1
+        sea d: lista = sha256_bytes_openssl(inp, work_dir)
+        push_lista_bytes(chunk_digests, d)
+        count = count + 1
+        off = end_off
+    retornar count
+
+funcion firmar_apk_v2_real(partes: PartesZipApk, ident: IdentidadKeystoreAPK, work_dir: texto) -> lista:
+    sea eocd_pre: lista = construir_eocd_bytes(partes.entry_count, longitud(partes.cd_bytes), longitud(partes.entries_bytes))
+    si no ident.ok:
+        sea out_plain: lista = []
+        push_lista_bytes(out_plain, partes.entries_bytes)
+        push_lista_bytes(out_plain, partes.cd_bytes)
+        push_lista_bytes(out_plain, eocd_pre)
+        retornar out_plain
+
+    sea chunk_digests: lista = []
+    sea c_cnt: entero = 0
+    c_cnt = c_cnt + digest_chunk_apk_v2(partes.entries_bytes, chunk_digests, work_dir)
+    c_cnt = c_cnt + digest_chunk_apk_v2(partes.cd_bytes, chunk_digests, work_dir)
+    c_cnt = c_cnt + digest_chunk_apk_v2(eocd_pre, chunk_digests, work_dir)
+
+    sea top_in: lista = []
+    push_u8(top_in, 90)
+    push_u32_le(top_in, c_cnt)
+    push_lista_bytes(top_in, chunk_digests)
+    sea content_digest: lista = sha256_bytes_openssl(top_in, work_dir)
+
+    sea digest_entry: lista = []
+    push_u32_le(digest_entry, 259)
+    push_lp_bytes(digest_entry, content_digest)
+    sea digests_seq: lista = []
+    push_lp_bytes(digests_seq, digest_entry)
+
+    sea certs_seq: lista = []
+    push_lp_bytes(certs_seq, ident.cert_der)
+
+    sea signed_data: lista = []
+    push_lp_bytes(signed_data, digests_seq)
+    push_lp_bytes(signed_data, certs_seq)
+    push_u32_le(signed_data, 0)
+
+    sea sig_bytes: lista = firmar_sha256_rsa_openssl(signed_data, ident.ruta_key_pem, work_dir)
+    si longitud(sig_bytes) == 0:
+        sea out_fb: lista = []
+        push_lista_bytes(out_fb, partes.entries_bytes)
+        push_lista_bytes(out_fb, partes.cd_bytes)
+        push_lista_bytes(out_fb, eocd_pre)
+        retornar out_fb
+
+    sea sig_entry: lista = []
+    push_u32_le(sig_entry, 259)
+    push_lp_bytes(sig_entry, sig_bytes)
+    sea sigs_seq: lista = []
+    push_lp_bytes(sigs_seq, sig_entry)
+
+    sea signer: lista = []
+    push_lp_bytes(signer, signed_data)
+    push_lp_bytes(signer, sigs_seq)
+    push_lp_bytes(signer, ident.pub_spki_der)
+
+    sea signers_seq: lista = []
+    push_lp_bytes(signers_seq, signer)
+    sea v2_value: lista = []
+    push_lp_bytes(v2_value, signers_seq)
+
+    sea pair_len: entero = 4 + longitud(v2_value)
+    sea pairs_bytes: lista = []
+    push_u64_le(pairs_bytes, pair_len)
+    push_u32_le(pairs_bytes, apk_signing_block_v2_id())
+    push_lista_bytes(pairs_bytes, v2_value)
+
+    sea block_size: entero = longitud(pairs_bytes) + 8 + 16
+    sea sig_block: lista = []
+    push_u64_le(sig_block, block_size)
+    push_lista_bytes(sig_block, pairs_bytes)
+    push_u64_le(sig_block, block_size)
+    push_bytes_texto(sig_block, "APK Sig Block 42")
+
+    sea final_cd_off: entero = longitud(partes.entries_bytes) + longitud(sig_block)
+    sea final_eocd: lista = construir_eocd_bytes(partes.entry_count, longitud(partes.cd_bytes), final_cd_off)
+
+    sea signed_apk: lista = []
+    push_lista_bytes(signed_apk, partes.entries_bytes)
+    push_lista_bytes(signed_apk, sig_block)
+    push_lista_bytes(signed_apk, partes.cd_bytes)
+    push_lista_bytes(signed_apk, final_eocd)
+    retornar signed_apk

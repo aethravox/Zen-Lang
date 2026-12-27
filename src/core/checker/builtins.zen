@@ -1,11 +1,46 @@
 Lenguaje "español"
 Registrar "ZenCheckerBuiltins"
+
 importar "../frontend/builtins_catalog.zen"
 
-# ZenCheckerBuiltins — Verificador estático de aridad y existencia de builtins ES/EN.
+# ZenCheckerBuiltins — Verificador estático completo de aridad y tipo de retorno de builtins ES/EN.
 # Port de src_rust/core/checker/builtins.rs.
 
+funcion tipo_retorno_builtin(nombre: texto) -> texto:
+    si nombre == "longitud" o nombre == "len" o nombre == "longitud_cadena" o nombre == "string_len" o nombre == "caracter_en" o nombre == "char_at" o nombre == "buscar_cadena" o nombre == "str_find" o nombre == "convertir_entero" o nombre == "parse_int" o nombre == "tiempo_ms" o nombre == "now_ms" o nombre == "cantidad_args" o nombre == "argc" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "agregar_elemento" o nombre == "push" o nombre == "escribir_archivo" o nombre == "write_file" o nombre == "crear_dir" o nombre == "create_dir" o nombre == "borrar_archivo" o nombre == "delete_file":
+        retornar "entero"
+    si nombre == "convertir_decimal" o nombre == "parse_float":
+        retornar "decimal"
+    si nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir":
+        retornar "booleano"
+    si nombre == "leer_archivo" o nombre == "read_file" o nombre == "subcadena" o nombre == "substring" o nombre == "unir_textos" o nombre == "str_join" o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "decimal_a_cadena" o nombre == "float_to_str" o nombre == "obtener_arg" o nombre == "argv" o nombre == "obtener_env" o nombre == "get_env" o nombre == "leer_linea" o nombre == "read_line" o nombre == "llvm_version_nativa" o nombre == "llvm_native_version":
+        retornar "texto"
+    si nombre == "listar_dir" o nombre == "list_dir":
+        retornar "lista"
+    si nombre == "mostrar" o nombre == "print" o nombre == "mostrar_error" o nombre == "eprint" o nombre == "salir" o nombre == "exit_process":
+        retornar "vacio"
+    retornar "desconocido"
+
+funcion es_builtin_conocido(nombre: texto) -> booleano:
+    si tipo_retorno_builtin(nombre) != "desconocido":
+        retornar verdadero
+    sea bs: lista = listar_builtins_zen()
+    sea i: entero = 0
+    mientras i < longitud(bs):
+        sea b: InfoBuiltin = bs[i]
+        si b.es_nombre == nombre o b.en_nombre == nombre:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
 funcion validar_llamada_builtin(nombre: texto, n_args: entero) -> texto:
+    si nombre == "mostrar" o nombre == "print":
+        si n_args >= 1:
+            retornar "OK"
+        retornar "ERROR_ARIDAD: '" + nombre + "' requiere al menos 1 argumento"
+    si nombre == "buscar_cadena" o nombre == "str_find":
+        si n_args == 2 o n_args == 3:
+            retornar "OK"
     sea bs: lista = listar_builtins_zen()
     sea i: entero = 0
     mientras i < longitud(bs):

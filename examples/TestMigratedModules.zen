@@ -45,6 +45,8 @@ importar "../src/core/checker/collections.zen"
 importar "../src/core/checker/expr.zen"
 importar "../src/tools/deps.zen"
 importar "../src/tools/mz_parse.zen"
+importar "../src/tools/loader.zen"
+importar "../src/tools/registry_install.zen"
 importar "../src/ide/state.zen"
 importar "../src/ide/highlight.zen"
 importar "../src/core/frontend/loops_closure.zen"
@@ -334,5 +336,66 @@ funcion principal() -> entero:
     si d_git.origen != "git" o est_i.tema.acento_g != 185 o longitud(toks_i) < 3:
         retornar 80
     mostrar "[APK+MZ+Studio] DEX035 + Binary AXML + ARSC + Aligned ZIP + Deps TOML + ZenStudio OK"
-    mostrar estado_cargo("OK", "80/80 verificaciones migradas superadas")
+    sea loop_out: texto = expandir_para_en_lista("funcion f() -> entero:\n    para x en [1, 2]:\n        mostrar x\n    retornar 0")
+    si buscar_cadena(loop_out, "__col_0[__idx_0]", 0) < 0:
+        retornar 81
+    sea def_out: texto = expandir_diferir_codigo("funcion g() -> entero:\n    diferir x += 2\n    diferir x += 3\n    retornar 0")
+    si buscar_cadena(def_out, "x += 3", 0) < 0 o buscar_cadena(def_out, "x += 2", 0) < 0:
+        retornar 82
+    sea cap_src: texto = "funcion h() -> entero:\n    sea k: entero = 9\n    sea f = |x| x + k\n    retornar f(4)"
+    sea cap_out: texto = elevar_lambdas_simples(cap_src)
+    si buscar_cadena(cap_out, "__lam_f(4, k)", 0) < 0 o buscar_cadena(cap_out, "funcion __lam_f(x: entero, k: entero)", 0) < 0:
+        retornar 83
+    mostrar "[Core-Extra] para-en-lista + diferir-LIFO + closure-captura OK"
+    si tipo_retorno_builtin("subcadena") != "texto" o no es_builtin_conocido("listar_dir"):
+        retornar 84
+    si no es_comparable_tipo("<", "entero", "decimal") o no es_asignacion_compatible("decimal", "entero"):
+        retornar 85
+    sea qc: texto = codigo_a_cadena(34)
+    sea args_c: lista = extraer_lista_args_call("a, fn(1, 2), " + qc + "x,y" + qc)
+    si longitud(args_c) != 3:
+        retornar 86
+    sea hdr_im: CabeceraImpl = parsear_cabecera_impl("implementar Dibujable para Boton:")
+    si no hdr_im.valida o hdr_im.rasgo != "Dibujable" o hdr_im.receptor != "Boton":
+        retornar 87
+    si simbolo_runtime_builtin("subcadena") != "@zen_rt_substr" o tipo_retorno_builtin_ir("existe_archivo") != "i1" o buscar_cadena(emitir_op_unaria_ir("%r", "-", "double", "%x"), "fneg double", 0) < 0:
+        retornar 88
+    mostrar "[Core+LLVMZ-Deep] CheckerBuiltins+CheckerExpr+ParserCalls+ImplHdr+EmitCall/Expr OK"
+    si construir_url_busqueda("https://aethravoxstudios.duckdns.org/", "red p2p") != "https://aethravoxstudios.duckdns.org/api/zen/packages/search?q=red%20p2p":
+        retornar 89
+    si construir_url_paquete_version("https://aethravoxstudios.duckdns.org", "mi_red", "v1.2.0") != "https://aethravoxstudios.duckdns.org/api/zen/packages/mi_red/1.2.0":
+        retornar 90
+    si validar_nombre_publicable_reg("VGZL") != "" o validar_nombre_publicable_reg("mi_red") != "mi_red":
+        retornar 91
+    sea js_resp: texto = "{" + qd + "name" + qd + ": " + qd + "mi_red" + qd + ", " + qd + "git_url" + qd + ": " + qd + "https://github.com/aethravox/red.git" + qd + ", " + qd + "git_ref" + qd + ": " + qd + "main" + qd + "}"
+    si extraer_campo_json_reg(js_resp, "git_url") != "https://github.com/aethravox/red.git" o extraer_campo_json_reg(js_resp, "git_ref") != "main":
+        retornar 92
+    sea td: texto = "/tmp/zen_deps_test"
+    limpiar_directorio_recursivo(td)
+    asegurar_dir_recursivo_fs(td + "/paquetes/mi_util")
+    asegurar_dir_recursivo_fs(td + "/src_app")
+    escribir_archivo(td + "/Make.mz", "nombre " + qd + "app_test" + qd + "\nversion " + qd + "0.2.0" + qd + "\nentrada " + qd + "Main.zen" + qd + "\n[dependencias]\ndep mi_util ruta " + qd + "paquetes/mi_util" + qd + "\n")
+    escribir_archivo(td + "/paquetes/mi_util/sub.zen", "Lenguaje " + qd + "español" + qd + "\nRegistrar " + qd + "ColisionMod" + qd + "\nfuncion util_val() -> entero:\n    retornar 7\n")
+    escribir_archivo(td + "/src_app/local_dup.zen", "Lenguaje " + qd + "español" + qd + "\nRegistrar " + qd + "ColisionMod" + qd + "\nfuncion local_val() -> entero:\n    retornar 9\n")
+    escribir_archivo(td + "/Main.zen", "Lenguaje " + qd + "español" + qd + "\nimportar " + qd + "mi_util/sub" + qd + "\nfuncion principal() -> entero:\n    retornar util_val()\n")
+    sea d_res: lista = resolver_dependencias_proyecto_zen(td, td + "/zentarget", falso)
+    si longitud(d_res) != 1 o no existe_archivo(td + "/Zen.lock"):
+        limpiar_directorio_recursivo(td)
+        retornar 93
+    sea mods_t: lista = descubrir_modulos_proyecto(td + "/Main.zen")
+    sea conf_t: lista = listar_conflictos_registrar_proyecto(td + "/Main.zen")
+    si longitud(mods_t) < 1 o longitud(conf_t) != 1:
+        limpiar_directorio_recursivo(td)
+        retornar 94
+    sea conf0: texto = conf_t[0]
+    si buscar_cadena(conf0, "local_dup.zen", 0) < 0 o buscar_cadena(conf0, "prevalece sobre", 0) < 0:
+        limpiar_directorio_recursivo(td)
+        retornar 94
+    agregar_dependencia_manifiesto_zen(td, "mi_red", "https://github.com/aethravox/red.git", "main")
+    sea mf_act: texto = leer_archivo(td + "/Make.mz")
+    limpiar_directorio_recursivo(td)
+    si buscar_cadena(mf_act, "dep mi_red git", 0) < 0:
+        retornar 95
+    mostrar "[HZ+Loader-Real] RegistryHTTP + JSON + DepsResolver + Zen.lock + PkgImports + ConflictCheck OK"
+    mostrar estado_cargo("OK", "95/95 verificaciones migradas superadas")
     retornar 0

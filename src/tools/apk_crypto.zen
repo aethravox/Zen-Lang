@@ -3,7 +3,8 @@ Registrar "ZenAPKCrypto"
 
 importar "fs.zen"
 
-# ZenAPKCrypto — Primitivas binarias, CRC-32 IEEE 802.3, Adler-32, Base64 y escritura binaria.
+# ZenAPKCrypto — Primitivas binarias, CRC-32 IEEE 802.3 (tabla 256), Adler-32, Base64,
+# SHA-256 (vía OpenSSL) y escritura/lectura binaria.
 # Port de src_rust/HZ/apk/crypto.rs.
 
 funcion hex_digito(n: entero) -> texto:
@@ -55,6 +56,12 @@ funcion push_u64_le(buf: lista, v: entero) -> entero:
     push_u32_le(buf, v)
     push_u32_le(buf, 0)
     retornar 8
+
+funcion push_lp_bytes(buf: lista, datos: lista) -> entero:
+    sea sz: entero = longitud(datos)
+    push_u32_le(buf, sz)
+    push_lista_bytes(buf, datos)
+    retornar 4 + sz
 
 funcion escribir_u32_le_en(buf: lista, off: entero, v: entero) -> entero:
     sea val: entero = v % 4294967296
@@ -201,6 +208,48 @@ funcion escribir_archivo_bytes_b64(ruta: texto, datos: lista) -> booleano:
     borrar_archivo(tmp)
     retornar rc == 0 y existe_archivo(ruta)
 
+funcion leer_archivo_bytes_od(ruta: texto) -> lista:
+    sea out: lista = []
+    si no existe_archivo(ruta):
+        retornar out
+    sea tmp: texto = ruta + ".od.tmp"
+    sea rc: entero = ejecutar_comando("od -An -tu1 -v " + escapar_sh_simple(ruta) + " > " + escapar_sh_simple(tmp))
+    si rc != 0 o no existe_archivo(tmp):
+        borrar_archivo(tmp)
+        retornar out
+    sea txt: texto = leer_archivo(tmp)
+    borrar_archivo(tmp)
+    sea n: entero = longitud_cadena(txt)
+    sea acc: entero = 0
+    sea en_num: booleano = falso
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(txt, i)
+        si c >= 48 y c <= 57:
+            acc = (acc * 10) + (c - 48)
+            en_num = verdadero
+        sino:
+            si en_num:
+                agregar_elemento(out, acc % 256)
+                acc = 0
+                en_num = falso
+        i = i + 1
+    si en_num:
+        agregar_elemento(out, acc % 256)
+    retornar out
+
+funcion sha256_bytes_openssl(datos: lista, work_dir: texto) -> lista:
+    sea fin_bin: texto = unir_ruta(work_dir, ".tmp_sha_in.bin")
+    sea fout_bin: texto = unir_ruta(work_dir, ".tmp_sha_out.bin")
+    escribir_archivo_bytes_b64(fin_bin, datos)
+    sea rc: entero = ejecutar_comando("openssl dgst -sha256 -binary -out " + escapar_sh_simple(fout_bin) + " " + escapar_sh_simple(fin_bin) + " 2>/dev/null")
+    sea digest: lista = []
+    si rc == 0:
+        digest = leer_archivo_bytes_od(fout_bin)
+    borrar_archivo(fin_bin)
+    borrar_archivo(fout_bin)
+    retornar digest
+
 funcion sha256_k_iniciales() -> lista:
     sea ks: lista = []
     agregar_elemento(ks, 1116352408)
@@ -233,7 +282,24 @@ funcion xor_u32_simple(a: entero, b: entero) -> entero:
         bit = bit + 1
     retornar res
 
+funcion generar_tabla_crc32() -> lista:
+    sea tbl: lista = []
+    sea i: entero = 0
+    mientras i < 256:
+        sea c: entero = i
+        sea k: entero = 0
+        mientras k < 8:
+            sea lsb: entero = c % 2
+            c = c / 2
+            si lsb == 1:
+                c = xor_u32_simple(c, 3988292384)
+            k = k + 1
+        agregar_elemento(tbl, c)
+        i = i + 1
+    retornar tbl
+
 funcion crc32_ieee_bytes(datos: lista) -> entero:
+    sea tbl: lista = generar_tabla_crc32()
     sea crc: entero = 4294967295
     sea n: entero = longitud(datos)
     sea i: entero = 0
@@ -241,14 +307,8 @@ funcion crc32_ieee_bytes(datos: lista) -> entero:
         sea ch: entero = datos[i] % 256
         si ch < 0:
             ch = ch + 256
-        crc = xor_u32_simple(crc, ch)
-        sea b: entero = 0
-        mientras b < 8:
-            sea lsb: entero = crc % 2
-            crc = crc / 2
-            si lsb == 1:
-                crc = xor_u32_simple(crc, 3988292384)
-            b = b + 1
+        sea idx: entero = xor_u32_simple(crc % 256, ch) % 256
+        crc = xor_u32_simple(crc / 256, tbl[idx])
         i = i + 1
     retornar xor_u32_simple(crc, 4294967295)
 

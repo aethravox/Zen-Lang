@@ -1,12 +1,15 @@
 Lenguaje "español"
 Registrar "ZenLoader"
 importar "fs.zen"
+importar "deps.zen"
+importar "registry.zen"
 importar "../core/frontend/lexer.zen"
 importar "../core/frontend/parser.zen"
 importar "../core/frontend/desugar.zen"
 
-# ZenLoader — Descubrimiento modular de archivos y dependencias en Zen puro.
-# Escanea carpetas del proyecto con listar_dir/es_directorio y resuelve Registrar / importar.
+# ZenLoader — Descubrimiento modular de archivos, Make.mz, ~/.zen/modules y
+# resolución de `Registrar` (con prioridad determinista y aviso de colisiones).
+# Port de src_rust/project_loader.rs.
 
 funcion indice_texto_en_lista(items: lista, objetivo: texto) -> entero:
     sea n: entero = longitud(items)
@@ -127,7 +130,7 @@ funcion recolectar_zen_en_dir(raiz: texto) -> lista:
     sea salida: lista = []
     si no es_directorio(raiz):
         retornar salida
-    sea nombres: lista = listar_dir(raiz)
+    sea nombres: lista = ordenar_textos_asc_fs(listar_dir(raiz))
     sea n: entero = longitud(nombres)
     sea i: entero = 0
     mientras i < n:
@@ -151,7 +154,6 @@ funcion recolectar_raices_busqueda(entrada: texto) -> lista:
     sea raices: lista = []
     sea dir_entrada: texto = directorio_padre(entrada)
     agregar_elemento(raices, dir_entrada)
-
     sea tiene_core: booleano = es_directorio(unir_ruta(dir_entrada, "core"))
     sea cur: texto = dir_entrada
     sea paso: entero = 0
@@ -171,10 +173,40 @@ funcion recolectar_raices_busqueda(entrada: texto) -> lista:
                         tiene_core = verdadero
         cur = anc
         paso = paso + 1
-
     si no tiene_core y es_directorio("src") y indice_texto_en_lista(raices, "src") < 0:
         agregar_elemento(raices, "src")
     retornar raices
+
+funcion buscar_dir_proyecto_loader(entrada: texto) -> texto:
+    sea cur: texto = directorio_padre(entrada)
+    sea paso: entero = 0
+    mientras paso < 5:
+        si longitud_cadena(buscar_archivo_manifiesto_deps(cur)) > 0:
+            retornar cur
+        sea anc: texto = subir_directorio(cur)
+        si anc == cur:
+            romper
+        cur = anc
+        paso = paso + 1
+    retornar ""
+
+funcion cargar_raices_deps_loader(entrada: texto, dep_nombres: lista, dep_rutas: lista) -> entero:
+    sea dir_proy: texto = buscar_dir_proyecto_loader(entrada)
+    si longitud_cadena(dir_proy) == 0:
+        retornar 0
+    sea info: InfoManifiestoDeps = leer_manifiesto_deps_zen(dir_proy)
+    si longitud(info.deps) == 0:
+        retornar 0
+    sea res_deps: lista = resolver_dependencias_proyecto_zen(dir_proy, unir_ruta(dir_proy, "zentarget"), falso)
+    sea i: entero = 0
+    mientras i < longitud(res_deps):
+        sea d: DepProyectoResuelta = res_deps[i]
+        si longitud_cadena(d.ruta_raiz) > 0 y es_directorio(d.ruta_raiz):
+            si indice_texto_en_lista(dep_nombres, d.nombre) < 0:
+                agregar_elemento(dep_nombres, d.nombre)
+                agregar_elemento(dep_rutas, d.ruta_raiz)
+        i = i + 1
+    retornar longitud(dep_nombres)
 
 funcion resolver_ruta_relativa(base_dir: texto, spec: texto) -> texto:
     sea c1: texto = unir_ruta(base_dir, spec)
@@ -188,15 +220,58 @@ funcion resolver_ruta_relativa(base_dir: texto, spec: texto) -> texto:
         retornar c3
     retornar ""
 
-funcion resolver_especificacion_import(spec: texto, dir_actual: texto, raices: lista, alias_reg: lista, rutas_reg: lista) -> texto:
+funcion resolver_en_raiz_paquete_loader(dir_pkg: texto, sub_path: texto, nombre_pkg: texto) -> texto:
+    si not_vacio_ldr(sub_path):
+        sea r1: texto = resolver_ruta_relativa(dir_pkg, sub_path)
+        si longitud_cadena(r1) > 0:
+            retornar r1
+        sea dir_src: texto = unir_ruta(dir_pkg, "src")
+        si es_directorio(dir_src):
+            sea r2: texto = resolver_ruta_relativa(dir_src, sub_path)
+            si longitud_cadena(r2) > 0:
+                retornar r2
+        retornar ""
+    sea cands: lista = ["mod.zen", "lib.zen", "src/mod.zen", "src/lib.zen", "Main.zen", nombre_pkg + ".zen", "src/" + nombre_pkg + ".zen"]
+    sea i: entero = 0
+    mientras i < longitud(cands):
+        sea p: texto = unir_ruta(dir_pkg, cands[i])
+        si existe_archivo(p) y no es_directorio(p):
+            retornar p
+        i = i + 1
+    retornar ""
+
+funcion not_vacio_ldr(s: texto) -> booleano:
+    retornar longitud_cadena(s) > 0
+
+funcion resolver_import_con_deps(spec: texto, dir_actual: texto, raices: lista, alias_reg: lista, rutas_reg: lista, dep_nombres: lista, dep_rutas: lista) -> texto:
     sea local: texto = resolver_ruta_relativa(dir_actual, spec)
     si longitud_cadena(local) > 0:
         retornar local
-
     sea idx_reg: entero = indice_texto_en_lista(alias_reg, spec)
     si idx_reg >= 0:
         retornar rutas_reg[idx_reg]
-
+    sea p_slash: entero = buscar_cadena(spec, "/", 0)
+    sea pkg_nom: texto = spec
+    sea sub_nom: texto = ""
+    si p_slash > 0:
+        pkg_nom = subcadena(spec, 0, p_slash)
+        sub_nom = subcadena(spec, p_slash + 1, longitud_cadena(spec))
+    sea idx_dep: entero = indice_texto_en_lista(dep_nombres, pkg_nom)
+    si idx_dep >= 0:
+        sea en_dep: texto = resolver_en_raiz_paquete_loader(dep_rutas[idx_dep], sub_nom, pkg_nom)
+        si longitud_cadena(en_dep) > 0:
+            retornar en_dep
+    sea global_mods: texto = modulos_globales_dir_reg()
+    sea global_pkg: texto = unir_ruta(global_mods, pkg_nom)
+    si es_directorio(global_pkg):
+        sea en_gl: texto = resolver_en_raiz_paquete_loader(global_pkg, sub_nom, pkg_nom)
+        si longitud_cadena(en_gl) > 0:
+            retornar en_gl
+    sea env_std: texto = obtener_env("ZEN_STD_PATH")
+    si longitud_cadena(recortar_espacios(env_std)) > 0 y es_directorio(env_std):
+        sea en_std: texto = resolver_ruta_relativa(env_std, spec)
+        si longitud_cadena(en_std) > 0:
+            retornar en_std
     sea nr: entero = longitud(raices)
     sea i: entero = 0
     mientras i < nr:
@@ -207,12 +282,82 @@ funcion resolver_especificacion_import(spec: texto, dir_actual: texto, raices: l
         i = i + 1
     retornar ""
 
+funcion resolver_especificacion_import(spec: texto, dir_actual: texto, raices: lista, alias_reg: lista, rutas_reg: lista) -> texto:
+    sea vacio_n: lista = []
+    sea vacio_r: lista = []
+    retornar resolver_import_con_deps(spec, dir_actual, raices, alias_reg, rutas_reg, vacio_n, vacio_r)
+
+funcion registrar_alias_desde_archivos(archivos: lista, alias_reg: lista, rutas_reg: lista, conflictos: lista, avisar: booleano) -> entero:
+    sea nt: entero = longitud(archivos)
+    sea ti: entero = 0
+    mientras ti < nt:
+        sea f_ruta: texto = archivos[ti]
+        sea src_f: texto = leer_archivo(f_ruta)
+        sea reg: texto = leer_alias_registrado_fuente(src_f)
+        si longitud_cadena(reg) > 0:
+            sea prev_idx: entero = indice_texto_en_lista(alias_reg, reg)
+            si prev_idx < 0:
+                agregar_elemento(alias_reg, reg)
+                agregar_elemento(rutas_reg, f_ruta)
+            sino:
+                sea prev_ruta: texto = rutas_reg[prev_idx]
+                si prev_ruta != f_ruta:
+                    sea msg_c: texto = "módulo '" + reg + "' registrado múltiples veces ('" + prev_ruta + "' prevalece sobre '" + f_ruta + "')"
+                    agregar_elemento(conflictos, msg_c)
+                    si avisar:
+                        mostrar texto_amarillo("advertencia:") + " " + msg_c
+        ti = ti + 1
+    retornar longitud(conflictos)
+
+funcion es_en_algun_dep_ldr(ruta: texto, dep_rutas: lista) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(dep_rutas):
+        sea d: texto = normalizar_ruta_fs(dep_rutas[i])
+        si longitud_cadena(d) > 0:
+            si ruta == d o empieza_con(ruta, d + "/"):
+                retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion listar_conflictos_registrar_proyecto(entrada: texto) -> lista:
+    sea conflictos: lista = []
+    si no existe_archivo(entrada):
+        retornar conflictos
+    sea raices: lista = recolectar_raices_busqueda(entrada)
+    sea dep_nombres: lista = []
+    sea dep_rutas: lista = []
+    cargar_raices_deps_loader(entrada, dep_nombres, dep_rutas)
+    sea todos_zen: lista = []
+    sea ri: entero = 0
+    mientras ri < longitud(raices):
+        sea lr: lista = recolectar_zen_en_dir(raices[ri])
+        sea li: entero = 0
+        mientras li < longitud(lr):
+            si no es_en_algun_dep_ldr(lr[li], dep_rutas):
+                agregar_texto_unico(todos_zen, lr[li])
+            li = li + 1
+        ri = ri + 1
+    sea di: entero = 0
+    mientras di < longitud(dep_rutas):
+        sea ld: lista = recolectar_zen_en_dir(dep_rutas[di])
+        sea lj: entero = 0
+        mientras lj < longitud(ld):
+            agregar_texto_unico(todos_zen, ld[lj])
+            lj = lj + 1
+        di = di + 1
+    sea alias_reg: lista = []
+    sea rutas_reg: lista = []
+    registrar_alias_desde_archivos(todos_zen, alias_reg, rutas_reg, conflictos, falso)
+    retornar conflictos
+
 funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
     sea modulos: lista = []
     si no existe_archivo(entrada):
         retornar modulos
-
     sea raices: lista = recolectar_raices_busqueda(entrada)
+    sea dep_nombres: lista = []
+    sea dep_rutas: lista = []
+    cargar_raices_deps_loader(entrada, dep_nombres, dep_rutas)
     sea todos_zen: lista = []
     sea nr: entero = longitud(raices)
     sea ri: entero = 0
@@ -221,25 +366,23 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
         sea nl: entero = longitud(lista_r)
         sea li: entero = 0
         mientras li < nl:
-            sea r_archivo: texto = lista_r[li]
-            si indice_texto_en_lista(todos_zen, r_archivo) < 0:
-                agregar_elemento(todos_zen, r_archivo)
+            si no es_en_algun_dep_ldr(lista_r[li], dep_rutas):
+                agregar_texto_unico(todos_zen, lista_r[li])
             li = li + 1
         ri = ri + 1
-
+    sea di: entero = 0
+    mientras di < longitud(dep_rutas):
+        sea lista_d: lista = recolectar_zen_en_dir(dep_rutas[di])
+        sea nd_l: entero = longitud(lista_d)
+        sea lj: entero = 0
+        mientras lj < nd_l:
+            agregar_texto_unico(todos_zen, lista_d[lj])
+            lj = lj + 1
+        di = di + 1
     sea alias_reg: lista = []
     sea rutas_reg: lista = []
-    sea nt: entero = longitud(todos_zen)
-    sea ti: entero = 0
-    mientras ti < nt:
-        sea f_ruta: texto = todos_zen[ti]
-        sea src_f: texto = leer_archivo(f_ruta)
-        sea reg: texto = leer_alias_registrado_fuente(src_f)
-        si longitud_cadena(reg) > 0 y indice_texto_en_lista(alias_reg, reg) < 0:
-            agregar_elemento(alias_reg, reg)
-            agregar_elemento(rutas_reg, f_ruta)
-        ti = ti + 1
-
+    sea conflictos: lista = []
+    registrar_alias_desde_archivos(todos_zen, alias_reg, rutas_reg, conflictos, verdadero)
     sea cola: lista = [entrada]
     sea visitados: lista = []
     sea cursor: entero = 0
@@ -251,21 +394,19 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
         agregar_elemento(visitados, actual)
         si actual != entrada y indice_texto_en_lista(modulos, actual) < 0:
             agregar_elemento(modulos, actual)
-
         sea dir_act: texto = directorio_padre(actual)
         sea imps: lista = extraer_imports_fuente(leer_archivo(actual))
         sea ni: entero = longitud(imps)
         sea ii: entero = 0
         mientras ii < ni:
             sea spec: texto = imps[ii]
-            sea resuelto: texto = resolver_especificacion_import(spec, dir_act, raices, alias_reg, rutas_reg)
+            sea resuelto: texto = resolver_import_con_deps(spec, dir_act, raices, alias_reg, rutas_reg, dep_nombres, dep_rutas)
             si longitud_cadena(resuelto) > 0:
                 si indice_texto_en_lista(visitados, resuelto) < 0:
                     agregar_elemento(cola, resuelto)
             sino:
                 mostrar texto_amarillo("advertencia:") + " no se encontró el módulo importado '" + spec + "' desde " + actual
             ii = ii + 1
-
     retornar modulos
 
 funcion es_directiva_registrar_loader(nodo: NodoAST) -> booleano:
@@ -284,7 +425,6 @@ funcion anexar_ast_modulo_loader(destino: lista, modulo: lista) -> lista:
             agregar_elemento(indices_nuevos, sig_idx)
             sig_idx = sig_idx + 1
         i = i + 1
-
     i = 0
     mientras i < nm:
         sea nodo_cp: NodoAST = modulo[i]
@@ -304,14 +444,11 @@ funcion cargar_programa_desde_modulos(entrada: texto, modulos: lista) -> lista:
     si no existe_archivo(entrada):
         agregar_elemento(errores, NodoAST(0, entrada, -1, -1, 0, "no existe el archivo de entrada", -1))
         retornar errores
-
     sea prog_entrada: lista = parsear_sentencias(tokenizar(preprocesar_fuente_zen(leer_archivo(entrada))))
     si longitud(prog_entrada) > 0 y prog_entrada[0].tipo == 0:
         retornar prog_entrada
-
     sea total: lista = []
     total = anexar_ast_modulo_loader(total, prog_entrada)
-
     sea nmod: entero = longitud(modulos)
     sea m: entero = 0
     mientras m < nmod:
@@ -321,7 +458,6 @@ funcion cargar_programa_desde_modulos(entrada: texto, modulos: lista) -> lista:
             retornar prog_mod
         total = anexar_ast_modulo_loader(total, prog_mod)
         m = m + 1
-
     retornar total
 
 funcion cargar_programa_combinado_zen(entrada: texto) -> lista:

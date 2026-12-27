@@ -3,8 +3,8 @@ Registrar "ZenRegistryClient"
 importar "registry.zen"
 importar "fs.zen"
 
-# ZenRegistryClient — Planificador de peticiones HTTP, descarga e instalación
-# de paquetes del registro oficial de Zen (port de src_rust/HZ/registry/client.rs e install.rs).
+# ZenRegistryClient — Cliente HTTP (curl), parser JSON, clonado Git y planificador
+# para el registro oficial de Zen (port real de src_rust/HZ/registry/client.rs).
 
 estructura PlanPeticionRegistro:
     metodo: texto
@@ -12,28 +12,144 @@ estructura PlanPeticionRegistro:
     comando_curl: texto
     descripcion: texto
 
+estructura ResultadoRegistroHTTP:
+    ok: booleano
+    codigo: entero
+    cuerpo: texto
+    error: texto
+
+estructura ResultadoResolucionRegistro:
+    ok: booleano
+    info: InfoPaqueteRegistro
+    error: texto
+
+funcion extraer_campo_json_reg(cuerpo: texto, campo: texto) -> texto:
+    sea q: texto = codigo_a_cadena(34)
+    sea patron: texto = q + campo + q
+    sea n: entero = longitud_cadena(cuerpo)
+    sea pos: entero = buscar_cadena(cuerpo, patron, 0)
+    si pos < 0:
+        retornar ""
+    sea cursor: entero = pos + longitud_cadena(patron)
+    mientras cursor < n y (es_espacio_fs(caracter_en(cuerpo, cursor)) o caracter_en(cuerpo, cursor) == 10):
+        cursor = cursor + 1
+    si cursor >= n o caracter_en(cuerpo, cursor) != 58:
+        retornar ""
+    cursor = cursor + 1
+    mientras cursor < n y (es_espacio_fs(caracter_en(cuerpo, cursor)) o caracter_en(cuerpo, cursor) == 10):
+        cursor = cursor + 1
+    si cursor >= n o caracter_en(cuerpo, cursor) != 34:
+        retornar ""
+    cursor = cursor + 1
+    sea partes: lista = []
+    sea esc: booleano = falso
+    mientras cursor < n:
+        sea ch: entero = caracter_en(cuerpo, cursor)
+        si esc:
+            agregar_elemento(partes, subcadena(cuerpo, cursor, cursor + 1))
+            esc = falso
+        sino si ch == 92:
+            esc = verdadero
+        sino si ch == 34:
+            retornar unir_textos(partes)
+        sino:
+            agregar_elemento(partes, subcadena(cuerpo, cursor, cursor + 1))
+        cursor = cursor + 1
+    retornar ""
+
+funcion http_get_registro(url: texto, token: texto) -> ResultadoRegistroHTTP:
+    sea cmd: texto = "curl -fsSL"
+    si longitud_cadena(recortar_espacios(token)) > 0:
+        cmd = cmd + " -H " + escapar_sh_simple("Authorization: Bearer " + token)
+    cmd = cmd + " " + escapar_sh_simple(url)
+    sea res: ResultadoComandoFS = capturar_comando_fs(cmd)
+    si res.codigo != 0:
+        retornar ResultadoRegistroHTTP(falso, res.codigo, "", "Error HTTP consultando " + url + ": " + res.salida)
+    retornar ResultadoRegistroHTTP(verdadero, 0, res.salida, "")
+
+funcion http_post_json_registro(url: texto, payload: texto, token: texto) -> ResultadoRegistroHTTP:
+    sea cmd: texto = "curl -fsSL -X POST -H " + escapar_sh_simple("Content-Type: application/json")
+    si longitud_cadena(recortar_espacios(token)) > 0:
+        cmd = cmd + " -H " + escapar_sh_simple("Authorization: Bearer " + token)
+    cmd = cmd + " -d " + escapar_sh_simple(payload) + " " + escapar_sh_simple(url)
+    sea res: ResultadoComandoFS = capturar_comando_fs(cmd)
+    si res.codigo != 0:
+        retornar ResultadoRegistroHTTP(falso, res.codigo, "", "Error HTTP POST a " + url + ": " + res.salida)
+    retornar ResultadoRegistroHTTP(verdadero, 0, res.salida, "")
+
+funcion resolver_paquete_registro(nombre: texto, version: texto, base_url: texto) -> ResultadoResolucionRegistro:
+    sea safe: texto = sanitizar_nombre_paquete_reg(nombre)
+    si longitud_cadena(safe) == 0:
+        retornar ResultadoResolucionRegistro(falso, InfoPaqueteRegistro("", "", "", ""), "Nombre de paquete inválido: " + nombre)
+    sea clean_v: texto = recortar_espacios(version)
+    si empieza_con(clean_v, "v"):
+        clean_v = subcadena(clean_v, 1, longitud_cadena(clean_v))
+    si longitud_cadena(clean_v) == 0:
+        clean_v = "latest"
+    sea base: texto = normalizar_url_registro(base_url)
+    si longitud_cadena(base) == 0:
+        base = url_registro_defecto()
+    sea url: texto = construir_url_paquete_version(base, safe, clean_v)
+    sea resp: ResultadoRegistroHTTP = http_get_registro(url, "")
+    si no resp.ok:
+        retornar ResultadoResolucionRegistro(falso, InfoPaqueteRegistro(safe, clean_v, "", ""), resp.error)
+    sea git_url: texto = extraer_campo_json_reg(resp.cuerpo, "git_url")
+    si longitud_cadena(git_url) == 0:
+        git_url = extraer_campo_json_reg(resp.cuerpo, "repo_url")
+    si longitud_cadena(git_url) == 0:
+        git_url = extraer_campo_json_reg(resp.cuerpo, "url")
+    si longitud_cadena(git_url) == 0:
+        retornar ResultadoResolucionRegistro(falso, InfoPaqueteRegistro(safe, clean_v, "", ""), "El servidor no devolvió 'git_url' para " + safe + " v" + clean_v)
+    sea git_ref: texto = extraer_campo_json_reg(resp.cuerpo, "git_ref")
+    si longitud_cadena(git_ref) == 0:
+        git_ref = extraer_campo_json_reg(resp.cuerpo, "branch")
+    si longitud_cadena(git_ref) == 0:
+        git_ref = extraer_campo_json_reg(resp.cuerpo, "tag")
+    si longitud_cadena(git_ref) == 0:
+        git_ref = clean_v
+    sea ver_res: texto = extraer_campo_json_reg(resp.cuerpo, "version")
+    si longitud_cadena(ver_res) == 0:
+        ver_res = clean_v
+    retornar ResultadoResolucionRegistro(verdadero, InfoPaqueteRegistro(safe, ver_res, git_url, git_ref), "")
+
+funcion buscar_paquetes_registro(consulta: texto, base_url: texto) -> ResultadoRegistroHTTP:
+    sea base: texto = normalizar_url_registro(base_url)
+    si longitud_cadena(base) == 0:
+        base = url_registro_defecto()
+    sea url: texto = construir_url_busqueda(base, consulta)
+    retornar http_get_registro(url, "")
+
 funcion planear_busqueda_registro(base_url: texto, consulta: texto) -> PlanPeticionRegistro:
     sea url: texto = construir_url_busqueda(base_url, consulta)
     sea cmd: texto = "curl -fsSL " + escapar_sh_simple(url)
     retornar PlanPeticionRegistro("GET", url, cmd, "Buscar paquetes en el registro Zen")
 
 funcion planear_info_paquete(base_url: texto, nombre: texto) -> PlanPeticionRegistro:
-    sea url: texto = construir_url_paquete(base_url, nombre)
+    sea url: texto = construir_url_paquete_version(base_url, nombre, "latest")
     sea cmd: texto = "curl -fsSL " + escapar_sh_simple(url)
     retornar PlanPeticionRegistro("GET", url, cmd, "Consultar metadatos del paquete " + nombre)
 
 funcion planear_publicacion_paquete(base_url: texto, pkg: InfoPaqueteRegistro) -> PlanPeticionRegistro:
-    sea url: texto = normalizar_url_registro(base_url) + "/api/packages/publish"
+    sea url: texto = construir_url_publicacion(base_url)
     sea payload: texto = construir_payload_publicacion(pkg)
     sea cmd: texto = "curl -fsSL -X POST -H 'Content-Type: application/json' -d " + escapar_sh_simple(payload) + " " + escapar_sh_simple(url)
     retornar PlanPeticionRegistro("POST", url, cmd, "Publicar " + pkg.nombre + " v" + pkg.version)
 
 funcion ruta_cache_paquete(nombre: texto, version: texto) -> texto:
-    retornar ".zen/packages/" + recortar_espacios(nombre) + "-" + recortar_espacios(version)
+    retornar unir_ruta(modulos_globales_dir_reg(), recortar_espacios(nombre))
 
 funcion planear_clon_paquete(git_url: texto, git_ref: texto, destino: texto) -> texto:
-    sea cmd: texto = "git clone --depth 1"
-    si longitud_cadena(recortar_espacios(git_ref)) > 0:
-        cmd = cmd + " --branch " + escapar_sh_simple(git_ref)
-    cmd = cmd + " " + escapar_sh_simple(git_url) + " " + escapar_sh_simple(destino)
+    sea cmd: texto = "git -c protocol.ext.allow=never clone --depth 1"
+    sea ref_c: texto = recortar_espacios(git_ref)
+    si longitud_cadena(ref_c) > 0 y no empieza_con(ref_c, "-"):
+        cmd = cmd + " --branch " + escapar_sh_simple(ref_c)
+    cmd = cmd + " -- " + escapar_sh_simple(git_url) + " " + escapar_sh_simple(destino)
     retornar cmd
+
+funcion clonar_repo_git_reg(git_url: texto, git_ref: texto, destino: texto) -> ResultadoComandoFS:
+    sea padre: texto = directorio_padre(destino)
+    asegurar_dir_recursivo_fs(padre)
+    si existe_archivo(destino) o es_directorio(destino):
+        limpiar_directorio_recursivo(destino)
+    sea cmd: texto = planear_clon_paquete(git_url, git_ref, destino)
+    retornar capturar_comando_fs(cmd)

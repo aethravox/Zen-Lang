@@ -1,8 +1,9 @@
 Lenguaje "español"
 Registrar "ZenParserDeclsImpl"
+
 importar "../../tools/fs.zen"
 
-# ZenParserDeclsImpl — Tabla de bloques impl / trait y resolución de métodos por tipo.
+# ZenParserDeclsImpl — Tabla de bloques impl / trait, parseo de cabecera y resolución de métodos.
 # Port de src_rust/core/parser/decls_impl.rs.
 
 estructura EntradaMetodoImpl:
@@ -10,6 +11,33 @@ estructura EntradaMetodoImpl:
     rasgo: texto
     metodo: texto
     simbolo_mangled: texto
+
+estructura CabeceraImpl:
+    rasgo: texto
+    receptor: texto
+    valida: booleano
+
+funcion parsear_cabecera_impl(linea: texto) -> CabeceraImpl:
+    sea t: texto = recortar_espacios(linea)
+    si termina_en(t, ":"):
+        t = recortar_espacios(subcadena(t, 0, longitud_cadena(t) - 1))
+    sea resto: texto = ""
+    si empieza_con(t, "impl "):
+        resto = recortar_espacios(subcadena(t, 5, longitud_cadena(t)))
+    sino si empieza_con(t, "implementar "):
+        resto = recortar_espacios(subcadena(t, 12, longitud_cadena(t)))
+    sino:
+        retornar CabeceraImpl("", "", falso)
+    sea p_sep: entero = buscar_cadena(resto, " for ", 0)
+    sea sep_len: entero = 5
+    si p_sep < 0:
+        p_sep = buscar_cadena(resto, " para ", 0)
+        sep_len = 6
+    si p_sep > 0:
+        sea r_nom: texto = recortar_espacios(subcadena(resto, 0, p_sep))
+        sea st_nom: texto = recortar_espacios(subcadena(resto, p_sep + sep_len, longitud_cadena(resto)))
+        retornar CabeceraImpl(r_nom, st_nom, longitud_cadena(st_nom) > 0)
+    retornar CabeceraImpl("", resto, longitud_cadena(resto) > 0)
 
 funcion registrar_metodo_impl(receptor: texto, rasgo: texto, metodo: texto) -> EntradaMetodoImpl:
     sea sym: texto = receptor + "__" + metodo
