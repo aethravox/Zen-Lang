@@ -132,3 +132,147 @@ funcion parsear_manifest_zm(ruta: texto, nombre_defecto: texto) -> ConfigManifes
 funcion mostrar_resumen_manifest(cfg: ConfigManifestZm) -> entero:
     mostrar "[Manifest.zm] App: " + cfg.nombre + " (" + cfg.paquete + ") | v" + cfg.version + " (" + entero_a_cadena(cfg.codigo_version) + ") | Orientación: " + cfg.orientacion + " | Permisos: " + entero_a_cadena(cfg.permisos)
     retornar 0
+
+
+funcion escapar_xml_mf(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 38:
+            out = out + "&amp;"
+        sino si c == 60:
+            out = out + "&lt;"
+        sino si c == 62:
+            out = out + "&gt;"
+        sino si c == 34:
+            out = out + "&quot;"
+        sino:
+            out = out + subcadena(s, i, i + 1)
+        i = i + 1
+    retornar out
+
+funcion escapar_json_mf(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea bs: texto = codigo_a_cadena(92)
+    sea q: texto = codigo_a_cadena(34)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 92:
+            out = out + bs + bs
+        sino si c == 34:
+            out = out + bs + q
+        sino si c == 10:
+            out = out + bs + "n"
+        sino:
+            out = out + subcadena(s, i, i + 1)
+        i = i + 1
+    retornar out
+
+funcion normalizar_permiso_zen(p: texto) -> texto:
+    sea t: texto = recortar_espacios(p)
+    si t == "internet" o t == "red" o t == "network":
+        retornar "android.permission.INTERNET"
+    si t == "camara" o t == "camera":
+        retornar "android.permission.CAMERA"
+    si t == "vibracion" o t == "vibrate":
+        retornar "android.permission.VIBRATE"
+    si t == "audio" o t == "microfono" o t == "microphone":
+        retornar "android.permission.RECORD_AUDIO"
+    si t == "ubicacion" o t == "location" o t == "gps":
+        retornar "android.permission.ACCESS_FINE_LOCATION"
+    si t == "almacenamiento" o t == "storage":
+        retornar "android.permission.READ_EXTERNAL_STORAGE"
+    si t == "bluetooth":
+        retornar "android.permission.BLUETOOTH"
+    si empieza_con(t, "android.permission."):
+        retornar t
+    retornar "android.permission." + t
+
+funcion leer_permisos_manifest_zm(ruta: texto) -> lista:
+    sea perms: lista = []
+    si no existe_archivo(ruta):
+        retornar perms
+    sea contenido: texto = leer_archivo(ruta)
+    sea n: entero = longitud_cadena(contenido)
+    sea en_permisos: booleano = falso
+    sea ini: entero = 0
+    mientras ini < n:
+        sea limite: entero = ini
+        mientras limite < n y caracter_en(contenido, limite) != 10:
+            limite = limite + 1
+        sea linea: texto = recortar_espacios(subcadena(contenido, ini, limite))
+        ini = limite + 1
+        si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
+            continuar
+        si linea == "[permisos]" o linea == "[permissions]":
+            en_permisos = verdadero
+            continuar
+        si empieza_con(linea, "["):
+            en_permisos = falso
+            continuar
+        si en_permisos:
+            agregar_elemento(perms, normalizar_permiso_zen(linea))
+    retornar perms
+
+funcion emitir_android_manifest_xml(cfg: ConfigManifestZm, permisos: lista) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea out: texto = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + nl
+    out = out + "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"" + escapar_xml_mf(cfg.paquete) + "\" android:versionCode=\"" + entero_a_cadena(cfg.codigo_version) + "\" android:versionName=\"" + escapar_xml_mf(cfg.version) + "\">" + nl
+    sea i: entero = 0
+    sea np: entero = longitud(permisos)
+    mientras i < np:
+        out = out + "  <uses-permission android:name=\"" + escapar_xml_mf(permisos[i]) + "\" />" + nl
+        i = i + 1
+    out = out + "  <application android:label=\"" + escapar_xml_mf(cfg.nombre) + "\" android:hasCode=\"false\">" + nl
+    out = out + "    <activity android:name=\"android.app.NativeActivity\" android:exported=\"true\" android:screenOrientation=\"" + escapar_xml_mf(cfg.orientacion) + "\">" + nl
+    out = out + "      <intent-filter><action android:name=\"android.intent.action.MAIN\" /><category android:name=\"android.intent.category.LAUNCHER\" /></intent-filter>" + nl
+    out = out + "    </activity>" + nl
+    out = out + "  </application>" + nl
+    out = out + "</manifest>" + nl
+    retornar out
+
+funcion emitir_windows_manifest(cfg: ConfigManifestZm) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea out: texto = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" + nl
+    out = out + "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">" + nl
+    out = out + "  <assemblyIdentity version=\"" + escapar_xml_mf(cfg.version) + ".0.0\" name=\"" + escapar_xml_mf(cfg.paquete) + "\" type=\"win32\" />" + nl
+    out = out + "  <description>" + escapar_xml_mf(cfg.nombre) + "</description>" + nl
+    out = out + "</assembly>" + nl
+    retornar out
+
+funcion emitir_macos_plist(cfg: ConfigManifestZm) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea out: texto = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" + nl
+    out = out + "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">" + nl
+    out = out + "<plist version=\"1.0\"><dict>" + nl
+    out = out + "  <key>CFBundleName</key><string>" + escapar_xml_mf(cfg.nombre) + "</string>" + nl
+    out = out + "  <key>CFBundleIdentifier</key><string>" + escapar_xml_mf(cfg.paquete) + "</string>" + nl
+    out = out + "  <key>CFBundleShortVersionString</key><string>" + escapar_xml_mf(cfg.version) + "</string>" + nl
+    out = out + "  <key>CFBundleVersion</key><string>" + entero_a_cadena(cfg.codigo_version) + "</string>" + nl
+    out = out + "</dict></plist>" + nl
+    retornar out
+
+funcion emitir_linux_desktop(cfg: ConfigManifestZm) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea out: texto = "[Desktop Entry]" + nl
+    out = out + "Type=Application" + nl
+    out = out + "Name=" + cfg.nombre + nl
+    out = out + "Exec=app_zen" + nl
+    out = out + "Comment=" + cfg.paquete + " v" + cfg.version + nl
+    out = out + "Categories=Utility;" + nl
+    retornar out
+
+funcion emitir_wasm_webmanifest(cfg: ConfigManifestZm) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea out: texto = "{" + nl
+    out = out + "  \"name\": \"" + escapar_json_mf(cfg.nombre) + "\"," + nl
+    out = out + "  \"short_name\": \"" + escapar_json_mf(cfg.nombre) + "\"," + nl
+    out = out + "  \"id\": \"" + escapar_json_mf(cfg.paquete) + "\"," + nl
+    out = out + "  \"display\": \"standalone\"," + nl
+    out = out + "  \"orientation\": \"" + escapar_json_mf(cfg.orientacion) + "\"" + nl
+    out = out + "}" + nl
+    retornar out

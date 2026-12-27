@@ -1,0 +1,47 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+
+importar "../src/3DZ/mod.zen"
+importar "../src/FZ/mod.zen"
+importar "../src/RZ/mod.zen"
+importar "../src/SZ/mod.zen"
+importar "../src/VGZ/mod.zen"
+importar "../src/core/color.zen"
+
+funcion principal() -> entero:
+    sea escena: Scene3D = nueva_escena_3d("MundoTest")
+    escena = agregar_cubo_3d(escena, "CuboHero", 1.0, 2.0, 3.0)
+    mostrar resumen_escena(escena)
+    si cantidad_nodos_escena(escena) != 1:
+        retornar 1
+
+    sea cuerpo: RigidBody = crear_cuerpo_rigido(0.0, 0.0, 2.0, 0.0, 1.0)
+    cuerpo = paso_cuerpo_rigido(cuerpo, 9.8, 0.5)
+    si no comprobar_aabb(0, 0, 10, 10, 5, 5, 10, 10):
+        retornar 2
+    si comprobar_aabb(0, 0, 5, 5, 20, 20, 5, 5):
+        retornar 3
+    mostrar "[FZ] OK y=" + decimal_a_cadena(cuerpo.y)
+
+    sea ep: Endpoint = endpoint_tcp("127.0.0.1", 8080)
+    si no endpoint_valido(ep):
+        retornar 4
+    mostrar "[RZ] " + formatear_endpoint(ep)
+
+    sea sh: ZenShader = shader_pbr_defecto("TestPBR")
+    sea wgsl: texto = shader_a_wgsl(sh)
+    sea glsl: texto = shader_a_glsl(sh)
+    si longitud_cadena(wgsl) < 50 o longitud_cadena(glsl) < 50:
+        retornar 5
+    mostrar "[SZ] WGSL+GLSL OK"
+
+    sea fb: Framebuffer = crear_framebuffer(4, 2)
+    fb = limpiar_framebuffer(fb, 10, 20, 30)
+    fb = rellenar_rect_fb(fb, 1, 0, 2, 2, 255, 100, 50)
+    sea ppm: texto = exportar_ppm_p3(fb)
+    si longitud_cadena(ppm) < 20:
+        retornar 6
+    mostrar "[VGZ] " + backend_hint_vgz("Android") + " PPM len=" + entero_a_cadena(longitud_cadena(ppm))
+
+    mostrar estado_cargo("OK", "Todos los módulos migrados verificados")
+    retornar 0

@@ -1,0 +1,65 @@
+Lenguaje "español"
+Registrar "ZenColor"
+
+# ZenColor — Utilidades ANSI con respeto a NO_COLOR y CLICOLOR_FORCE (port de src_rust/core/color.rs).
+
+funcion env_desactiva_color() -> booleano:
+    sea nc: texto = obtener_env("NO_COLOR")
+    si longitud_cadena(nc) > 0:
+        retornar verdadero
+    sea term: texto = obtener_env("TERM")
+    si term == "dumb":
+        retornar verdadero
+    retornar falso
+
+funcion env_fuerza_color() -> booleano:
+    sea cf: texto = obtener_env("CLICOLOR_FORCE")
+    si cf != "" y cf != "0":
+        retornar verdadero
+    sea zc: texto = obtener_env("ZEN_COLOR")
+    si zc == "1" o zc == "si" o zc == "true" o zc == "always":
+        retornar verdadero
+    retornar falso
+
+funcion color_habilitado() -> booleano:
+    si env_desactiva_color():
+        retornar falso
+    si env_fuerza_color():
+        retornar verdadero
+    retornar verdadero
+
+funcion envolver_color(codigo: texto, s: texto) -> texto:
+    si no color_habilitado():
+        retornar s
+    sea esc: texto = codigo_a_cadena(27)
+    retornar esc + "[" + codigo + "m" + s + esc + "[0m"
+
+funcion rojo_negrita(s: texto) -> texto:
+    retornar envolver_color("1;31", s)
+
+funcion ambar_negrita(s: texto) -> texto:
+    retornar envolver_color("1;33", s)
+
+funcion verde_negrita(s: texto) -> texto:
+    retornar envolver_color("1;32", s)
+
+funcion cian_negrita(s: texto) -> texto:
+    retornar envolver_color("1;36", s)
+
+funcion azul_negrita(s: texto) -> texto:
+    retornar envolver_color("1;34", s)
+
+funcion negrita(s: texto) -> texto:
+    retornar envolver_color("1", s)
+
+funcion tenue(s: texto) -> texto:
+    retornar envolver_color("2", s)
+
+funcion estado_cargo(verbo: texto, detalle: texto) -> texto:
+    retornar verde_negrita(verbo) + " " + detalle
+
+funcion aviso_cargo(mensaje: texto) -> texto:
+    retornar ambar_negrita("aviso:") + " " + mensaje
+
+funcion error_cargo(mensaje: texto) -> texto:
+    retornar rojo_negrita("error:") + " " + mensaje

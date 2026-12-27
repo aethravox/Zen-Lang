@@ -1,0 +1,23 @@
+Lenguaje "español"
+Registrar "ZenFZ"
+
+# ZenFZ — Motor de físicas 2D básico (port de src_rust/FZ/mod.rs).
+
+estructura RigidBody:
+    x: decimal
+    y: decimal
+    vx: decimal
+    vy: decimal
+    masa: decimal
+
+funcion crear_cuerpo_rigido(x: decimal, y: decimal, vx: decimal, vy: decimal, masa: decimal) -> RigidBody:
+    retornar RigidBody(x, y, vx, vy, masa)
+
+funcion paso_cuerpo_rigido(cuerpo: RigidBody, gravedad: decimal, dt: decimal) -> RigidBody:
+    sea n_vy: decimal = cuerpo.vy + gravedad * dt
+    sea n_x: decimal = cuerpo.x + cuerpo.vx * dt
+    sea n_y: decimal = cuerpo.y + n_vy * dt
+    retornar RigidBody(n_x, n_y, cuerpo.vx, n_vy, cuerpo.masa)
+
+funcion comprobar_aabb(ax: entero, ay: entero, aw: entero, ah: entero, bx: entero, by: entero, bw: entero, bh: entero) -> booleano:
+    retornar ax < bx + bw y ax + aw > bx y ay < by + bh y ay + ah > by

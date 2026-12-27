@@ -1,0 +1,52 @@
+Lenguaje "español"
+Registrar "Zen3DZ"
+
+# Zen3DZ — Grafo de escena 3D, vectores y mallas básicas (port de src_rust/3DZ/mod.rs).
+
+estructura Vec3:
+    x: decimal
+    y: decimal
+    z: decimal
+
+estructura Scene3D:
+    nombre: texto
+    etiquetas: lista
+    pos_x: lista
+    pos_y: lista
+    pos_z: lista
+
+funcion crear_vec3(x: decimal, y: decimal, z: decimal) -> Vec3:
+    retornar Vec3(x, y, z)
+
+funcion vec3_sumar(a: Vec3, b: Vec3) -> Vec3:
+    retornar Vec3(a.x + b.x, a.y + b.y, a.z + b.z)
+
+funcion vec3_escalar(v: Vec3, s: decimal) -> Vec3:
+    retornar Vec3(v.x * s, v.y * s, v.z * s)
+
+funcion nueva_escena_3d(nombre: texto) -> Scene3D:
+    sea ls_e: lista = []
+    sea ls_x: lista = []
+    sea ls_y: lista = []
+    sea ls_z: lista = []
+    retornar Scene3D(nombre, ls_e, ls_x, ls_y, ls_z)
+
+funcion agregar_nodo_escena(escena: Scene3D, etiqueta: texto, pos: Vec3) -> Scene3D:
+    sea ls_e: lista = escena.etiquetas
+    sea ls_x: lista = escena.pos_x
+    sea ls_y: lista = escena.pos_y
+    sea ls_z: lista = escena.pos_z
+    agregar_elemento(ls_e, etiqueta)
+    agregar_elemento(ls_x, pos.x)
+    agregar_elemento(ls_y, pos.y)
+    agregar_elemento(ls_z, pos.z)
+    retornar Scene3D(escena.nombre, ls_e, ls_x, ls_y, ls_z)
+
+funcion agregar_cubo_3d(escena: Scene3D, etiqueta: texto, x: decimal, y: decimal, z: decimal) -> Scene3D:
+    retornar agregar_nodo_escena(escena, etiqueta, Vec3(x, y, z))
+
+funcion cantidad_nodos_escena(escena: Scene3D) -> entero:
+    retornar longitud(escena.etiquetas)
+
+funcion resumen_escena(escena: Scene3D) -> texto:
+    retornar "[3DZ] Escena '" + escena.nombre + "' (" + entero_a_cadena(longitud(escena.etiquetas)) + " nodo(s))"

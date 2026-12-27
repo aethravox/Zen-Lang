@@ -1,0 +1,123 @@
+Lenguaje "español"
+Registrar "ZenVGZ"
+
+# ZenVGZ — Ventana Gráfica de Zen y framebuffer RGB en Zen puro (port base de src_rust/VGZ/mod.rs).
+
+estructura WindowSpec:
+    ancho: entero
+    alto: entero
+    titulo: texto
+
+estructura Framebuffer:
+    ancho: entero
+    alto: entero
+    pixeles_r: lista
+    pixeles_g: lista
+    pixeles_b: lista
+
+funcion crear_ventana_spec(ancho: entero, alto: entero, titulo: texto) -> WindowSpec:
+    sea w: entero = ancho
+    sea h: entero = alto
+    si w < 1:
+        w = 1
+    si h < 1:
+        h = 1
+    retornar WindowSpec(w, h, titulo)
+
+funcion backend_hint_vgz(plat: texto) -> texto:
+    si plat == "Linux" o plat == "linux":
+        retornar "X11 / Wayland / DRM"
+    si plat == "Windows" o plat == "windows":
+        retornar "Win32 / DirectX 12"
+    si plat == "Android" o plat == "android":
+        retornar "ANativeWindow / Vulkan"
+    si plat == "MacOS" o plat == "macos":
+        retornar "Cocoa / Metal"
+    si plat == "WebAssembly" o plat == "wasm32":
+        retornar "Canvas 2D / WebGPU"
+    retornar "Framebuffer PPM"
+
+funcion crear_framebuffer(ancho: entero, alto: entero) -> Framebuffer:
+    sea w: entero = ancho
+    sea h: entero = alto
+    si w < 1:
+        w = 1
+    si h < 1:
+        h = 1
+    sea total: entero = w * h
+    sea rs: lista = []
+    sea gs: lista = []
+    sea bs: lista = []
+    sea i: entero = 0
+    mientras i < total:
+        agregar_elemento(rs, 0)
+        agregar_elemento(gs, 0)
+        agregar_elemento(bs, 0)
+        i = i + 1
+    retornar Framebuffer(w, h, rs, gs, bs)
+
+funcion limitar_byte_vgz(v: entero) -> entero:
+    si v < 0:
+        retornar 0
+    si v > 255:
+        retornar 255
+    retornar v
+
+funcion limpiar_framebuffer(fb: Framebuffer, r: entero, g: entero, b: entero) -> Framebuffer:
+    sea cr: entero = limitar_byte_vgz(r)
+    sea cg: entero = limitar_byte_vgz(g)
+    sea cb: entero = limitar_byte_vgz(b)
+    sea total: entero = fb.ancho * fb.alto
+    sea i: entero = 0
+    mientras i < total:
+        fb.pixeles_r[i] = cr
+        fb.pixeles_g[i] = cg
+        fb.pixeles_b[i] = cb
+        i = i + 1
+    retornar fb
+
+funcion rellenar_rect_fb(fb: Framebuffer, x: entero, y: entero, w: entero, h: entero, r: entero, g: entero, b: entero) -> Framebuffer:
+    sea cr: entero = limitar_byte_vgz(r)
+    sea cg: entero = limitar_byte_vgz(g)
+    sea cb: entero = limitar_byte_vgz(b)
+    sea x0: entero = x
+    sea y0: entero = y
+    sea x1: entero = x + w
+    sea y1: entero = y + h
+    si x0 < 0:
+        x0 = 0
+    si y0 < 0:
+        y0 = 0
+    si x1 > fb.ancho:
+        x1 = fb.ancho
+    si y1 > fb.alto:
+        y1 = fb.alto
+    sea py: entero = y0
+    mientras py < y1:
+        sea base_idx: entero = py * fb.ancho
+        sea px: entero = x0
+        mientras px < x1:
+            sea idx: entero = base_idx + px
+            fb.pixeles_r[idx] = cr
+            fb.pixeles_g[idx] = cg
+            fb.pixeles_b[idx] = cb
+            px = px + 1
+        py = py + 1
+    retornar fb
+
+funcion exportar_ppm_p3(fb: Framebuffer) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea out: texto = "P3" + nl + entero_a_cadena(fb.ancho) + " " + entero_a_cadena(fb.alto) + nl + "255" + nl
+    sea py: entero = 0
+    mientras py < fb.alto:
+        sea fila: texto = ""
+        sea px: entero = 0
+        mientras px < fb.ancho:
+            sea idx: entero = py * fb.ancho + px
+            si px > 0:
+                fila = fila + " "
+            fila = fila + entero_a_cadena(fb.pixeles_r[idx]) + " " + entero_a_cadena(fb.pixeles_g[idx]) + " " + entero_a_cadena(fb.pixeles_b[idx])
+            px = px + 1
+        out = out + fila + nl
+        py = py + 1
+    retornar out

@@ -1,0 +1,59 @@
+Lenguaje "español"
+Registrar "ZenSZ"
+
+# ZenSZ — Transpilador de shaders de Zen a WGSL y GLSL 450 (port de src_rust/SZ/mod.rs).
+
+estructura ZenShader:
+    nombre: texto
+    vertex_expr: texto
+    color_r: decimal
+    color_g: decimal
+    color_b: decimal
+    color_a: decimal
+
+funcion shader_pbr_defecto(nombre: texto) -> ZenShader:
+    retornar ZenShader(nombre, "vec4<f32>(in_pos, 1.0)", 0.16, 0.72, 0.56, 1.0)
+
+funcion formatear_color_f(v: decimal) -> texto:
+    sea s: texto = decimal_a_cadena(v)
+    si longitud_cadena(s) == 0:
+        retornar "0.0"
+    retornar s
+
+funcion shader_a_wgsl(sh: ZenShader) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea r: texto = formatear_color_f(sh.color_r)
+    sea g: texto = formatear_color_f(sh.color_g)
+    sea b: texto = formatear_color_f(sh.color_b)
+    sea a: texto = formatear_color_f(sh.color_a)
+    sea out: texto = "// Generado por Zen SZ -> WGSL (" + sh.nombre + ")" + nl
+    out = out + "struct VertexOutput {" + nl
+    out = out + "    @builtin(position) clip_position: vec4<f32>," + nl
+    out = out + "};" + nl + nl
+    out = out + "@vertex" + nl
+    out = out + "fn vs_main(@location(0) in_pos: vec3<f32>) -> VertexOutput {" + nl
+    out = out + "    var out: VertexOutput;" + nl
+    out = out + "    out.clip_position = " + sh.vertex_expr + ";" + nl
+    out = out + "    return out;" + nl
+    out = out + "}" + nl + nl
+    out = out + "@fragment" + nl
+    out = out + "fn fs_main() -> @location(0) vec4<f32> {" + nl
+    out = out + "    return vec4<f32>(" + r + ", " + g + ", " + b + ", " + a + ");" + nl
+    out = out + "}" + nl
+    retornar out
+
+funcion shader_a_glsl(sh: ZenShader) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea r: texto = formatear_color_f(sh.color_r)
+    sea g: texto = formatear_color_f(sh.color_g)
+    sea b: texto = formatear_color_f(sh.color_b)
+    sea a: texto = formatear_color_f(sh.color_a)
+    sea out: texto = "// Generado por Zen SZ -> GLSL 450 (" + sh.nombre + ")" + nl
+    out = out + "#version 450" + nl
+    out = out + "layout(location = 0) in vec3 in_pos;" + nl
+    out = out + "layout(location = 0) out vec4 out_color;" + nl
+    out = out + "void main() {" + nl
+    out = out + "    gl_Position = vec4(in_pos, 1.0);" + nl
+    out = out + "    out_color = vec4(" + r + ", " + g + ", " + b + ", " + a + ");" + nl
+    out = out + "}" + nl
+    retornar out

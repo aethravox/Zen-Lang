@@ -1,0 +1,21 @@
+Lenguaje "español"
+Registrar "ZenRZ"
+
+# ZenRZ — Descriptores de red y endpoints multiplataforma (port de src_rust/RZ/mod.rs).
+
+estructura Endpoint:
+    host: texto
+    puerto: entero
+    protocolo: texto
+
+funcion endpoint_tcp(host: texto, puerto: entero) -> Endpoint:
+    retornar Endpoint(host, puerto, "TCP")
+
+funcion endpoint_udp(host: texto, puerto: entero) -> Endpoint:
+    retornar Endpoint(host, puerto, "UDP")
+
+funcion endpoint_valido(ep: Endpoint) -> booleano:
+    retornar longitud_cadena(ep.host) > 0 y ep.puerto > 0 y ep.puerto <= 65535
+
+funcion formatear_endpoint(ep: Endpoint) -> texto:
+    retornar ep.protocolo + "://" + ep.host + ":" + entero_a_cadena(ep.puerto)
