@@ -1,0 +1,37 @@
+Lenguaje "español"
+Registrar "ZenParserClosure"
+
+# ZenParserClosure — Análisis de clausuras (lambdas) y variables capturadas.
+# Port de src_rust/core/parser/closure.rs.
+
+estructura InfoClausura:
+    nombre_sintetico: texto
+    parametros: lista
+    capturas: lista
+    retorno: texto
+    linea: entero
+
+funcion crear_nombre_clausura(id: entero) -> texto:
+    retornar "__zen_closure_" + entero_a_cadena(id)
+
+funcion es_inicio_clausura(linea: texto) -> booleano:
+    sea tr: texto = recortar_espacios(linea)
+    si buscar_cadena(tr, "|", 0) == 0:
+        retornar verdadero
+    si buscar_cadena(tr, "funcion(", 0) >= 0 o buscar_cadena(tr, "fn(", 0) >= 0:
+        retornar verdadero
+    retornar falso
+
+funcion registrar_captura_clausura(info: InfoClausura, variable: texto) -> InfoClausura:
+    sea i: entero = 0
+    mientras i < longitud(info.parametros):
+        si info.parametros[i] == variable:
+            retornar info
+        i = i + 1
+    sea j: entero = 0
+    mientras j < longitud(info.capturas):
+        si info.capturas[j] == variable:
+            retornar info
+        j = j + 1
+    agregar_elemento(info.capturas, variable)
+    retornar info

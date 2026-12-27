@@ -1,0 +1,7 @@
+# Make Zen (MZ) — Framework ligero de pruebas unitarias para Zen Lang
+nombre "pruebas"
+version "0.1.0"
+entrada "mod.zen"
+plataforma "Linux, WebAssembly, Android, Windows, MacOS"
+ejecutar no
+czl no

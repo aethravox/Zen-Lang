@@ -34,7 +34,7 @@ mod tests;
 
 pub use driver::{
     assemble_link_linux_x64, assemble_link_linux_x64_with_opt, compile_target,
-    compile_target_with_profile, detect_jobs, detect_llvm_version,
+    compile_target_with_profile, compile_target_with_progress, detect_jobs, detect_llvm_version,
 };
 pub use platform::{ModuleBuildStatus, TargetBuildResult, TargetPlatform};
 

@@ -27,6 +27,7 @@ pub(super) fn insert_drop_calls(
             &param_names,
             &mut freed,
             &mut scopes,
+            None,
             func.span,
             func.lang,
             &mut tmp_counter,
@@ -76,6 +77,23 @@ fn is_trivial_return_expr(expr: &Expr) -> bool {
     )
 }
 
+fn collect_drops_from_depth(
+    scopes: &[Vec<(String, String)>],
+    freed: &HashSet<String>,
+    from_depth: usize,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let start = from_depth.min(scopes.len());
+    for scope in scopes[start..].iter().rev() {
+        for (v, dtor) in scope.iter().rev() {
+            if !freed.contains(v) {
+                out.push((v.clone(), dtor.clone()));
+            }
+        }
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 fn rewrite_block(
     stmts: Vec<Stmt>,
@@ -83,6 +101,7 @@ fn rewrite_block(
     param_names: &HashSet<String>,
     freed: &mut HashSet<String>,
     scopes: &mut Vec<Vec<(String, String)>>,
+    loop_base_depth: Option<usize>,
     end_span: Span,
     lang: Lang,
     tmp_counter: &mut usize,
@@ -109,6 +128,20 @@ fn rewrite_block(
                 } else {
                     None
                 };
+
+                if let Expr::Call {
+                    ref callee,
+                    ref args,
+                    ..
+                } = value
+                {
+                    if (callee == "mover" || callee == "move") && args.len() == 1 {
+                        if let Expr::Var(ref src_name, _) = args[0] {
+                            // Evita doble drop de una variable cuya propiedad se transfirió explícitamente.
+                            freed.insert(src_name.clone());
+                        }
+                    }
+                }
 
                 out.push(Stmt::Assign {
                     name: name.clone(),
@@ -203,10 +236,20 @@ fn rewrite_block(
                 ends_with_jump = true;
             }
             Stmt::Break { span, lang: s_lang } => {
+                if let Some(depth) = loop_base_depth {
+                    for (v, dtor) in collect_drops_from_depth(scopes, freed, depth) {
+                        out.push(make_drop_stmt(&v, &dtor, span, s_lang));
+                    }
+                }
                 out.push(Stmt::Break { span, lang: s_lang });
                 ends_with_jump = true;
             }
             Stmt::Continue { span, lang: s_lang } => {
+                if let Some(depth) = loop_base_depth {
+                    for (v, dtor) in collect_drops_from_depth(scopes, freed, depth) {
+                        out.push(make_drop_stmt(&v, &dtor, span, s_lang));
+                    }
+                }
                 out.push(Stmt::Continue { span, lang: s_lang });
                 ends_with_jump = true;
             }
@@ -223,6 +266,7 @@ fn rewrite_block(
                     param_names,
                     freed,
                     scopes,
+                    loop_base_depth,
                     span,
                     lang,
                     tmp_counter,
@@ -236,6 +280,7 @@ fn rewrite_block(
                     param_names,
                     freed,
                     scopes,
+                    loop_base_depth,
                     span,
                     lang,
                     tmp_counter,
@@ -250,6 +295,7 @@ fn rewrite_block(
                 });
             }
             Stmt::While { cond, body, span } => {
+                let next_depth = scopes.len();
                 scopes.push(Vec::new());
                 let new_body = rewrite_block(
                     body,
@@ -257,6 +303,7 @@ fn rewrite_block(
                     param_names,
                     freed,
                     scopes,
+                    Some(next_depth),
                     span,
                     lang,
                     tmp_counter,
@@ -275,6 +322,7 @@ fn rewrite_block(
                 body,
                 span,
             } => {
+                let next_depth = scopes.len();
                 scopes.push(Vec::new());
                 let new_body = rewrite_block(
                     body,
@@ -282,6 +330,7 @@ fn rewrite_block(
                     param_names,
                     freed,
                     scopes,
+                    Some(next_depth),
                     span,
                     lang,
                     tmp_counter,
@@ -303,6 +352,7 @@ fn rewrite_block(
                     param_names,
                     freed,
                     scopes,
+                    loop_base_depth,
                     span,
                     lang,
                     tmp_counter,

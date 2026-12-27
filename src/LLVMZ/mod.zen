@@ -4,6 +4,7 @@ importar "ZenLLVM"
 importar "ZenLoader"
 importar "ZenFS"
 importar "ZenRTNostd"
+importar "ZenProgress"
 importar "platform.zen"
 importar "rt_linux.zen"
 importar "rt_windows.zen"
@@ -162,15 +163,24 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
     si dir_sal != "" y dir_sal != "." y dir_sal != "/":
         crear_dir(dir_sal)
 
+    sea total_arch: entero = longitud(mods_final) + 1
+    sea nom_paq: texto = nombre_base_sin_ext(entrada)
+    sea prog: ProgresoBuild = iniciar_progreso_build(nom_paq, "0.1.0", total_arch, 1)
+    prog = asignar_hilo_progreso(prog, 0, entrada)
+    prog = dibujar_progreso_build(prog)
+
     sea cache_path: texto = dest_ll + ".hash"
     sea firma_actual: texto = calcular_firma_proyecto_llvmz(entrada, mods_final)
     si existe_archivo(dest_ll) y existe_archivo(cache_path):
         sea firma_guardada: texto = leer_archivo(cache_path)
         si firma_guardada == firma_actual:
-            sea dt_hit: entero = tiempo_ms() - t_ll_ini
-            mostrar texto_verde("  [CACHED]") + " " + texto_cian(dest_ll) + " (" + entero_a_cadena(longitud(mods_final) + 1) + " archivo(s)) en " + formatear_duracion_ms(dt_hit)
+            prog.completados = total_arch
+            prog.en_cache = total_arch
+            prog = finalizar_progreso_build(prog, dest_ll)
             retornar 0
 
+    prog = establecer_estado_progreso(prog, "Analizando y generando LLVM IR...")
+    prog = dibujar_progreso_build(prog)
     sea resultado: lista = compilar_archivos_proyecto_llvm(entrada, mods_final)
     si longitud(resultado) != 1:
         mostrar texto_rojo("[LLVMZ] Error:") + " el backend Zen no devolvió un resultado"
@@ -178,7 +188,13 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
 
     sea nodo: NodoAST = resultado[0]
     si nodo.tipo != 21:
-        mostrar texto_rojo("[LLVMZ] Error de compilación:") + " " + nodo.detalle
+        sea ubicacion: texto = ""
+        si nodo.linea > 0:
+            ubicacion = " (línea " + entero_a_cadena(nodo.linea)
+            si longitud_cadena(nodo.valor) > 0:
+                ubicacion = ubicacion + ", cerca de '" + nodo.valor + "'"
+            ubicacion = ubicacion + ")"
+        mostrar texto_rojo("[LLVMZ] Error de compilación" + ubicacion + ":") + " " + nodo.detalle
         retornar 3
 
     si escribir_archivo(dest_ll, nodo.valor) != 1:
@@ -186,8 +202,9 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
         retornar 4
     escribir_archivo(cache_path, firma_actual)
 
-    sea dt_ll: entero = tiempo_ms() - t_ll_ini
-    mostrar texto_verde("  Compilado") + " " + texto_cian(dest_ll) + " (" + entero_a_cadena(longitud(mods_final) + 1) + " archivo(s)) en " + formatear_duracion_ms(dt_ll)
+    prog.completados = total_arch
+    prog = completar_archivo_progreso(prog, 0, falso)
+    prog = finalizar_progreso_build(prog, dest_ll)
     retornar 0
 
 funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:

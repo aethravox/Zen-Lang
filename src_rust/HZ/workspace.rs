@@ -26,7 +26,7 @@ pub fn scaffold_new_project(dir: &Path, pkg_name: &str) -> Result<(), String> {
     let make_path = dir.join("Make.mz");
     if !make_path.exists() {
         let make_mz = format!(
-            "# Make Zen (MZ) — Proyecto {}\nnombre \"{}\"\nversion \"0.1.0\"\nentrada \"Main.zen\"\nplataforma \"Linux\"\nejecutar si\nczl si\n\n# Dependencias estilo Cargo (descomenta o usa `zen agregar`):\n# dep mi_lib ruta \"../mi_lib\"\n# dep red_extra git \"https://github.com/usuario/repo.git\"\n",
+            "# Make Zen (MZ) — Proyecto {}\nnombre \"{}\"\nversion \"0.1.0\"\nentrada \"Main.zen\"\nplataforma \"Linux\"\nejecutar si\nczl no\n\n# Dependencias estilo Cargo (descomenta o usa `zen agregar`):\n# dep mi_lib ruta \"../mi_lib\"\n# dep red_extra git \"https://github.com/usuario/repo.git\"\n",
             safe_name, safe_name
         );
         fs::write(&make_path, make_mz)

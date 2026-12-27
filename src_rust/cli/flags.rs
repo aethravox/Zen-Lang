@@ -15,6 +15,7 @@ pub(crate) struct CommonFlags {
     pub(crate) no_apk: bool,
     pub(crate) run_native: bool,
     pub(crate) bootstrap: bool,
+    pub(crate) verbose: bool,
     pub(crate) extra_args: Vec<String>,
     pub(crate) native_args: Vec<String>,
 }
@@ -72,6 +73,7 @@ pub(crate) fn parse_common_flags(args: &[String]) -> CommonFlags {
     let mut no_apk = false;
     let mut run_native = false;
     let mut bootstrap = false;
+    let mut verbose = false;
     let mut extra_args: Vec<String> = Vec::new();
     let mut native_args: Vec<String> = Vec::new();
 
@@ -136,6 +138,10 @@ pub(crate) fn parse_common_flags(args: &[String]) -> CommonFlags {
             release = true;
             i += 1;
             continue;
+        } else if a == "--verbose" || a == "--detallado" || a == "-v" {
+            verbose = true;
+            i += 1;
+            continue;
         } else if !a.starts_with('-') && file.is_none() {
             file = Some(PathBuf::from(a));
         } else if file.is_some() {
@@ -155,6 +161,7 @@ pub(crate) fn parse_common_flags(args: &[String]) -> CommonFlags {
         no_apk,
         run_native,
         bootstrap,
+        verbose,
         extra_args,
         native_args,
     }

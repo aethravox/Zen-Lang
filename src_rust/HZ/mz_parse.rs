@@ -76,7 +76,7 @@ pub fn parse_make_zen(mz_path: &Path) -> Result<MakeZenConfig, String> {
         platforms: Vec::new(),
         jobs: None,
         run_vm: false,
-        run_czl: true,
+        run_czl: false,
         emit_shaders: false,
         keystore: None,
         keystore_pass: None,

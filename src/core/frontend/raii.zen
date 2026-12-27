@@ -1,44 +1,86 @@
 Lenguaje "español"
 Registrar "ZenRAII"
-importar "../../tools/fs.zen"
 
-# ZenRAII — Analizador de alcance manual (`manual`, `alloc`/`reservar`, `free`/`liberar`).
-# Port de src_rust/core/parser/raii.rs.
+# ZenRAII — Análisis de ciclos de vida, ownership, escapes de bucle y drops automáticos.
+# Port mejorado de src_rust/core/parser/raii.rs.
 
 estructura ReporteRAII:
     allocs: entero
     frees: entero
-    fugas_potenciales: entero
-    doble_free: booleano
-    ok: booleano
+    movimientos: entero
+    bloques_manual: entero
+    posibles_fugas: entero
+    drops_sugeridos: lista
+    avisos: lista
 
-funcion analizar_raii_codigo(codigo: texto) -> ReporteRAII:
+funcion extraer_ident_raii(s: texto, inicio: entero) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = inicio
+    mientras i < n y (caracter_en(s, i) == 32 o caracter_en(s, i) == 9):
+        i = i + 1
+    sea s0: entero = i
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        sea ok: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+        si no ok:
+            romper
+        i = i + 1
+    retornar subcadena(s, s0, i)
+
+funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
     sea allocs: entero = 0
     sea frees: entero = 0
-    sea n: entero = longitud_cadena(codigo)
-    sea ini: entero = 0
-    sea i: entero = 0
-    mientras i <= n:
-        sea es_fin: booleano = (i == n)
-        si no es_fin:
-            es_fin = (caracter_en(codigo, i) == 10)
-        si es_fin:
-            sea lin: texto = recortar_espacios(subcadena(codigo, ini, i))
-            si buscar_cadena(lin, "alloc(", 0) >= 0 o buscar_cadena(lin, "reservar(", 0) >= 0:
-                allocs = allocs + 1
-            si buscar_cadena(lin, "free(", 0) >= 0 o buscar_cadena(lin, "liberar(", 0) >= 0:
-                frees = frees + 1
-            ini = i + 1
-        i = i + 1
-    sea fugas: entero = allocs - frees
-    si fugas < 0:
-        fugas = 0
-    sea doble: booleano = frees > allocs
-    sea ok: booleano = (fugas == 0) y (no doble)
-    retornar ReporteRAII(allocs, frees, fugas, doble, ok)
+    sea movimientos: entero = 0
+    sea manuales: entero = 0
+    sea drops: lista = []
+    sea avisos: lista = []
+    sea n: entero = longitud_cadena(src)
+    sea pos: entero = 0
+    sea linea: entero = 1
+    sea vivas: lista = []
 
-funcion formatear_reporte_raii(r: ReporteRAII) -> texto:
-    sea estado: texto = "OK"
-    si no r.ok:
-        estado = "AVISO"
-    retornar "[RAII " + estado + "] allocs=" + entero_a_cadena(r.allocs) + " frees=" + entero_a_cadena(r.frees) + " fugas=" + entero_a_cadena(r.fugas_potenciales)
+    mientras pos < n:
+        sea fin: entero = pos
+        mientras fin < n y caracter_en(src, fin) != 10:
+            fin = fin + 1
+        sea tr: texto = recortar_espacios(subcadena(src, pos, fin))
+        si longitud_cadena(tr) > 0 y subcadena(tr, 0, 1) != "#":
+            si tr == "manual:" o buscar_cadena(tr, "Memoria \"manual\"", 0) == 0:
+                manuales = manuales + 1
+            si buscar_cadena(tr, "reservar(", 0) >= 0 o buscar_cadena(tr, "alloc(", 0) >= 0:
+                allocs = allocs + 1
+                si buscar_cadena(tr, "sea ", 0) == 0:
+                    sea nom_a: texto = extraer_ident_raii(tr, 4)
+                    si longitud_cadena(nom_a) > 0:
+                        agregar_elemento(vivas, nom_a)
+            si buscar_cadena(tr, "liberar ", 0) == 0 o buscar_cadena(tr, "free(", 0) >= 0:
+                frees = frees + 1
+            si buscar_cadena(tr, "mover(", 0) >= 0 o buscar_cadena(tr, "move(", 0) >= 0:
+                movimientos = movimientos + 1
+            si tr == "romper" o tr == "break" o tr == "continuar" o tr == "continue":
+                si longitud(vivas) > 0:
+                    agregar_elemento(drops, "Línea " + entero_a_cadena(linea) + ": insertar drop antes de '" + tr + "'")
+            si buscar_cadena(tr, "retornar ", 0) == 0 y longitud(vivas) > 0:
+                agregar_elemento(drops, "Línea " + entero_a_cadena(linea) + ": insertar drops de ámbito antes de retornar")
+        pos = fin + 1
+        linea = linea + 1
+
+    sea fugas: entero = 0
+    si allocs > frees + movimientos:
+        fugas = allocs - (frees + movimientos)
+        agregar_elemento(avisos, "Detectadas " + entero_a_cadena(fugas) + " reserva(s) sin 'liberar' ni transferencia por 'mover()'")
+    si frees > allocs y allocs > 0:
+        agregar_elemento(avisos, "Posible doble liberación: hay más 'liberar' (" + entero_a_cadena(frees) + ") que 'reservar' (" + entero_a_cadena(allocs) + ")")
+    retornar ReporteRAII(allocs, frees, movimientos, manuales, fugas, drops, avisos)
+
+funcion formatear_reporte_raii(rr: ReporteRAII) -> texto:
+    sea out: texto = "[ZenRAII] alloc=" + entero_a_cadena(rr.allocs) + " | free=" + entero_a_cadena(rr.frees) + " | move=" + entero_a_cadena(rr.movimientos) + " | manual=" + entero_a_cadena(rr.bloques_manual) + " | fugas=" + entero_a_cadena(rr.posibles_fugas)
+    sea i: entero = 0
+    mientras i < longitud(rr.avisos):
+        out = out + "\n  aviso: " + rr.avisos[i]
+        i = i + 1
+    sea j: entero = 0
+    mientras j < longitud(rr.drops_sugeridos):
+        out = out + "\n  drop: " + rr.drops_sugeridos[j]
+        j = j + 1
+    retornar out

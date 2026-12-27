@@ -1,0 +1,113 @@
+Lenguaje "español"
+Registrar "ZenColecciones"
+
+# colecciones v0.1.0 — Pila, Cola, Conjunto y algoritmos de listas en Zen puro.
+
+estructura Pila:
+    datos: lista
+
+estructura Cola:
+    datos: lista
+    frente: entero
+
+estructura Conjunto:
+    datos: lista
+
+funcion crear_pila() -> Pila:
+    sea d: lista = []
+    retornar Pila(d)
+
+funcion pila_apilar(p: Pila, val: entero) -> Pila:
+    agregar_elemento(p.datos, val)
+    retornar p
+
+funcion pila_desapilar(p: Pila) -> entero:
+    si longitud(p.datos) == 0:
+        retornar -1
+    retornar sacar_elemento(p.datos)
+
+funcion pila_tamano(p: Pila) -> entero:
+    retornar longitud(p.datos)
+
+funcion crear_cola() -> Cola:
+    sea d: lista = []
+    retornar Cola(d, 0)
+
+funcion cola_encolar(q: Cola, val: entero) -> Cola:
+    agregar_elemento(q.datos, val)
+    retornar q
+
+funcion cola_tamano(q: Cola) -> entero:
+    retornar longitud(q.datos) - q.frente
+
+funcion crear_conjunto() -> Conjunto:
+    sea d: lista = []
+    retornar Conjunto(d)
+
+funcion conjunto_contiene(c: Conjunto, val: entero) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(c.datos):
+        si c.datos[i] == val:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion conjunto_agregar(c: Conjunto, val: entero) -> Conjunto:
+    si no conjunto_contiene(c, val):
+        agregar_elemento(c.datos, val)
+    retornar c
+
+funcion ordenar_enteros(nums: lista) -> lista:
+    sea res: lista = []
+    sea n: entero = longitud(nums)
+    sea i: entero = 0
+    mientras i < n:
+        agregar_elemento(res, nums[i])
+        i = i + 1
+    sea a: entero = 0
+    mientras a < n:
+        sea b: entero = a + 1
+        mientras b < n:
+            si res[b] < res[a]:
+                sea tmp: entero = res[a]
+                res[a] = res[b]
+                res[b] = tmp
+            b = b + 1
+        a = a + 1
+    retornar res
+
+funcion buscar_binario(ordenada: lista, objetivo: entero) -> entero:
+    sea izq: entero = 0
+    sea der: entero = longitud(ordenada) - 1
+    mientras izq <= der:
+        sea med: entero = izq + (der - izq) / 2
+        sea val: entero = ordenada[med]
+        si val == objetivo:
+            retornar med
+        si val < objetivo:
+            izq = med + 1
+        sino:
+            der = med - 1
+    retornar -1
+
+funcion invertir_lista(items: lista) -> lista:
+    sea res: lista = []
+    sea i: entero = longitud(items) - 1
+    mientras i >= 0:
+        agregar_elemento(res, items[i])
+        i = i - 1
+    retornar res
+
+funcion sumar_enteros(nums: lista) -> entero:
+    sea total: entero = 0
+    sea i: entero = 0
+    mientras i < longitud(nums):
+        total = total + nums[i]
+        i = i + 1
+    retornar total
+
+funcion promedio_enteros(nums: lista) -> decimal:
+    sea n: entero = longitud(nums)
+    si n == 0:
+        retornar 0.0
+    retornar sumar_enteros(nums) / n

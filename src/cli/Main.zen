@@ -10,6 +10,7 @@ importar "ZenAPK"
 importar "ZenVM"
 importar "ZenLLVMZ"
 importar "ZenColor"
+importar "ZenProgress"
 importar "ZenSZ"
 importar "Zen3DZ"
 importar "ZenFZ"
@@ -88,6 +89,13 @@ importar "ZenCLIBuild"
 importar "ZenCLIRegistryCmds"
 importar "ZenCLISystemTranslate"
 importar "ZenIDEMain"
+importar "ZenBorrow"
+importar "ZenParserClosure"
+importar "ZenParserDeclsEnums"
+importar "ZenParserDeclsTypes"
+importar "ZenParserInfer"
+importar "ZenParserMatchStmt"
+importar "ZenParserSubstVars"
 
 # CLI principal de Zen escrito en Zen (src/cli/Main.zen).
 # Agrupa el compilador (src/core/), la VM (src/VMZ/), el backend (src/LLVMZ/)
@@ -123,7 +131,8 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen add|install|uninstall|list|search|login|logout|publish  Gestión de paquetes (HZ/Registry)"
     mostrar "  zen llvm-zen | enlazar-ir                      Alias de generación/enlace LLVM IR"
     mostrar "  zen desugar <archivo.zen>                      Desazucara enum/match/type a Zen núcleo"
-    mostrar "  zen raii-check <archivo.zen>                   Analiza alloc/free y posibles fugas"
+    mostrar "  zen raii-check <archivo.zen>                   Analiza alloc/free, drops y posibles fugas"
+    mostrar "  zen borrow-check <archivo.zen>                 Verifica ownership, movimientos y préstamos"
     mostrar "  zen rt-strings-ir | rt-lists-ir | rt-maps-ir   Emite runtimes IR de cadenas, listas y mapas"
     mostrar "  zen build-plan [entrada] [target] [flags...]   Planifica compilación (-j, --release, --bootstrap)"
     mostrar "  zen apk-build [app] [pkg] [abi] [dir]          Genera artefactos Android en disco"
@@ -155,6 +164,17 @@ funcion resolver_entrada_cli(posible: texto) -> texto:
             sea main_dir: texto = unir_ruta(posible, "Main.zen")
             si existe_archivo(main_dir):
                 retornar main_dir
+        si no existe_archivo(posible) y empieza_con(posible, "src/"):
+            sea sin_src: texto = subcadena(posible, 4, longitud_cadena(posible))
+            si existe_archivo(sin_src):
+                retornar sin_src
+            si es_directorio(sin_src):
+                sea mz_sin: texto = unir_ruta(sin_src, "Make.mz")
+                si existe_archivo(mz_sin):
+                    sea cfg_sin: ConfigMakeMz = parsear_make_mz(mz_sin)
+                    sea ent_sin: texto = unir_ruta(sin_src, cfg_sin.entrada)
+                    si existe_archivo(ent_sin):
+                        retornar ent_sin
         retornar posible
     si existe_archivo("Make.mz"):
         sea cfg: ConfigMakeMz = parsear_make_mz("Make.mz")
@@ -370,6 +390,19 @@ funcion principal() -> entero:
             retornar 1
         sea rep_ri: ReporteRAII = analizar_raii_codigo(leer_archivo(f_ri))
         mostrar formatear_reporte_raii(rep_ri)
+        retornar 0
+    si cmd == "borrow-check" o cmd == "ownership":
+        si total < 3:
+            mostrar "Uso: zen borrow-check <archivo.zen>"
+            retornar 1
+        sea f_bc: texto = obtener_arg(2)
+        si no existe_archivo(f_bc):
+            mostrar "Error: no existe " + f_bc
+            retornar 1
+        sea ctx_bc: ContextoOwnership = verificar_borrow_codigo(leer_archivo(f_bc))
+        mostrar formatear_reporte_borrow(ctx_bc)
+        si longitud(ctx_bc.errores) > 0:
+            retornar 1
         retornar 0
     si cmd == "rt-strings-ir":
         mostrar emitir_rt_strings_ir()
@@ -749,7 +782,6 @@ funcion principal() -> entero:
                 extra = extra + escapar_sh_simple(ab)
             bi = bi + 1
         entrada_b = resolver_entrada_cli(entrada_b)
-        mostrar texto_verde("  Compilando") + " " + entrada_b
         retornar compilar_binario_llvmz(entrada_b, es_rel, falso, extra)
 
     si termina_en(cmd, ".zen") y existe_archivo(cmd):

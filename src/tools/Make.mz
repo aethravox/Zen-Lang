@@ -1,0 +1,10 @@
+# Make Zen (MZ) — Herramientas integradas (FS, Loader, Manifest, APK, CZL, Registry)
+nombre "zen_tools"
+version "0.1.0"
+entrada "fs.zen"
+plataforma "Linux, WebAssembly, Android, Windows, MacOS"
+ejecutar no
+czl no
+
+[dependencias]
+dep zen_core ruta "../core"

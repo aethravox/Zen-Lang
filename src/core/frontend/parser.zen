@@ -28,7 +28,7 @@ funcion prioridad_operador(operador: texto) -> entero:
         retornar 7
     si operador == "*" o operador == "/" o operador == "%":
         retornar 8
-    si operador == "u-" o operador == "u+" o operador == "no" o operador == "not" o operador == "~" o operador == "!":
+    si operador == "u-" o operador == "u+" o operador == "u&" o operador == "u*" o operador == "no" o operador == "not" o operador == "~" o operador == "!":
         retornar 9
     si operador == "^":
         retornar 10
@@ -41,7 +41,7 @@ funcion es_operador(token: Token) -> booleano:
     retornar resultado
 
 funcion es_asociativo_derecha(operador: texto) -> booleano:
-    retornar operador == "^" o operador == "u-" o operador == "u+" o operador == "no" o operador == "not" o operador == "~" o operador == "!"
+    retornar operador == "^" o operador == "u-" o operador == "u+" o operador == "u&" o operador == "u*" o operador == "no" o operador == "not" o operador == "~" o operador == "!"
 
 funcion crear_error_ast() -> lista:
     sea nodos: lista = []
@@ -66,9 +66,9 @@ funcion parsear_expresion(tokens: lista) -> lista:
 
     mientras i < longitud(tokens):
         sea token: Token = tokens[i]
-        sea es_logico: booleano = token.tipo == 2 y (token.lexema == "y" o token.lexema == "o")
-        es_logico = es_logico o (token.tipo == 2 y (token.lexema == "and" o token.lexema == "or"))
-        es_logico = es_logico o (token.tipo == 2 y (token.lexema == "no" o token.lexema == "not"))
+        sea es_logico_binario: booleano = token.tipo == 2 y (token.lexema == "y" o token.lexema == "o" o token.lexema == "and" o token.lexema == "or")
+        sea es_logico_unario: booleano = token.tipo == 2 y (token.lexema == "no" o token.lexema == "not")
+        sea es_logico: booleano = es_logico_unario o (es_logico_binario y no esperando_valor)
 
         si (token.tipo == 1 o token.tipo == 2 o token.tipo == 3) y no es_logico:
             si no esperando_valor:
@@ -226,10 +226,14 @@ funcion parsear_expresion(tokens: lista) -> lista:
                     operador = "u-"
                 sino si operador == "+":
                     operador = "u+"
+                sino si operador == "&":
+                    operador = "u&"
+                sino si operador == "*":
+                    operador = "u*"
                 sino si operador != "no" y operador != "not" y operador != "~" y operador != "!":
-                    retornar crear_error_en(token, "operador sin operando izquierdo")
+                    retornar crear_error_en(token, "operador '" + token.lexema + "' sin operando izquierdo")
             sino si operador == "no" o operador == "not" o operador == "~" o operador == "!":
-                retornar crear_error_en(token, "operador unario en posición inválida")
+                retornar crear_error_en(token, "operador unario '" + token.lexema + "' en posición inválida")
 
             sea nuevo_operador: Token = Token(4, operador, token.linea, token.columna, token.indentacion)
             sea prioridad_nueva: entero = prioridad_operador(operador)
@@ -334,7 +338,7 @@ funcion parsear_expresion(tokens: lista) -> lista:
             agregar_elemento(nodos, NodoAST(29, actual.lexema, raiz_objeto, -1, actual.linea, "", -1))
             agregar_elemento(pila, indice_campo)
         sino si actual.tipo == 4:
-            si actual.lexema == "u-" o actual.lexema == "u+" o actual.lexema == "no" o actual.lexema == "not" o actual.lexema == "~" o actual.lexema == "!":
+            si actual.lexema == "u-" o actual.lexema == "u+" o actual.lexema == "u&" o actual.lexema == "u*" o actual.lexema == "no" o actual.lexema == "not" o actual.lexema == "~" o actual.lexema == "!":
                 si longitud(pila) < 1:
                     retornar crear_error_en(actual, "falta un operando para el operador unario")
                 sea hijo: entero = pila[longitud(pila) - 1]

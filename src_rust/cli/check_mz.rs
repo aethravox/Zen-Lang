@@ -354,6 +354,7 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
     let mut mz_args: Vec<PathBuf> = Vec::new();
     let mut release = false;
     let mut rebuild = false;
+    let mut verbose = false;
     let mut extra_targets: Vec<String> = Vec::new();
     let mut extra_jobs: Option<usize> = None;
     let mut passthrough_args: Vec<String> = Vec::new();
@@ -368,6 +369,8 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
             release = true;
         } else if a == "--rebuild" || a == "--recompilar" {
             rebuild = true;
+        } else if a == "--verbose" || a == "--detallado" || a == "-v" {
+            verbose = true;
         } else if (a == "--target" || a == "--plataforma") && i + 1 < args.len() {
             extra_targets.push(args[i + 1].clone());
             i += 1;
@@ -393,21 +396,23 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
 
     for mz_path in &mz_args {
         let cfg = parse_make_zen(mz_path)?;
-        println!(
-            "{}",
-            cyan_bold(
-                &format!(
-                    "=== HZ · MZ (Make Zen): {} v{} ({}){} ===",
-                    cfg.name,
-                    cfg.version,
-                    mz_path.display(),
-                    profile_label
-                ),
-                color
-            )
-        );
+        if verbose {
+            println!(
+                "{}",
+                cyan_bold(
+                    &format!(
+                        "=== HZ · MZ (Make Zen): {} v{} ({}){} ===",
+                        cfg.name,
+                        cfg.version,
+                        mz_path.display(),
+                        profile_label
+                    ),
+                    color
+                )
+            );
+        }
 
-        if cfg.run_czl {
+        if cfg.run_czl && verbose {
             let dir = mz_path.parent().unwrap_or_else(|| Path::new("."));
             let _ = cmd_czl(&[dir.display().to_string()]);
         }

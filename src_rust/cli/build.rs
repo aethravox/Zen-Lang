@@ -14,7 +14,7 @@ use zen_lang::hz::manifest::{emit_platform_manifest, load_or_create_app_manifest
 use zen_lang::hz::registry::ensure_target_installed;
 use zen_lang::hz::{find_manifest, parse_make_zen};
 use zen_lang::llvmz::{
-    assemble_link_linux_x64, assemble_link_linux_x64_with_opt, compile_target_with_profile,
+    assemble_link_linux_x64, assemble_link_linux_x64_with_opt, compile_target_with_progress,
     TargetPlatform,
 };
 use zen_lang::load_project_with_deps;
@@ -94,18 +94,20 @@ fn cmd_build_with_summary(
         .unwrap_or_else(|| "Manifest.zm (memoria)".to_string());
     let color = stdout_color();
     let err_color = stderr_color();
-    println!(
-        "{} {} ({}) | App: \"{}\" ({}) | v{} ({}) | Orientación: {} | Permisos: {}",
-        cyan_bold("[HZ · Manifest]", color),
-        zm_path_disp,
-        dim(zm_origin, color),
-        bold(&app_manifest.name, color),
-        app_manifest.package_id,
-        app_manifest.version,
-        app_manifest.version_code,
-        app_manifest.orientation,
-        app_manifest.permissions.len()
-    );
+    if flags.verbose {
+        println!(
+            "{} {} ({}) | App: \"{}\" ({}) | v{} ({}) | Orientación: {} | Permisos: {}",
+            cyan_bold("[HZ · Manifest]", color),
+            zm_path_disp,
+            dim(zm_origin, color),
+            bold(&app_manifest.name, color),
+            app_manifest.package_id,
+            app_manifest.version,
+            app_manifest.version_code,
+            app_manifest.orientation,
+            app_manifest.permissions.len()
+        );
+    }
 
     let target_strings = if !flags.targets.is_empty() {
         let mut expanded = Vec::new();
@@ -142,7 +144,15 @@ fn cmd_build_with_summary(
     let mut host_bin: Option<String> = None;
     let mut android_abis: Vec<(&'static str, PathBuf)> = Vec::new();
     for t in targets {
-        let res = compile_target_with_profile(
+        let pkg_name = manifest_cfg
+            .as_ref()
+            .map(|c| c.name.as_str())
+            .unwrap_or(&app_manifest.name);
+        let pkg_ver = manifest_cfg
+            .as_ref()
+            .map(|c| c.version.as_str())
+            .unwrap_or(&app_manifest.version);
+        let res = compile_target_with_progress(
             &project.programs,
             &project.checked_map,
             &entry,
@@ -151,38 +161,36 @@ fn cmd_build_with_summary(
             flags.jobs,
             flags.rebuild,
             flags.release,
+            Some(pkg_name),
+            Some(pkg_ver),
         )?;
-        let profile_label = if flags.release { "release (-O3)" } else { "dev (-O2)" };
-        println!(
-            "{} Target {} ({}) | {} | {} | -j{} | {} ms",
-            cyan_bold("[LLVMZ]", color),
-            bold(res.target.name(), color),
-            res.target.triple(),
-            profile_label,
-            res.llvm_version,
-            res.jobs_used,
-            res.total_ms
-        );
-        for m in &res.modules {
-            let state = if m.cached {
-                cyan_bold("[CACHED]", color)
-            } else {
-                green_bold("[COMPILED]", color)
-            };
+        if flags.verbose {
+            let profile_label = if flags.release { "release (-O3)" } else { "dev (-O2)" };
             println!(
-                "  {} {} -> {} ({} ms)",
-                state,
-                m.source_path,
-                m.obj_path,
-                m.elapsed_ms
+                "{} Target {} ({}) | {} | {} | -j{} | {} ms",
+                cyan_bold("[LLVMZ]", color),
+                bold(res.target.name(), color),
+                res.target.triple(),
+                profile_label,
+                res.llvm_version,
+                res.jobs_used,
+                res.total_ms
             );
+            for m in &res.modules {
+                let state = if m.cached {
+                    cyan_bold("[CACHED]", color)
+                } else {
+                    green_bold("[COMPILED]", color)
+                };
+                println!(
+                    "  {} {} -> {} ({} ms)",
+                    state,
+                    m.source_path,
+                    m.obj_path,
+                    m.elapsed_ms
+                );
+            }
         }
-        println!(
-            "  {} {} {}",
-            green_bold("=>", color),
-            bold(&res.output_artifact, color),
-            dim(&format!("({})", res.artifact_kind), color)
-        );
 
         if t.android_abi().is_none() {
             let target_dir = if flags.release {
@@ -191,11 +199,13 @@ fn cmd_build_with_summary(
                 zentarget_root.join(t.name())
             };
             if let Some(mpath) = emit_platform_manifest(t.name(), &target_dir, &app_manifest) {
-                println!(
-                    "  {} => {}",
-                    dim("[HZ · Manifest]", color),
-                    mpath.display()
-                );
+                if flags.verbose {
+                    println!(
+                        "  {} => {}",
+                        dim("[HZ · Manifest]", color),
+                        mpath.display()
+                    );
+                }
             }
         }
 

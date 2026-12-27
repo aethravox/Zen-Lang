@@ -5,7 +5,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::Instant;
 
-use crate::core::{CheckedInfo, FnSig, Program, ZenType};
+use crate::core::{BuildProgress, CheckedInfo, FnSig, Program, ZenType};
 
 use super::emit_module::emit_module_ir_with_externs;
 use super::ir_types::ExternCAbi;
@@ -250,6 +250,33 @@ pub fn compile_target_with_profile(
     jobs: Option<usize>,
     force_rebuild: bool,
     release: bool,
+) -> Result<TargetBuildResult, String> {
+    compile_target_with_progress(
+        programs,
+        checked_map,
+        entry_path,
+        zentarget_root,
+        target,
+        jobs,
+        force_rebuild,
+        release,
+        None,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compile_target_with_progress(
+    programs: &[Program],
+    checked_map: &HashMap<String, CheckedInfo>,
+    entry_path: &Path,
+    zentarget_root: &Path,
+    target: TargetPlatform,
+    jobs: Option<usize>,
+    force_rebuild: bool,
+    release: bool,
+    package_name: Option<&str>,
+    package_version: Option<&str>,
 ) -> Result<TargetBuildResult, String> {
     let start = Instant::now();
     let jobs_used = detect_jobs(jobs);
@@ -530,21 +557,33 @@ pub fn compile_target_with_profile(
         });
     }
 
-    // Parallel compilation across `jobs_used` worker threads
+    // Parallel compilation across `jobs_used` worker threads with live progress (H1, H2, ...)
+    let fallback_pkg = entry_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("proyecto_zen");
+    let pkg_label = package_name.unwrap_or(fallback_pkg);
+    let pkg_ver = package_version.unwrap_or("");
+    let worker_count = jobs_used.min(work_items.len().max(1));
+    let progress = BuildProgress::new(pkg_label, pkg_ver, work_items.len(), worker_count);
+
     let results_mutex: Mutex<Vec<Result<(usize, ModuleBuildStatus, String), String>>> =
         Mutex::new(Vec::new());
     let queue_mutex: Mutex<Vec<&WorkItem>> = Mutex::new(work_items.iter().collect());
 
     std::thread::scope(|s| {
-        let worker_count = jobs_used.min(work_items.len().max(1));
-        for _ in 0..worker_count {
-            s.spawn(|| loop {
+        for slot in 0..worker_count {
+            let progress_ref = progress.clone();
+            let results_ref = &results_mutex;
+            let queue_ref = &queue_mutex;
+            s.spawn(move || loop {
                 let item = {
-                    let mut q = queue_mutex.lock().unwrap();
+                    let mut q = queue_ref.lock().unwrap();
                     q.pop()
                 };
                 let Some(item) = item else { break };
 
+                progress_ref.set_worker(slot, &item.source_path);
                 let t0 = Instant::now();
                 let res = if item.is_cached {
                     Ok((
@@ -582,7 +621,9 @@ pub fn compile_target_with_profile(
                         )
                     })
                 };
-                results_mutex.lock().unwrap().push(res);
+                let is_cached = res.as_ref().map(|(_, st, _)| st.cached).unwrap_or(false);
+                progress_ref.finish_worker(slot, is_cached);
+                results_ref.lock().unwrap().push(res);
             });
         }
     });
@@ -599,9 +640,11 @@ pub fn compile_target_with_profile(
 
     save_cache_manifest(&cache_file, &cache_map)?;
 
+    progress.set_status("Enlazando ejecutable...");
     let obj_paths: Vec<PathBuf> = work_items.iter().map(|w| w.obj_path.clone()).collect();
     let (output_artifact, artifact_kind, is_executable) =
         link_target(&target_dir, &sysroot_dir, &obj_paths, target, &extern_libs)?;
+    progress.finish(&output_artifact);
 
     Ok(TargetBuildResult {
         target,

@@ -1,0 +1,50 @@
+Lenguaje "español"
+Registrar "ZenParserDeclsTypes"
+
+# ZenParserDeclsTypes — Alias de tipos (`tipo X = Y` / `type X = Y`) y normalización ES/EN.
+# Port de src_rust/core/parser/decls_types.rs.
+
+estructura AliasTipo:
+    alias: texto
+    objetivo: texto
+
+funcion es_alias_tipo(linea: texto) -> booleano:
+    sea tr: texto = recortar_espacios(linea)
+    retornar buscar_cadena(tr, "tipo ", 0) == 0 o buscar_cadena(tr, "type ", 0) == 0
+
+funcion normalizar_tipo_canonico(nombre: texto) -> texto:
+    si nombre == "int" o nombre == "i64" o nombre == "i32" o nombre == "entero":
+        retornar "entero"
+    si nombre == "float" o nombre == "f64" o nombre == "f32" o nombre == "flotante" o nombre == "decimal":
+        retornar "decimal"
+    si nombre == "bool" o nombre == "booleano":
+        retornar "booleano"
+    si nombre == "str" o nombre == "string" o nombre == "texto":
+        retornar "texto"
+    si nombre == "list" o nombre == "lista":
+        retornar "lista"
+    si nombre == "map" o nombre == "mapa":
+        retornar "mapa"
+    si nombre == "ptr" o nombre == "puntero":
+        retornar "puntero"
+    si nombre == "void" o nombre == "vacio" o nombre == "vacío":
+        retornar "vacio"
+    retornar nombre
+
+funcion resolver_alias_tipo(aliases: lista, nombre: texto) -> texto:
+    sea actual: texto = nombre
+    sea pasos: entero = 0
+    mientras pasos < 8:
+        sea cambio: booleano = falso
+        sea i: entero = 0
+        mientras i < longitud(aliases):
+            sea a: AliasTipo = aliases[i]
+            si a.alias == actual:
+                actual = a.objetivo
+                cambio = verdadero
+                romper
+            i = i + 1
+        si no cambio:
+            romper
+        pasos = pasos + 1
+    retornar normalizar_tipo_canonico(actual)

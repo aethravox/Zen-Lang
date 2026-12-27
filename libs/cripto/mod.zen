@@ -1,0 +1,92 @@
+Lenguaje "español"
+Registrar "ZenCripto"
+
+# cripto v0.1.0 — Hashes rápidos no criptográficos (FNV-1a, DJB2), hexadecimal y Base64.
+
+funcion fnv1a_32_texto(datos: texto) -> entero:
+    sea h: entero = 2166136261
+    sea n: entero = longitud_cadena(datos)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(datos, i)
+        h = (h ^ c) * 16777619
+        h = h % 4294967296
+        si h < 0:
+            h = h + 4294967296
+        i = i + 1
+    retornar h
+
+funcion djb2_hash_texto(datos: texto) -> entero:
+    sea h: entero = 5381
+    sea n: entero = longitud_cadena(datos)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(datos, i)
+        h = (h * 33 + c) % 4294967296
+        si h < 0:
+            h = h + 4294967296
+        i = i + 1
+    retornar h
+
+funcion digito_hex(n: entero) -> texto:
+    sea tabla: texto = "0123456789abcdef"
+    sea v: entero = n % 16
+    si v < 0:
+        v = v + 16
+    retornar subcadena(tabla, v, v + 1)
+
+funcion entero_a_hex(valor: entero, min_digitos: entero) -> texto:
+    sea v: entero = valor
+    si v < 0:
+        v = 0 - v
+    sea out: texto = ""
+    si v == 0:
+        out = "0"
+    mientras v > 0:
+        out = digito_hex(v % 16) + out
+        v = v / 16
+    mientras longitud_cadena(out) < min_digitos:
+        out = "0" + out
+    retornar out
+
+funcion texto_a_hex(datos: texto) -> texto:
+    sea out: texto = ""
+    sea n: entero = longitud_cadena(datos)
+    sea i: entero = 0
+    mientras i < n:
+        sea b: entero = caracter_en(datos, i) % 256
+        out = out + digito_hex(b / 16) + digito_hex(b % 16)
+        i = i + 1
+    retornar out
+
+funcion base64_codificar_texto(datos: texto) -> texto:
+    sea alfabeto: texto = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    sea n: entero = longitud_cadena(datos)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        sea b0: entero = caracter_en(datos, i) % 256
+        sea b1: entero = 0
+        sea b2: entero = 0
+        sea tiene_1: booleano = i + 1 < n
+        sea tiene_2: booleano = i + 2 < n
+        si tiene_1:
+            b1 = caracter_en(datos, i + 1) % 256
+        si tiene_2:
+            b2 = caracter_en(datos, i + 2) % 256
+        sea triple: entero = b0 * 65536 + b1 * 256 + b2
+        sea c0: entero = (triple / 262144) % 64
+        sea c1: entero = (triple / 4096) % 64
+        sea c2: entero = (triple / 64) % 64
+        sea c3: entero = triple % 64
+        out = out + subcadena(alfabeto, c0, c0 + 1) + subcadena(alfabeto, c1, c1 + 1)
+        si tiene_1:
+            out = out + subcadena(alfabeto, c2, c2 + 1)
+        sino:
+            out = out + "="
+        si tiene_2:
+            out = out + subcadena(alfabeto, c3, c3 + 1)
+        sino:
+            out = out + "="
+        i = i + 3
+    retornar out

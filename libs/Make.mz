@@ -1,0 +1,17 @@
+# Make Zen (MZ) — Catálogo oficial de librerías estándar de Zen Lang
+nombre "zen_libs"
+version "0.1.0"
+entrada "matematicas/mod.zen"
+plataforma "Linux, WebAssembly, Android, Windows, MacOS"
+ejecutar no
+czl no
+
+[workspace]
+matematicas
+texto
+json
+colecciones
+tiempo
+pruebas
+red_http
+cripto

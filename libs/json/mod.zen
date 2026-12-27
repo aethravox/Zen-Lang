@@ -1,0 +1,96 @@
+Lenguaje "español"
+Registrar "ZenJSON"
+
+# json v0.1.0 — Serialización, escape seguro y extracción de campos JSON en Zen puro.
+
+funcion json_escapar(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 34:
+            out = out + "\\\""
+        sino si c == 92:
+            out = out + "\\\\"
+        sino si c == 10:
+            out = out + "\\n"
+        sino si c == 13:
+            out = out + "\\r"
+        sino si c == 9:
+            out = out + "\\t"
+        sino:
+            out = out + subcadena(s, i, i + 1)
+        i = i + 1
+    retornar out
+
+funcion json_nulo() -> texto:
+    retornar "null"
+
+funcion json_bool(v: booleano) -> texto:
+    si v:
+        retornar "true"
+    retornar "false"
+
+funcion json_entero(v: entero) -> texto:
+    retornar entero_a_cadena(v)
+
+funcion json_texto(v: texto) -> texto:
+    retornar "\"" + json_escapar(v) + "\""
+
+funcion json_par(clave: texto, valor_json: texto) -> texto:
+    retornar "\"" + json_escapar(clave) + "\":" + valor_json
+
+funcion json_lista(items_json: lista) -> texto:
+    sea out: texto = "["
+    sea i: entero = 0
+    mientras i < longitud(items_json):
+        si i > 0:
+            out = out + ","
+        out = out + items_json[i]
+        i = i + 1
+    retornar out + "]"
+
+funcion json_objeto(pares_json: lista) -> texto:
+    sea out: texto = "{"
+    sea i: entero = 0
+    mientras i < longitud(pares_json):
+        si i > 0:
+            out = out + ","
+        out = out + pares_json[i]
+        i = i + 1
+    retornar out + "}"
+
+funcion json_extraer_texto(doc: texto, clave: texto) -> texto:
+    sea patron: texto = "\"" + clave + "\""
+    sea p: entero = buscar_cadena(doc, patron, 0)
+    si p < 0:
+        retornar ""
+    sea dp: entero = buscar_cadena(doc, ":", p + longitud_cadena(patron))
+    si dp < 0:
+        retornar ""
+    sea i: entero = dp + 1
+    sea n: entero = longitud_cadena(doc)
+    mientras i < n y (caracter_en(doc, i) == 32 o caracter_en(doc, i) == 9 o caracter_en(doc, i) == 10 o caracter_en(doc, i) == 13):
+        i = i + 1
+    si i >= n o caracter_en(doc, i) != 34:
+        retornar ""
+    i = i + 1
+    sea out: texto = ""
+    mientras i < n:
+        sea c: entero = caracter_en(doc, i)
+        si c == 92 y i + 1 < n:
+            sea sig: entero = caracter_en(doc, i + 1)
+            si sig == 110:
+                out = out + "\n"
+            sino si sig == 116:
+                out = out + "\t"
+            sino:
+                out = out + subcadena(doc, i + 1, i + 2)
+            i = i + 2
+            continuar
+        si c == 34:
+            romper
+        out = out + subcadena(doc, i, i + 1)
+        i = i + 1
+    retornar out

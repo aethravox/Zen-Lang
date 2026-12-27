@@ -1,0 +1,13 @@
+# Make Zen (MZ) — CLI principal de Zen escrito en Zen
+nombre "zen_cli"
+version "0.1.0"
+entrada "Main.zen"
+plataforma "Linux, WebAssembly, Android, Windows, MacOS"
+ejecutar no
+czl no
+
+[dependencias]
+dep zen_core ruta "../core"
+dep zen_vmz ruta "../VMZ"
+dep zen_llvmz ruta "../LLVMZ"
+dep zen_tools ruta "../tools"

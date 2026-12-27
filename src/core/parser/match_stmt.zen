@@ -1,0 +1,35 @@
+Lenguaje "español"
+Registrar "ZenParserMatchStmt"
+
+# ZenParserMatchStmt — Descenso de sentencias `elegir` / `match` a cadenas `si / sino si / sino`.
+# Port de src_rust/core/parser/match_stmt.rs.
+
+estructura BrazoMatch:
+    patron: texto
+    cuerpo: texto
+    es_comodin: booleano
+
+funcion es_inicio_match(linea: texto) -> booleano:
+    sea tr: texto = recortar_espacios(linea)
+    retornar buscar_cadena(tr, "elegir ", 0) == 0 o buscar_cadena(tr, "match ", 0) == 0 o buscar_cadena(tr, "segun ", 0) == 0
+
+funcion desazucarar_brazos_match(variable_scrutinee: texto, brazos: lista) -> texto:
+    sea n: entero = longitud(brazos)
+    si n == 0:
+        retornar ""
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        sea b: BrazoMatch = brazos[i]
+        si b.es_comodin o b.patron == "_":
+            si i == 0:
+                out = out + b.cuerpo + "\n"
+            sino:
+                out = out + "sino:\n    " + b.cuerpo + "\n"
+        sino:
+            sea kw: texto = "sino si "
+            si i == 0:
+                kw = "si "
+            out = out + kw + variable_scrutinee + " == " + b.patron + ":\n    " + b.cuerpo + "\n"
+        i = i + 1
+    retornar out

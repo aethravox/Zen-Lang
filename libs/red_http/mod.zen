@@ -1,0 +1,71 @@
+Lenguaje "español"
+Registrar "ZenRedHTTP"
+
+# red_http v0.1.0 — Estructuras HTTP/1.1, construcción de peticiones/respuestas y parseo de rutas URL.
+
+estructura PeticionHTTP:
+    metodo: texto
+    ruta: texto
+    host: texto
+    cuerpo: texto
+
+estructura RespuestaHTTP:
+    estado: entero
+    tipo_contenido: texto
+    cuerpo: texto
+
+funcion texto_estado_http(codigo: entero) -> texto:
+    si codigo == 200:
+        retornar "OK"
+    si codigo == 201:
+        retornar "Created"
+    si codigo == 204:
+        retornar "No Content"
+    si codigo == 301:
+        retornar "Moved Permanently"
+    si codigo == 400:
+        retornar "Bad Request"
+    si codigo == 401:
+        retornar "Unauthorized"
+    si codigo == 403:
+        retornar "Forbidden"
+    si codigo == 404:
+        retornar "Not Found"
+    si codigo == 500:
+        retornar "Internal Server Error"
+    retornar "Status"
+
+funcion construir_peticion_get(host: texto, ruta: texto) -> texto:
+    sea crlf: texto = "\r\n"
+    retornar "GET " + ruta + " HTTP/1.1" + crlf + "Host: " + host + crlf + "User-Agent: ZenHTTP/0.1.0" + crlf + "Connection: close" + crlf + crlf
+
+funcion construir_peticion_post(host: texto, ruta: texto, tipo_contenido: texto, cuerpo: texto) -> texto:
+    sea crlf: texto = "\r\n"
+    sea largo: texto = entero_a_cadena(longitud_cadena(cuerpo))
+    retornar "POST " + ruta + " HTTP/1.1" + crlf + "Host: " + host + crlf + "Content-Type: " + tipo_contenido + crlf + "Content-Length: " + largo + crlf + "Connection: close" + crlf + crlf + cuerpo
+
+funcion http_construir_respuesta(resp: RespuestaHTTP) -> texto:
+    sea crlf: texto = "\r\n"
+    sea razon: texto = texto_estado_http(resp.estado)
+    sea largo: texto = entero_a_cadena(longitud_cadena(resp.cuerpo))
+    retornar "HTTP/1.1 " + entero_a_cadena(resp.estado) + " " + razon + crlf + "Content-Type: " + resp.tipo_contenido + crlf + "Content-Length: " + largo + crlf + "Connection: close" + crlf + crlf + resp.cuerpo
+
+funcion parsear_ruta_url(url: texto) -> texto:
+    sea inicio: entero = 0
+    sea esquema: entero = buscar_cadena(url, "://", 0)
+    si esquema >= 0:
+        inicio = esquema + 3
+    sea barra: entero = buscar_cadena(url, "/", inicio)
+    si barra < 0:
+        retornar "/"
+    retornar subcadena(url, barra, longitud_cadena(url))
+
+funcion parsear_host_url(url: texto) -> texto:
+    sea inicio: entero = 0
+    sea esquema: entero = buscar_cadena(url, "://", 0)
+    si esquema >= 0:
+        inicio = esquema + 3
+    sea barra: entero = buscar_cadena(url, "/", inicio)
+    si barra < 0:
+        retornar subcadena(url, inicio, longitud_cadena(url))
+    retornar subcadena(url, inicio, barra)

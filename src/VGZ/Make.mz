@@ -1,0 +1,7 @@
+# Make Zen (MZ) — Motor gráfico y framebuffer VGZ
+nombre "zen_vgz"
+version "0.1.0"
+entrada "mod.zen"
+plataforma "Linux, WebAssembly, Android, Windows, MacOS"
+ejecutar no
+czl no

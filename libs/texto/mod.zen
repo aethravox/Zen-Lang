@@ -1,0 +1,135 @@
+Lenguaje "español"
+Registrar "ZenTexto"
+
+# texto v0.1.0 — Utilidades de cadenas, búsqueda, división, relleno y conversión segura.
+
+funcion txt_es_vacio(s: texto) -> booleano:
+    retornar longitud_cadena(s) == 0
+
+funcion txt_empieza_con(s: texto, prefijo: texto) -> booleano:
+    sea np: entero = longitud_cadena(prefijo)
+    si longitud_cadena(s) < np:
+        retornar falso
+    retornar subcadena(s, 0, np) == prefijo
+
+funcion txt_termina_con(s: texto, sufijo: texto) -> booleano:
+    sea ns: entero = longitud_cadena(s)
+    sea nf: entero = longitud_cadena(sufijo)
+    si ns < nf:
+        retornar falso
+    retornar subcadena(s, ns - nf, ns) == sufijo
+
+funcion txt_repetir(s: texto, veces: entero) -> texto:
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < veces:
+        out = out + s
+        i = i + 1
+    retornar out
+
+funcion txt_rellenar_izq(s: texto, ancho: entero, relleno: texto) -> texto:
+    sea res: texto = s
+    sea r: texto = relleno
+    si longitud_cadena(r) == 0:
+        r = " "
+    mientras longitud_cadena(res) < ancho:
+        res = r + res
+    retornar res
+
+funcion txt_rellenar_der(s: texto, ancho: entero, relleno: texto) -> texto:
+    sea res: texto = s
+    sea r: texto = relleno
+    si longitud_cadena(r) == 0:
+        r = " "
+    mientras longitud_cadena(res) < ancho:
+        res = res + r
+    retornar res
+
+funcion txt_dividir(s: texto, sep: texto) -> lista:
+    sea partes: lista = []
+    sea n: entero = longitud_cadena(s)
+    sea ns: entero = longitud_cadena(sep)
+    si ns == 0:
+        agregar_elemento(partes, s)
+        retornar partes
+    sea inicio: entero = 0
+    mientras inicio <= n:
+        sea pos: entero = buscar_cadena(s, sep, inicio)
+        si pos < 0:
+            agregar_elemento(partes, subcadena(s, inicio, n))
+            romper
+        agregar_elemento(partes, subcadena(s, inicio, pos))
+        inicio = pos + ns
+    retornar partes
+
+funcion txt_unir(partes: lista, sep: texto) -> texto:
+    sea out: texto = ""
+    sea n: entero = longitud(partes)
+    sea i: entero = 0
+    mientras i < n:
+        si i > 0:
+            out = out + sep
+        out = out + partes[i]
+        i = i + 1
+    retornar out
+
+funcion txt_reemplazar(s: texto, buscar: texto, nuevo: texto) -> texto:
+    sea nb: entero = longitud_cadena(buscar)
+    si nb == 0:
+        retornar s
+    sea out: texto = ""
+    sea pos: entero = 0
+    sea n: entero = longitud_cadena(s)
+    mientras pos < n:
+        sea hallado: entero = buscar_cadena(s, buscar, pos)
+        si hallado < 0:
+            out = out + subcadena(s, pos, n)
+            romper
+        out = out + subcadena(s, pos, hallado) + nuevo
+        pos = hallado + nb
+    retornar out
+
+funcion txt_es_digito(c: entero) -> booleano:
+    retornar c >= 48 y c <= 57
+
+funcion txt_es_alfa(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95
+
+funcion txt_a_entero_seguro(s: texto, defecto: entero) -> entero:
+    sea tr: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(tr)
+    si n == 0:
+        retornar defecto
+    sea i: entero = 0
+    sea neg: booleano = falso
+    si caracter_en(tr, 0) == 45:
+        neg = verdadero
+        i = 1
+    sino si caracter_en(tr, 0) == 43:
+        i = 1
+    si i >= n:
+        retornar defecto
+    sea val: entero = 0
+    mientras i < n:
+        sea ch: entero = caracter_en(tr, i)
+        si no txt_es_digito(ch):
+            retornar defecto
+        val = val * 10 + (ch - 48)
+        i = i + 1
+    si neg:
+        retornar 0 - val
+    retornar val
+
+funcion txt_contar_ocurrencias(s: texto, aguja: texto) -> entero:
+    sea na: entero = longitud_cadena(aguja)
+    si na == 0:
+        retornar 0
+    sea total: entero = 0
+    sea pos: entero = 0
+    mientras pos <= longitud_cadena(s):
+        sea p: entero = buscar_cadena(s, aguja, pos)
+        si p < 0:
+            romper
+        total = total + 1
+        pos = p + na
+    retornar total

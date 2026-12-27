@@ -1,0 +1,248 @@
+Lenguaje "español"
+Registrar "ZenBorrow"
+
+# ZenBorrow — Verificador de Ownership, Move Semantics y Borrow Checker en Zen.
+# Paridad con src_rust/core/checker/ownership.rs y BorrowState en src_rust/core/checker/mod.rs.
+# Estados de variable: 0 = activa, 1 = movida, 2 = liberada.
+
+estructura PrestamoActivo:
+    dueno: texto
+    titular: texto
+    es_mutable: booleano
+    ambito: entero
+    linea: entero
+
+estructura VariablePropia:
+    nombre: texto
+    tipo: texto
+    estado: entero
+    ambito: entero
+    linea_movida: entero
+
+estructura ContextoOwnership:
+    variables: lista
+    prestamos: lista
+    ambito_actual: entero
+    modo_manual: booleano
+    errores: lista
+    avisos: lista
+
+funcion nuevo_contexto_ownership() -> ContextoOwnership:
+    sea vs: lista = []
+    sea ps: lista = []
+    sea es: lista = []
+    sea av: lista = []
+    retornar ContextoOwnership(vs, ps, 0, falso, es, av)
+
+funcion es_tipo_copia(tipo: texto) -> booleano:
+    si tipo == "entero" o tipo == "int" o tipo == "i64" o tipo == "i32" o tipo == "u8" o tipo == "u64":
+        retornar verdadero
+    si tipo == "flotante" o tipo == "decimal" o tipo == "float" o tipo == "f64" o tipo == "f32":
+        retornar verdadero
+    si tipo == "booleano" o tipo == "bool" o tipo == "vacio" o tipo == "void":
+        retornar verdadero
+    si longitud_cadena(tipo) > 0 y subcadena(tipo, 0, 1) == "&":
+        si buscar_cadena(tipo, "&mut", 0) == 0:
+            retornar falso
+        retornar verdadero
+    retornar falso
+
+funcion buscar_indice_var_own(ctx: ContextoOwnership, nombre: texto) -> entero:
+    sea i: entero = longitud(ctx.variables) - 1
+    mientras i >= 0:
+        sea v: VariablePropia = ctx.variables[i]
+        si v.nombre == nombre:
+            retornar i
+        i = i - 1
+    retornar -1
+
+funcion tiene_prestamo_activo(ctx: ContextoOwnership, dueno: texto, solo_mut: booleano) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[i]
+        si p.dueno == dueno:
+            si no solo_mut o p.es_mutable:
+                retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion titular_prestamo(ctx: ContextoOwnership, dueno: texto) -> texto:
+    sea i: entero = 0
+    mientras i < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[i]
+        si p.dueno == dueno:
+            retornar p.titular
+        i = i + 1
+    retornar "?"
+
+funcion declarar_variable_own(ctx: ContextoOwnership, nombre: texto, tipo: texto, linea: entero) -> ContextoOwnership:
+    sea idx: entero = buscar_indice_var_own(ctx, nombre)
+    si idx >= 0:
+        si tiene_prestamo_activo(ctx, nombre, falso):
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede modificar '" + nombre + "' mientras está prestada por '" + titular_prestamo(ctx, nombre) + "'")
+            retornar ctx
+        sea act: VariablePropia = ctx.variables[idx]
+        act.estado = 0
+        act.linea_movida = 0
+        si longitud_cadena(tipo) > 0:
+            act.tipo = tipo
+        ctx.variables[idx] = act
+        retornar ctx
+    agregar_elemento(ctx.variables, VariablePropia(nombre, tipo, 0, ctx.ambito_actual, 0))
+    retornar ctx
+
+funcion prestar_variable_own(ctx: ContextoOwnership, dueno: texto, titular: texto, es_mutable: booleano, linea: entero) -> ContextoOwnership:
+    sea idx: entero = buscar_indice_var_own(ctx, dueno)
+    si idx >= 0:
+        sea v: VariablePropia = ctx.variables[idx]
+        si v.estado == 1:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede prestar '" + dueno + "' después de haber sido movida (línea " + entero_a_cadena(v.linea_movida) + ")")
+            retornar ctx
+        si v.estado == 2:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso después de liberar al prestar '" + dueno + "'")
+            retornar ctx
+    sea hay_alguno: booleano = tiene_prestamo_activo(ctx, dueno, falso)
+    sea hay_mut: booleano = tiene_prestamo_activo(ctx, dueno, verdadero)
+    si es_mutable y hay_alguno:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": préstamo mutable '&mut' inválido sobre '" + dueno + "' (ya prestada por '" + titular_prestamo(ctx, dueno) + "')")
+        retornar ctx
+    si no es_mutable y hay_mut:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": préstamo inmutable '&' inválido sobre '" + dueno + "' (préstamo mutable activo por '" + titular_prestamo(ctx, dueno) + "')")
+        retornar ctx
+    agregar_elemento(ctx.prestamos, PrestamoActivo(dueno, titular, es_mutable, ctx.ambito_actual, linea))
+    retornar ctx
+
+funcion mover_variable_own(ctx: ContextoOwnership, nombre: texto, linea: entero) -> ContextoOwnership:
+    sea idx: entero = buscar_indice_var_own(ctx, nombre)
+    si idx < 0:
+        retornar ctx
+    sea v: VariablePropia = ctx.variables[idx]
+    si v.estado == 1:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": doble movimiento (use-after-move) sobre '" + nombre + "' (ya movida en línea " + entero_a_cadena(v.linea_movida) + ")")
+        retornar ctx
+    si v.estado == 2:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover '" + nombre + "' porque ya fue liberada")
+        retornar ctx
+    si tiene_prestamo_activo(ctx, nombre, falso):
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover '" + nombre + "' mientras está prestada por '" + titular_prestamo(ctx, nombre) + "'")
+        retornar ctx
+    si no es_tipo_copia(v.tipo):
+        v.estado = 1
+        v.linea_movida = linea
+        ctx.variables[idx] = v
+    retornar ctx
+
+funcion liberar_variable_own(ctx: ContextoOwnership, nombre: texto, linea: entero) -> ContextoOwnership:
+    si no ctx.modo_manual:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": 'liberar' requiere Memoria \"manual\" o bloque 'manual:'")
+        retornar ctx
+    sea idx: entero = buscar_indice_var_own(ctx, nombre)
+    si idx < 0:
+        retornar ctx
+    sea v: VariablePropia = ctx.variables[idx]
+    si v.estado == 2:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": doble liberación (double-free) detectada sobre '" + nombre + "'")
+        retornar ctx
+    si tiene_prestamo_activo(ctx, nombre, falso):
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede liberar '" + nombre + "' mientras está prestada por '" + titular_prestamo(ctx, nombre) + "'")
+        retornar ctx
+    v.estado = 2
+    ctx.variables[idx] = v
+    retornar ctx
+
+funcion salir_ambito_own(ctx: ContextoOwnership) -> ContextoOwnership:
+    sea nuevos_p: lista = []
+    sea i: entero = 0
+    mientras i < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[i]
+        si p.ambito < ctx.ambito_actual:
+            agregar_elemento(nuevos_p, p)
+        i = i + 1
+    ctx.prestamos = nuevos_p
+    sea nuevas_v: lista = []
+    sea j: entero = 0
+    mientras j < longitud(ctx.variables):
+        sea v: VariablePropia = ctx.variables[j]
+        si v.ambito < ctx.ambito_actual:
+            agregar_elemento(nuevas_v, v)
+        j = j + 1
+    ctx.variables = nuevas_v
+    si ctx.ambito_actual > 0:
+        ctx.ambito_actual = ctx.ambito_actual - 1
+    retornar ctx
+
+funcion extraer_ident_antes_own(texto_in: texto, inicio: entero) -> texto:
+    sea n: entero = longitud_cadena(texto_in)
+    sea i: entero = inicio
+    mientras i < n y (caracter_en(texto_in, i) == 32 o caracter_en(texto_in, i) == 9):
+        i = i + 1
+    sea s0: entero = i
+    mientras i < n:
+        sea c: entero = caracter_en(texto_in, i)
+        sea es_id: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+        si no es_id:
+            romper
+        i = i + 1
+    retornar subcadena(texto_in, s0, i)
+
+funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
+    sea ctx: ContextoOwnership = nuevo_contexto_ownership()
+    sea n: entero = longitud_cadena(codigo)
+    sea pos: entero = 0
+    sea linea: entero = 1
+    mientras pos < n:
+        sea fin: entero = pos
+        mientras fin < n y caracter_en(codigo, fin) != 10:
+            fin = fin + 1
+        sea raw: texto = subcadena(codigo, pos, fin)
+        sea tr: texto = recortar_espacios(raw)
+        si longitud_cadena(tr) > 0 y subcadena(tr, 0, 1) != "#":
+            si buscar_cadena(tr, "Memoria \"manual\"", 0) == 0 o tr == "manual:":
+                ctx.modo_manual = verdadero
+            si buscar_cadena(tr, "funcion ", 0) == 0 o buscar_cadena(tr, "fn ", 0) == 0:
+                ctx = salir_ambito_own(ctx)
+                ctx.ambito_actual = ctx.ambito_actual + 1
+            sea pm: entero = buscar_cadena(tr, "mover(", 0)
+            si pm >= 0:
+                sea v_mov: texto = extraer_ident_antes_own(tr, pm + 6)
+                si longitud_cadena(v_mov) > 0:
+                    ctx = mover_variable_own(ctx, v_mov, linea)
+            sea pl: entero = buscar_cadena(tr, "liberar ", 0)
+            si pl == 0:
+                sea v_lib: texto = extraer_ident_antes_own(tr, 8)
+                si longitud_cadena(v_lib) > 0:
+                    ctx = liberar_variable_own(ctx, v_lib, linea)
+            si buscar_cadena(tr, "sea ", 0) == 0:
+                sea v_dec: texto = extraer_ident_antes_own(tr, 4)
+                sea tipo_dec: texto = "desconocido"
+                sea p_dp: entero = buscar_cadena(tr, ":", 0)
+                si p_dp > 0:
+                    tipo_dec = extraer_ident_antes_own(tr, p_dp + 1)
+                ctx = declarar_variable_own(ctx, v_dec, tipo_dec, linea)
+                sea p_mut: entero = buscar_cadena(tr, "&mut ", 0)
+                si p_mut >= 0:
+                    sea dueno_m: texto = extraer_ident_antes_own(tr, p_mut + 5)
+                    si longitud_cadena(dueno_m) > 0:
+                        ctx = prestar_variable_own(ctx, dueno_m, v_dec, verdadero, linea)
+                sino:
+                    sea p_ref: entero = buscar_cadena(tr, " &", 0)
+                    si p_ref >= 0:
+                        sea dueno_r: texto = extraer_ident_antes_own(tr, p_ref + 2)
+                        si longitud_cadena(dueno_r) > 0:
+                            ctx = prestar_variable_own(ctx, dueno_r, v_dec, falso, linea)
+            si buscar_cadena(tr, "retornar &", 0) == 0 o buscar_cadena(tr, "return &", 0) == 0:
+                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede retornar una referencia a una variable local (referencia colgante)")
+        pos = fin + 1
+        linea = linea + 1
+    retornar ctx
+
+funcion formatear_reporte_borrow(ctx: ContextoOwnership) -> texto:
+    sea ne: entero = longitud(ctx.errores)
+    si ne == 0:
+        retornar "[ZenBorrow] OK · Sin conflictos de ownership ni préstamos"
+    sea out: texto = "[ZenBorrow] " + entero_a_cadena(ne) + " error(es) de memoria:\n"
+    sea i: entero = 0
+    mientras i < ne:
+        out = out + "  - " + ctx.errores[i] + "\n"
+        i = i + 1
+    retornar out

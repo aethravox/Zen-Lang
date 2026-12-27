@@ -1,0 +1,31 @@
+Lenguaje "español"
+Registrar "ZenParserSubstVars"
+
+# ZenParserSubstVars — Sustitución higiénica de variables locales durante expansión de lambdas/genéricos.
+# Port de src_rust/core/parser/subst_vars.rs.
+
+funcion es_char_ident_sv(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+
+funcion sustituir_variable_en_expr(expr: texto, origen: texto, destino: texto) -> texto:
+    sea n: entero = longitud_cadena(expr)
+    sea m: entero = longitud_cadena(origen)
+    si m == 0 o n == 0:
+        retornar expr
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        si i + m <= n y subcadena(expr, i, i + m) == origen:
+            sea antes_ok: booleano = verdadero
+            si i > 0 y es_char_ident_sv(caracter_en(expr, i - 1)):
+                antes_ok = falso
+            sea desp_ok: booleano = verdadero
+            si i + m < n y es_char_ident_sv(caracter_en(expr, i + m)):
+                desp_ok = falso
+            si antes_ok y desp_ok:
+                out = out + destino
+                i = i + m
+                continuar
+        out = out + subcadena(expr, i, i + 1)
+        i = i + 1
+    retornar out

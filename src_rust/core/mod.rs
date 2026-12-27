@@ -1,4 +1,5 @@
 pub mod color;
+pub mod progress;
 pub mod translate;
 
 mod ast;
@@ -19,5 +20,6 @@ pub use checker::{
 pub use diagnostics::{Diagnostic, FileId, Lang, MemoryMode, SourceFile, SourceMap, Span};
 pub use lexer::lex;
 pub use parser::parse;
+pub use progress::BuildProgress;
 pub(crate) use tokens::classify_keyword;
 pub use tokens::{LexStats, Token, TokenKind};

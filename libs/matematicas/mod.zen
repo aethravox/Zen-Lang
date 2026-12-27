@@ -1,0 +1,166 @@
+Lenguaje "español"
+Registrar "ZenMatematicas"
+
+# matematicas v0.1.0 — Funciones matemáticas, teoría de números y vectores 2D/3D para Zen Lang.
+
+estructura Vector2D:
+    vx: decimal
+    vy: decimal
+
+estructura Vector3D:
+    vx: decimal
+    vy: decimal
+    vz: decimal
+
+funcion mat_pi() -> decimal:
+    retornar 3.141592653589793
+
+funcion mat_tau() -> decimal:
+    retornar 6.283185307179586
+
+funcion mat_e() -> decimal:
+    retornar 2.718281828459045
+
+funcion abs_ent(n: entero) -> entero:
+    si n < 0:
+        retornar 0 - n
+    retornar n
+
+funcion abs_dec(n: decimal) -> decimal:
+    si n < 0.0:
+        retornar 0.0 - n
+    retornar n
+
+funcion min_ent(a: entero, b: entero) -> entero:
+    si a < b:
+        retornar a
+    retornar b
+
+funcion max_ent(a: entero, b: entero) -> entero:
+    si a > b:
+        retornar a
+    retornar b
+
+funcion limitar_ent(valor: entero, minimo: entero, maximo: entero) -> entero:
+    si valor < minimo:
+        retornar minimo
+    si valor > maximo:
+        retornar maximo
+    retornar valor
+
+funcion limitar_dec(valor: decimal, minimo: decimal, maximo: decimal) -> decimal:
+    si valor < minimo:
+        retornar minimo
+    si valor > maximo:
+        retornar maximo
+    retornar valor
+
+funcion interpolar(a: decimal, b: decimal, t: decimal) -> decimal:
+    retornar a + (b - a) * t
+
+funcion potencia_ent(base: entero, exp: entero) -> entero:
+    si exp <= 0:
+        retornar 1
+    sea res: entero = 1
+    sea b: entero = base
+    sea e: entero = exp
+    mientras e > 0:
+        si e % 2 == 1:
+            res = res * b
+        b = b * b
+        e = e / 2
+    retornar res
+
+funcion raiz_cuadrada(x: decimal) -> decimal:
+    si x <= 0.0:
+        retornar 0.0
+    sea estimacion: decimal = x
+    si x < 1.0:
+        estimacion = 1.0
+    sea i: entero = 0
+    mientras i < 20:
+        estimacion = 0.5 * (estimacion + x / estimacion)
+        i = i + 1
+    retornar estimacion
+
+funcion normalizar_angulo(rad: decimal) -> decimal:
+    sea a: decimal = rad
+    sea tau: decimal = mat_tau()
+    sea pi: decimal = mat_pi()
+    mientras a > pi:
+        a = a - tau
+    mientras a < 0.0 - pi:
+        a = a + tau
+    retornar a
+
+funcion seno(rad: decimal) -> decimal:
+    sea x: decimal = normalizar_angulo(rad)
+    sea x2: decimal = x * x
+    sea termino: decimal = x
+    sea suma: decimal = x
+    sea i: entero = 1
+    mientras i <= 7:
+        sea denom: decimal = (2 * i) * (2 * i + 1)
+        termino = (0.0 - termino) * x2 / denom
+        suma = suma + termino
+        i = i + 1
+    retornar suma
+
+funcion coseno(rad: decimal) -> decimal:
+    sea x: decimal = normalizar_angulo(rad)
+    sea x2: decimal = x * x
+    sea termino: decimal = 1.0
+    sea suma: decimal = 1.0
+    sea i: entero = 1
+    mientras i <= 7:
+        sea denom: decimal = (2 * i - 1) * (2 * i)
+        termino = (0.0 - termino) * x2 / denom
+        suma = suma + termino
+        i = i + 1
+    retornar suma
+
+funcion mcd(a: entero, b: entero) -> entero:
+    sea p: entero = abs_ent(a)
+    sea q: entero = abs_ent(b)
+    mientras q != 0:
+        sea t: entero = p % q
+        p = q
+        q = t
+    retornar p
+
+funcion mcm(a: entero, b: entero) -> entero:
+    si a == 0 o b == 0:
+        retornar 0
+    retornar abs_ent((a / mcd(a, b)) * b)
+
+funcion es_primo(n: entero) -> booleano:
+    si n < 2:
+        retornar falso
+    si n == 2 o n == 3:
+        retornar verdadero
+    si n % 2 == 0 o n % 3 == 0:
+        retornar falso
+    sea d: entero = 5
+    mientras d * d <= n:
+        si n % d == 0 o n % (d + 2) == 0:
+            retornar falso
+        d = d + 6
+    retornar verdadero
+
+funcion vec2_sumar(a: Vector2D, b: Vector2D) -> Vector2D:
+    retornar Vector2D(a.vx + b.vx, a.vy + b.vy)
+
+funcion vec2_punto(a: Vector2D, b: Vector2D) -> decimal:
+    retornar a.vx * b.vx + a.vy * b.vy
+
+funcion vec2_longitud(v: Vector2D) -> decimal:
+    retornar raiz_cuadrada(v.vx * v.vx + v.vy * v.vy)
+
+funcion vec3_punto_m(a: Vector3D, b: Vector3D) -> decimal:
+    retornar a.vx * b.vx + a.vy * b.vy + a.vz * b.vz
+
+funcion vec3_cruz_m(a: Vector3D, b: Vector3D) -> Vector3D:
+    retornar Vector3D(a.vy * b.vz - a.vz * b.vy, a.vz * b.vx - a.vx * b.vz, a.vx * b.vy - a.vy * b.vx)
+
+funcion vec3_longitud(v: Vector3D) -> decimal:
+    retornar raiz_cuadrada(v.vx * v.vx + v.vy * v.vy + v.vz * v.vz)

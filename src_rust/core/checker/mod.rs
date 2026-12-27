@@ -6,10 +6,12 @@ use super::diagnostics::{Diagnostic, Lang, MemoryMode};
 mod builtins;
 mod collections;
 mod expr;
+mod ownership;
 
 pub use builtins::builtin_fn_sigs;
 use collections::check_collection_index_assign;
 use expr::check_expr;
+use ownership::OwnershipState;
 
 #[derive(Debug, Clone, Default)]
 pub struct VisibilityRules {
@@ -202,6 +204,7 @@ pub fn check_program_with_visibility(
     let mut global_vars = HashMap::new();
     let mut freed_vars = HashSet::new();
     let mut global_borrows = BorrowState::default();
+    let mut global_ownership = OwnershipState::default();
     let mut mem_mode = program.initial_memory;
 
     for stmt in &program.top_stmts {
@@ -217,14 +220,17 @@ pub fn check_program_with_visibility(
             None,
             false,
         )?;
+        track_ownership_stmt(stmt, &global_vars, &global_borrows, &mut global_ownership)?;
     }
 
     for f in &program.functions {
         let mut local_vars = global_vars.clone();
         let mut local_freed = HashSet::new();
         let mut local_borrows = BorrowState::default();
+        let mut local_ownership = OwnershipState::default();
         for p in &f.params {
             local_vars.insert(p.name.clone(), p.ty.clone().unwrap_or(ZenType::Int));
+            local_ownership.declare_local(&p.name);
         }
         let mut fn_mem = mem_mode;
         let expected_ret = f.return_type.clone();
@@ -241,6 +247,7 @@ pub fn check_program_with_visibility(
                 expected_ret.as_ref(),
                 false,
             )?;
+            track_ownership_stmt(stmt, &local_vars, &local_borrows, &mut local_ownership)?;
         }
     }
 
@@ -661,6 +668,21 @@ pub(super) fn check_stmt(
                     };
                     return Err(Diagnostic::new(*v_span, *lang, msg));
                 }
+                let (has_shared, has_mut, holder) = borrows.owner_borrow_status(name);
+                if has_shared || has_mut {
+                    let hname = holder.unwrap_or_else(|| "?".to_string());
+                    let msg = match lang {
+                        Lang::Spanish => format!(
+                            "No se puede liberar '{}' mientras está prestada por '{}'",
+                            name, hname
+                        ),
+                        Lang::English => format!(
+                            "Cannot free '{}' while it is borrowed by '{}'",
+                            name, hname
+                        ),
+                    };
+                    return Err(Diagnostic::new(*v_span, *lang, msg));
+                }
                 check_expr(
                     target,
                     fn_sigs,
@@ -690,5 +712,160 @@ pub(super) fn check_stmt(
             check_expr(expr, fn_sigs, struct_defs, vis, vars, freed, borrows, *mem_mode)?;
             Ok(())
         }
+    }
+}
+
+fn track_ownership_expr(
+    expr: &Expr,
+    vars: &HashMap<String, ZenType>,
+    borrows: &BorrowState,
+    own: &mut OwnershipState,
+) -> Result<(), Diagnostic> {
+    match expr {
+        Expr::Var(name, span) => own.check_usable(name, *span, Lang::Spanish),
+        Expr::Call {
+            callee,
+            args,
+            span,
+            lang,
+        } => {
+            if (callee == "mover" || callee == "move") && args.len() == 1 {
+                if let Expr::Var(ref name, _) = args[0] {
+                    return own.transfer_move(name, vars.get(name), borrows, *span, *lang);
+                }
+            }
+            for a in args {
+                track_ownership_expr(a, vars, borrows, own)?;
+            }
+            Ok(())
+        }
+        Expr::Borrow { expr: inner, .. } | Expr::Unary { expr: inner, .. } => {
+            track_ownership_expr(inner, vars, borrows, own)
+        }
+        Expr::Binary { left, right, .. } => {
+            track_ownership_expr(left, vars, borrows, own)?;
+            track_ownership_expr(right, vars, borrows, own)
+        }
+        Expr::FieldAccess { target, .. } => track_ownership_expr(target, vars, borrows, own),
+        Expr::Index { target, index, .. } => {
+            track_ownership_expr(target, vars, borrows, own)?;
+            track_ownership_expr(index, vars, borrows, own)
+        }
+        Expr::ListLit(items, _) => {
+            for item in items {
+                track_ownership_expr(item, vars, borrows, own)?;
+            }
+            Ok(())
+        }
+        Expr::MapLit { entries, .. } => {
+            for (k, v) in entries {
+                track_ownership_expr(k, vars, borrows, own)?;
+                track_ownership_expr(v, vars, borrows, own)?;
+            }
+            Ok(())
+        }
+        Expr::Ternary {
+            cond,
+            then_expr,
+            else_expr,
+            ..
+        } => {
+            track_ownership_expr(cond, vars, borrows, own)?;
+            track_ownership_expr(then_expr, vars, borrows, own)?;
+            track_ownership_expr(else_expr, vars, borrows, own)
+        }
+        _ => Ok(()),
+    }
+}
+
+fn track_ownership_stmt(
+    stmt: &Stmt,
+    vars: &HashMap<String, ZenType>,
+    borrows: &BorrowState,
+    own: &mut OwnershipState,
+) -> Result<(), Diagnostic> {
+    match stmt {
+        Stmt::Assign { name, value, .. } => {
+            track_ownership_expr(value, vars, borrows, own)?;
+            own.declare_local(name);
+            Ok(())
+        }
+        Stmt::Return { value, span, lang } => {
+            if let Some(v) = value {
+                track_ownership_expr(v, vars, borrows, own)?;
+                own.check_no_dangling_return(v, *span, *lang)?;
+            }
+            Ok(())
+        }
+        Stmt::Print { value, .. } | Stmt::ExprStmt { expr: value, .. } => {
+            track_ownership_expr(value, vars, borrows, own)
+        }
+        Stmt::IndexAssign {
+            target,
+            index,
+            value,
+            ..
+        } => {
+            track_ownership_expr(target, vars, borrows, own)?;
+            track_ownership_expr(index, vars, borrows, own)?;
+            track_ownership_expr(value, vars, borrows, own)
+        }
+        Stmt::FieldAssign { target, value, .. } => {
+            track_ownership_expr(target, vars, borrows, own)?;
+            track_ownership_expr(value, vars, borrows, own)
+        }
+        Stmt::If {
+            cond,
+            then_body,
+            else_body,
+            ..
+        } => {
+            track_ownership_expr(cond, vars, borrows, own)?;
+            let mut then_own = own.clone();
+            for s in then_body {
+                track_ownership_stmt(s, vars, borrows, &mut then_own)?;
+            }
+            let mut else_own = own.clone();
+            for s in else_body {
+                track_ownership_stmt(s, vars, borrows, &mut else_own)?;
+            }
+            own.merge_branches(&then_own, &else_own);
+            Ok(())
+        }
+        Stmt::While { cond, body, .. } => {
+            track_ownership_expr(cond, vars, borrows, own)?;
+            let snapshot = own.clone();
+            let mut loop_own = own.clone();
+            for s in body {
+                track_ownership_stmt(s, vars, borrows, &mut loop_own)?;
+            }
+            own.merge_branches(&loop_own, &snapshot);
+            Ok(())
+        }
+        Stmt::ForRange {
+            var,
+            start,
+            end,
+            body,
+            ..
+        } => {
+            track_ownership_expr(start, vars, borrows, own)?;
+            track_ownership_expr(end, vars, borrows, own)?;
+            let snapshot = own.clone();
+            let mut loop_own = own.clone();
+            loop_own.declare_local(var);
+            for s in body {
+                track_ownership_stmt(s, vars, borrows, &mut loop_own)?;
+            }
+            own.merge_branches(&loop_own, &snapshot);
+            Ok(())
+        }
+        Stmt::ManualBlock { body, .. } => {
+            for s in body {
+                track_ownership_stmt(s, vars, borrows, own)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
     }
 }

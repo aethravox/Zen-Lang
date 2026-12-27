@@ -1,0 +1,10 @@
+# Make Zen (MZ) — Backend nativo LLVMZ
+nombre "zen_llvmz"
+version "0.1.0"
+entrada "mod.zen"
+plataforma "Linux, WebAssembly, Android, Windows, MacOS"
+ejecutar no
+czl no
+
+[dependencias]
+dep zen_core ruta "../core"

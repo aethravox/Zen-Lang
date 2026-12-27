@@ -1,0 +1,53 @@
+Lenguaje "español"
+Registrar "ZenPruebas"
+
+# pruebas v0.1.0 — Aserciones y suites de pruebas unitarias en Zen puro.
+
+estructura SuitePruebas:
+    nombre: texto
+    pasadas: entero
+    falladas: entero
+    detalles: lista
+
+funcion crear_suite(nombre: texto) -> SuitePruebas:
+    sea det: lista = []
+    retornar SuitePruebas(nombre, 0, 0, det)
+
+funcion afirmar(suite: SuitePruebas, condicion: booleano, mensaje: texto) -> SuitePruebas:
+    si condicion:
+        suite.pasadas = suite.pasadas + 1
+    sino:
+        suite.falladas = suite.falladas + 1
+        agregar_elemento(suite.detalles, "FALLO: " + mensaje)
+    retornar suite
+
+funcion afirmar_igual_ent(suite: SuitePruebas, esperado: entero, actual: entero, caso: texto) -> SuitePruebas:
+    si esperado == actual:
+        suite.pasadas = suite.pasadas + 1
+    sino:
+        suite.falladas = suite.falladas + 1
+        agregar_elemento(suite.detalles, "FALLO [" + caso + "]: esperado=" + entero_a_cadena(esperado) + ", actual=" + entero_a_cadena(actual))
+    retornar suite
+
+funcion afirmar_igual_txt(suite: SuitePruebas, esperado: texto, actual: texto, caso: texto) -> SuitePruebas:
+    si esperado == actual:
+        suite.pasadas = suite.pasadas + 1
+    sino:
+        suite.falladas = suite.falladas + 1
+        agregar_elemento(suite.detalles, "FALLO [" + caso + "]: esperado='" + esperado + "', actual='" + actual + "'")
+    retornar suite
+
+funcion afirmar_mayor_ent(suite: SuitePruebas, valor: entero, minimo: entero, caso: texto) -> SuitePruebas:
+    retornar afirmar(suite, valor > minimo, caso + " (" + entero_a_cadena(valor) + " <= " + entero_a_cadena(minimo) + ")")
+
+funcion resumen_suite(suite: SuitePruebas) -> texto:
+    sea total: entero = suite.pasadas + suite.falladas
+    sea estado: texto = "OK"
+    si suite.falladas > 0:
+        estado = "FALLO"
+    sea out: texto = "[pruebas:" + suite.nombre + "] " + estado + " · " + entero_a_cadena(suite.pasadas) + "/" + entero_a_cadena(total) + " pasadas"
+    sea i: entero = 0
+    mientras i < longitud(suite.detalles):
+        out = out + "\n  - " + suite.detalles[i]
+        i = i + 1
+    retornar out

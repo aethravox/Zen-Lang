@@ -1,0 +1,11 @@
+# Make Zen (MZ) — Zen Studio IDE sobre VGZ
+nombre "zen_ide"
+version "0.1.0"
+entrada "main.zen"
+plataforma "Linux, WebAssembly, Android, Windows, MacOS"
+ejecutar no
+czl no
+
+[dependencias]
+dep zen_vgz ruta "../VGZ"
+dep zen_core ruta "../core"

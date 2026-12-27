@@ -3,6 +3,7 @@ Registrar "ZenCLIBuild"
 
 importar "../LLVMZ/driver.zen"
 importar "../LLVMZ/ir_verifier.zen"
+importar "../core/progress.zen"
 importar "../core/frontend/raii.zen"
 importar "../tools/fs.zen"
 importar "../tools/mz_parse.zen"
@@ -12,6 +13,8 @@ importar "../tools/mz_parse.zen"
 
 funcion ejecutar_auditoria_build(ruta_in: texto, target_spec: texto, jobs: entero, release: booleano, bootstrap: booleano) -> entero:
     sea arch_entrada: texto = ruta_in
+    sea nom_paq: texto = nombre_base_sin_ext(ruta_in)
+    sea ver_paq: texto = "0.1.0"
     sea j_eff: entero = jobs
     si es_directorio(ruta_in) o termina_en(ruta_in, ".mz"):
         sea mz_path: texto = ruta_in
@@ -19,14 +22,25 @@ funcion ejecutar_auditoria_build(ruta_in: texto, target_spec: texto, jobs: enter
             mz_path = buscar_make_mz_en_dir(ruta_in)
         si existe_archivo(mz_path):
             sea cfg: ConfigCompletaMZ = parsear_make_mz_completo(mz_path)
-            mostrar "[Make.mz] Proyecto " + cfg.nombre + " v" + cfg.version + " (" + entero_a_cadena(longitud(cfg.dependencias)) + " deps)"
+            nom_paq = cfg.nombre
+            ver_paq = cfg.version
             si existe_archivo(cfg.ruta_entrada):
                 arch_entrada = cfg.ruta_entrada
             si cfg.nucleos > 0:
                 j_eff = cfg.nucleos
+    sea prog: ProgresoBuild = iniciar_progreso_build(nom_paq, ver_paq, 2, j_eff)
+    prog = asignar_hilo_progreso(prog, 0, arch_entrada)
+    prog = dibujar_progreso_build(prog)
     sea pc: PlanCompilacion = construir_plan_compilacion(arch_entrada, target_spec, j_eff, release, bootstrap)
-    mostrar formatear_plan_compilacion(pc)
+    prog = completar_archivo_progreso(prog, 0, falso)
+    prog = establecer_estado_progreso(prog, "Verificando memoria RAII y Ownership...")
+    prog = dibujar_progreso_build(prog)
     si existe_archivo(arch_entrada):
         sea rr: ReporteRAII = analizar_raii_codigo(leer_archivo(arch_entrada))
+        prog = completar_archivo_progreso(prog, 0, falso)
+        prog = finalizar_progreso_build(prog, pc.target)
         mostrar formatear_reporte_raii(rr)
+        retornar 0
+    prog = completar_archivo_progreso(prog, 0, falso)
+    prog = finalizar_progreso_build(prog, pc.target)
     retornar 0

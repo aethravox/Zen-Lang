@@ -1,0 +1,57 @@
+Lenguaje "español"
+Registrar "ZenTiempo"
+
+# tiempo v0.1.0 — Cronómetros, medición de rendimiento y formateo de duraciones.
+
+estructura Cronometro:
+    inicio_ms: entero
+    fin_ms: entero
+    corriendo: booleano
+
+funcion iniciar_cronometro() -> Cronometro:
+    retornar Cronometro(tiempo_ms(), 0, verdadero)
+
+funcion detener_cronometro(c: Cronometro) -> Cronometro:
+    si no c.corriendo:
+        retornar c
+    c.fin_ms = tiempo_ms()
+    c.corriendo = falso
+    retornar c
+
+funcion cronometro_ms(c: Cronometro) -> entero:
+    si c.corriendo:
+        retornar tiempo_ms() - c.inicio_ms
+    retornar c.fin_ms - c.inicio_ms
+
+funcion ms_a_segundos(ms: entero) -> decimal:
+    retornar ms / 1000.0
+
+funcion formatear_duracion_humana(ms: entero) -> texto:
+    si ms < 1000:
+        retornar entero_a_cadena(ms) + "ms"
+    sea segs: entero = ms / 1000
+    sea resto_ms: entero = ms % 1000
+    si segs < 60:
+        sea dec: entero = resto_ms / 10
+        sea dec_txt: texto = entero_a_cadena(dec)
+        si dec < 10:
+            dec_txt = "0" + dec_txt
+        retornar entero_a_cadena(segs) + "." + dec_txt + "s"
+    sea mins: entero = segs / 60
+    sea r_segs: entero = segs % 60
+    retornar entero_a_cadena(mins) + "m " + entero_a_cadena(r_segs) + "s"
+
+funcion formatear_hhmmss(total_segundos: entero) -> texto:
+    sea hrs: entero = total_segundos / 3600
+    sea mins: entero = (total_segundos % 3600) / 60
+    sea segs: entero = total_segundos % 60
+    sea th: texto = entero_a_cadena(hrs)
+    sea tm: texto = entero_a_cadena(mins)
+    sea ts: texto = entero_a_cadena(segs)
+    si hrs < 10:
+        th = "0" + th
+    si mins < 10:
+        tm = "0" + tm
+    si segs < 10:
+        ts = "0" + ts
+    retornar th + ":" + tm + ":" + ts

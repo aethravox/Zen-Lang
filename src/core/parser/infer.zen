@@ -1,0 +1,37 @@
+Lenguaje "español"
+Registrar "ZenParserInfer"
+
+# ZenParserInfer — Inferencia local de tipos para literales, expresiones y llamadas.
+# Port de src_rust/core/parser/infer.rs.
+
+funcion inferir_tipo_literal_parser(lexema: texto) -> texto:
+    sea n: entero = longitud_cadena(lexema)
+    si n == 0:
+        retornar "desconocido"
+    si lexema == "verdadero" o lexema == "falso" o lexema == "true" o lexema == "false":
+        retornar "booleano"
+    sea c0: entero = caracter_en(lexema, 0)
+    si c0 == 34 o c0 == 39:
+        retornar "texto"
+    si c0 == 91:
+        retornar "lista"
+    si c0 == 123:
+        retornar "mapa"
+    sea tiene_punto: booleano = buscar_cadena(lexema, ".", 0) >= 0
+    sea es_num: booleano = (c0 >= 48 y c0 <= 57) o (c0 == 45 y n > 1 y caracter_en(lexema, 1) >= 48 y caracter_en(lexema, 1) <= 57)
+    si es_num:
+        si tiene_punto:
+            retornar "decimal"
+        retornar "entero"
+    retornar "desconocido"
+
+funcion inferir_tipo_binario(op: texto, tipo_izq: texto, tipo_der: texto) -> texto:
+    si op == "==" o op == "!=" o op == "<" o op == "<=" o op == ">" o op == ">=" o op == "y" o op == "o" o op == "and" o op == "or" o op == "&&" o op == "||":
+        retornar "booleano"
+    si op == "+" y (tipo_izq == "texto" o tipo_der == "texto"):
+        retornar "texto"
+    si tipo_izq == "decimal" o tipo_der == "decimal":
+        retornar "decimal"
+    si tipo_izq == "entero" y tipo_der == "entero":
+        retornar "entero"
+    retornar "desconocido"

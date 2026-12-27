@@ -1,0 +1,7 @@
+# Make Zen (MZ) — Librería estándar de hashing y codificación (FNV-1a, DJB2, Hex, Base64)
+nombre "cripto"
+version "0.1.0"
+entrada "mod.zen"
+plataforma "Linux, WebAssembly, Android, Windows, MacOS"
+ejecutar no
+czl no

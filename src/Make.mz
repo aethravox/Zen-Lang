@@ -1,7 +1,20 @@
-# Make Zen (MZ) — Proyecto modular de Zen escrito en Zen
+# Make Zen (MZ) — Workspace principal de Zen escrito en Zen
 nombre "zen"
 version "0.1.0"
 entrada "cli/Main.zen"
 plataforma "Linux, WebAssembly, Android, Windows, MacOS"
 ejecutar no
-czl si
+czl no
+
+[workspace]
+core
+VMZ
+LLVMZ
+VGZ
+3DZ
+FZ
+RZ
+SZ
+tools
+cli
+ide
