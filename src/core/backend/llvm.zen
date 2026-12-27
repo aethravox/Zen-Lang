@@ -2446,6 +2446,24 @@ funcion emitir_funcion_llvm(programa: lista, indice_funcion: entero) -> ValorLLV
     agregar_elemento(partes_fn, "}\n\n")
     retornar ValorLLVM(unir_textos(partes_fn), "", verdadero, "")
 
+funcion archivo_de_indice_llvm(programa: lista, idx: entero) -> texto:
+    sea k: entero = longitud(programa) - 1
+    mientras k >= 0:
+        sea nd: NodoAST = programa[k]
+        si nd.tipo == 42 y nd.detalle == "zen_file_span":
+            si idx >= nd.izquierda y idx < nd.derecha:
+                retornar nd.valor
+        k = k - 1
+    retornar ""
+
+funcion adjuntar_archivo_error_llvm(programa: lista, idx: entero, msg: texto) -> texto:
+    sea arch: texto = archivo_de_indice_llvm(programa, idx)
+    si arch == "":
+        retornar msg
+    si buscar_cadena(msg, "[" + arch + "]", 0) >= 0:
+        retornar msg
+    retornar "[" + arch + "] " + msg
+
 funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) -> lista:
     si longitud(programa) == 0:
         retornar error_llvm("no se puede generar LLVM desde un AST vacío")
@@ -2460,36 +2478,36 @@ funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) 
         sea nodo_funcion: NodoAST = programa[i]
         si nodo_funcion.tipo == 16 y nodo_funcion.valor == "principal":
             si indice_principal >= 0:
-                retornar error_llvm("el backend LLVM inicial no admite funciones principales duplicadas")
+                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite funciones principales duplicadas"))
             indice_principal = i
     si indice_principal < 0:
         retornar error_llvm("el backend LLVM inicial requiere una función principal")
 
     sea principal: NodoAST = programa[indice_principal]
     si buscar_estructura_llvm(programa, principal.detalle) >= 0:
-        retornar error_llvm("principal no puede retornar una estructura")
+        retornar error_llvm(adjuntar_archivo_error_llvm(programa, indice_principal, "principal no puede retornar una estructura"))
     para i en 0..longitud(programa):
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 23:
-            retornar error_llvm("el backend LLVM inicial todavía no resuelve imports")
+            retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial todavía no resuelve imports"))
         si nodo.tipo == 20 y nodo.padre == indice_principal:
-            retornar error_llvm("el backend LLVM inicial no admite parámetros en principal")
+            retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite parámetros en principal"))
         si nodo.tipo == 16:
             sea tipo_retorno_funcion: texto = tipo_canonico(nodo.detalle)
             si nodo.detalle != "" y tipo_retorno_funcion != "entero" y tipo_retorno_funcion != "booleano" y tipo_retorno_funcion != "flotante" y tipo_retorno_funcion != "texto" y tipo_retorno_funcion != "lista" y tipo_retorno_funcion != "vacio" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
-                retornar error_llvm("el backend LLVM solo admite retornos enteros, booleanos, flotantes, texto, lista, estructuras o vacios")
+                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite retornos enteros, booleanos, flotantes, texto, lista, estructuras o vacios"))
         si nodo.tipo == 20:
             sea tipo_parametro: texto = tipo_canonico(nodo.detalle)
             si nodo.detalle != "" y tipo_parametro != "entero" y tipo_parametro != "booleano" y tipo_parametro != "flotante" y tipo_parametro != "texto" y tipo_parametro != "lista" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
-                retornar error_llvm("el backend LLVM solo admite parámetros enteros, booleanos, flotantes, texto o lista")
+                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite parámetros enteros, booleanos, flotantes, texto o lista"))
         si nodo.tipo >= 10 y nodo.tipo <= 18 y nodo.tipo != 16:
             si buscar_funcion_ambito(programa, nodo.padre) < 0:
-                retornar error_llvm("sentencia fuera de una función no soportada por el backend LLVM")
+                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "sentencia fuera de una función no soportada por el backend LLVM"))
             si nodo.tipo != 10 y nodo.tipo != 11 y nodo.tipo != 12 y nodo.tipo != 13 y nodo.tipo != 14 y nodo.tipo != 15 y nodo.tipo != 17 y nodo.tipo != 18:
-                retornar error_llvm("sentencia todavía no soportada por el backend LLVM")
+                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "sentencia todavía no soportada por el backend LLVM"))
         si nodo.tipo == 10 y buscar_funcion_ambito(programa, nodo.padre) >= 0 y nodo.detalle != "":
             si nodo.detalle != "inferir" y tipo_canonico(nodo.detalle) != "entero" y tipo_canonico(nodo.detalle) != "booleano" y tipo_canonico(nodo.detalle) != "flotante" y tipo_canonico(nodo.detalle) != "texto" y tipo_canonico(nodo.detalle) != "lista" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
-                retornar error_llvm("el backend LLVM solo admite variables enteras, booleanas, flotantes, texto o lista")
+                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite variables enteras, booleanas, flotantes, texto o lista"))
 
     sea partes_ir: lista = []
     agregar_elemento(partes_ir, "; LLVM IR emitido por el backend experimental de Zen\n")
@@ -2569,7 +2587,7 @@ funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) 
         si nodo.tipo == 16:
             sea funcion_ir: ValorLLVM = emitir_funcion_llvm(programa, i)
             si no funcion_ir.correcto:
-                retornar error_llvm(funcion_ir.motivo)
+                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, funcion_ir.motivo))
             agregar_elemento(partes_ir, funcion_ir.codigo)
 
     agregar_elemento(partes_ir, "define i32 @main() {\nentry:\n")
@@ -2760,15 +2778,19 @@ funcion agregar_ast_modulo_llvm(destino: lista, modulo: lista) -> lista:
     retornar destino
 
 funcion compilar_proyecto_con_rutas_llvm(ruta_principal: texto, fuente_principal: texto, rutas_registradas: lista, fuentes_registradas: lista, validar_semantica: booleano, exigir_alias: booleano) -> lista:
-    sea programa_principal: lista = parsear_sentencias(tokenizar(fuente_principal))
-    si longitud(programa_principal) > 0 y programa_principal[0].tipo == 0:
-        retornar programa_principal
-
     sea ruta_princ_norm: texto = ""
     sea dir_principal: texto = "."
     si ruta_principal != "":
         ruta_princ_norm = normalizar_ruta_llvm(ruta_principal)
         dir_principal = dir_padre_llvm(ruta_princ_norm)
+
+    sea programa_principal: lista = parsear_sentencias(tokenizar(fuente_principal))
+    si longitud(programa_principal) > 0 y programa_principal[0].tipo == 0:
+        si ruta_princ_norm != "":
+            sea ep_err: NodoAST = programa_principal[0]
+            ep_err.detalle = "[" + ruta_princ_norm + "] " + ep_err.detalle
+            programa_principal[0] = ep_err
+        retornar programa_principal
 
     sea alias_modulos: lista = []
     sea rutas_modulos: lista = []
@@ -2783,6 +2805,10 @@ funcion compilar_proyecto_con_rutas_llvm(ruta_principal: texto, fuente_principal
             continuar
         sea programa_modulo: lista = parsear_sentencias(tokenizar(fuente_mod_actual))
         si longitud(programa_modulo) > 0 y programa_modulo[0].tipo == 0:
+            si ruta_mod_actual != "":
+                sea em_err: NodoAST = programa_modulo[0]
+                em_err.detalle = "[" + ruta_mod_actual + "] " + em_err.detalle
+                programa_modulo[0] = em_err
             retornar programa_modulo
         sea alias: texto = alias_registrado_llvm(programa_modulo)
         si alias == "" y exigir_alias:
@@ -2799,9 +2825,18 @@ funcion compilar_proyecto_con_rutas_llvm(ruta_principal: texto, fuente_principal
         agregar_elemento(programas_modulos, programa_modulo)
 
     sea programa_total: lista = []
+    sea span_rutas: lista = []
+    sea span_inis: lista = []
+    sea span_fins: lista = []
     sea alias_principal: texto = alias_registrado_llvm(programa_principal)
     sea visitados_idx: lista = []
+    sea ini_princ: entero = longitud(programa_total)
     agregar_ast_modulo_llvm(programa_total, programa_principal)
+    sea fin_princ: entero = longitud(programa_total)
+    si ruta_princ_norm != "":
+        agregar_elemento(span_rutas, ruta_princ_norm)
+        agregar_elemento(span_inis, ini_princ)
+        agregar_elemento(span_fins, fin_princ)
 
     sea pend_specs: lista = []
     sea pend_dirs: lista = []
@@ -2826,11 +2861,22 @@ funcion compilar_proyecto_con_rutas_llvm(ruta_principal: texto, fuente_principal
             continuar
         agregar_elemento(visitados_idx, indice_modulo)
         sea programa_modulo: lista = programas_modulos[indice_modulo]
+        sea ini_mod: entero = longitud(programa_total)
         agregar_ast_modulo_llvm(programa_total, programa_modulo)
+        sea fin_mod: entero = longitud(programa_total)
+        si rutas_modulos[indice_modulo] != "":
+            agregar_elemento(span_rutas, rutas_modulos[indice_modulo])
+            agregar_elemento(span_inis, ini_mod)
+            agregar_elemento(span_fins, fin_mod)
         sea dir_mod: texto = dir_principal
         si rutas_modulos[indice_modulo] != "":
             dir_mod = dir_padre_llvm(rutas_modulos[indice_modulo])
         agregar_imports_pendientes_con_dir_llvm(programa_modulo, dir_mod, pend_specs, pend_dirs)
+
+    sea sp_idx: entero = 0
+    mientras sp_idx < longitud(span_rutas):
+        agregar_elemento(programa_total, NodoAST(42, span_rutas[sp_idx], span_inis[sp_idx], span_fins[sp_idx], 0, "zen_file_span", -1))
+        sp_idx = sp_idx + 1
 
     retornar compilar_ast_llvm_interno(programa_total, validar_semantica)
 

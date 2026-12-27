@@ -874,6 +874,31 @@ funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbol
                 agregar_elemento(pendientes, nodo.derecha)
     retornar errores
 
+funcion archivo_de_indice_sem(programa: lista, idx: entero) -> texto:
+    sea k: entero = longitud(programa) - 1
+    mientras k >= 0:
+        sea nd: NodoAST = programa[k]
+        si nd.tipo == 42 y nd.detalle == "zen_file_span":
+            si idx >= nd.izquierda y idx < nd.derecha:
+                retornar nd.valor
+        k = k - 1
+    retornar ""
+
+funcion etiquetar_errores_archivo_sem(programa: lista, errores: lista, desde: entero, idx: entero) -> entero:
+    sea total: entero = longitud(errores)
+    si total <= desde:
+        retornar 0
+    sea arch: texto = archivo_de_indice_sem(programa, idx)
+    si arch == "":
+        retornar 0
+    sea k: entero = desde
+    mientras k < total:
+        sea e: NodoAST = errores[k]
+        e.detalle = "[" + arch + "] " + e.detalle
+        errores[k] = e
+        k = k + 1
+    retornar total - desde
+
 funcion analizar_semantica(programa: lista) -> lista:
     sea n: entero = longitud(programa)
     sea firmas: lista = []
@@ -907,6 +932,7 @@ funcion analizar_semantica(programa: lista) -> lista:
         agregar_elemento(struct_pos_por_idx, -1)
 
     para i en 0..n:
+        sea err_ini1: entero = longitud(errores)
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 27:
             si buscar_estructura_pos_sem(struct_nombres, tabla_structs, nodo.valor) >= 0:
@@ -947,8 +973,10 @@ funcion analizar_semantica(programa: lista) -> lista:
             sea fm_pos: entero = longitud(firmas)
             agregar_elemento(firmas, FirmaZen(nodo.valor, tipos_campos, nodo.valor))
             insertar_firma_hash_sem(firmas, tabla_firmas, fm_pos, nodo.valor)
+        sea et_1: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini1, i)
 
     para i en 0..n:
+        sea err_ini2: entero = longitud(errores)
         sea nodo_fn: NodoAST = programa[i]
         si nodo_fn.tipo == 16:
             sea existente: entero = buscar_firma_rapida(firmas, tabla_firmas, nodo_fn.valor)
@@ -962,10 +990,12 @@ funcion analizar_semantica(programa: lista) -> lista:
                 sea fm_fn_pos: entero = longitud(firmas)
                 agregar_elemento(firmas, FirmaZen(nodo_fn.valor, tipos_parametros, tipo_canonico(retorno)))
                 insertar_firma_hash_sem(firmas, tabla_firmas, fm_fn_pos, nodo_fn.valor)
+        sea et_2: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini2, i)
 
     sea last_param_fn: entero = -2
     sea params_vistos: lista = []
     para i en 0..n:
+        sea err_ini3: entero = longitud(errores)
         sea nodo_p: NodoAST = programa[i]
         si nodo_p.tipo == 20:
             si nodo_p.padre != last_param_fn:
@@ -975,12 +1005,14 @@ funcion analizar_semantica(programa: lista) -> lista:
                 agregar_error_semantico(errores, nodo_p, -1, -1, "parámetro duplicado en la función")
             sino:
                 agregar_elemento(params_vistos, nodo_p.valor)
+        sea et_3: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini3, i)
 
     sea simbolos_glob: lista = []
     sea simbolos_fn: lista = []
     sea cur_fn_id: entero = -2
 
     para i en 0..n:
+        sea err_ini4: entero = longitud(errores)
         sea nodo_s: NodoAST = programa[i]
         si nodo_s.tipo == 20:
             si nodo_s.padre != cur_fn_id:
@@ -1119,5 +1151,6 @@ funcion analizar_semantica(programa: lista) -> lista:
                                 agregar_error_semantico(errores, nodo_s, -1, -1, "una función vacía no puede retornar un valor")
                             sino si no tipos_compatibles(firma_retorno.retorno, tipo_retorno):
                                 agregar_error_semantico(errores, nodo_s, -1, -1, "tipo de retorno incompatible")
+        sea et_4: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini4, i)
 
     retornar errores

@@ -399,37 +399,6 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         sea linea_romper: lista = []
         agregar_elemento(linea_romper, NodoAST(36, primero.lexema, -1, -1, primero.linea, "", -1))
         retornar linea_romper
-    si primero.tipo == 2 y longitud(tokens) == 4 y tokens[1].lexema == "." y tokens[2].tipo == 2 y tokens[3].lexema == "=":
-        retornar crear_error_en(tokens[3], "falta el valor para asignar al campo")
-    si primero.tipo == 2 y longitud(tokens) > 4 y tokens[1].lexema == "." y tokens[2].tipo == 2 y tokens[3].lexema == "=":
-        sea tokens_objetivo_campo: lista = []
-        para i en 0..3:
-            agregar_elemento(tokens_objetivo_campo, tokens[i])
-        sea objetivo_campo: lista = parsear_expresion(tokens_objetivo_campo)
-        si longitud(objetivo_campo) == 0 o objetivo_campo[0].tipo == 0:
-            retornar objetivo_campo
-        sea tokens_valor_campo: lista = []
-        para i en 4..longitud(tokens):
-            agregar_elemento(tokens_valor_campo, tokens[i])
-        sea valor_campo: lista = parsear_expresion(tokens_valor_campo)
-        si longitud(valor_campo) == 0 o valor_campo[0].tipo == 0:
-            retornar valor_campo
-        sea linea_asignacion_campo: lista = []
-        para i en 0..longitud(objetivo_campo):
-            agregar_elemento(linea_asignacion_campo, objetivo_campo[i])
-        sea base_valor_campo: entero = longitud(linea_asignacion_campo)
-        para i en 0..longitud(valor_campo):
-            sea nodo_valor_campo: NodoAST = valor_campo[i]
-            si nodo_valor_campo.izquierda >= 0:
-                nodo_valor_campo.izquierda = nodo_valor_campo.izquierda + base_valor_campo
-            si nodo_valor_campo.derecha >= 0:
-                nodo_valor_campo.derecha = nodo_valor_campo.derecha + base_valor_campo
-            agregar_elemento(linea_asignacion_campo, nodo_valor_campo)
-        sea raiz_objetivo_campo: entero = base_valor_campo - 1
-        sea raiz_valor_campo: entero = longitud(linea_asignacion_campo) - 1
-        agregar_elemento(linea_asignacion_campo, NodoAST(30, "asignar_campo", raiz_objetivo_campo, raiz_valor_campo, primero.linea, "", -1))
-        retornar linea_asignacion_campo
-
     si primero.lexema == "estructura" o primero.lexema == "struct":
         si longitud(tokens) != 3 o tokens[1].tipo != 2 o (tokens[2].lexema != ":" y tokens[2].lexema != "{"):
             retornar crear_error_en(primero, "se esperaba 'estructura Nombre:'")
@@ -441,49 +410,61 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         agregar_elemento(linea_campo, NodoAST(28, primero.lexema, -1, -1, primero.linea, tokens[2].lexema, -1))
         retornar linea_campo
 
-    si primero.tipo == 2 y longitud(tokens) > 3 y tokens[1].lexema == "[":
-        sea cierre_indice: entero = 1
-        sea profundidad_indice: entero = 0
-        sea cierre_encontrado: booleano = falso
-        mientras cierre_indice < longitud(tokens) y no cierre_encontrado:
-            si tokens[cierre_indice].lexema == "[":
-                profundidad_indice = profundidad_indice + 1
-            sino si tokens[cierre_indice].lexema == "]":
-                profundidad_indice = profundidad_indice - 1
-                si profundidad_indice == 0:
-                    cierre_encontrado = verdadero
-            si no cierre_encontrado:
-                cierre_indice = cierre_indice + 1
-        si cierre_encontrado y cierre_indice + 1 < longitud(tokens) y tokens[cierre_indice + 1].lexema == "=":
-            sea tokens_objetivo: lista = []
-            para i en 0..cierre_indice + 1:
-                agregar_elemento(tokens_objetivo, tokens[i])
-            sea objetivo: lista = parsear_expresion(tokens_objetivo)
-            si longitud(objetivo) == 0 o objetivo[0].tipo == 0:
-                retornar objetivo
-            sea tokens_valor: lista = []
-            para i en cierre_indice + 2..longitud(tokens):
-                agregar_elemento(tokens_valor, tokens[i])
-            si longitud(tokens_valor) == 0:
-                retornar crear_error_en(tokens[longitud(tokens) - 1], "falta el valor para asignar al índice")
-            sea valor: lista = parsear_expresion(tokens_valor)
-            si longitud(valor) == 0 o valor[0].tipo == 0:
-                retornar valor
-            sea linea_asignacion_indice: lista = []
-            para i en 0..longitud(objetivo):
-                agregar_elemento(linea_asignacion_indice, objetivo[i])
-            sea base_valor: entero = longitud(linea_asignacion_indice)
-            para i en 0..longitud(valor):
-                sea nodo_valor: NodoAST = valor[i]
-                si nodo_valor.izquierda >= 0:
-                    nodo_valor.izquierda = nodo_valor.izquierda + base_valor
-                si nodo_valor.derecha >= 0:
-                    nodo_valor.derecha = nodo_valor.derecha + base_valor
-                agregar_elemento(linea_asignacion_indice, nodo_valor)
-            sea raiz_objetivo: entero = base_valor - 1
-            sea raiz_valor: entero = longitud(linea_asignacion_indice) - 1
-            agregar_elemento(linea_asignacion_indice, NodoAST(26, "asignar_indice", raiz_objetivo, raiz_valor, primero.linea, "", -1))
-            retornar linea_asignacion_indice
+    si primero.tipo == 2 y longitud(tokens) >= 4 y (tokens[1].lexema == "." o tokens[1].lexema == "["):
+        sea pos_eq: entero = -1
+        sea scan_eq: entero = 1
+        sea prof_par_eq: entero = 0
+        sea prof_cor_eq: entero = 0
+        mientras scan_eq < longitud(tokens):
+            sea tok_eq: Token = tokens[scan_eq]
+            si tok_eq.lexema == "(":
+                prof_par_eq = prof_par_eq + 1
+            sino si tok_eq.lexema == ")":
+                prof_par_eq = prof_par_eq - 1
+            sino si tok_eq.lexema == "[":
+                prof_cor_eq = prof_cor_eq + 1
+            sino si tok_eq.lexema == "]":
+                prof_cor_eq = prof_cor_eq - 1
+            sino si tok_eq.lexema == "=" y prof_par_eq == 0 y prof_cor_eq == 0:
+                pos_eq = scan_eq
+                romper
+            scan_eq = scan_eq + 1
+        si pos_eq >= 2:
+            si pos_eq + 1 >= longitud(tokens):
+                retornar crear_error_en(tokens[pos_eq], "falta el valor para asignar")
+            sea tokens_obj_asig: lista = []
+            para i en 0..pos_eq:
+                agregar_elemento(tokens_obj_asig, tokens[i])
+            sea objetivo_asig: lista = parsear_expresion(tokens_obj_asig)
+            si longitud(objetivo_asig) == 0 o objetivo_asig[0].tipo == 0:
+                retornar objetivo_asig
+            sea tokens_val_asig: lista = []
+            para i en pos_eq + 1..longitud(tokens):
+                agregar_elemento(tokens_val_asig, tokens[i])
+            sea valor_asig: lista = parsear_expresion(tokens_val_asig)
+            si longitud(valor_asig) == 0 o valor_asig[0].tipo == 0:
+                retornar valor_asig
+            sea linea_asig: lista = []
+            para i en 0..longitud(objetivo_asig):
+                agregar_elemento(linea_asig, objetivo_asig[i])
+            sea base_val_asig: entero = longitud(linea_asig)
+            para i en 0..longitud(valor_asig):
+                sea nodo_val_asig: NodoAST = valor_asig[i]
+                si nodo_val_asig.izquierda >= 0:
+                    nodo_val_asig.izquierda = nodo_val_asig.izquierda + base_val_asig
+                si nodo_val_asig.derecha >= 0:
+                    nodo_val_asig.derecha = nodo_val_asig.derecha + base_val_asig
+                agregar_elemento(linea_asig, nodo_val_asig)
+            sea raiz_obj_asig: entero = base_val_asig - 1
+            sea raiz_val_asig: entero = longitud(linea_asig) - 1
+            sea tipo_lhs_asig: entero = linea_asig[raiz_obj_asig].tipo
+            si tipo_lhs_asig == 29:
+                agregar_elemento(linea_asig, NodoAST(30, "asignar_campo", raiz_obj_asig, raiz_val_asig, primero.linea, "", -1))
+                retornar linea_asig
+            si tipo_lhs_asig == 25:
+                agregar_elemento(linea_asig, NodoAST(26, "asignar_indice", raiz_obj_asig, raiz_val_asig, primero.linea, "", -1))
+                retornar linea_asig
+            retornar crear_error_en(tokens[pos_eq], "destino de asignación no válido")
 
     sea tipo_sentencia: entero = 13
     sea nombre: texto = ""
