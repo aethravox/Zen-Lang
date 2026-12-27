@@ -40,10 +40,10 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
     sea vivas: lista = []
 
     mientras pos < n:
-        sea fin: entero = pos
-        mientras fin < n y caracter_en(src, fin) != 10:
-            fin = fin + 1
-        sea tr: texto = recortar_espacios(subcadena(src, pos, fin))
+        sea fin_linea: entero = pos
+        mientras fin_linea < n y caracter_en(src, fin_linea) != 10:
+            fin_linea = fin_linea + 1
+        sea tr: texto = recortar_espacios(subcadena(src, pos, fin_linea))
         si longitud_cadena(tr) > 0 y subcadena(tr, 0, 1) != "#":
             si tr == "manual:" o buscar_cadena(tr, "Memoria \"manual\"", 0) == 0:
                 manuales = manuales + 1
@@ -62,7 +62,7 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
                     agregar_elemento(drops, "Línea " + entero_a_cadena(linea) + ": insertar drop antes de '" + tr + "'")
             si buscar_cadena(tr, "retornar ", 0) == 0 y longitud(vivas) > 0:
                 agregar_elemento(drops, "Línea " + entero_a_cadena(linea) + ": insertar drops de ámbito antes de retornar")
-        pos = fin + 1
+        pos = fin_linea + 1
         linea = linea + 1
 
     sea fugas: entero = 0

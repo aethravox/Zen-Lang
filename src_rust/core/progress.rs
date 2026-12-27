@@ -2,7 +2,7 @@ use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use super::color::{bold, cyan_bold, dim, green_bold, stdout_color};
+use super::color::{bold, cyan_bold, dim, green_bold, relative_path, stdout_color};
 
 struct ProgressInner {
     label: String,
@@ -25,21 +25,7 @@ pub struct BuildProgress {
 }
 
 fn shorten_path(path: &str, max_len: usize) -> String {
-    let normalized = path.replace('\\', "/");
-    let clean = normalized
-        .rsplit_once("/src/")
-        .map(|(_, rest)| rest.to_string())
-        .or_else(|| {
-            normalized
-                .rsplit_once("/libs/")
-                .map(|(_, rest)| format!("libs/{}", rest))
-        })
-        .unwrap_or_else(|| {
-            normalized
-                .strip_prefix("./")
-                .unwrap_or(&normalized)
-                .to_string()
-        });
+    let clean = relative_path(path);
     let char_count = clean.chars().count();
     if char_count <= max_len {
         return clean;
@@ -177,7 +163,7 @@ impl BuildProgress {
         let target_note = if detail.is_empty() {
             String::new()
         } else {
-            format!(" -> {}", detail)
+            format!(" -> {}", relative_path(detail))
         };
         let _ = writeln!(
             out,

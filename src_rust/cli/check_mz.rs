@@ -404,7 +404,7 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                         "=== HZ · MZ (Make Zen): {} v{} ({}){} ===",
                         cfg.name,
                         cfg.version,
-                        mz_path.display(),
+                        zen_lang::core::color::relative_path(&mz_path.display().to_string()),
                         profile_label
                     ),
                     color
@@ -417,6 +417,7 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
             let _ = cmd_czl(&[dir.display().to_string()]);
         }
 
+        let mut built_entries: Vec<PathBuf> = Vec::new();
         if !cfg.workspace_members.is_empty() {
             let ws_dir = mz_path.parent().unwrap_or_else(|| Path::new("."));
             let members = expand_workspace_members(ws_dir, &cfg.workspace_members);
@@ -437,42 +438,17 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                         cargo_warn(
                             &format!(
                                 "miembro de workspace '{}' omitido: no existe '{}'",
-                                mdir.display(),
-                                entry.display()
+                                zen_lang::core::color::relative_path(&mdir.display().to_string()),
+                                zen_lang::core::color::relative_path(&entry.display().to_string())
                             ),
                             err_color
                         )
                     );
                     continue;
                 }
-                let m_name = member_cfg
-                    .as_ref()
-                    .map(|c| c.name.as_str())
-                    .unwrap_or_else(|| {
-                        mdir.file_name()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("modulo")
-                    });
-                let m_ver = member_cfg
-                    .as_ref()
-                    .map(|c| c.version.as_str())
-                    .unwrap_or(&cfg.version);
-                let m_manifest = find_manifest(mdir)
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| entry.display().to_string());
-                println!(
-                    "{}",
-                    cargo_status(
-                        "Compilando",
-                        &format!(
-                            "{} v{} {}",
-                            bold(m_name, color),
-                            m_ver,
-                            dim(&format!("({})", m_manifest), color)
-                        ),
-                        color
-                    )
-                );
+                if let Ok(canon) = fs::canonicalize(&entry) {
+                    built_entries.push(canon);
+                }
 
                 let mut build_args = vec![entry.display().to_string()];
                 if release {
@@ -480,6 +456,9 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                 }
                 if rebuild {
                     build_args.push("--rebuild".to_string());
+                }
+                if verbose {
+                    build_args.push("--verbose".to_string());
                 }
                 if !extra_targets.is_empty() {
                     build_args.push("--target".to_string());
@@ -507,26 +486,19 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
             }
         }
 
-        if cfg.entry.is_file() || cfg.workspace_members.is_empty() {
-            println!(
-                "{}",
-                cargo_status(
-                    "Compilando",
-                    &format!(
-                        "{} v{} {}",
-                        bold(&cfg.name, color),
-                        cfg.version,
-                        dim(&format!("({})", cfg.entry.display()), color)
-                    ),
-                    color
-                )
-            );
+        let root_already_built = fs::canonicalize(&cfg.entry)
+            .map(|c| built_entries.contains(&c))
+            .unwrap_or(false);
+        if !root_already_built && (cfg.entry.is_file() || cfg.workspace_members.is_empty()) {
             let mut build_args = vec![cfg.entry.display().to_string()];
             if release {
                 build_args.push("--release".to_string());
             }
             if rebuild {
                 build_args.push("--rebuild".to_string());
+            }
+            if verbose {
+                build_args.push("--verbose".to_string());
             }
             if !extra_targets.is_empty() {
                 build_args.push("--target".to_string());

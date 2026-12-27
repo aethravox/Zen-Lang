@@ -97,7 +97,7 @@ impl SourceMap {
     }
 
     pub fn format_diagnostic(&self, diag: &Diagnostic) -> String {
-        use crate::core::color::{blue_bold, bold, red_bold, stderr_color};
+        use crate::core::color::{blue_bold, bold, red_bold, relative_path, stderr_color};
         let color = stderr_color();
         let file = match self.get(diag.span.file_id) {
             Some(f) => f,
@@ -105,15 +105,16 @@ impl SourceMap {
                 return format!("{} {}", red_bold("[Error]", color), bold(&diag.message, color));
             }
         };
+        let display_path = relative_path(&file.path);
         let header = match diag.lang {
             Lang::Spanish => format!(
                 "{}: {}",
-                red_bold(&format!("error en {}:{}:{}", file.path, diag.span.line, diag.span.col), color),
+                red_bold(&format!("error en {}:{}:{}", display_path, diag.span.line, diag.span.col), color),
                 bold(&diag.message, color)
             ),
             Lang::English => format!(
                 "{}: {}",
-                red_bold(&format!("error in {}:{}:{}", file.path, diag.span.line, diag.span.col), color),
+                red_bold(&format!("error in {}:{}:{}", display_path, diag.span.line, diag.span.col), color),
                 bold(&diag.message, color)
             ),
         };

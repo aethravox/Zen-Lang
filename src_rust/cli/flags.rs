@@ -201,11 +201,12 @@ pub(crate) fn resolve_entry_deps(
     let mut map = HashMap::new();
     if !pkgs.is_empty() {
         for p in &pkgs {
-            let tag = if p.cached { "LOCKED" } else { "DESCARGADO" };
-            println!(
-                "[HZ · Cargo] [{}] {} ({}: {}, hash {})",
-                tag, p.name, p.source_kind, p.source_spec, p.lock_hash
-            );
+            if !p.cached {
+                println!(
+                    "[HZ · Cargo] [DESCARGADO] {} ({}: {}, hash {})",
+                    p.name, p.source_kind, p.source_spec, p.lock_hash
+                );
+            }
             map.insert(p.name.clone(), p.root_dir.clone());
         }
     }

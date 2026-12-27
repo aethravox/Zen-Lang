@@ -112,3 +112,20 @@ pub fn cargo_err(msg: &str, color: bool) -> String {
         format!("{}: {}", red_bold("error", color), bold(msg, color))
     }
 }
+
+/// Convierte una ruta absoluta a relativa respecto al directorio actual (`cwd`).
+/// Si no cuelga del `cwd`, devuelve la ruta normalizada sin `./` inicial.
+pub fn relative_path(path: &str) -> String {
+    let norm = path.replace('\\', "/");
+    if let Ok(cwd) = env::current_dir() {
+        let cwd_str = cwd.to_string_lossy().replace('\\', "/");
+        let cwd_prefix = format!("{}/", cwd_str.trim_end_matches('/'));
+        if let Some(rel) = norm.strip_prefix(&cwd_prefix) {
+            return rel.to_string();
+        }
+        if norm == cwd_str.trim_end_matches('/') {
+            return ".".to_string();
+        }
+    }
+    norm.strip_prefix("./").unwrap_or(&norm).to_string()
+}

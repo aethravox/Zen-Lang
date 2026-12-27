@@ -27,12 +27,14 @@ funcion repetir_texto_prog(s: texto, n: entero) -> texto:
     retornar out
 
 funcion acortar_ruta_prog(ruta: texto, max_len: entero) -> texto:
-    sea pos_src: entero = buscar_cadena(ruta, "/src/", 0)
     sea limpia: texto = ruta
-    si pos_src >= 0:
-        limpia = subcadena(ruta, pos_src + 5, longitud_cadena(ruta))
-    sino si longitud_cadena(ruta) > 2 y subcadena(ruta, 0, 2) == "./":
-        limpia = subcadena(ruta, 2, longitud_cadena(ruta))
+    sea pwd: texto = obtener_env("PWD")
+    si longitud_cadena(pwd) > 0:
+        sea pref_pwd: texto = pwd + "/"
+        si buscar_cadena(limpia, pref_pwd, 0) == 0:
+            limpia = subcadena(limpia, longitud_cadena(pref_pwd), longitud_cadena(limpia))
+    si limpia == ruta y longitud_cadena(limpia) > 2 y subcadena(limpia, 0, 2) == "./":
+        limpia = subcadena(limpia, 2, longitud_cadena(limpia))
     sea n: entero = longitud_cadena(limpia)
     si n <= max_len:
         retornar limpia

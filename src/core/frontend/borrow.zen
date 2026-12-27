@@ -191,10 +191,10 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
     sea pos: entero = 0
     sea linea: entero = 1
     mientras pos < n:
-        sea fin: entero = pos
-        mientras fin < n y caracter_en(codigo, fin) != 10:
-            fin = fin + 1
-        sea raw: texto = subcadena(codigo, pos, fin)
+        sea fin_linea: entero = pos
+        mientras fin_linea < n y caracter_en(codigo, fin_linea) != 10:
+            fin_linea = fin_linea + 1
+        sea raw: texto = subcadena(codigo, pos, fin_linea)
         sea tr: texto = recortar_espacios(raw)
         si longitud_cadena(tr) > 0 y subcadena(tr, 0, 1) != "#":
             si buscar_cadena(tr, "Memoria \"manual\"", 0) == 0 o tr == "manual:":
@@ -232,7 +232,7 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                             ctx = prestar_variable_own(ctx, dueno_r, v_dec, falso, linea)
             si buscar_cadena(tr, "retornar &", 0) == 0 o buscar_cadena(tr, "return &", 0) == 0:
                 agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede retornar una referencia a una variable local (referencia colgante)")
-        pos = fin + 1
+        pos = fin_linea + 1
         linea = linea + 1
     retornar ctx
 
