@@ -12,6 +12,8 @@ funcion sustituir_pares_tipo(firma: texto, params_t: lista, concretos: lista) ->
         n = longitud(concretos)
     sea i: entero = 0
     mientras i < n:
-        res = sustituir_identificador_tipo(res, params_t[i], concretos[i])
+        sea p_t: texto = params_t[i]
+        sea c_t: texto = concretos[i]
+        res = sustituir_identificador_tipo(res, p_t, c_t)
         i = i + 1
     retornar res

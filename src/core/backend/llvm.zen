@@ -2993,7 +2993,8 @@ funcion compilar_archivos_proyecto_llvm(archivo_principal: texto, archivos_modul
     sea rutas_registradas: lista = []
     sea fuentes_registradas: lista = []
     para i en 0..longitud(archivos_modulos):
-        sea ruta_modulo: texto = normalizar_ruta_llvm(archivos_modulos[i])
+        sea arch_mod: texto = archivos_modulos[i]
+        sea ruta_modulo: texto = normalizar_ruta_llvm(arch_mod)
         si no existe_archivo(ruta_modulo):
             retornar error_llvm("el archivo de módulo no existe o no está accesible: " + ruta_modulo)
         agregar_elemento(rutas_registradas, ruta_modulo)
@@ -3007,7 +3008,8 @@ funcion compilar_archivos_bootstrap_llvm(archivo_principal: texto, archivos_modu
     sea rutas_registradas: lista = []
     sea fuentes_registradas: lista = []
     para i en 0..longitud(archivos_modulos):
-        sea ruta_modulo: texto = normalizar_ruta_llvm(archivos_modulos[i])
+        sea arch_mod_b: texto = archivos_modulos[i]
+        sea ruta_modulo: texto = normalizar_ruta_llvm(arch_mod_b)
         si no existe_archivo(ruta_modulo):
             retornar error_llvm("el archivo de módulo no existe o no está accesible: " + ruta_modulo)
         agregar_elemento(rutas_registradas, ruta_modulo)
