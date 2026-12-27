@@ -932,7 +932,7 @@ funcion analizar_semantica(programa: lista) -> lista:
         agregar_elemento(struct_pos_por_idx, -1)
 
     para i en 0..n:
-        sea err_ini1: entero = longitud(errores)
+        sea err_ini1a: entero = longitud(errores)
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 27:
             si buscar_estructura_pos_sem(struct_nombres, tabla_structs, nodo.valor) >= 0:
@@ -943,8 +943,10 @@ funcion analizar_semantica(programa: lista) -> lista:
                 agregar_elemento(struct_indices, i)
                 insertar_estructura_hash_sem(struct_nombres, tabla_structs, st_pos, nodo.valor)
                 struct_pos_por_idx[i] = st_pos
+        sea et_1a: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini1a, i)
 
     para i en 0..n:
+        sea err_ini1b: entero = longitud(errores)
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 27 y struct_pos_por_idx[i] >= 0:
             sea tipos_campos: lista = []
@@ -973,7 +975,7 @@ funcion analizar_semantica(programa: lista) -> lista:
             sea fm_pos: entero = longitud(firmas)
             agregar_elemento(firmas, FirmaZen(nodo.valor, tipos_campos, nodo.valor))
             insertar_firma_hash_sem(firmas, tabla_firmas, fm_pos, nodo.valor)
-        sea et_1: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini1, i)
+        sea et_1b: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini1b, i)
 
     para i en 0..n:
         sea err_ini2: entero = longitud(errores)
