@@ -298,8 +298,24 @@ pub fn compile_target_with_progress(
     } else {
         zentarget_root.join(target.name())
     };
-    let ir_dir = target_dir.join("ir");
-    let obj_dir = target_dir.join("obj");
+    let fallback_pkg = entry_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("proyecto_zen");
+    let pkg_label = package_name.unwrap_or(fallback_pkg);
+    let pkg_slug: String = pkg_label
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let cache_dir = target_dir.join("pkgs").join(&pkg_slug);
+    let ir_dir = cache_dir.join("ir");
+    let obj_dir = cache_dir.join("obj");
     let sysroot_dir = zentarget_root.join("sysroots").join(target.name());
     fs::create_dir_all(&ir_dir)
         .map_err(|e| format!("Error creando {}: {}", ir_dir.display(), e))?;
@@ -310,7 +326,7 @@ pub fn compile_target_with_progress(
 
     write_embedded_sysroot(&sysroot_dir, target)?;
 
-    let cache_file = target_dir.join("cache.manifest");
+    let cache_file = cache_dir.join("cache.manifest");
     let mut cache_map = load_cache_manifest(&cache_file);
 
     let mut all_sigs: HashMap<String, FnSig> = crate::core::builtin_fn_sigs();
@@ -568,11 +584,6 @@ pub fn compile_target_with_progress(
     }
 
     // Parallel compilation across `jobs_used` worker threads with live progress (H1, H2, ...)
-    let fallback_pkg = entry_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("proyecto_zen");
-    let pkg_label = package_name.unwrap_or(fallback_pkg);
     let pkg_ver = package_version.unwrap_or("");
     let worker_count = jobs_used.min(work_items.len().max(1));
     let progress = BuildProgress::new(pkg_label, pkg_ver, work_items.len(), worker_count);
@@ -640,7 +651,13 @@ pub fn compile_target_with_progress(
 
     let mut statuses_with_idx = Vec::new();
     for res in results_mutex.into_inner().unwrap() {
-        let (idx, status, hash) = res?;
+        let (idx, status, hash) = match res {
+            Ok(v) => v,
+            Err(e) => {
+                progress.abort();
+                return Err(e);
+            }
+        };
         cache_map.insert(status.module_name.clone(), hash);
         statuses_with_idx.push((idx, status));
     }
@@ -648,19 +665,28 @@ pub fn compile_target_with_progress(
     let module_statuses: Vec<ModuleBuildStatus> =
         statuses_with_idx.into_iter().map(|(_, s)| s).collect();
 
-    save_cache_manifest(&cache_file, &cache_map)?;
+    if let Err(e) = save_cache_manifest(&cache_file, &cache_map) {
+        progress.abort();
+        return Err(e);
+    }
 
     progress.set_status("Enlazando ejecutable...");
     let obj_paths: Vec<PathBuf> = work_items.iter().map(|w| w.obj_path.clone()).collect();
     let output_name = pkg_label;
-    let (output_artifact, artifact_kind, is_executable) = link_target(
+    let (output_artifact, artifact_kind, is_executable) = match link_target(
         &target_dir,
         &sysroot_dir,
         &obj_paths,
         target,
         &extern_libs,
         output_name,
-    )?;
+    ) {
+        Ok(v) => v,
+        Err(e) => {
+            progress.abort();
+            return Err(e);
+        }
+    };
     progress.finish(&output_artifact);
 
     Ok(TargetBuildResult {

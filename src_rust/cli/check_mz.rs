@@ -6,6 +6,7 @@ use zen_lang::core::color::{
     amber_bold, bold, cargo_status, cargo_warn, cyan_bold, dim, green_bold, stderr_color,
     stdout_color,
 };
+use zen_lang::core::WorkspaceProgress;
 use zen_lang::hz::{expand_workspace_members, find_manifest, parse_make_zen, run_czl};
 use zen_lang::{load_project_with_deps, LoadedProject};
 use zen_lang::sz::ZenShader;
@@ -426,13 +427,24 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                 cyan_bold("[HZ · Workspace]", color),
                 members.len()
             );
+            let ws_prog = WorkspaceProgress::new(members.len());
             for mdir in &members {
                 let member_cfg = find_manifest(mdir).and_then(|p| parse_make_zen(&p).ok());
                 let entry = member_cfg
                     .as_ref()
                     .map(|c| c.entry.clone())
                     .unwrap_or_else(|| mdir.join("Main.zen"));
+                let fallback_member = mdir
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("libreria");
+                let member_label = member_cfg
+                    .as_ref()
+                    .map(|c| c.name.as_str())
+                    .unwrap_or(fallback_member);
+                ws_prog.set_current(member_label);
                 if !entry.is_file() {
+                    ws_prog.skip_current();
                     eprintln!(
                         "{}",
                         cargo_warn(
@@ -478,9 +490,13 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                 let run_vm = run_override.unwrap_or_else(|| {
                     member_cfg.as_ref().map(|c| c.run_vm).unwrap_or(cfg.run_vm)
                 });
-                cmd_build_from_mz(&build_args, run_vm)?;
+                if let Err(e) = cmd_build_from_mz(&build_args, run_vm) {
+                    ws_prog.abort();
+                    return Err(e);
+                }
                 compiled_packages += 1;
             }
+            ws_prog.finish();
             if !cfg.entry.is_file() {
                 continue;
             }

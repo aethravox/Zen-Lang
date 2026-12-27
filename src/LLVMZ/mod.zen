@@ -132,12 +132,31 @@ funcion compilar_modulo_ir_objeto_llvmz(ir_path: texto, obj_path: texto, hash_pa
     mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo compilar " + ir_path + " con libLLVM.so ni llc"
     retornar 1
 
+funcion imprimir_errores_llvmz(nodos: lista) -> entero:
+    sea total_res: entero = longitud(nodos)
+    sea max_mostrar: entero = total_res
+    si max_mostrar > 50:
+        max_mostrar = 50
+    sea err_i: entero = 0
+    mientras err_i < max_mostrar:
+        sea nodo_err: NodoAST = nodos[err_i]
+        sea ubicacion: texto = ""
+        si nodo_err.linea > 0:
+            ubicacion = " (línea " + entero_a_cadena(nodo_err.linea)
+            si longitud_cadena(nodo_err.valor) > 0:
+                ubicacion = ubicacion + ", cerca de '" + nodo_err.valor + "'"
+            ubicacion = ubicacion + ")"
+        mostrar texto_rojo("[LLVMZ] Error de compilación" + ubicacion + ":") + " " + nodo_err.detalle
+        err_i = err_i + 1
+    si total_res > max_mostrar:
+        mostrar texto_rojo("[LLVMZ] ...") + " y " + entero_a_cadena(total_res - max_mostrar) + " error(es) más"
+    retornar total_res
+
 funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -> entero:
     si no existe_archivo(entrada):
         mostrar texto_rojo("[LLVMZ] Error:") + " no existe el archivo de entrada: " + entrada
         retornar 1
 
-    sea t_ll_ini: entero = tiempo_ms()
     sea mods_final: lista = []
     si longitud(modulos) > 0:
         sea nm: entero = longitud(modulos)
@@ -179,35 +198,170 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
             prog = finalizar_progreso_build(prog, dest_ll)
             retornar 0
 
-    prog = establecer_estado_progreso(prog, "Analizando y generando LLVM IR...")
-    prog = dibujar_progreso_build(prog)
-    sea resultado: lista = compilar_archivos_proyecto_llvm(entrada, mods_final)
-    sea total_res: entero = longitud(resultado)
-    si total_res == 0:
-        mostrar texto_rojo("[LLVMZ] Error:") + " el backend Zen no devolvió un resultado"
-        retornar 2
+    sea tty_activo: booleano = color_habilitado()
+    sea parse_pct_max: entero = (total_arch * 35) / 100
+    si parse_pct_max < 1:
+        parse_pct_max = 1
 
-    sea nodo: NodoAST = resultado[0]
-    si nodo.tipo != 21:
-        sea max_mostrar: entero = total_res
-        si max_mostrar > 15:
-            max_mostrar = 15
-        sea err_i: entero = 0
-        mientras err_i < max_mostrar:
-            sea nodo_err: NodoAST = resultado[err_i]
-            sea ubicacion: texto = ""
-            si nodo_err.linea > 0:
-                ubicacion = " (línea " + entero_a_cadena(nodo_err.linea)
-                si longitud_cadena(nodo_err.valor) > 0:
-                    ubicacion = ubicacion + ", cerca de '" + nodo_err.valor + "'"
-                ubicacion = ubicacion + ")"
-            mostrar texto_rojo("[LLVMZ] Error de compilación" + ubicacion + ":") + " " + nodo_err.detalle
-            err_i = err_i + 1
-        si total_res > max_mostrar:
-            mostrar texto_rojo("[LLVMZ] ...") + " y " + entero_a_cadena(total_res - max_mostrar) + " error(es) más"
+    sea ruta_princ_norm: texto = normalizar_ruta_llvm(entrada)
+    sea errores_parse: lista = []
+    sea src_princ: texto = leer_archivo(entrada)
+    sea prog_princ: lista = parsear_modulo_llvm(src_princ)
+    si longitud(prog_princ) > 0:
+        sea nd_princ0: NodoAST = prog_princ[0]
+        si nd_princ0.tipo == 0:
+            nd_princ0.detalle = "[" + ruta_princ_norm + "] " + nd_princ0.detalle
+            agregar_elemento(errores_parse, nd_princ0)
+
+    prog.completados = parse_pct_max / total_arch
+    si tty_activo:
+        prog = establecer_estado_progreso(prog, "Parseando módulos...")
+        prog = dibujar_progreso_build(prog)
+
+    sea alias_mods: lista = []
+    sea rutas_mods: lista = []
+    sea fuentes_mods: lista = []
+    sea progs_mods: lista = []
+    sea n_mods: entero = longitud(mods_final)
+    sea mi_p: entero = 0
+    mientras mi_p < n_mods:
+        sea mod_raw: texto = mods_final[mi_p]
+        sea ruta_mod: texto = normalizar_ruta_llvm(mod_raw)
+        si ruta_mod != ruta_princ_norm:
+            si no existe_archivo(ruta_mod):
+                agregar_elemento(errores_parse, NodoAST(0, ruta_mod, -1, -1, 0, "el archivo de módulo no existe o no está accesible: " + ruta_mod, -1))
+            sino:
+                si tty_activo:
+                    prog = asignar_hilo_progreso(prog, 0, ruta_mod)
+                    prog = establecer_estado_progreso(prog, "Parseando " + acortar_ruta_prog(ruta_mod, 48))
+                    prog.completados = ((mi_p + 2) * parse_pct_max) / total_arch
+                    prog = dibujar_progreso_build(prog)
+                sea src_mod: texto = leer_archivo(ruta_mod)
+                sea ast_mod: lista = parsear_modulo_llvm(src_mod)
+                sea es_err_mod: booleano = falso
+                si longitud(ast_mod) > 0:
+                    sea nd_mod0: NodoAST = ast_mod[0]
+                    si nd_mod0.tipo == 0:
+                        nd_mod0.detalle = "[" + ruta_mod + "] " + nd_mod0.detalle
+                        agregar_elemento(errores_parse, nd_mod0)
+                        es_err_mod = verdadero
+                si no es_err_mod:
+                    sea al_mod: texto = alias_registrado_llvm(ast_mod)
+                    sea dup_m: booleano = falso
+                    si al_mod != "":
+                        sea idx_dup: entero = buscar_alias_modulo_llvm(alias_mods, al_mod)
+                        si idx_dup >= 0:
+                            si fuentes_mods[idx_dup] == src_mod:
+                                dup_m = verdadero
+                            sino:
+                                agregar_elemento(errores_parse, NodoAST(0, al_mod, -1, -1, 0, "[" + ruta_mod + "] alias de módulo duplicado: " + al_mod, -1))
+                                dup_m = verdadero
+                    si no dup_m:
+                        agregar_elemento(alias_mods, al_mod)
+                        agregar_elemento(rutas_mods, ruta_mod)
+                        agregar_elemento(fuentes_mods, src_mod)
+                        agregar_elemento(progs_mods, ast_mod)
+        mi_p = mi_p + 1
+
+    si longitud(errores_parse) > 0:
+        prog = abortar_progreso_build(prog, entero_a_cadena(longitud(errores_parse)) + " error(es) de parseo")
+        imprimir_errores_llvmz(errores_parse)
         retornar 3
 
-    si escribir_archivo(dest_ll, nodo.valor) != 1:
+    sea prog_combinado: lista = ensamblar_ast_modulos_llvm(entrada, prog_princ, rutas_mods, fuentes_mods, progs_mods, alias_mods, falso)
+    si longitud(prog_combinado) > 0:
+        sea nd_comb0: NodoAST = prog_combinado[0]
+        si nd_comb0.tipo == 0:
+            prog = abortar_progreso_build(prog, "error enlazando módulos")
+            imprimir_errores_llvmz(prog_combinado)
+            retornar 3
+
+    sea sem_pct: entero = (total_arch * 50) / 100
+    si sem_pct <= parse_pct_max:
+        sem_pct = parse_pct_max
+    prog = asignar_hilo_progreso(prog, 0, entrada)
+    prog = establecer_estado_progreso(prog, "Analizando semántica...")
+    prog.completados = sem_pct
+    si tty_activo:
+        prog = dibujar_progreso_build(prog)
+
+    sea errores_sem: lista = analizar_semantica(prog_combinado)
+    si longitud(errores_sem) > 0:
+        prog = abortar_progreso_build(prog, entero_a_cadena(longitud(errores_sem)) + " error(es) semántico(s)")
+        imprimir_errores_llvmz(errores_sem)
+        retornar 3
+
+    sea programa: lista = preparar_codegen_llvm(prog_combinado)
+    si longitud(programa) == 0:
+        prog = abortar_progreso_build(prog, "error interno")
+        mostrar texto_rojo("[LLVMZ] Error:") + " el backend Zen no devolvió un resultado"
+        retornar 2
+    si programa[0].tipo == 0:
+        prog = abortar_progreso_build(prog, entero_a_cadena(longitud(programa)) + " error(es) de validación")
+        imprimir_errores_llvmz(programa)
+        retornar 3
+
+    sea span_rutas_cg: lista = []
+    sea span_inis_cg: lista = []
+    sea span_fins_cg: lista = []
+    sea si_cg: entero = 0
+    sea n_prog_cg: entero = longitud(programa)
+    mientras si_cg < n_prog_cg:
+        sea nd_sp: NodoAST = programa[si_cg]
+        si nd_sp.tipo == 42 y nd_sp.detalle == "zen_file_span":
+            agregar_elemento(span_rutas_cg, nd_sp.valor)
+            agregar_elemento(span_inis_cg, nd_sp.izquierda)
+            agregar_elemento(span_fins_cg, nd_sp.derecha)
+        si_cg = si_cg + 1
+
+    sea partes_ir_final: lista = []
+    agregar_elemento(partes_ir_final, emitir_cabecera_ir_llvm(programa))
+    sea errores_cg: lista = []
+    sea n_spans: entero = longitud(span_rutas_cg)
+    si n_spans == 0:
+        prog = establecer_estado_progreso(prog, "Generando LLVM IR...")
+        si tty_activo:
+            prog = dibujar_progreso_build(prog)
+        sea rango_unico: lista = emitir_rango_funciones_llvm(programa, 0, n_prog_cg)
+        si longitud(rango_unico) > 0:
+            sea nd_ru0: NodoAST = rango_unico[0]
+            si nd_ru0.tipo == 0:
+                errores_cg = rango_unico
+            sino:
+                agregar_elemento(partes_ir_final, nd_ru0.valor)
+    sino:
+        sea rest_arch: entero = total_arch - sem_pct
+        sea spi: entero = 0
+        mientras spi < n_spans:
+            sea sp_ruta: texto = span_rutas_cg[spi]
+            si tty_activo:
+                prog = asignar_hilo_progreso(prog, 0, sp_ruta)
+                prog = establecer_estado_progreso(prog, "Generando LLVM IR...")
+                prog.completados = sem_pct + (((spi + 1) * rest_arch) / n_spans)
+                prog = dibujar_progreso_build(prog)
+            sea rango_sp: lista = emitir_rango_funciones_llvm(programa, span_inis_cg[spi], span_fins_cg[spi])
+            sea n_rsp: entero = longitud(rango_sp)
+            si n_rsp > 0:
+                sea nd_rs0: NodoAST = rango_sp[0]
+                si nd_rs0.tipo == 0:
+                    sea eri: entero = 0
+                    mientras eri < n_rsp:
+                        sea e_sp: NodoAST = rango_sp[eri]
+                        agregar_elemento(errores_cg, e_sp)
+                        eri = eri + 1
+                sino:
+                    agregar_elemento(partes_ir_final, nd_rs0.valor)
+            spi = spi + 1
+
+    si longitud(errores_cg) > 0:
+        prog = abortar_progreso_build(prog, entero_a_cadena(longitud(errores_cg)) + " error(es) en LLVM IR")
+        imprimir_errores_llvmz(errores_cg)
+        retornar 3
+
+    agregar_elemento(partes_ir_final, emitir_pie_main_llvm(programa))
+    sea ir_completo: texto = unir_textos(partes_ir_final)
+    si escribir_archivo(dest_ll, ir_completo) != 1:
+        prog = abortar_progreso_build(prog, "error de escritura")
         mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo escribir el archivo LLVM IR: " + dest_ll
         retornar 4
     escribir_archivo(cache_path, firma_actual)

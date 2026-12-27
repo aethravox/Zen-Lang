@@ -632,7 +632,7 @@ funcion expresion_es_estructura_llvm(programa: lista, indice: entero, funcion_ac
                         sea inicializador_lista: NodoAST = programa[declaracion_ast.izquierda]
                         si inicializador_lista.tipo == 6:
                             sea callee_init: texto = nombre_llamada_ast_llvm(programa, inicializador_lista)
-                            si callee_init == "error_llvm" o callee_init == "parsear_sentencias" o callee_init == "analizar_semantica" o callee_init == "compilar_ast_llvm_interno" o callee_init == "compilar_proyecto_llvm_interno" o callee_init == "compilar_proyecto_llvm" o callee_init == "compilar_archivos_proyecto_llvm" o callee_init == "compilar_archivos_bootstrap_llvm":
+                            si callee_init == "error_llvm" o callee_init == "parsear_sentencias" o callee_init == "analizar_semantica" o callee_init == "compilar_ast_llvm_interno" o callee_init == "compilar_proyecto_llvm_interno" o callee_init == "compilar_proyecto_llvm" o callee_init == "compilar_archivos_proyecto_llvm" o callee_init == "compilar_archivos_bootstrap_llvm" o callee_init == "ensamblar_ast_modulos_llvm" o callee_init == "preparar_codegen_llvm" o callee_init == "emitir_rango_funciones_llvm":
                                 retornar "NodoAST"
     si nodo.tipo == 6:
         sea nombre_llamada: texto = nombre_llamada_ast_llvm(programa, nodo)
@@ -817,7 +817,7 @@ funcion tipo_elemento_lista_llvm(programa: lista, indice: entero, funcion_actual
                 sea inicializador_lista: NodoAST = programa[declaracion_ast.izquierda]
                 si inicializador_lista.tipo == 6:
                     sea callee_init: texto = nombre_llamada_ast_llvm(programa, inicializador_lista)
-                    si callee_init == "error_llvm" o callee_init == "parsear_sentencias" o callee_init == "analizar_semantica" o callee_init == "compilar_ast_llvm_interno" o callee_init == "compilar_proyecto_llvm_interno" o callee_init == "compilar_proyecto_llvm" o callee_init == "compilar_archivos_proyecto_llvm" o callee_init == "compilar_archivos_bootstrap_llvm":
+                    si callee_init == "error_llvm" o callee_init == "parsear_sentencias" o callee_init == "analizar_semantica" o callee_init == "compilar_ast_llvm_interno" o callee_init == "compilar_proyecto_llvm_interno" o callee_init == "compilar_proyecto_llvm" o callee_init == "compilar_archivos_proyecto_llvm" o callee_init == "compilar_archivos_bootstrap_llvm" o callee_init == "ensamblar_ast_modulos_llvm" o callee_init == "preparar_codegen_llvm" o callee_init == "emitir_rango_funciones_llvm":
                         retornar "NodoAST"
     sea dueno: entero = funcion_actual
     sea i: entero = dueno + 1
@@ -1784,7 +1784,7 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
                 retornar ValorLLVM("", "", falso, "operador no soportado para valores flotantes: " + nodo.valor)
             codigo_flotante = codigo_flotante + "  " + registro_flotante + " = " + instruccion_flotante + " double " + operando_izquierdo + ", " + operando_derecho + "\n"
             retornar ValorLLVM(codigo_flotante, registro_flotante, verdadero, "")
-        si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or":
+        si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "&&" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "||":
             sea izquierda_logica: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
             si no izquierda_logica.correcto:
                 retornar izquierda_logica
@@ -1806,7 +1806,7 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
             sea registro: texto = "%value_" + id_sc
             sea cod_sc: texto = izquierda_logica.codigo + "  " + cmp_left + " = icmp ne i64 " + izquierda_logica.valor + ", 0\n"
             sea val_corto: texto = "0"
-            si nodo.valor == "o" o nodo.valor == "or":
+            si nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "||":
                 val_corto = "1"
                 cod_sc = cod_sc + "  br i1 " + cmp_left + ", label %" + lbl_short + ", label %" + lbl_rhs + "\n"
             sino:
@@ -1842,6 +1842,16 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
             instruccion = "sdiv"
         sino si nodo.valor == "%":
             instruccion = "srem"
+        sino si nodo.valor == "&":
+            instruccion = "and"
+        sino si nodo.valor == "|":
+            instruccion = "or"
+        sino si nodo.valor == "^":
+            instruccion = "xor"
+        sino si nodo.valor == "<<":
+            instruccion = "shl"
+        sino si nodo.valor == ">>":
+            instruccion = "ashr"
         sino si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=":
             sea comparador: texto = "eq"
             si nodo.valor == "!=":
@@ -1888,7 +1898,9 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
         sea registro: texto = "%value_" + entero_a_cadena(indice)
         si nodo.valor == "u-":
             retornar ValorLLVM(operando.codigo + "  " + registro + " = sub i64 0, " + operando.valor + "\n", registro, verdadero, "")
-        si nodo.valor == "no":
+        si nodo.valor == "~":
+            retornar ValorLLVM(operando.codigo + "  " + registro + " = xor i64 " + operando.valor + ", -1\n", registro, verdadero, "")
+        si nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!":
             sea comparacion: texto = "%not_" + entero_a_cadena(indice)
             sea codigo: texto = operando.codigo + "  " + comparacion + " = icmp eq i64 " + operando.valor + ", 0\n"
             codigo = codigo + "  " + registro + " = zext i1 " + comparacion + " to i64\n"
@@ -2105,7 +2117,16 @@ funcion emitir_bloque_llvm(programa: lista, funcion_actual: entero, padre: enter
         si nodo.padre == padre y (nodo.tipo == 10 o nodo.tipo == 11 o nodo.tipo == 12 o nodo.tipo == 13 o nodo.tipo == 14 o nodo.tipo == 15 o nodo.tipo == 18 o nodo.tipo == 26 o nodo.tipo == 30 o nodo.tipo == 31 o nodo.tipo == 36):
             sea resultado: ResultadoBloqueLLVM = emitir_sentencia_llvm(programa, i, funcion_actual, es_vacia)
             si no resultado.correcto:
-                retornar resultado
+                sea mot_b: texto = resultado.motivo
+                si buscar_cadena(mot_b, "línea:", 0) < 0 y nodo.linea > 0:
+                    sea fn_nom_b: texto = ""
+                    si funcion_actual >= 0 y funcion_actual < longitud(programa):
+                        fn_nom_b = programa[funcion_actual].valor
+                    si fn_nom_b != "":
+                        mot_b = mot_b + " (función: " + fn_nom_b + ", línea: " + entero_a_cadena(nodo.linea) + ")"
+                    sino:
+                        mot_b = mot_b + " (línea: " + entero_a_cadena(nodo.linea) + ")"
+                retornar ResultadoBloqueLLVM("", falso, falso, mot_b)
             agregar_elemento(partes, resultado.codigo)
             si resultado.termina:
                 retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, verdadero, "")
@@ -2464,51 +2485,54 @@ funcion adjuntar_archivo_error_llvm(programa: lista, idx: entero, msg: texto) ->
         retornar msg
     retornar "[" + arch + "] " + msg
 
-funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) -> lista:
+funcion preparar_codegen_llvm(programa: lista) -> lista:
     si longitud(programa) == 0:
         retornar error_llvm("no se puede generar LLVM desde un AST vacío")
-    si validar_semantica:
-        sea errores_semanticos: lista = analizar_semantica(programa)
-        si longitud(errores_semanticos) > 0:
-            retornar errores_semanticos
 
     programa = preparar_indice_busqueda_llvm(programa)
+    sea errores_val: lista = []
     sea indice_principal: entero = -1
     para i en 0..longitud(programa):
         sea nodo_funcion: NodoAST = programa[i]
         si nodo_funcion.tipo == 16 y nodo_funcion.valor == "principal":
             si indice_principal >= 0:
-                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite funciones principales duplicadas"))
-            indice_principal = i
+                agregar_elemento(errores_val, NodoAST(0, "principal", -1, -1, nodo_funcion.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite funciones principales duplicadas"), -1))
+            sino:
+                indice_principal = i
     si indice_principal < 0:
-        retornar error_llvm("el backend LLVM inicial requiere una función principal")
+        agregar_elemento(errores_val, NodoAST(0, "", -1, -1, 0, "el backend LLVM inicial requiere una función principal", -1))
+        retornar errores_val
 
     sea principal: NodoAST = programa[indice_principal]
     si buscar_estructura_llvm(programa, principal.detalle) >= 0:
-        retornar error_llvm(adjuntar_archivo_error_llvm(programa, indice_principal, "principal no puede retornar una estructura"))
+        agregar_elemento(errores_val, NodoAST(0, "principal", -1, -1, principal.linea, adjuntar_archivo_error_llvm(programa, indice_principal, "principal no puede retornar una estructura"), -1))
     para i en 0..longitud(programa):
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 23:
-            retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial todavía no resuelve imports"))
+            agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial todavía no resuelve imports"), -1))
         si nodo.tipo == 20 y nodo.padre == indice_principal:
-            retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite parámetros en principal"))
+            agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite parámetros en principal"), -1))
         si nodo.tipo == 16:
             sea tipo_retorno_funcion: texto = tipo_canonico(nodo.detalle)
             si nodo.detalle != "" y tipo_retorno_funcion != "entero" y tipo_retorno_funcion != "booleano" y tipo_retorno_funcion != "flotante" y tipo_retorno_funcion != "texto" y tipo_retorno_funcion != "lista" y tipo_retorno_funcion != "vacio" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
-                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite retornos enteros, booleanos, flotantes, texto, lista, estructuras o vacios"))
+                agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite retornos enteros, booleanos, flotantes, texto, lista, estructuras o vacios"), -1))
         si nodo.tipo == 20:
             sea tipo_parametro: texto = tipo_canonico(nodo.detalle)
             si nodo.detalle != "" y tipo_parametro != "entero" y tipo_parametro != "booleano" y tipo_parametro != "flotante" y tipo_parametro != "texto" y tipo_parametro != "lista" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
-                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite parámetros enteros, booleanos, flotantes, texto o lista"))
+                agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite parámetros enteros, booleanos, flotantes, texto o lista"), -1))
         si nodo.tipo >= 10 y nodo.tipo <= 18 y nodo.tipo != 16:
             si buscar_funcion_ambito(programa, nodo.padre) < 0:
-                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "sentencia fuera de una función no soportada por el backend LLVM"))
+                agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "sentencia fuera de una función no soportada por el backend LLVM"), -1))
             si nodo.tipo != 10 y nodo.tipo != 11 y nodo.tipo != 12 y nodo.tipo != 13 y nodo.tipo != 14 y nodo.tipo != 15 y nodo.tipo != 17 y nodo.tipo != 18:
-                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "sentencia todavía no soportada por el backend LLVM"))
+                agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "sentencia todavía no soportada por el backend LLVM"), -1))
         si nodo.tipo == 10 y buscar_funcion_ambito(programa, nodo.padre) >= 0 y nodo.detalle != "":
             si nodo.detalle != "inferir" y tipo_canonico(nodo.detalle) != "entero" y tipo_canonico(nodo.detalle) != "booleano" y tipo_canonico(nodo.detalle) != "flotante" y tipo_canonico(nodo.detalle) != "texto" y tipo_canonico(nodo.detalle) != "lista" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
-                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite variables enteras, booleanas, flotantes, texto o lista"))
+                agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite variables enteras, booleanas, flotantes, texto o lista"), -1))
+    si longitud(errores_val) > 0:
+        retornar errores_val
+    retornar programa
 
+funcion emitir_cabecera_ir_llvm(programa: lista) -> texto:
     sea partes_ir: lista = []
     agregar_elemento(partes_ir, "; LLVM IR emitido por el backend experimental de Zen\n")
     agregar_elemento(partes_ir, "target triple = \"x86_64-unknown-linux-gnu\"\n\n")
@@ -2582,39 +2606,88 @@ funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) 
     agregar_elemento(partes_ir, "@.zen_false = private unnamed_addr constant [6 x i8] c\"false\\00\", align 1\n")
     agregar_elemento(partes_ir, emitir_cadenas_llvm(programa))
     agregar_elemento(partes_ir, "\n")
-    para i en 0..longitud(programa):
+    retornar unir_textos(partes_ir)
+
+funcion emitir_rango_funciones_llvm(programa: lista, ini_rango: entero, fin_rango: entero) -> lista:
+    sea partes_r: lista = []
+    sea errores_r: lista = []
+    sea lim_inf: entero = ini_rango
+    si lim_inf < 0:
+        lim_inf = 0
+    sea lim_sup: entero = fin_rango
+    si lim_sup > longitud(programa):
+        lim_sup = longitud(programa)
+    para i en lim_inf..lim_sup:
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 16:
             sea funcion_ir: ValorLLVM = emitir_funcion_llvm(programa, i)
             si no funcion_ir.correcto:
-                retornar error_llvm(adjuntar_archivo_error_llvm(programa, i, funcion_ir.motivo))
-            agregar_elemento(partes_ir, funcion_ir.codigo)
+                agregar_elemento(errores_r, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, funcion_ir.motivo), -1))
+            sino:
+                agregar_elemento(partes_r, funcion_ir.codigo)
+    si longitud(errores_r) > 0:
+        retornar errores_r
+    sea ok_res: lista = []
+    agregar_elemento(ok_res, NodoAST(21, unir_textos(partes_r), -1, -1, 0, "", -1))
+    retornar ok_res
 
-    agregar_elemento(partes_ir, "define i32 @main() {\nentry:\n")
+funcion emitir_pie_main_llvm(programa: lista) -> texto:
+    sea indice_principal: entero = buscar_funcion_llvm(programa, "principal")
+    si indice_principal < 0:
+        retornar ""
+    sea principal: NodoAST = programa[indice_principal]
+    sea partes_pie: lista = []
+    agregar_elemento(partes_pie, "define i32 @main() {\nentry:\n")
     si tipo_canonico(principal.detalle) == "vacio":
-        agregar_elemento(partes_ir, "  call void @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
+        agregar_elemento(partes_pie, "  call void @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
     sino si tipo_canonico(principal.detalle) == "texto":
-        agregar_elemento(partes_ir, "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
-        agregar_elemento(partes_ir, "  ret i32 0\n")
+        agregar_elemento(partes_pie, "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
+        agregar_elemento(partes_pie, "  ret i32 0\n")
     sino si tipo_canonico(principal.detalle) == "lista":
-        agregar_elemento(partes_ir, "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
-        agregar_elemento(partes_ir, "  ret i32 0\n")
+        agregar_elemento(partes_pie, "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
+        agregar_elemento(partes_pie, "  ret i32 0\n")
     sino si tipo_canonico(principal.detalle) == "flotante":
-        agregar_elemento(partes_ir, "  %result = call double @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
-        agregar_elemento(partes_ir, "  ret i32 0\n")
+        agregar_elemento(partes_pie, "  %result = call double @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
+        agregar_elemento(partes_pie, "  ret i32 0\n")
     sino:
-        agregar_elemento(partes_ir, "  %result = call i64 @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
-        agregar_elemento(partes_ir, "  %exit_code = trunc i64 %result to i32\n")
-        agregar_elemento(partes_ir, "  ret i32 %exit_code\n")
+        agregar_elemento(partes_pie, "  %result = call i64 @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
+        agregar_elemento(partes_pie, "  %exit_code = trunc i64 %result to i32\n")
+        agregar_elemento(partes_pie, "  ret i32 %exit_code\n")
     si tipo_canonico(principal.detalle) == "vacio":
-        agregar_elemento(partes_ir, "  ret i32 0\n")
+        agregar_elemento(partes_pie, "  ret i32 0\n")
     sino si tipo_canonico(principal.detalle) == "texto":
-        agregar_elemento(partes_ir, "  ret i32 0\n")
-    agregar_elemento(partes_ir, "}\n")
+        agregar_elemento(partes_pie, "  ret i32 0\n")
+    agregar_elemento(partes_pie, "}\n")
+    retornar unir_textos(partes_pie)
+
+funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) -> lista:
+    si longitud(programa) == 0:
+        retornar error_llvm("no se puede generar LLVM desde un AST vacío")
+    si validar_semantica:
+        sea errores_semanticos: lista = analizar_semantica(programa)
+        si longitud(errores_semanticos) > 0:
+            retornar errores_semanticos
+
+    sea prep: lista = preparar_codegen_llvm(programa)
+    si longitud(prep) > 0:
+        sea nd_prep0: NodoAST = prep[0]
+        si nd_prep0.tipo == 0:
+            retornar prep
+    programa = prep
+
+    sea partes_ir: lista = []
+    agregar_elemento(partes_ir, emitir_cabecera_ir_llvm(programa))
+    sea rango_res: lista = emitir_rango_funciones_llvm(programa, 0, longitud(programa))
+    si longitud(rango_res) > 0:
+        sea nd_rr0: NodoAST = rango_res[0]
+        si nd_rr0.tipo == 0:
+            retornar rango_res
+        agregar_elemento(partes_ir, nd_rr0.valor)
+    agregar_elemento(partes_ir, emitir_pie_main_llvm(programa))
 
     sea codigo: texto = unir_textos(partes_ir)
     sea resultado: lista = []
-    agregar_elemento(resultado, NodoAST(21, codigo, -1, -1, principal.linea, "", -1))
+    agregar_elemento(resultado, NodoAST(21, codigo, -1, -1, 0, "", -1))
     retornar resultado
 
 funcion compilar_ast_llvm(programa: lista) -> lista:
@@ -2625,6 +2698,9 @@ funcion compilar_fuente_llvm(fuente: texto) -> lista:
         si programa[0].tipo == 0:
             retornar programa
     retornar compilar_ast_llvm(programa)
+
+funcion parsear_modulo_llvm(fuente: texto) -> lista:
+    retornar parsear_sentencias(tokenizar(preprocesar_fuente_zen(fuente)))
 
 funcion es_directiva_registrar_llvm(nodo: NodoAST) -> booleano:
     retornar nodo.tipo == 22 y (nodo.valor == "Registrar" o nodo.valor == "registrar" o nodo.valor == "Register" o nodo.valor == "register")
@@ -2777,52 +2853,12 @@ funcion agregar_ast_modulo_llvm(destino: lista, modulo: lista) -> lista:
         agregar_elemento(destino, nodo)
     retornar destino
 
-funcion compilar_proyecto_con_rutas_llvm(ruta_principal: texto, fuente_principal: texto, rutas_registradas: lista, fuentes_registradas: lista, validar_semantica: booleano, exigir_alias: booleano) -> lista:
+funcion ensamblar_ast_modulos_llvm(ruta_principal: texto, programa_principal: lista, rutas_modulos: lista, fuentes_modulos: lista, programas_modulos: lista, alias_modulos: lista, exigir_alias: booleano) -> lista:
     sea ruta_princ_norm: texto = ""
     sea dir_principal: texto = "."
     si ruta_principal != "":
         ruta_princ_norm = normalizar_ruta_llvm(ruta_principal)
         dir_principal = dir_padre_llvm(ruta_princ_norm)
-
-    sea programa_principal: lista = parsear_sentencias(tokenizar(fuente_principal))
-    si longitud(programa_principal) > 0 y programa_principal[0].tipo == 0:
-        si ruta_princ_norm != "":
-            sea ep_err: NodoAST = programa_principal[0]
-            ep_err.detalle = "[" + ruta_princ_norm + "] " + ep_err.detalle
-            programa_principal[0] = ep_err
-        retornar programa_principal
-
-    sea alias_modulos: lista = []
-    sea rutas_modulos: lista = []
-    sea fuentes_modulos: lista = []
-    sea programas_modulos: lista = []
-    para i en 0..longitud(fuentes_registradas):
-        sea fuente_mod_actual: texto = fuentes_registradas[i]
-        sea ruta_mod_actual: texto = ""
-        si i < longitud(rutas_registradas) y rutas_registradas[i] != "":
-            ruta_mod_actual = normalizar_ruta_llvm(rutas_registradas[i])
-        si ruta_princ_norm != "" y ruta_mod_actual == ruta_princ_norm:
-            continuar
-        sea programa_modulo: lista = parsear_sentencias(tokenizar(fuente_mod_actual))
-        si longitud(programa_modulo) > 0 y programa_modulo[0].tipo == 0:
-            si ruta_mod_actual != "":
-                sea em_err: NodoAST = programa_modulo[0]
-                em_err.detalle = "[" + ruta_mod_actual + "] " + em_err.detalle
-                programa_modulo[0] = em_err
-            retornar programa_modulo
-        sea alias: texto = alias_registrado_llvm(programa_modulo)
-        si alias == "" y exigir_alias:
-            retornar error_llvm("cada módulo importable debe declarar Registrar con un alias")
-        si alias != "":
-            sea idx_dup: entero = buscar_alias_modulo_llvm(alias_modulos, alias)
-            si idx_dup >= 0:
-                si fuentes_modulos[idx_dup] == fuente_mod_actual:
-                    continuar
-                retornar error_llvm("alias de módulo duplicado: " + alias)
-        agregar_elemento(alias_modulos, alias)
-        agregar_elemento(rutas_modulos, ruta_mod_actual)
-        agregar_elemento(fuentes_modulos, fuente_mod_actual)
-        agregar_elemento(programas_modulos, programa_modulo)
 
     sea programa_total: lista = []
     sea span_rutas: lista = []
@@ -2877,6 +2913,69 @@ funcion compilar_proyecto_con_rutas_llvm(ruta_principal: texto, fuente_principal
     mientras sp_idx < longitud(span_rutas):
         agregar_elemento(programa_total, NodoAST(42, span_rutas[sp_idx], span_inis[sp_idx], span_fins[sp_idx], 0, "zen_file_span", -1))
         sp_idx = sp_idx + 1
+
+    retornar programa_total
+
+funcion compilar_proyecto_con_rutas_llvm(ruta_principal: texto, fuente_principal: texto, rutas_registradas: lista, fuentes_registradas: lista, validar_semantica: booleano, exigir_alias: booleano) -> lista:
+    sea ruta_princ_norm: texto = ""
+    si ruta_principal != "":
+        ruta_princ_norm = normalizar_ruta_llvm(ruta_principal)
+
+    sea errores_parseo: lista = []
+    sea programa_principal: lista = parsear_sentencias(tokenizar(fuente_principal))
+    si longitud(programa_principal) > 0:
+        sea ep_err: NodoAST = programa_principal[0]
+        si ep_err.tipo == 0:
+            si ruta_princ_norm != "":
+                ep_err.detalle = "[" + ruta_princ_norm + "] " + ep_err.detalle
+            agregar_elemento(errores_parseo, ep_err)
+
+    sea alias_modulos: lista = []
+    sea rutas_modulos: lista = []
+    sea fuentes_modulos: lista = []
+    sea programas_modulos: lista = []
+    para i en 0..longitud(fuentes_registradas):
+        sea fuente_mod_actual: texto = fuentes_registradas[i]
+        sea ruta_mod_actual: texto = ""
+        si i < longitud(rutas_registradas) y rutas_registradas[i] != "":
+            ruta_mod_actual = normalizar_ruta_llvm(rutas_registradas[i])
+        si ruta_princ_norm != "" y ruta_mod_actual == ruta_princ_norm:
+            continuar
+        sea programa_modulo: lista = parsear_sentencias(tokenizar(fuente_mod_actual))
+        sea err_mod_ast: booleano = falso
+        si longitud(programa_modulo) > 0:
+            sea em_err: NodoAST = programa_modulo[0]
+            si em_err.tipo == 0:
+                si ruta_mod_actual != "":
+                    em_err.detalle = "[" + ruta_mod_actual + "] " + em_err.detalle
+                agregar_elemento(errores_parseo, em_err)
+                err_mod_ast = verdadero
+        si err_mod_ast:
+            continuar
+        sea alias: texto = alias_registrado_llvm(programa_modulo)
+        si alias == "" y exigir_alias:
+            agregar_elemento(errores_parseo, NodoAST(0, ruta_mod_actual, -1, -1, 0, "cada módulo importable debe declarar Registrar con un alias", -1))
+            continuar
+        si alias != "":
+            sea idx_dup: entero = buscar_alias_modulo_llvm(alias_modulos, alias)
+            si idx_dup >= 0:
+                si fuentes_modulos[idx_dup] == fuente_mod_actual:
+                    continuar
+                agregar_elemento(errores_parseo, NodoAST(0, alias, -1, -1, 0, "alias de módulo duplicado: " + alias, -1))
+                continuar
+        agregar_elemento(alias_modulos, alias)
+        agregar_elemento(rutas_modulos, ruta_mod_actual)
+        agregar_elemento(fuentes_modulos, fuente_mod_actual)
+        agregar_elemento(programas_modulos, programa_modulo)
+
+    si longitud(errores_parseo) > 0:
+        retornar errores_parseo
+
+    sea programa_total: lista = ensamblar_ast_modulos_llvm(ruta_principal, programa_principal, rutas_modulos, fuentes_modulos, programas_modulos, alias_modulos, exigir_alias)
+    si longitud(programa_total) > 0:
+        sea pt_err: NodoAST = programa_total[0]
+        si pt_err.tipo == 0:
+            retornar programa_total
 
     retornar compilar_ast_llvm_interno(programa_total, validar_semantica)
 

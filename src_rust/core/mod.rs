@@ -20,6 +20,6 @@ pub use checker::{
 pub use diagnostics::{Diagnostic, FileId, Lang, MemoryMode, SourceFile, SourceMap, Span};
 pub use lexer::lex;
 pub use parser::parse;
-pub use progress::BuildProgress;
+pub use progress::{BuildProgress, WorkspaceProgress};
 pub(crate) use tokens::classify_keyword;
 pub use tokens::{LexStats, Token, TokenKind};

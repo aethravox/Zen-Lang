@@ -25,6 +25,140 @@ pub struct BuildProgress {
     inner: Arc<Mutex<ProgressInner>>,
 }
 
+struct WorkspaceInner {
+    total: usize,
+    done: usize,
+    current_label: String,
+    rendered_lines: usize,
+    is_tty: bool,
+    color: bool,
+    finished: bool,
+}
+
+static ACTIVE_WORKSPACE: Mutex<Option<WorkspaceInner>> = Mutex::new(None);
+
+pub struct WorkspaceProgress {
+    active: bool,
+}
+
+fn erase_lines(out: &mut io::Stdout, count: usize) {
+    if count == 0 {
+        return;
+    }
+    let _ = write!(out, "\x1b[{}A", count);
+    for _ in 0..count {
+        let _ = writeln!(out, "\r\x1b[2K");
+    }
+    let _ = write!(out, "\x1b[{}A", count);
+}
+
+fn draw_workspace_locked(out: &mut io::Stdout, ws: &mut WorkspaceInner) {
+    if !ws.is_tty || ws.finished {
+        return;
+    }
+    if ws.rendered_lines > 0 {
+        let _ = write!(out, "\x1b[{}A", ws.rendered_lines);
+    }
+    let (bar, pct) = render_bar(ws.done, ws.total, 28);
+    let idx_disp = (ws.done + 1).min(ws.total);
+    let status_txt = if ws.current_label.is_empty() {
+        format!("Preparando librerías ({}/{})...", ws.done, ws.total)
+    } else {
+        format!(
+            "Librería {}/{} · {}",
+            idx_disp,
+            ws.total,
+            bold(&ws.current_label, ws.color)
+        )
+    };
+    let _ = writeln!(out, "\r\x1b[2K  {} {}", dim("Workspace:", ws.color), status_txt);
+    let _ = writeln!(
+        out,
+        "\r\x1b[2K  [{}] {:>3}% ({}/{})",
+        cyan_bold(&bar, ws.color),
+        pct,
+        ws.done,
+        ws.total
+    );
+    ws.rendered_lines = 2;
+    let _ = out.flush();
+}
+
+impl WorkspaceProgress {
+    pub fn new(total_libs: usize) -> Self {
+        let color = stdout_color();
+        let mut guard = ACTIVE_WORKSPACE.lock().unwrap();
+        let mut inner = WorkspaceInner {
+            total: total_libs.max(1),
+            done: 0,
+            current_label: String::new(),
+            rendered_lines: 0,
+            is_tty: color,
+            color,
+            finished: false,
+        };
+        if inner.is_tty {
+            let mut out = io::stdout();
+            draw_workspace_locked(&mut out, &mut inner);
+        }
+        *guard = Some(inner);
+        Self { active: true }
+    }
+
+    pub fn set_current(&self, label: &str) {
+        let mut guard = ACTIVE_WORKSPACE.lock().unwrap();
+        if let Some(ref mut ws) = *guard {
+            ws.current_label = label.to_string();
+            if ws.is_tty {
+                let mut out = io::stdout();
+                draw_workspace_locked(&mut out, ws);
+            }
+        }
+    }
+
+    pub fn skip_current(&self) {
+        let mut guard = ACTIVE_WORKSPACE.lock().unwrap();
+        if let Some(ref mut ws) = *guard {
+            ws.done = (ws.done + 1).min(ws.total);
+            if ws.is_tty {
+                let mut out = io::stdout();
+                draw_workspace_locked(&mut out, ws);
+            }
+        }
+    }
+
+    pub fn finish(mut self) {
+        self.clear_locked();
+        self.active = false;
+    }
+
+    pub fn abort(mut self) {
+        self.clear_locked();
+        self.active = false;
+    }
+
+    fn clear_locked(&mut self) {
+        let mut guard = ACTIVE_WORKSPACE.lock().unwrap();
+        if let Some(mut ws) = guard.take() {
+            ws.finished = true;
+            if ws.is_tty && ws.rendered_lines > 0 {
+                let mut out = io::stdout();
+                erase_lines(&mut out, ws.rendered_lines);
+                let _ = out.flush();
+            }
+        }
+    }
+}
+
+impl Drop for WorkspaceProgress {
+    fn drop(&mut self) {
+        if self.active {
+            self.clear_locked();
+            self.active = false;
+        }
+    }
+}
+
 fn shorten_path(path: &str, max_len: usize) -> String {
     let clean = relative_path(path);
     let char_count = clean.chars().count();
@@ -138,6 +272,22 @@ impl BuildProgress {
         }
     }
 
+    pub fn abort(&self) {
+        let mut st = self.inner.lock().unwrap();
+        if st.finished {
+            return;
+        }
+        st.finished = true;
+        let total_clear = st.rendered_lines + if st.header_drawn { 1 } else { 0 };
+        if st.is_tty && total_clear > 0 {
+            let mut out = io::stdout();
+            erase_lines(&mut out, total_clear);
+            let _ = out.flush();
+            st.rendered_lines = 0;
+            st.header_drawn = false;
+        }
+    }
+
     pub fn finish(&self, detail: &str) {
         let mut st = self.inner.lock().unwrap();
         if st.finished {
@@ -148,11 +298,7 @@ impl BuildProgress {
         let mut out = io::stdout();
         let total_clear = st.rendered_lines + if st.header_drawn { 1 } else { 0 };
         if st.is_tty && total_clear > 0 {
-            let _ = write!(out, "\x1b[{}A", total_clear);
-            for _ in 0..total_clear {
-                let _ = writeln!(out, "\r\x1b[2K");
-            }
-            let _ = write!(out, "\x1b[{}A", total_clear);
+            erase_lines(&mut out, total_clear);
             st.rendered_lines = 0;
             st.header_drawn = false;
         }
@@ -170,8 +316,7 @@ impl BuildProgress {
         } else {
             format!(" -> {}", relative_path(detail))
         };
-        let _ = writeln!(
-            out,
+        let listo_line = format!(
             "{} {}{}{} {}",
             green_bold("       Listo", st.color),
             bold(&st.label, st.color),
@@ -183,6 +328,24 @@ impl BuildProgress {
             target_note,
             dim(&format!("({})", stats), st.color)
         );
+
+        let mut ws_guard = ACTIVE_WORKSPACE.lock().unwrap();
+        if let Some(ref mut ws) = *ws_guard {
+            if !ws.finished {
+                if ws.is_tty && ws.rendered_lines > 0 {
+                    erase_lines(&mut out, ws.rendered_lines);
+                    ws.rendered_lines = 0;
+                }
+                let _ = writeln!(out, "{}", listo_line);
+                ws.done = (ws.done + 1).min(ws.total);
+                ws.current_label.clear();
+                draw_workspace_locked(&mut out, ws);
+                return;
+            }
+        }
+        drop(ws_guard);
+
+        let _ = writeln!(out, "{}", listo_line);
         let _ = out.flush();
     }
 
