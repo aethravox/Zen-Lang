@@ -579,9 +579,11 @@ funcion tipo_llvm_campo(detalle: texto) -> texto:
     sea tipo: texto = tipo_canonico(detalle)
     si tipo == "flotante":
         retornar "double"
-    si tipo == "texto" o tipo == "lista":
+    si tipo == "texto" o tipo == "lista" o tipo == "puntero":
         retornar "ptr"
-    retornar "i64"
+    si tipo == "" o tipo == "entero" o tipo == "booleano" o tipo == "vacio":
+        retornar "i64"
+    retornar "ptr"
 
 funcion buscar_campo_estructura_llvm(programa: lista, indice_estructura: entero, nombre: texto) -> entero:
     si indice_estructura < 0 o indice_estructura >= longitud(programa):
@@ -653,6 +655,16 @@ funcion expresion_es_estructura_llvm(programa: lista, indice: entero, funcion_ac
                     retornar declaracion_ast.detalle
                 si declaracion_ast.detalle == "inferir":
                     retornar expresion_es_estructura_llvm(programa, declaracion_ast.izquierda, funcion_actual, declaracion_ast.padre, declaracion)
+    si nodo.tipo == 29:
+        sea nombre_est_obj: texto = expresion_es_estructura_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea idx_est_obj: entero = buscar_estructura_llvm(programa, nombre_est_obj)
+        sea pos_campo_obj: entero = buscar_campo_estructura_llvm(programa, idx_est_obj, nodo.valor)
+        sea idx_campo_obj: entero = campo_estructura_por_posicion_llvm(programa, idx_est_obj, pos_campo_obj)
+        si idx_campo_obj >= 0:
+            sea det_campo_obj: texto = programa[idx_campo_obj].detalle
+            si buscar_estructura_llvm(programa, det_campo_obj) >= 0:
+                retornar det_campo_obj
+        retornar ""
     retornar ""
 
 funcion campo_estructura_por_posicion_llvm(programa: lista, indice_estructura: entero, posicion: entero) -> entero:
@@ -1966,7 +1978,13 @@ funcion emitir_sentencia_llvm(programa: lista, indice: entero, funcion_actual: e
         sea es_lista_campo: booleano = tipo_canonico(campo.detalle) == "lista"
         si es_texto_campo != expresion_contiene_texto_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) o es_flotante_campo != expresion_es_flotante_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) o es_lista_campo != expresion_es_lista_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice):
             retornar ResultadoBloqueLLVM("", falso, falso, "el valor no coincide con el tipo del campo")
-        si no es_texto_campo y no es_lista_campo y (expresion_es_lista_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) o expresion_es_estructura_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) != ""):
+        sea est_campo_dest: texto = ""
+        si buscar_estructura_llvm(programa, campo.detalle) >= 0:
+            est_campo_dest = campo.detalle
+        sea est_valor_der: texto = expresion_es_estructura_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice)
+        si est_campo_dest != "" y est_valor_der != est_campo_dest:
+            retornar ResultadoBloqueLLVM("", falso, falso, "el valor no coincide con el tipo de estructura del campo")
+        si est_campo_dest == "" y no es_texto_campo y no es_lista_campo y (expresion_es_lista_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) o est_valor_der != ""):
             retornar ResultadoBloqueLLVM("", falso, falso, "tipo de campo no soportado por el backend LLVM")
         sea objeto: ValorLLVM = emitir_expresion_llvm(programa, objetivo_campo.izquierda, funcion_actual, nodo.padre, indice)
         si no objeto.correcto:

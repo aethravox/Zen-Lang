@@ -902,6 +902,10 @@ funcion analizar_semantica(programa: lista) -> lista:
     sea tabla_structs: lista = crear_tabla_hash_sem(n_est_est * 2 + 16)
     sea tabla_firmas: lista = crear_tabla_hash_sem((n_est_est + n_fn_est) * 2 + 16)
 
+    sea struct_pos_por_idx: lista = []
+    para i en 0..n:
+        agregar_elemento(struct_pos_por_idx, -1)
+
     para i en 0..n:
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 27:
@@ -912,30 +916,37 @@ funcion analizar_semantica(programa: lista) -> lista:
                 agregar_elemento(struct_nombres, nodo.valor)
                 agregar_elemento(struct_indices, i)
                 insertar_estructura_hash_sem(struct_nombres, tabla_structs, st_pos, nodo.valor)
-                sea tipos_campos: lista = []
-                sea nombres_campos: lista = []
-                sea jc: entero = i + 1
-                mientras jc < n:
-                    sea campo: NodoAST = programa[jc]
-                    si campo.tipo != 28 o campo.padre != i:
-                        romper
-                    sea tipo_campo: texto = tipo_canonico(campo.detalle)
-                    agregar_elemento(tipos_campos, tipo_campo)
-                    si tipo_campo != "entero" y tipo_campo != "booleano" y tipo_campo != "flotante" y tipo_campo != "texto" y tipo_campo != "lista":
-                        agregar_error_semantico(errores, campo, -1, -1, "tipo de campo no soportado por el backend LLVM")
-                    sea duplicado: booleano = falso
-                    sea kc: entero = 0
-                    mientras kc < longitud(nombres_campos):
-                        si nombres_campos[kc] == campo.valor:
-                            duplicado = verdadero
-                        kc = kc + 1
-                    si duplicado:
-                        agregar_error_semantico(errores, campo, -1, -1, "campo duplicado en la estructura")
-                    agregar_elemento(nombres_campos, campo.valor)
-                    jc = jc + 1
-                sea fm_pos: entero = longitud(firmas)
-                agregar_elemento(firmas, FirmaZen(nodo.valor, tipos_campos, nodo.valor))
-                insertar_firma_hash_sem(firmas, tabla_firmas, fm_pos, nodo.valor)
+                struct_pos_por_idx[i] = st_pos
+
+    para i en 0..n:
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 27 y struct_pos_por_idx[i] >= 0:
+            sea tipos_campos: lista = []
+            sea nombres_campos: lista = []
+            sea jc: entero = i + 1
+            mientras jc < n:
+                sea campo: NodoAST = programa[jc]
+                si campo.tipo != 28 o campo.padre != i:
+                    romper
+                sea tipo_campo: texto = tipo_canonico(campo.detalle)
+                agregar_elemento(tipos_campos, tipo_campo)
+                sea es_primitivo: booleano = tipo_campo == "entero" o tipo_campo == "booleano" o tipo_campo == "flotante" o tipo_campo == "texto" o tipo_campo == "lista"
+                sea es_struct_campo: booleano = buscar_estructura_pos_sem(struct_nombres, tabla_structs, tipo_campo) >= 0
+                si no es_primitivo y no es_struct_campo:
+                    agregar_error_semantico(errores, campo, -1, -1, "tipo de campo no soportado por el backend LLVM")
+                sea duplicado: booleano = falso
+                sea kc: entero = 0
+                mientras kc < longitud(nombres_campos):
+                    si nombres_campos[kc] == campo.valor:
+                        duplicado = verdadero
+                    kc = kc + 1
+                si duplicado:
+                    agregar_error_semantico(errores, campo, -1, -1, "campo duplicado en la estructura")
+                agregar_elemento(nombres_campos, campo.valor)
+                jc = jc + 1
+            sea fm_pos: entero = longitud(firmas)
+            agregar_elemento(firmas, FirmaZen(nodo.valor, tipos_campos, nodo.valor))
+            insertar_firma_hash_sem(firmas, tabla_firmas, fm_pos, nodo.valor)
 
     para i en 0..n:
         sea nodo_fn: NodoAST = programa[i]
