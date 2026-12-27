@@ -384,3 +384,108 @@ funcion principal() -> entero {
     assert!(ir.contains(" to double"), "{}", ir);
 }
 
+#[test]
+fn emits_runtime_safety_guards_for_int_div_and_mod() {
+    let source = r#"
+Lenguaje "español"
+
+funcion dividir(a: entero, b: entero) -> entero:
+    retornar a / b
+
+funcion modulo(a: entero, b: entero) -> entero:
+    retornar a % b
+
+funcion principal() -> entero:
+    retornar dividir(10, 2) + modulo(10, 3)
+"#;
+    let mut sm = SourceMap::new();
+    let fid = sm.add_file("<safety_ir>", source);
+    let (toks, _) = lex(fid, source).expect("lex");
+    let prog = parse(fid, "<safety_ir>".to_string(), toks).expect("parse");
+
+    let mut all_sigs = crate::core::builtin_fn_sigs();
+    let all_structs: HashMap<String, Vec<(String, ZenType)>> = HashMap::new();
+    for f in &prog.functions {
+        all_sigs.insert(
+            f.name.clone(),
+            FnSig {
+                params: f
+                    .params
+                    .iter()
+                    .map(|p| p.ty.clone().unwrap_or(ZenType::Int))
+                    .collect(),
+                ret: f.return_type.clone().unwrap_or(ZenType::Int),
+            },
+        );
+    }
+
+    let programs = vec![prog];
+    let (fn_ret, fn_param) = infer_project_list_types(&programs, &all_sigs, &all_structs);
+    let ir = emit_module_ir(
+        &programs[0],
+        None,
+        &all_sigs,
+        &all_structs,
+        &fn_ret,
+        &fn_param,
+        TargetPlatform::LinuxX64,
+        true,
+    );
+    assert!(ir.contains("declare void @zen_rt_panic_div_zero()"), "{}", ir);
+    assert!(ir.contains("call void @zen_rt_panic_div_zero()"), "{}", ir);
+    assert!(ir.contains("-9223372036854775808"), "{}", ir);
+    assert!(ir.contains("sdiv i64 "), "{}", ir);
+    assert!(ir.contains("srem i64 "), "{}", ir);
+}
+
+#[test]
+fn emits_float_str_and_parse_float_intrinsics_ir() {
+    let source = r#"
+Lenguaje "español"
+
+funcion principal() -> entero:
+    sea x: decimal = convertir_decimal("  -42.75 ")
+    sea s: texto = decimal_a_cadena(x)
+    mostrar(s)
+    retornar 0
+"#;
+    let mut sm = SourceMap::new();
+    let fid = sm.add_file("<f64_parse_ir>", source);
+    let (toks, _) = lex(fid, source).expect("lex");
+    let prog = parse(fid, "<f64_parse_ir>".to_string(), toks).expect("parse");
+
+    let mut all_sigs = crate::core::builtin_fn_sigs();
+    let all_structs: HashMap<String, Vec<(String, ZenType)>> = HashMap::new();
+    for f in &prog.functions {
+        all_sigs.insert(
+            f.name.clone(),
+            FnSig {
+                params: f
+                    .params
+                    .iter()
+                    .map(|p| p.ty.clone().unwrap_or(ZenType::Int))
+                    .collect(),
+                ret: f.return_type.clone().unwrap_or(ZenType::Int),
+            },
+        );
+    }
+
+    let programs = vec![prog];
+    let (fn_ret, fn_param) = infer_project_list_types(&programs, &all_sigs, &all_structs);
+    let ir = emit_module_ir(
+        &programs[0],
+        None,
+        &all_sigs,
+        &all_structs,
+        &fn_ret,
+        &fn_param,
+        TargetPlatform::LinuxX64,
+        true,
+    );
+    assert!(ir.contains("declare double @zen_rt_parse_f64(ptr)"), "{}", ir);
+    assert!(ir.contains("call double @zen_rt_parse_f64(ptr "), "{}", ir);
+    assert!(ir.contains("call ptr @zen_rt_f64_to_str(double "), "{}", ir);
+}
+
+
+

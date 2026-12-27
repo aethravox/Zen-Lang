@@ -221,6 +221,9 @@ slab_init:
   ret ptr %s_user
 
 direct_mmap:
+  %size_ovf = icmp ugt i64 %s_safe, 9223372036854771712
+  br i1 %size_ovf, label %fail, label %do_mmap
+do_mmap:
   %s_p15 = add i64 %s_safe, 15
   %aligned = and i64 %s_p15, -16
   %raw_sz = add i64 %aligned, 16

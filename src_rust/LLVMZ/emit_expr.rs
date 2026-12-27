@@ -450,8 +450,57 @@ pub(super) fn emit_expr(
                 BinOp::Add => out.push_str(&format!("  {} = add i64 {}, {}\n", tmp, l, r)),
                 BinOp::Sub => out.push_str(&format!("  {} = sub i64 {}, {}\n", tmp, l, r)),
                 BinOp::Mul => out.push_str(&format!("  {} = mul i64 {}, {}\n", tmp, l, r)),
-                BinOp::Div => out.push_str(&format!("  {} = sdiv i64 {}, {}\n", tmp, l, r)),
-                BinOp::Mod => out.push_str(&format!("  {} = srem i64 {}, {}\n", tmp, l, r)),
+                BinOp::Div | BinOp::Mod => {
+                    let is_zero = ctx.next_tmp();
+                    let l_trap = ctx.next_lbl("div0");
+                    let l_chk_min = ctx.next_lbl("div_chk");
+                    let l_ok = ctx.next_lbl("div_ok");
+                    let l_min_ovf = ctx.next_lbl("div_min");
+                    let l_done = ctx.next_lbl("div_done");
+                    let res_slot = ctx.alloc_entry("i64");
+                    out.push_str(&format!("  {} = icmp eq i64 {}, 0\n", is_zero, r));
+                    out.push_str(&format!(
+                        "  br i1 {}, label %{}, label %{}\n",
+                        is_zero, l_trap, l_chk_min
+                    ));
+                    out.push_str(&format!("{}:\n", l_trap));
+                    out.push_str("  call void @zen_rt_panic_div_zero()\n");
+                    out.push_str(&format!("  store i64 0, ptr {}\n", res_slot));
+                    out.push_str(&format!("  br label %{}\n", l_done));
+                    out.push_str(&format!("{}:\n", l_chk_min));
+                    let is_min = ctx.next_tmp();
+                    let is_neg1 = ctx.next_tmp();
+                    let is_min_neg1 = ctx.next_tmp();
+                    out.push_str(&format!(
+                        "  {} = icmp eq i64 {}, -9223372036854775808\n",
+                        is_min, l
+                    ));
+                    out.push_str(&format!("  {} = icmp eq i64 {}, -1\n", is_neg1, r));
+                    out.push_str(&format!(
+                        "  {} = and i1 {}, {}\n",
+                        is_min_neg1, is_min, is_neg1
+                    ));
+                    out.push_str(&format!(
+                        "  br i1 {}, label %{}, label %{}\n",
+                        is_min_neg1, l_min_ovf, l_ok
+                    ));
+                    out.push_str(&format!("{}:\n", l_min_ovf));
+                    let edge_val = if *op == BinOp::Div {
+                        "-9223372036854775808"
+                    } else {
+                        "0"
+                    };
+                    out.push_str(&format!("  store i64 {}, ptr {}\n", edge_val, res_slot));
+                    out.push_str(&format!("  br label %{}\n", l_done));
+                    out.push_str(&format!("{}:\n", l_ok));
+                    let raw_res = ctx.next_tmp();
+                    let op_name = if *op == BinOp::Div { "sdiv" } else { "srem" };
+                    out.push_str(&format!("  {} = {} i64 {}, {}\n", raw_res, op_name, l, r));
+                    out.push_str(&format!("  store i64 {}, ptr {}\n", raw_res, res_slot));
+                    out.push_str(&format!("  br label %{}\n", l_done));
+                    out.push_str(&format!("{}:\n", l_done));
+                    out.push_str(&format!("  {} = load i64, ptr {}\n", tmp, res_slot));
+                }
                 BinOp::BitAnd => out.push_str(&format!("  {} = and i64 {}, {}\n", tmp, l, r)),
                 BinOp::BitOr => out.push_str(&format!("  {} = or i64 {}, {}\n", tmp, l, r)),
                 BinOp::BitXor => out.push_str(&format!("  {} = xor i64 {}, {}\n", tmp, l, r)),

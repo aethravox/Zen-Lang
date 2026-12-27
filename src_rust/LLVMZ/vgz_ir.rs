@@ -314,14 +314,74 @@ done:
 }
 "#;
     format!(
-        "{}{}{}{}{}{}",
+        "{}{}{}{}{}{}{}",
         prefix,
         emit_common_strings_ir(),
+        emit_common_panic_ir(),
         emit_common_lists_ir(),
         emit_common_maps_ir(),
         emit_common_floats_ir(),
         vgz
     )
+}
+
+fn emit_common_panic_ir() -> &'static str {
+    r#"
+@.zen_err_oob = private unnamed_addr constant [40 x i8] c"Error de runtime: indice fuera de rango\00", align 1
+@.zen_err_idx = private unnamed_addr constant [8 x i8] c"indice:\00", align 1
+@.zen_err_len = private unnamed_addr constant [10 x i8] c"longitud:\00", align 1
+@.zen_err_empty_pop = private unnamed_addr constant [48 x i8] c"Error de runtime: sacar_elemento en lista vacia\00", align 1
+@.zen_err_null = private unnamed_addr constant [31 x i8] c"Error de runtime: puntero nulo\00", align 1
+@.zen_err_div0 = private unnamed_addr constant [36 x i8] c"Error de runtime: division por cero\00", align 1
+@.zen_err_overflow = private unnamed_addr constant [46 x i8] c"Error de runtime: desbordamiento de coleccion\00", align 1
+@.zen_err_oom = private unnamed_addr constant [30 x i8] c"Error de runtime: sin memoria\00", align 1
+
+define void @zen_rt_panic_oob(i64 %idx, i64 %len) {
+entry:
+  call void @zen_rt_eprint_str(ptr @.zen_err_oob)
+  call void @zen_rt_eprint_str(ptr @.zen_err_idx)
+  call void @zen_rt_eprint_i64(i64 %idx)
+  call void @zen_rt_eprint_str(ptr @.zen_err_len)
+  call void @zen_rt_eprint_i64(i64 %len)
+  %ign = call i64 @zen_rt_exit(i64 101)
+  ret void
+}
+
+define void @zen_rt_panic_empty_pop() {
+entry:
+  call void @zen_rt_eprint_str(ptr @.zen_err_empty_pop)
+  %ign = call i64 @zen_rt_exit(i64 101)
+  ret void
+}
+
+define void @zen_rt_panic_null() {
+entry:
+  call void @zen_rt_eprint_str(ptr @.zen_err_null)
+  %ign = call i64 @zen_rt_exit(i64 101)
+  ret void
+}
+
+define void @zen_rt_panic_div_zero() {
+entry:
+  call void @zen_rt_eprint_str(ptr @.zen_err_div0)
+  %ign = call i64 @zen_rt_exit(i64 101)
+  ret void
+}
+
+define void @zen_rt_panic_overflow() {
+entry:
+  call void @zen_rt_eprint_str(ptr @.zen_err_overflow)
+  %ign = call i64 @zen_rt_exit(i64 101)
+  ret void
+}
+
+define void @zen_rt_panic_oom() {
+entry:
+  call void @zen_rt_eprint_str(ptr @.zen_err_oom)
+  %ign = call i64 @zen_rt_exit(i64 101)
+  ret void
+}
+"#
 }
 
 fn emit_common_floats_ir() -> &'static str {
@@ -542,6 +602,203 @@ entry:
   call void @zen_rt_print_str(ptr %s)
   call void @zen_rt_free(ptr %s)
   ret void
+}
+
+define double @zen_rt_parse_f64(ptr %s) {
+entry:
+  %is_null = icmp eq ptr %s, null
+  br i1 %is_null, label %ret0, label %init
+
+ret0:
+  ret double 0.0
+
+init:
+  %idx = alloca i64, align 8
+  %sign = alloca double, align 8
+  %acc = alloca double, align 8
+  %scale = alloca double, align 8
+  %exp_sign = alloca i64, align 8
+  %exp_val = alloca i64, align 8
+  store i64 0, ptr %idx, align 8
+  store double 1.0, ptr %sign, align 8
+  store double 0.0, ptr %acc, align 8
+  store double 0.1, ptr %scale, align 8
+  store i64 1, ptr %exp_sign, align 8
+  store i64 0, ptr %exp_val, align 8
+  br label %skip_ws
+
+skip_ws:
+  %wi = load i64, ptr %idx, align 8
+  %wp = getelementptr inbounds i8, ptr %s, i64 %wi
+  %wb = load i8, ptr %wp, align 1
+  %w_sp = icmp eq i8 %wb, 32
+  %w_tab = icmp eq i8 %wb, 9
+  %w_nl = icmp eq i8 %wb, 10
+  %w_cr = icmp eq i8 %wb, 13
+  %w1 = or i1 %w_sp, %w_tab
+  %w2 = or i1 %w_nl, %w_cr
+  %is_ws = or i1 %w1, %w2
+  br i1 %is_ws, label %ws_next, label %check_sign
+
+ws_next:
+  %wn = add i64 %wi, 1
+  store i64 %wn, ptr %idx, align 8
+  br label %skip_ws
+
+check_sign:
+  %si = load i64, ptr %idx, align 8
+  %sp = getelementptr inbounds i8, ptr %s, i64 %si
+  %sb = load i8, ptr %sp, align 1
+  %is_minus = icmp eq i8 %sb, 45
+  br i1 %is_minus, label %set_neg, label %check_plus
+
+set_neg:
+  store double -1.0, ptr %sign, align 8
+  %sn = add i64 %si, 1
+  store i64 %sn, ptr %idx, align 8
+  br label %int_loop
+
+check_plus:
+  %is_plus = icmp eq i8 %sb, 43
+  br i1 %is_plus, label %skip_plus, label %int_loop
+
+skip_plus:
+  %spn = add i64 %si, 1
+  store i64 %spn, ptr %idx, align 8
+  br label %int_loop
+
+int_loop:
+  %ii = load i64, ptr %idx, align 8
+  %ip = getelementptr inbounds i8, ptr %s, i64 %ii
+  %ib = load i8, ptr %ip, align 1
+  %ge0 = icmp uge i8 %ib, 48
+  %le9 = icmp ule i8 %ib, 57
+  %is_d = and i1 %ge0, %le9
+  br i1 %is_d, label %int_step, label %check_dot
+
+int_step:
+  %d64 = zext i8 %ib to i64
+  %dv = sub i64 %d64, 48
+  %df = uitofp i64 %dv to double
+  %a0 = load double, ptr %acc, align 8
+  %a1 = fmul double %a0, 10.0
+  %a2 = fadd double %a1, %df
+  store double %a2, ptr %acc, align 8
+  %inext = add i64 %ii, 1
+  store i64 %inext, ptr %idx, align 8
+  br label %int_loop
+
+check_dot:
+  %is_dot = icmp eq i8 %ib, 46
+  br i1 %is_dot, label %start_frac, label %check_exp
+
+start_frac:
+  %fn0 = add i64 %ii, 1
+  store i64 %fn0, ptr %idx, align 8
+  br label %frac_loop
+
+frac_loop:
+  %fi = load i64, ptr %idx, align 8
+  %fp = getelementptr inbounds i8, ptr %s, i64 %fi
+  %fb = load i8, ptr %fp, align 1
+  %fge0 = icmp uge i8 %fb, 48
+  %fle9 = icmp ule i8 %fb, 57
+  %fis_d = and i1 %fge0, %fle9
+  br i1 %fis_d, label %frac_step, label %check_exp_from_frac
+
+frac_step:
+  %fd64 = zext i8 %fb to i64
+  %fdv = sub i64 %fd64, 48
+  %fdf = uitofp i64 %fdv to double
+  %sc = load double, ptr %scale, align 8
+  %fadd = fmul double %fdf, %sc
+  %fa0 = load double, ptr %acc, align 8
+  %fa1 = fadd double %fa0, %fadd
+  store double %fa1, ptr %acc, align 8
+  %sc_next = fmul double %sc, 0.1
+  store double %sc_next, ptr %scale, align 8
+  %fnext = add i64 %fi, 1
+  store i64 %fnext, ptr %idx, align 8
+  br label %frac_loop
+
+check_exp_from_frac:
+  br label %check_exp
+
+check_exp:
+  %ei = load i64, ptr %idx, align 8
+  %ep = getelementptr inbounds i8, ptr %s, i64 %ei
+  %eb = load i8, ptr %ep, align 1
+  %is_e = icmp eq i8 %eb, 101
+  %is_E = icmp eq i8 %eb, 69
+  %has_exp = or i1 %is_e, %is_E
+  br i1 %has_exp, label %exp_sign_chk, label %apply_sign
+
+exp_sign_chk:
+  %en0 = add i64 %ei, 1
+  store i64 %en0, ptr %idx, align 8
+  %esp = getelementptr inbounds i8, ptr %s, i64 %en0
+  %esb = load i8, ptr %esp, align 1
+  %es_neg = icmp eq i8 %esb, 45
+  br i1 %es_neg, label %set_exp_neg, label %chk_exp_plus
+
+set_exp_neg:
+  store i64 -1, ptr %exp_sign, align 8
+  %esn = add i64 %en0, 1
+  store i64 %esn, ptr %idx, align 8
+  br label %exp_loop
+
+chk_exp_plus:
+  %es_plus = icmp eq i8 %esb, 43
+  br i1 %es_plus, label %skip_exp_plus, label %exp_loop
+
+skip_exp_plus:
+  %espn = add i64 %en0, 1
+  store i64 %espn, ptr %idx, align 8
+  br label %exp_loop
+
+exp_loop:
+  %xi = load i64, ptr %idx, align 8
+  %xp = getelementptr inbounds i8, ptr %s, i64 %xi
+  %xb = load i8, ptr %xp, align 1
+  %xge0 = icmp uge i8 %xb, 48
+  %xle9 = icmp ule i8 %xb, 57
+  %xis_d = and i1 %xge0, %xle9
+  br i1 %xis_d, label %exp_step, label %apply_exp
+
+exp_step:
+  %xd64 = zext i8 %xb to i64
+  %xdv = sub i64 %xd64, 48
+  %ev0 = load i64, ptr %exp_val, align 8
+  %ev_small = icmp slt i64 %ev0, 320
+  %ev_mul = mul i64 %ev0, 10
+  %ev_add = add i64 %ev_mul, %xdv
+  %ev_next = select i1 %ev_small, i64 %ev_add, i64 %ev0
+  store i64 %ev_next, ptr %exp_val, align 8
+  %xnext = add i64 %xi, 1
+  store i64 %xnext, ptr %idx, align 8
+  br label %exp_loop
+
+apply_exp:
+  %ev_rem = load i64, ptr %exp_val, align 8
+  %ev_done = icmp sle i64 %ev_rem, 0
+  br i1 %ev_done, label %apply_sign, label %exp_mul_step
+
+exp_mul_step:
+  %ea = load double, ptr %acc, align 8
+  %esgn = load i64, ptr %exp_sign, align 8
+  %emul_pos = icmp sgt i64 %esgn, 0
+  %factor = select i1 %emul_pos, double 10.0, double 0.1
+  %ea_next = fmul double %ea, %factor
+  store double %ea_next, ptr %acc, align 8
+  %ev_dec = sub i64 %ev_rem, 1
+  store i64 %ev_dec, ptr %exp_val, align 8
+  br label %apply_exp
+
+apply_sign:
+  %final_acc = load double, ptr %acc, align 8
+  %final_sgn = load double, ptr %sign, align 8
+  %res = fmul double %final_acc, %final_sgn
+  ret double %res
 }
 "#
 }

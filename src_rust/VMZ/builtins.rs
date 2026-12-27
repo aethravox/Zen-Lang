@@ -242,6 +242,14 @@ pub(super) fn call_fn(
             let s = args.get(0).map(|v| v.display_str()).unwrap_or_default();
             return Ok(Val::Int(s.trim().parse::<i64>().unwrap_or(0)));
         }
+        "decimal_a_cadena" | "float_to_str" => {
+            let x = args.get(0).map(|v| v.as_f64()).unwrap_or(0.0);
+            return Ok(Val::Str(Val::Float(x).display_str()));
+        }
+        "convertir_decimal" | "parse_float" => {
+            let s = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            return Ok(Val::Float(s.trim().parse::<f64>().unwrap_or(0.0)));
+        }
         "buscar_cadena" | "str_find" => {
             let hay = args.get(0).map(|v| v.display_str()).unwrap_or_default();
             let needle = args.get(1).map(|v| v.display_str()).unwrap_or_default();

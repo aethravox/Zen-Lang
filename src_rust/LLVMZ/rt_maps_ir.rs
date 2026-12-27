@@ -3,15 +3,34 @@ pub(super) fn emit_common_maps_ir() -> &'static str {
 entry:
   %hdr = call ptr @zen_rt_alloc(i64 40)
   %hnull = icmp eq ptr %hdr, null
-  br i1 %hnull, label %fail, label %init
-fail:
+  br i1 %hnull, label %oom, label %init
+oom:
+  call void @zen_rt_panic_oom()
   ret ptr null
 init:
   %small = icmp slt i64 %init_cap, 8
   %cap = select i1 %small, i64 8, i64 %init_cap
+  %too_big = icmp sgt i64 %cap, 134217728
+  br i1 %too_big, label %ovf, label %alloc_bufs
+ovf:
+  call void @zen_rt_free(ptr %hdr)
+  call void @zen_rt_panic_overflow()
+  ret ptr null
+alloc_bufs:
   %bytes = mul i64 %cap, 8
   %keys = call ptr @zen_rt_alloc(i64 %bytes)
   %vals = call ptr @zen_rt_alloc(i64 %bytes)
+  %knull = icmp eq ptr %keys, null
+  %vnull = icmp eq ptr %vals, null
+  %bad_alloc = or i1 %knull, %vnull
+  br i1 %bad_alloc, label %buf_oom, label %store_hdr
+buf_oom:
+  call void @zen_rt_free(ptr %keys)
+  call void @zen_rt_free(ptr %vals)
+  call void @zen_rt_free(ptr %hdr)
+  call void @zen_rt_panic_oom()
+  ret ptr null
+store_hdr:
   store i64 0, ptr %hdr, align 8
   %p1 = getelementptr inbounds i64, ptr %hdr, i64 1
   store i64 %cap, ptr %p1, align 8
@@ -154,6 +173,12 @@ insert_check:
   %need_grow = icmp sge i64 %len, %cap
   br i1 %need_grow, label %grow, label %append
 grow:
+  %too_big_cur = icmp sgt i64 %cap, 67108864
+  br i1 %too_big_cur, label %ovf, label %grow_alloc
+ovf:
+  call void @zen_rt_panic_overflow()
+  ret i64 0
+grow_alloc:
   %c2 = mul i64 %cap, 2
   %small = icmp slt i64 %c2, 8
   %ncap = select i1 %small, i64 8, i64 %c2
@@ -163,7 +188,12 @@ grow:
   %knull = icmp eq ptr %nkeys, null
   %vnull = icmp eq ptr %nvals, null
   %bad_alloc = or i1 %knull, %vnull
-  br i1 %bad_alloc, label %ret0, label %copy_init
+  br i1 %bad_alloc, label %grow_oom, label %copy_init
+grow_oom:
+  call void @zen_rt_free(ptr %nkeys)
+  call void @zen_rt_free(ptr %nvals)
+  call void @zen_rt_panic_oom()
+  ret i64 0
 copy_init:
   %i = alloca i64, align 8
   store i64 0, ptr %i, align 8

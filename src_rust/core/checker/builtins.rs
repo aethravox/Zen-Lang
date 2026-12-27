@@ -410,6 +410,34 @@ pub fn builtin_fn_sigs() -> HashMap<String, FnSig> {
         },
     );
     m.insert(
+        "decimal_a_cadena".into(),
+        FnSig {
+            params: vec![ZenType::Float],
+            ret: ZenType::Str,
+        },
+    );
+    m.insert(
+        "float_to_str".into(),
+        FnSig {
+            params: vec![ZenType::Float],
+            ret: ZenType::Str,
+        },
+    );
+    m.insert(
+        "convertir_decimal".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Float,
+        },
+    );
+    m.insert(
+        "parse_float".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Float,
+        },
+    );
+    m.insert(
         "buscar_cadena".into(),
         FnSig {
             params: vec![ZenType::Str, ZenType::Str, ZenType::Int],

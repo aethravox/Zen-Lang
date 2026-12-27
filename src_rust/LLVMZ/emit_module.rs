@@ -278,6 +278,8 @@ pub(super) fn emit_module_ir_with_externs(
     header.push_str("declare ptr @zen_rt_int_to_str(i64)\n");
     header.push_str("declare ptr @zen_rt_f64_to_str(double)\n");
     header.push_str("declare void @zen_rt_print_f64(double)\n");
+    header.push_str("declare double @zen_rt_parse_f64(ptr)\n");
+    header.push_str("declare void @zen_rt_panic_div_zero()\n");
     header.push_str("declare i64 @zen_rt_parse_int(ptr)\n");
     header.push_str("declare i64 @zen_rt_str_find(ptr, ptr, i64)\n");
     header.push_str("declare ptr @zen_rt_list_new(i64)\n");
@@ -447,6 +449,10 @@ pub(super) fn is_builtin_intrinsic(name: &str) -> bool {
             | "int_to_str"
             | "convertir_entero"
             | "parse_int"
+            | "decimal_a_cadena"
+            | "float_to_str"
+            | "convertir_decimal"
+            | "parse_float"
             | "buscar_cadena"
             | "str_find"
             | "cantidad_args"

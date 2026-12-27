@@ -272,6 +272,24 @@ pub(super) fn emit_expr_call(
             ));
             return (res, IrValKind::I64);
         }
+        "decimal_a_cadena" | "float_to_str" => {
+            let x = arg_as(&arg_regs, 0, IrValKind::F64, out, ctx);
+            let res = ctx.next_tmp();
+            out.push_str(&format!(
+                "  {} = call ptr @zen_rt_f64_to_str(double {})\n",
+                res, x
+            ));
+            return (res, IrValKind::Ptr);
+        }
+        "convertir_decimal" | "parse_float" => {
+            let s = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
+            let res = ctx.next_tmp();
+            out.push_str(&format!(
+                "  {} = call double @zen_rt_parse_f64(ptr {})\n",
+                res, s
+            ));
+            return (res, IrValKind::F64);
+        }
         "buscar_cadena" | "str_find" => {
             let hay = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
             let needle = arg_as(&arg_regs, 1, IrValKind::Ptr, out, ctx);
