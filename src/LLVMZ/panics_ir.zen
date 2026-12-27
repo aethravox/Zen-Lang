@@ -1,0 +1,15 @@
+Lenguaje "español"
+Registrar "ZenPanicsIR"
+
+# ZenPanicsIR — Manejadores LLVM IR de pánico en tiempo de ejecución no_std.
+
+funcion emitir_panics_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang Runtime Panic Handlers\n")
+    agregar_elemento(p, "define void @zen_rt_panic_oob(i64 %idx, i64 %len) {\n  call void @zen_rt_exit(i64 101)\n  unreachable\n}\n")
+    agregar_elemento(p, "define void @zen_rt_panic_empty_pop() {\n  call void @zen_rt_exit(i64 102)\n  unreachable\n}\n")
+    agregar_elemento(p, "define void @zen_rt_panic_null() {\n  call void @zen_rt_exit(i64 103)\n  unreachable\n}\n")
+    agregar_elemento(p, "define void @zen_rt_panic_div_zero() {\n  call void @zen_rt_exit(i64 104)\n  unreachable\n}\n")
+    agregar_elemento(p, "define void @zen_rt_panic_overflow() {\n  call void @zen_rt_exit(i64 105)\n  unreachable\n}\n")
+    agregar_elemento(p, "define void @zen_rt_panic_oom() {\n  call void @zen_rt_exit(i64 106)\n  unreachable\n}\n")
+    retornar unir_textos(p)

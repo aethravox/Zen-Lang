@@ -1,0 +1,40 @@
+Lenguaje "español"
+
+enum EstadoJuego:
+    Menu
+    Jugando
+    Pausa
+
+trait Activable:
+    funcion sumar(self, delta: entero) -> entero
+
+estructura Jugador:
+    vida: entero
+    nivel: entero
+
+impl Activable for Jugador:
+    funcion sumar(self, delta: entero) -> entero:
+        retornar self.vida + delta
+
+funcion identidad<T>(v: T) -> T:
+    retornar v
+
+funcion principal() -> entero:
+    sea j: Jugador = Jugador(80, 3)
+    sea v_nueva: entero = j.sumar(20)
+    sea doble = |x| x * 2
+    sea res_lam: entero = doble(15)
+    sea pares: lista = [11, 22]
+    sea p1, p2 = pares
+    sea pts: entero = identidad<entero>(v_nueva)
+    pts += res_lam
+    pts -= p1
+    pts += p2
+    sea st: entero = EstadoJuego_Jugando
+    match st:
+        EstadoJuego_Menu => mostrar "menu"
+        EstadoJuego_Jugando => mostrar "ok impl=" + entero_a_cadena(v_nueva) + " total=" + entero_a_cadena(pts)
+        _ => mostrar "otro"
+    si pts == 141:
+        retornar 0
+    retornar 1

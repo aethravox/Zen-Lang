@@ -1,0 +1,112 @@
+Lenguaje "español"
+Registrar "ZenIDEPanels"
+
+importar "../VGZ/mod.zen"
+importar "../tools/fs.zen"
+importar "state.zen"
+importar "highlight.zen"
+
+# ZenIDEPanels — Paneles de Zen Studio renderizados sobre VGZ Framebuffer.
+# Port de zen-ide/src/panels.rs.
+
+funcion separar_lineas_ide(src: texto, max_lineas: entero) -> lista:
+    sea lineas: lista = []
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i < n y longitud(lineas) < max_lineas:
+        si caracter_en(src, i) == 10:
+            agregar_elemento(lineas, subcadena(src, ini, i))
+            ini = i + 1
+        i = i + 1
+    si ini <= n y longitud(lineas) < max_lineas:
+        agregar_elemento(lineas, subcadena(src, ini, n))
+    retornar lineas
+
+funcion ui_explorador_izq_vgz(fb: Framebuffer, est: EstadoZenIDE, x0: entero, y0: entero, w: entero, h: entero) -> Framebuffer:
+    fb = rellenar_rect_fb(fb, x0, y0, w, h, est.tema.fondo_panel_r, est.tema.fondo_panel_g, est.tema.fondo_panel_b)
+    fb = rellenar_rect_fb(fb, x0 + w - 1, y0, 1, h, 35, 45, 62)
+    fb = dibujar_texto_fb(fb, x0 + 8, y0 + 8, "ARCHIVOS", 1, 148, 163, 184)
+    sea cy: entero = y0 + 24
+    sea i: entero = 0
+    mientras i < longitud(est.archivos_proyecto) y cy < (y0 + h - 14):
+        sea nom: texto = est.archivos_proyecto[i]
+        sea activo: booleano = (nom == est.archivo_activo)
+        si activo:
+            fb = rellenar_rect_fb(fb, x0 + 4, cy - 2, w - 10, 12, 22, 48, 42)
+        sea cr: entero = 203
+        sea cg: entero = 213
+        sea cb: entero = 225
+        si activo:
+            cr = 52
+            cg = 211
+            cb = 153
+        sea vis: texto = subcadena(nom, 0, 16)
+        fb = dibujar_texto_fb(fb, x0 + 8, cy, vis, 1, cr, cg, cb)
+        cy = cy + 14
+        i = i + 1
+    retornar fb
+
+funcion ui_editor_centro_vgz(fb: Framebuffer, est: EstadoZenIDE, src: texto, x0: entero, y0: entero, w: entero, h: entero) -> Framebuffer:
+    fb = rellenar_rect_fb(fb, x0, y0, w, h, est.tema.fondo_editor_r, est.tema.fondo_editor_g, est.tema.fondo_editor_b)
+    fb = rellenar_rect_fb(fb, x0, y0, w, 18, 20, 27, 38)
+    fb = dibujar_texto_fb(fb, x0 + 8, y0 + 5, "TAB: " + est.archivo_activo, 1, 226, 232, 240)
+    sea lineas: lista = separar_lineas_ide(src, 14)
+    sea cy: entero = y0 + 24
+    sea li: entero = 0
+    mientras li < longitud(lineas) y cy < (y0 + h - 12):
+        sea num_txt: texto = entero_a_cadena(li + 1)
+        fb = dibujar_texto_fb(fb, x0 + 6, cy, num_txt, 1, 100, 116, 139)
+        sea toks: lista = resaltar_linea_zen(lineas[li])
+        sea cx: entero = x0 + 26
+        sea ti: entero = 0
+        mientras ti < longitud(toks) y cx < (x0 + w - 8):
+            sea tk: TokenColorIDE = toks[ti]
+            sea tlen: entero = longitud_cadena(tk.texto_tok)
+            sea max_c: entero = ((x0 + w - 6) - cx) / 6
+            si max_c > 0:
+                sea seg: texto = tk.texto_tok
+                si tlen > max_c:
+                    seg = subcadena(seg, 0, max_c)
+                fb = dibujar_texto_fb(fb, cx, cy, seg, 1, tk.r, tk.g, tk.b)
+                cx = cx + longitud_cadena(seg) * 6
+            ti = ti + 1
+        cy = cy + 12
+        li = li + 1
+    retornar fb
+
+funcion ui_inspector_der_vgz(fb: Framebuffer, est: EstadoZenIDE, x0: entero, y0: entero, w: entero, h: entero) -> Framebuffer:
+    fb = rellenar_rect_fb(fb, x0, y0, w, h, est.tema.fondo_panel_r, est.tema.fondo_panel_g, est.tema.fondo_panel_b)
+    fb = rellenar_rect_fb(fb, x0, y0, 1, h, 35, 45, 62)
+    fb = dibujar_texto_fb(fb, x0 + 8, y0 + 8, "INSPECTOR", 1, 16, 185, 129)
+    fb = dibujar_texto_fb(fb, x0 + 8, y0 + 24, "CHECK: " + est.estado_check, 1, 226, 232, 240)
+    fb = dibujar_texto_fb(fb, x0 + 8, y0 + 38, "TARGETS: " + targets_activos_texto_ide(est.targets), 1, 56, 189, 248)
+    fb = rellenar_rect_fb(fb, x0 + 8, y0 + 54, w - 16, 70, 22, 30, 46)
+    si est.tab_derecha == 0:
+        fb = dibujar_texto_fb(fb, x0 + 14, y0 + 62, "VGZ CANVAS ACTIVO", 1, 52, 211, 153)
+        fb = rellenar_rect_fb(fb, x0 + 16, y0 + 78, 40, 32, 16, 185, 129)
+        fb = rellenar_rect_fb(fb, x0 + 64, y0 + 84, 34, 26, 56, 189, 248)
+    sino si est.tab_derecha == 1:
+        fb = dibujar_texto_fb(fb, x0 + 14, y0 + 62, "LLVM IR EMITIDO", 1, 251, 191, 36)
+        fb = dibujar_texto_fb(fb, x0 + 14, y0 + 78, subcadena(est.ir_preview, 0, 22), 1, 203, 213, 225)
+    sino:
+        fb = dibujar_texto_fb(fb, x0 + 14, y0 + 62, "ANDROID APK v2", 1, 52, 211, 153)
+        fb = dibujar_texto_fb(fb, x0 + 14, y0 + 78, subcadena(est.apk_resumen, 0, 22), 1, 203, 213, 225)
+    retornar fb
+
+funcion ui_consola_inf_vgz(fb: Framebuffer, est: EstadoZenIDE, x0: entero, y0: entero, w: entero, h: entero) -> Framebuffer:
+    fb = rellenar_rect_fb(fb, x0, y0, w, h, 11, 15, 22)
+    fb = rellenar_rect_fb(fb, x0, y0, w, 1, 35, 45, 62)
+    fb = dibujar_texto_fb(fb, x0 + 8, y0 + 6, "CONSOLA ZEN STUDIO", 1, 148, 163, 184)
+    sea total: entero = longitud(est.consola_logs)
+    sea start: entero = 0
+    si total > 5:
+        start = total - 5
+    sea cy: entero = y0 + 20
+    sea i: entero = start
+    mientras i < total y cy < (y0 + h - 10):
+        sea msg: texto = subcadena(est.consola_logs[i], 0, 96)
+        fb = dibujar_texto_fb(fb, x0 + 10, cy, msg, 1, 203, 213, 225)
+        cy = cy + 12
+        i = i + 1
+    retornar fb

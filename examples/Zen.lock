@@ -6,5 +6,5 @@ version = "0.1.0"
 nombre = "zen_core"
 origen = "ruta"
 fuente = "../src/core"
-hash = "2f31d0795f25cb6c"
+hash = "f9d295963f59912b"
 

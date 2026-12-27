@@ -1,0 +1,29 @@
+Lenguaje "español"
+Registrar "ZenParserPrimary"
+importar "../../tools/fs.zen"
+
+# ZenParserPrimary — Clasificador de expresiones primarias (literal, lista, mapa, grupo, ident).
+# Port de src_rust/core/parser/primary.rs.
+
+funcion clasificar_primaria(expr: texto) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    si longitud_cadena(t) == 0:
+        retornar "VACIO"
+    si t == "verdadero" o t == "falso" o t == "true" o t == "false":
+        retornar "BOOL"
+    si t == "nulo" o t == "null" o t == "none":
+        retornar "NULL"
+    si empieza_con(t, codigo_a_cadena(34)) o empieza_con(t, "'"):
+        retornar "STR"
+    si empieza_con(t, "["):
+        retornar "LISTA"
+    si empieza_con(t, "{"):
+        retornar "MAPA"
+    si empieza_con(t, "("):
+        retornar "GRUPO"
+    sea c0: entero = caracter_en(t, 0)
+    si c0 >= 48 y c0 <= 57:
+        si buscar_cadena(t, ".", 0) >= 0:
+            retornar "FLOAT"
+        retornar "INT"
+    retornar "IDENT"

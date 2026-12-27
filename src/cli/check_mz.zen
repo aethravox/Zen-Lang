@@ -1,22 +1,36 @@
 Lenguaje "español"
 Registrar "ZenCheckMZ"
-importar "../tools/fs.zen"
-importar "../tools/manifest.zen"
 
-# ZenCheckMZ — Validador real de archivos Make.mz y Manifest.zm.
+importar "../tools/fs.zen"
+importar "../tools/mz_parse.zen"
+importar "../tools/deps.zen"
+
+# ZenCheckMZ — Validador completo de archivos Make.mz y Zen.mz.
 # Port de src_rust/cli/check_mz.rs.
 
 funcion validar_make_mz_cli(ruta: texto) -> entero:
-    si no existe_archivo(ruta):
-        mostrar "[check-mz] Error: no existe " + ruta
+    sea arch: texto = ruta
+    si es_directorio(ruta):
+        sea hallado: texto = buscar_make_mz_en_dir(ruta)
+        si longitud_cadena(hallado) > 0:
+            arch = hallado
+    si no existe_archivo(arch):
+        mostrar "[check-mz] Error: no existe " + arch
         retornar 1
-    sea cfg: ConfigMakeMz = parsear_make_mz(ruta)
-    mostrar "[check-mz] OK · " + ruta
-    mostrar "  nombre: " + cfg.nombre
-    mostrar "  version: " + cfg.version
-    mostrar "  entrada: " + cfg.entrada
-    mostrar "  plataformas: " + cfg.plataformas
+    sea cfg: ConfigCompletaMZ = parsear_make_mz_completo(arch)
+    si no cfg.valida:
+        mostrar "[check-mz] Error leyendo " + arch
+        retornar 1
+    mostrar "[check-mz] OK · " + arch
+    mostrar "  nombre: " + cfg.nombre + " (" + cfg.version + ")"
+    mostrar "  entrada: " + cfg.ruta_entrada
+    si longitud_cadena(cfg.plataformas_txt) > 0:
+        mostrar "  plataformas: " + cfg.plataformas_txt
+    mostrar "  dependencias: " + entero_a_cadena(longitud(cfg.dependencias))
+    mostrar "  workspace: " + entero_a_cadena(longitud(cfg.miembros_ws)) + " miembro(s)"
     si longitud_cadena(recortar_espacios(cfg.nombre)) == 0:
         mostrar "[check-mz] Aviso: falta campo `nombre` en Make.mz"
         retornar 2
+    si no existe_archivo(cfg.ruta_entrada):
+        mostrar "[check-mz] Aviso: entrada no encontrada: " + cfg.ruta_entrada
     retornar 0

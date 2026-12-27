@@ -1,0 +1,16 @@
+Lenguaje "español"
+Registrar "ZenListExprHints"
+importar "../tools/fs.zen"
+
+# ZenListExprHints — Inferencia de tipo de elemento a partir de literales/expresiones de lista.
+# Port de src_rust/LLVMZ/list_expr_hints.rs.
+
+funcion inferir_elem_lista_expr(expr: texto) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    si buscar_cadena(t, codigo_a_cadena(34), 0) >= 0:
+        retornar "ptr"
+    si buscar_cadena(t, ".", 0) >= 0:
+        retornar "double"
+    si t == "[verdadero" o t == "[falso" o buscar_cadena(t, "verdadero", 0) >= 0:
+        retornar "i1"
+    retornar "i64"

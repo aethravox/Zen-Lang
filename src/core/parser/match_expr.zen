@@ -1,0 +1,22 @@
+Lenguaje "español"
+Registrar "ZenParserMatchExpr"
+
+# ZenParserMatchExpr — Verificador de exhaustividad de brazos `match` / `elegir`.
+# Port de src_rust/core/parser/match_expr.rs.
+
+estructura ResultadoExhaustividad:
+    tiene_comodin: booleano
+    brazos_cubiertos: entero
+    variantes_totales: entero
+    exhaustivo: booleano
+
+funcion verificar_exhaustividad_match(patrones: lista, total_variantes: entero) -> ResultadoExhaustividad:
+    sea comodin: booleano = falso
+    sea n: entero = longitud(patrones)
+    sea i: entero = 0
+    mientras i < n:
+        si patrones[i] == "_":
+            comodin = verdadero
+        i = i + 1
+    sea ok: booleano = comodin o (n >= total_variantes y total_variantes > 0)
+    retornar ResultadoExhaustividad(comodin, n, total_variantes, ok)

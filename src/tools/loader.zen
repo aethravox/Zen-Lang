@@ -1,8 +1,9 @@
 Lenguaje "español"
 Registrar "ZenLoader"
-importar "ZenFS"
-importar "ZenLexer"
-importar "ZenParser"
+importar "fs.zen"
+importar "../core/frontend/lexer.zen"
+importar "../core/frontend/parser.zen"
+importar "../core/frontend/desugar.zen"
 
 # ZenLoader — Descubrimiento modular de archivos y dependencias en Zen puro.
 # Escanea carpetas del proyecto con listar_dir/es_directorio y resuelve Registrar / importar.
@@ -304,7 +305,7 @@ funcion cargar_programa_desde_modulos(entrada: texto, modulos: lista) -> lista:
         agregar_elemento(errores, NodoAST(0, entrada, -1, -1, 0, "no existe el archivo de entrada", -1))
         retornar errores
 
-    sea prog_entrada: lista = parsear_sentencias(tokenizar(leer_archivo(entrada)))
+    sea prog_entrada: lista = parsear_sentencias(tokenizar(preprocesar_fuente_zen(leer_archivo(entrada))))
     si longitud(prog_entrada) > 0 y prog_entrada[0].tipo == 0:
         retornar prog_entrada
 
@@ -315,7 +316,7 @@ funcion cargar_programa_desde_modulos(entrada: texto, modulos: lista) -> lista:
     sea m: entero = 0
     mientras m < nmod:
         sea mod_ruta: texto = modulos[m]
-        sea prog_mod: lista = parsear_sentencias(tokenizar(leer_archivo(mod_ruta)))
+        sea prog_mod: lista = parsear_sentencias(tokenizar(preprocesar_fuente_zen(leer_archivo(mod_ruta))))
         si longitud(prog_mod) > 0 y prog_mod[0].tipo == 0:
             retornar prog_mod
         total = anexar_ast_modulo_loader(total, prog_mod)

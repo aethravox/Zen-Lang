@@ -1,0 +1,47 @@
+Lenguaje "español"
+Registrar "ZenParserDeclsFns"
+importar "../../tools/fs.zen"
+
+# ZenParserDeclsFns — Parser de firmas de función (nombre, genéricos <T>, retorno).
+# Port de src_rust/core/parser/decls_fns.rs.
+
+estructura FirmaFuncion:
+    nombre: texto
+    es_generica: booleano
+    param_generico: texto
+    tipo_retorno: texto
+    valida: booleano
+
+funcion parsear_firma_funcion(linea: texto) -> FirmaFuncion:
+    sea t: texto = recortar_espacios(linea)
+    sea salto: entero = 0
+    si empieza_con(t, "funcion "):
+        salto = 8
+    sino si empieza_con(t, "fn "):
+        salto = 3
+    sino si empieza_con(t, "def "):
+        salto = 4
+    sino:
+        retornar FirmaFuncion("", falso, "", "", falso)
+    sea resto: texto = recortar_espacios(subcadena(t, salto, longitud_cadena(t)))
+    sea p_par: entero = buscar_cadena(resto, "(", 0)
+    si p_par <= 0:
+        retornar FirmaFuncion("", falso, "", "", falso)
+    sea cabecera: texto = recortar_espacios(subcadena(resto, 0, p_par))
+    sea es_gen: booleano = falso
+    sea pgen: texto = ""
+    sea plt: entero = buscar_cadena(cabecera, "<", 0)
+    sea pgt: entero = buscar_cadena(cabecera, ">", 0)
+    sea nom: texto = cabecera
+    si plt > 0 y pgt > plt:
+        nom = recortar_espacios(subcadena(cabecera, 0, plt))
+        pgen = recortar_espacios(subcadena(cabecera, plt + 1, pgt))
+        es_gen = verdadero
+    sea ret_t: texto = "vacio"
+    sea p_fl: entero = buscar_cadena(resto, "->", 0)
+    si p_fl >= 0:
+        sea r_raw: texto = recortar_espacios(subcadena(resto, p_fl + 2, longitud_cadena(resto)))
+        si termina_en(r_raw, ":"):
+            r_raw = recortar_espacios(subcadena(r_raw, 0, longitud_cadena(r_raw) - 1))
+        ret_t = r_raw
+    retornar FirmaFuncion(nom, es_gen, pgen, ret_t, verdadero)

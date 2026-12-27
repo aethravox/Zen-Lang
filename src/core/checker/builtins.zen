@@ -1,0 +1,18 @@
+Lenguaje "español"
+Registrar "ZenCheckerBuiltins"
+importar "../frontend/builtins_catalog.zen"
+
+# ZenCheckerBuiltins — Verificador estático de aridad y existencia de builtins ES/EN.
+# Port de src_rust/core/checker/builtins.rs.
+
+funcion validar_llamada_builtin(nombre: texto, n_args: entero) -> texto:
+    sea bs: lista = listar_builtins_zen()
+    sea i: entero = 0
+    mientras i < longitud(bs):
+        sea b: InfoBuiltin = bs[i]
+        si b.es_nombre == nombre o b.en_nombre == nombre:
+            si b.aridad == n_args:
+                retornar "OK"
+            retornar "ERROR_ARIDAD: '" + nombre + "' espera " + entero_a_cadena(b.aridad) + ", recibió " + entero_a_cadena(n_args)
+        i = i + 1
+    retornar "NO_BUILTIN"

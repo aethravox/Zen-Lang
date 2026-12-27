@@ -1,9 +1,10 @@
 Lenguaje "español"
 Registrar "ZenAPKDexAxml"
+
 importar "apk_crypto.zen"
 
-# ZenAPKDexAxml — Descriptores de cabecera DEX (035) y Android Binary XML (AXML).
-# Port de src_rust/HZ/apk/dex_axml.rs.
+# ZenAPKDexAxml — Generador binario de DEX 035, Android Binary XML (AXML) y resources.arsc.
+# Port completo de src_rust/HZ/apk/dex_axml.rs.
 
 estructura CabeceraDex:
     magic: texto
@@ -31,6 +32,158 @@ funcion generar_cabecera_dex(clase_principal: texto, version_api: entero) -> Cab
 funcion formatear_resumen_dex(h: CabeceraDex) -> texto:
     retornar "DEX 035 · tamaño=" + entero_a_cadena(h.tamano_archivo) + "B · adler32=0x" + entero_a_hex8(h.checksum_adler32) + " · minAPI=" + entero_a_cadena(h.version_api)
 
+funcion generar_dex_minimal_bytes() -> lista:
+    sea dex: lista = []
+    push_ceros(dex, 140)
+    # "dex\n035\0"
+    dex[0] = 100
+    dex[1] = 101
+    dex[2] = 120
+    dex[3] = 10
+    dex[4] = 48
+    dex[5] = 51
+    dex[6] = 53
+    dex[7] = 0
+    escribir_u32_le_en(dex, 32, 140)
+    escribir_u32_le_en(dex, 36, 112)
+    escribir_u32_le_en(dex, 40, 305419896)
+    escribir_u32_le_en(dex, 52, 112)
+    escribir_u32_le_en(dex, 104, 28)
+    escribir_u32_le_en(dex, 108, 112)
+    escribir_u32_le_en(dex, 112, 2)
+    escribir_u16_le_en(dex, 116, 0)
+    escribir_u32_le_en(dex, 120, 1)
+    escribir_u32_le_en(dex, 124, 0)
+    escribir_u16_le_en(dex, 128, 4096)
+    escribir_u32_le_en(dex, 132, 1)
+    escribir_u32_le_en(dex, 136, 112)
+    sea csum: entero = adler32_bytes_desde(dex, 12)
+    escribir_u32_le_en(dex, 8, csum)
+    retornar dex
+
+funcion push_len8_res(out: lista, largo: entero) -> entero:
+    si largo < 128:
+        push_u8(out, largo)
+        retornar 1
+    push_u8(out, ((largo / 256) % 128) + 128)
+    push_u8(out, largo % 256)
+    retornar 2
+
+funcion codificar_res_string_pool(cadenas: lista, usar_utf8: booleano) -> lista:
+    sea count: entero = longitud(cadenas)
+    sea offsets: lista = []
+    sea str_data: lista = []
+    sea i: entero = 0
+    mientras i < count:
+        agregar_elemento(offsets, longitud(str_data))
+        sea s: texto = cadenas[i]
+        sea slen: entero = longitud_cadena(s)
+        si usar_utf8:
+            push_len8_res(str_data, slen)
+            push_len8_res(str_data, slen)
+            push_bytes_texto(str_data, s)
+            push_u8(str_data, 0)
+        sino:
+            push_u16_le(str_data, slen)
+            push_bytes_utf16le(str_data, s)
+            push_u16_le(str_data, 0)
+        i = i + 1
+    mientras (longitud(str_data) % 4) != 0:
+        push_u8(str_data, 0)
+    sea header_size: entero = 28
+    sea strings_start: entero = header_size + (count * 4)
+    sea total_size: entero = strings_start + longitud(str_data)
+    sea flags: entero = 0
+    si usar_utf8:
+        flags = 256
+    sea out: lista = []
+    push_u16_le(out, 1)
+    push_u16_le(out, header_size)
+    push_u32_le(out, total_size)
+    push_u32_le(out, count)
+    push_u32_le(out, 0)
+    push_u32_le(out, flags)
+    push_u32_le(out, strings_start)
+    push_u32_le(out, 0)
+    sea j: entero = 0
+    mientras j < count:
+        push_u32_le(out, offsets[j])
+        j = j + 1
+    push_lista_bytes(out, str_data)
+    retornar out
+
+funcion codificar_xml_resource_map(ids: lista) -> lista:
+    sea n: entero = longitud(ids)
+    sea out: lista = []
+    push_u16_le(out, 384)
+    push_u16_le(out, 8)
+    push_u32_le(out, 8 + (n * 4))
+    sea i: entero = 0
+    mientras i < n:
+        push_u32_le(out, ids[i])
+        i = i + 1
+    retornar out
+
+funcion codificar_xml_ns(chunk_tipo: entero, prefix: entero, uri: entero) -> lista:
+    sea out: lista = []
+    push_u16_le(out, chunk_tipo)
+    push_u16_le(out, 16)
+    push_u32_le(out, 24)
+    push_u32_le(out, 1)
+    push_u32_le(out, 4294967295)
+    push_u32_le(out, prefix)
+    push_u32_le(out, uri)
+    retornar out
+
+funcion push_xml_attr(attrs: lista, ns: entero, nombre: entero, raw: entero, vtipo: entero, vdata: entero) -> entero:
+    agregar_elemento(attrs, ns)
+    agregar_elemento(attrs, nombre)
+    agregar_elemento(attrs, raw)
+    agregar_elemento(attrs, vtipo)
+    agregar_elemento(attrs, vdata)
+    retornar 1
+
+funcion codificar_xml_start_elem(ns: entero, nombre: entero, attrs_planos: lista) -> lista:
+    sea n_attrs: entero = longitud(attrs_planos) / 5
+    sea total_size: entero = 36 + (n_attrs * 20)
+    sea out: lista = []
+    push_u16_le(out, 258)
+    push_u16_le(out, 16)
+    push_u32_le(out, total_size)
+    push_u32_le(out, 1)
+    push_u32_le(out, 4294967295)
+    push_u32_le(out, ns)
+    push_u32_le(out, nombre)
+    push_u16_le(out, 20)
+    push_u16_le(out, 20)
+    push_u16_le(out, n_attrs)
+    push_u16_le(out, 0)
+    push_u16_le(out, 0)
+    push_u16_le(out, 0)
+    sea i: entero = 0
+    mientras i < n_attrs:
+        sea base: entero = i * 5
+        push_u32_le(out, attrs_planos[base])
+        push_u32_le(out, attrs_planos[base + 1])
+        push_u32_le(out, attrs_planos[base + 2])
+        push_u16_le(out, 8)
+        push_u8(out, 0)
+        push_u8(out, attrs_planos[base + 3])
+        push_u32_le(out, attrs_planos[base + 4])
+        i = i + 1
+    retornar out
+
+funcion codificar_xml_end_elem(ns: entero, nombre: entero) -> lista:
+    sea out: lista = []
+    push_u16_le(out, 259)
+    push_u16_le(out, 16)
+    push_u32_le(out, 24)
+    push_u32_le(out, 1)
+    push_u32_le(out, 4294967295)
+    push_u32_le(out, ns)
+    push_u32_le(out, nombre)
+    retornar out
+
 funcion construir_axml_descriptor(paquete: texto, nombre_app: texto, version_nombre: texto, version_codigo: entero, min_sdk: entero, target_sdk: entero, permisos: lista) -> DescriptorAxml:
     sea q: texto = codigo_a_cadena(34)
     sea p: lista = []
@@ -48,3 +201,227 @@ funcion construir_axml_descriptor(paquete: texto, nombre_app: texto, version_nom
     agregar_elemento(p, "  </application>\n")
     agregar_elemento(p, "</manifest>\n")
     retornar DescriptorAxml(paquete, nombre_app, version_nombre, version_codigo, min_sdk, target_sdk, permisos, unir_textos(p))
+
+funcion construir_axml_binario_bytes(desc: DescriptorAxml, has_code: booleano) -> lista:
+    sea cadenas: lista = []
+    agregar_elemento(cadenas, "label")
+    agregar_elemento(cadenas, "name")
+    agregar_elemento(cadenas, "hasCode")
+    agregar_elemento(cadenas, "exported")
+    agregar_elemento(cadenas, "screenOrientation")
+    agregar_elemento(cadenas, "configChanges")
+    agregar_elemento(cadenas, "value")
+    agregar_elemento(cadenas, "minSdkVersion")
+    agregar_elemento(cadenas, "versionCode")
+    agregar_elemento(cadenas, "versionName")
+    agregar_elemento(cadenas, "targetSdkVersion")
+    agregar_elemento(cadenas, "extractNativeLibs")
+    agregar_elemento(cadenas, "android")
+    agregar_elemento(cadenas, "http://schemas.android.com/apk/res/android")
+    agregar_elemento(cadenas, "manifest")
+    agregar_elemento(cadenas, "package")
+    agregar_elemento(cadenas, desc.paquete)
+    agregar_elemento(cadenas, desc.version_nombre)
+    agregar_elemento(cadenas, "uses-sdk")
+    agregar_elemento(cadenas, "uses-permission")
+    agregar_elemento(cadenas, "application")
+    agregar_elemento(cadenas, desc.nombre_app)
+    agregar_elemento(cadenas, "activity")
+    agregar_elemento(cadenas, "android.app.NativeActivity")
+    agregar_elemento(cadenas, "meta-data")
+    agregar_elemento(cadenas, "android.app.lib_name")
+    agregar_elemento(cadenas, desc.nombre_app)
+    agregar_elemento(cadenas, "intent-filter")
+    agregar_elemento(cadenas, "action")
+    agregar_elemento(cadenas, "android.intent.action.MAIN")
+    agregar_elemento(cadenas, "category")
+    agregar_elemento(cadenas, "android.intent.category.LAUNCHER")
+
+    sea perm_start: entero = longitud(cadenas)
+    sea pi: entero = 0
+    mientras pi < longitud(desc.permisos):
+        agregar_elemento(cadenas, desc.permisos[pi])
+        pi = pi + 1
+
+    sea res_ids: lista = []
+    agregar_elemento(res_ids, 16842753)
+    agregar_elemento(res_ids, 16842755)
+    agregar_elemento(res_ids, 16842764)
+    agregar_elemento(res_ids, 16842768)
+    agregar_elemento(res_ids, 16842782)
+    agregar_elemento(res_ids, 16842783)
+    agregar_elemento(res_ids, 16842788)
+    agregar_elemento(res_ids, 16843276)
+    agregar_elemento(res_ids, 16843291)
+    agregar_elemento(res_ids, 16843292)
+    agregar_elemento(res_ids, 16843376)
+    agregar_elemento(res_ids, 16844010)
+
+    sea body: lista = []
+    push_lista_bytes(body, codificar_res_string_pool(cadenas, falso))
+    push_lista_bytes(body, codificar_xml_resource_map(res_ids))
+
+    sea u32_max: entero = 4294967295
+    sea ns_prefix: entero = 12
+    sea ns_uri: entero = 13
+    sea has_code_val: entero = 0
+    si has_code:
+        has_code_val = u32_max
+
+    push_lista_bytes(body, codificar_xml_ns(256, ns_prefix, ns_uri))
+
+    sea a_mf: lista = []
+    push_xml_attr(a_mf, ns_uri, 8, u32_max, 16, desc.version_codigo)
+    push_xml_attr(a_mf, ns_uri, 9, 17, 3, 17)
+    push_xml_attr(a_mf, u32_max, 15, 16, 3, 16)
+    push_lista_bytes(body, codificar_xml_start_elem(u32_max, 14, a_mf))
+
+    sea a_sdk: lista = []
+    push_xml_attr(a_sdk, ns_uri, 7, u32_max, 16, desc.min_sdk)
+    push_xml_attr(a_sdk, ns_uri, 10, u32_max, 16, desc.target_sdk)
+    push_lista_bytes(body, codificar_xml_start_elem(u32_max, 18, a_sdk))
+    push_lista_bytes(body, codificar_xml_end_elem(u32_max, 18))
+
+    sea pj: entero = 0
+    mientras pj < longitud(desc.permisos):
+        sea s_idx: entero = perm_start + pj
+        sea a_prm: lista = []
+        push_xml_attr(a_prm, ns_uri, 1, s_idx, 3, s_idx)
+        push_lista_bytes(body, codificar_xml_start_elem(u32_max, 19, a_prm))
+        push_lista_bytes(body, codificar_xml_end_elem(u32_max, 19))
+        pj = pj + 1
+
+    sea a_app: lista = []
+    push_xml_attr(a_app, ns_uri, 0, 21, 3, 21)
+    push_xml_attr(a_app, ns_uri, 2, u32_max, 18, has_code_val)
+    push_xml_attr(a_app, ns_uri, 11, u32_max, 18, u32_max)
+    push_lista_bytes(body, codificar_xml_start_elem(u32_max, 20, a_app))
+
+    sea a_act: lista = []
+    push_xml_attr(a_act, ns_uri, 0, 21, 3, 21)
+    push_xml_attr(a_act, ns_uri, 1, 23, 3, 23)
+    push_xml_attr(a_act, ns_uri, 3, u32_max, 18, u32_max)
+    push_xml_attr(a_act, ns_uri, 5, u32_max, 17, 1184)
+    push_lista_bytes(body, codificar_xml_start_elem(u32_max, 22, a_act))
+
+    sea a_meta: lista = []
+    push_xml_attr(a_meta, ns_uri, 1, 25, 3, 25)
+    push_xml_attr(a_meta, ns_uri, 6, 26, 3, 26)
+    push_lista_bytes(body, codificar_xml_start_elem(u32_max, 24, a_meta))
+    push_lista_bytes(body, codificar_xml_end_elem(u32_max, 24))
+
+    sea vacio: lista = []
+    push_lista_bytes(body, codificar_xml_start_elem(u32_max, 27, vacio))
+
+    sea a_main: lista = []
+    push_xml_attr(a_main, ns_uri, 1, 29, 3, 29)
+    push_lista_bytes(body, codificar_xml_start_elem(u32_max, 28, a_main))
+    push_lista_bytes(body, codificar_xml_end_elem(u32_max, 28))
+
+    sea a_cat: lista = []
+    push_xml_attr(a_cat, ns_uri, 1, 31, 3, 31)
+    push_lista_bytes(body, codificar_xml_start_elem(u32_max, 30, a_cat))
+    push_lista_bytes(body, codificar_xml_end_elem(u32_max, 30))
+
+    push_lista_bytes(body, codificar_xml_end_elem(u32_max, 27))
+    push_lista_bytes(body, codificar_xml_end_elem(u32_max, 22))
+    push_lista_bytes(body, codificar_xml_end_elem(u32_max, 20))
+    push_lista_bytes(body, codificar_xml_end_elem(u32_max, 14))
+    push_lista_bytes(body, codificar_xml_ns(257, ns_prefix, ns_uri))
+
+    sea out: lista = []
+    push_u16_le(out, 3)
+    push_u16_le(out, 8)
+    push_u32_le(out, 8 + longitud(body))
+    push_lista_bytes(out, body)
+    retornar out
+
+funcion construir_resources_arsc_bytes(pkg_name: texto, app_label: texto) -> lista:
+    sea l_global: lista = []
+    agregar_elemento(l_global, app_label)
+    sea global_pool: lista = codificar_res_string_pool(l_global, verdadero)
+
+    sea l_types: lista = []
+    agregar_elemento(l_types, "string")
+    sea type_strings: lista = codificar_res_string_pool(l_types, verdadero)
+
+    sea l_keys: lista = []
+    agregar_elemento(l_keys, "app_name")
+    sea key_strings: lista = codificar_res_string_pool(l_keys, verdadero)
+
+    sea type_spec: lista = []
+    push_u16_le(type_spec, 514)
+    push_u16_le(type_spec, 16)
+    push_u32_le(type_spec, 20)
+    push_u8(type_spec, 1)
+    push_u8(type_spec, 0)
+    push_u16_le(type_spec, 0)
+    push_u32_le(type_spec, 1)
+    push_u32_le(type_spec, 0)
+
+    sea type_chunk: lista = []
+    sea type_hdr_size: entero = 84
+    sea entries_start: entero = type_hdr_size + 4
+    sea total_type_sz: entero = entries_start + 16
+    push_u16_le(type_chunk, 513)
+    push_u16_le(type_chunk, type_hdr_size)
+    push_u32_le(type_chunk, total_type_sz)
+    push_u8(type_chunk, 1)
+    push_u8(type_chunk, 0)
+    push_u16_le(type_chunk, 0)
+    push_u32_le(type_chunk, 1)
+    push_u32_le(type_chunk, entries_start)
+    push_u32_le(type_chunk, 64)
+    push_ceros(type_chunk, 60)
+    push_u32_le(type_chunk, 0)
+    push_u16_le(type_chunk, 8)
+    push_u16_le(type_chunk, 0)
+    push_u32_le(type_chunk, 0)
+    push_u16_le(type_chunk, 8)
+    push_u8(type_chunk, 0)
+    push_u8(type_chunk, 3)
+    push_u32_le(type_chunk, 0)
+
+    sea pkg_hdr_size: entero = 288
+    sea type_strings_off: entero = pkg_hdr_size
+    sea key_strings_off: entero = type_strings_off + longitud(type_strings)
+    sea pkg_body_len: entero = longitud(type_strings) + longitud(key_strings) + longitud(type_spec) + longitud(type_chunk)
+    sea pkg_total: entero = pkg_hdr_size + pkg_body_len
+
+    sea pkg_chunk: lista = []
+    push_u16_le(pkg_chunk, 512)
+    push_u16_le(pkg_chunk, pkg_hdr_size)
+    push_u32_le(pkg_chunk, pkg_total)
+    push_u32_le(pkg_chunk, 127)
+
+    sea np_len: entero = longitud_cadena(pkg_name)
+    sea ni: entero = 0
+    mientras ni < 128:
+        si ni < np_len y ni < 127:
+            sea ch: entero = caracter_en(pkg_name, ni)
+            si ch < 0:
+                ch = ch + 256
+            push_u16_le(pkg_chunk, ch % 256)
+        sino:
+            push_u16_le(pkg_chunk, 0)
+        ni = ni + 1
+
+    push_u32_le(pkg_chunk, type_strings_off)
+    push_u32_le(pkg_chunk, 1)
+    push_u32_le(pkg_chunk, key_strings_off)
+    push_u32_le(pkg_chunk, 1)
+    push_u32_le(pkg_chunk, 0)
+    push_lista_bytes(pkg_chunk, type_strings)
+    push_lista_bytes(pkg_chunk, key_strings)
+    push_lista_bytes(pkg_chunk, type_spec)
+    push_lista_bytes(pkg_chunk, type_chunk)
+
+    sea table_total: entero = 12 + longitud(global_pool) + longitud(pkg_chunk)
+    sea out: lista = []
+    push_u16_le(out, 2)
+    push_u16_le(out, 12)
+    push_u32_le(out, table_total)
+    push_u32_le(out, 1)
+    push_lista_bytes(out, global_pool)
+    push_lista_bytes(out, pkg_chunk)
+    retornar out

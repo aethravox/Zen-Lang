@@ -1,0 +1,17 @@
+Lenguaje "español"
+Registrar "ZenAPKJks"
+
+# ZenAPKJks — Descriptores de cabecera Java KeyStore (JKS v2) para firma APK.
+# Port de src_rust/HZ/apk/jks.rs.
+
+estructura CabeceraJKS:
+    magic: texto
+    version: entero
+    cantidad_entradas: entero
+    algoritmo_integridad: texto
+
+funcion crear_cabecera_jks_v2(n_entradas: entero) -> CabeceraJKS:
+    retornar CabeceraJKS("0xfeedfeed", 2, n_entradas, "SHA-1/MightyAphrodite")
+
+funcion validar_version_jks(h: CabeceraJKS) -> booleano:
+    retornar h.magic == "0xfeedfeed" y (h.version == 1 o h.version == 2)

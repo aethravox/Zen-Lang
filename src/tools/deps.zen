@@ -1,6 +1,6 @@
 Lenguaje "español"
 Registrar "ZenDeps"
-importar "ZenFS"
+importar "fs.zen"
 
 # ZenDeps — Validación de URLs Git, hashing FNV-1a y generación de Zen.lock (port base de src_rust/HZ/deps.rs).
 
@@ -37,11 +37,50 @@ funcion hash_dependencia_zen(nombre: texto, fuente: texto) -> texto:
     h = hash_fnv1a_texto(h, fuente)
     retornar entero_a_cadena(h)
 
-funcion parsear_dependencia_linea(linea: texto) -> DepResuelta:
+funcion extraer_campo_llave_dep(cola: texto, clave: texto) -> texto:
+    sea p: entero = buscar_cadena(cola, clave, 0)
+    si p < 0:
+        retornar ""
+    sea p_eq: entero = buscar_cadena(cola, "=", p + longitud_cadena(clave))
+    si p_eq < 0:
+        retornar ""
+    sea p_q1: entero = buscar_cadena(cola, codigo_a_cadena(34), p_eq)
+    si p_q1 >= 0:
+        sea p_q2: entero = buscar_cadena(cola, codigo_a_cadena(34), p_q1 + 1)
+        si p_q2 > p_q1:
+            retornar subcadena(cola, p_q1 + 1, p_q2)
+    retornar ""
+
+funcion parsear_dependencia_entrada(linea: texto, exigir_prefijo_dep: booleano) -> DepResuelta:
     sea t: texto = recortar_espacios(linea)
-    si no empieza_con(t, "dep "):
+    si longitud_cadena(t) == 0:
         retornar DepResuelta("", "", "", "")
-    sea resto: texto = recortar_espacios(subcadena(t, 4, longitud_cadena(t)))
+    sea resto: texto = t
+    si empieza_con(t, "dep "):
+        resto = recortar_espacios(subcadena(t, 4, longitud_cadena(t)))
+    sino si empieza_con(t, "dependencia "):
+        resto = recortar_espacios(subcadena(t, 12, longitud_cadena(t)))
+    sino si exigir_prefijo_dep:
+        retornar DepResuelta("", "", "", "")
+
+    sea p_eq: entero = buscar_cadena(resto, "=", 0)
+    si p_eq > 0:
+        sea dep_n_eq: texto = recortar_espacios(subcadena(resto, 0, p_eq))
+        sea cola_eq: texto = recortar_espacios(subcadena(resto, p_eq + 1, longitud_cadena(resto)))
+        sea v_git: texto = extraer_campo_llave_dep(cola_eq, "git")
+        si longitud_cadena(v_git) > 0:
+            retornar DepResuelta(dep_n_eq, "git", v_git, hash_dependencia_zen(dep_n_eq, v_git))
+        sea v_path: texto = extraer_campo_llave_dep(cola_eq, "path")
+        si longitud_cadena(v_path) == 0:
+            v_path = extraer_campo_llave_dep(cola_eq, "ruta")
+        si longitud_cadena(v_path) > 0:
+            retornar DepResuelta(dep_n_eq, "ruta", v_path, hash_dependencia_zen(dep_n_eq, v_path))
+        sea v_ver: texto = extraer_campo_llave_dep(cola_eq, "version")
+        si longitud_cadena(v_ver) > 0:
+            retornar DepResuelta(dep_n_eq, "registro", v_ver, hash_dependencia_zen(dep_n_eq, v_ver))
+        sea simple_v: texto = quitar_comillas(cola_eq)
+        retornar DepResuelta(dep_n_eq, "registro", simple_v, hash_dependencia_zen(dep_n_eq, simple_v))
+
     sea nr: entero = longitud_cadena(resto)
     sea i: entero = 0
     mientras i < nr y caracter_en(resto, i) != 32:
@@ -62,6 +101,9 @@ funcion parsear_dependencia_linea(linea: texto) -> DepResuelta:
     sino:
         fuente = quitar_comillas(cola)
     retornar DepResuelta(dep_nom, origen, fuente, hash_dependencia_zen(dep_nom, fuente))
+
+funcion parsear_dependencia_linea(linea: texto) -> DepResuelta:
+    retornar parsear_dependencia_entrada(linea, verdadero)
 
 funcion generar_zen_lock_texto(paquete: texto, version: texto, deps: lista) -> texto:
     sea nl: texto = codigo_a_cadena(10)

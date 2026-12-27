@@ -1,9 +1,10 @@
 Lenguaje "español"
 Registrar "ZenAPKZip"
+
 importar "apk_crypto.zen"
 
-# ZenAPKZip — Planificador de entradas ZIP (alineadas a 4 bytes / 4096 para .so)
-# y bloque de firma APK Signature Scheme v2.
+# ZenAPKZip — Planificador y empaquetador binario ZIP alineado (4B / 4096B .so)
+# con Local File Headers, Central Directory, EOCD y bloque APK Signature Scheme v2.
 # Port de src_rust/HZ/apk/zip_sign.rs.
 
 estructura EntradaZipApk:
@@ -19,6 +20,11 @@ estructura PlanPaqueteApk:
     bloque_firma_v2_id: entero
     tamano_estimado: entero
 
+estructura EntradaBinariaZip:
+    ruta_interna: texto
+    datos: lista
+    alineacion: entero
+
 funcion crear_entrada_zip(ruta_interna: texto, contenido_muestra: texto, es_so: booleano) -> EntradaZipApk:
     sea align: entero = 4
     sea metodo: texto = "DEFLATE"
@@ -26,7 +32,7 @@ funcion crear_entrada_zip(ruta_interna: texto, contenido_muestra: texto, es_so: 
         align = 4096
         metodo = "STORED"
     sea sz: entero = longitud_cadena(contenido_muestra)
-    sea crc: entero = checksum_zip_simple(contenido_muestra)
+    sea crc: entero = crc32_ieee_texto(contenido_muestra)
     retornar EntradaZipApk(ruta_interna, sz, crc, align, metodo)
 
 funcion construir_plan_apk(nombre_app: texto, paquete: texto, abi: texto) -> PlanPaqueteApk:
@@ -52,3 +58,82 @@ funcion formatear_plan_apk(plan: PlanPaqueteApk) -> texto:
         agregar_elemento(p, "  - " + e.ruta_interna + " [" + e.metodo + ", align=" + entero_a_cadena(e.alineacion) + ", crc=0x" + entero_a_hex8(e.crc_resumen) + "]\n")
         i = i + 1
     retornar unir_textos(p)
+
+funcion construir_eocd_bytes(total_entradas: entero, cd_size: entero, cd_offset: entero) -> lista:
+    sea eocd: lista = []
+    push_u32_le(eocd, 101010256)
+    push_u16_le(eocd, 0)
+    push_u16_le(eocd, 0)
+    push_u16_le(eocd, total_entradas)
+    push_u16_le(eocd, total_entradas)
+    push_u32_le(eocd, cd_size)
+    push_u32_le(eocd, cd_offset)
+    push_u16_le(eocd, 0)
+    retornar eocd
+
+funcion construir_zip_apk_bytes(entradas_bin: lista) -> lista:
+    sea entries_bytes: lista = []
+    sea cd_bytes: lista = []
+    sea n: entero = longitud(entradas_bin)
+    sea i: entero = 0
+    mientras i < n:
+        sea ent: EntradaBinariaZip = entradas_bin[i]
+        sea name_len: entero = longitud_cadena(ent.ruta_interna)
+        sea align: entero = ent.alineacion
+        si align < 1:
+            align = 1
+        sea base_off: entero = longitud(entries_bytes) + 30 + name_len
+        sea rem: entero = base_off % align
+        sea pad: entero = 0
+        si rem != 0:
+            pad = align - rem
+        sea crc: entero = crc32_ieee_bytes(ent.datos)
+        sea sz: entero = longitud(ent.datos)
+        sea local_off: entero = longitud(entries_bytes)
+
+        # Local File Header (0x04034b50) - STORED
+        push_u32_le(entries_bytes, 67324752)
+        push_u16_le(entries_bytes, 20)
+        push_u16_le(entries_bytes, 0)
+        push_u16_le(entries_bytes, 0)
+        push_u16_le(entries_bytes, 0)
+        push_u16_le(entries_bytes, 21537)
+        push_u32_le(entries_bytes, crc)
+        push_u32_le(entries_bytes, sz)
+        push_u32_le(entries_bytes, sz)
+        push_u16_le(entries_bytes, name_len)
+        push_u16_le(entries_bytes, pad)
+        push_bytes_texto(entries_bytes, ent.ruta_interna)
+        push_ceros(entries_bytes, pad)
+        push_lista_bytes(entries_bytes, ent.datos)
+
+        # Central Directory Header (0x02014b50)
+        push_u32_le(cd_bytes, 33639248)
+        push_u16_le(cd_bytes, 20)
+        push_u16_le(cd_bytes, 20)
+        push_u16_le(cd_bytes, 0)
+        push_u16_le(cd_bytes, 0)
+        push_u16_le(cd_bytes, 0)
+        push_u16_le(cd_bytes, 21537)
+        push_u32_le(cd_bytes, crc)
+        push_u32_le(cd_bytes, sz)
+        push_u32_le(cd_bytes, sz)
+        push_u16_le(cd_bytes, name_len)
+        push_u16_le(cd_bytes, 0)
+        push_u16_le(cd_bytes, 0)
+        push_u16_le(cd_bytes, 0)
+        push_u16_le(cd_bytes, 0)
+        push_u32_le(cd_bytes, 0)
+        push_u32_le(cd_bytes, local_off)
+        push_bytes_texto(cd_bytes, ent.ruta_interna)
+        i = i + 1
+
+    sea cd_off: entero = longitud(entries_bytes)
+    sea cd_sz: entero = longitud(cd_bytes)
+    sea eocd: lista = construir_eocd_bytes(n, cd_sz, cd_off)
+
+    sea out: lista = []
+    push_lista_bytes(out, entries_bytes)
+    push_lista_bytes(out, cd_bytes)
+    push_lista_bytes(out, eocd)
+    retornar out

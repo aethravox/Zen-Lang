@@ -770,8 +770,9 @@ funcion validar_operadores_en(programa: lista, raiz: entero, ambito: entero, amb
                     sino si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
                         agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
             sino si nodo.valor == "-" o nodo.valor == "*" o nodo.valor == "/" o nodo.valor == "%" o nodo.valor == "^" o nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "<<" o nodo.valor == ">>":
-                si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
-                    agregar_error_semantico(errores, nodo, -1, -1, "el operador aritmético requiere operandos numéricos")
+                si tipo_izquierdo != "desconocido" y tipo_derecho != "desconocido":
+                    si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                        agregar_error_semantico(errores, nodo, -1, -1, "el operador aritmético requiere operandos numéricos")
             si nodo.izquierda >= 0:
                 agregar_elemento(pendientes, nodo.izquierda)
             si nodo.derecha >= 0:
@@ -833,8 +834,9 @@ funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbol
                     sino si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
                         errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
             sino si nodo.valor == "-" o nodo.valor == "*" o nodo.valor == "/" o nodo.valor == "%" o nodo.valor == "^" o nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "<<" o nodo.valor == ">>":
-                si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
-                    errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador aritmético requiere operandos numéricos")
+                si tipo_izquierdo != "desconocido" y tipo_derecho != "desconocido":
+                    si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                        errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador aritmético requiere operandos numéricos")
             si nodo.izquierda >= 0:
                 agregar_elemento(pendientes, nodo.izquierda)
             si nodo.derecha >= 0:

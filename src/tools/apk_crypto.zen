@@ -1,8 +1,9 @@
 Lenguaje "español"
 Registrar "ZenAPKCrypto"
 
-# ZenAPKCrypto — Primitivas puras en Zen para empaquetado/firma APK:
-# Adler-32 (checksum DEX), CRC-32 simplificado (ZIP), Base64 y utilidades Hex.
+importar "fs.zen"
+
+# ZenAPKCrypto — Primitivas binarias, CRC-32 IEEE 802.3, Adler-32, Base64 y escritura binaria.
 # Port de src_rust/HZ/apk/crypto.rs.
 
 funcion hex_digito(n: entero) -> texto:
@@ -24,6 +25,106 @@ funcion entero_a_hex8(val: entero) -> texto:
         v = v / 16
         i = i + 1
     retornar out
+
+funcion push_u8(buf: lista, v: entero) -> entero:
+    sea b: entero = v % 256
+    si b < 0:
+        b = b + 256
+    agregar_elemento(buf, b)
+    retornar b
+
+funcion push_u16_le(buf: lista, v: entero) -> entero:
+    sea val: entero = v % 65536
+    si val < 0:
+        val = val + 65536
+    push_u8(buf, val % 256)
+    push_u8(buf, val / 256)
+    retornar 2
+
+funcion push_u32_le(buf: lista, v: entero) -> entero:
+    sea val: entero = v % 4294967296
+    si val < 0:
+        val = val + 4294967296
+    push_u8(buf, val % 256)
+    push_u8(buf, (val / 256) % 256)
+    push_u8(buf, (val / 65536) % 256)
+    push_u8(buf, (val / 16777216) % 256)
+    retornar 4
+
+funcion push_u64_le(buf: lista, v: entero) -> entero:
+    push_u32_le(buf, v)
+    push_u32_le(buf, 0)
+    retornar 8
+
+funcion escribir_u32_le_en(buf: lista, off: entero, v: entero) -> entero:
+    sea val: entero = v % 4294967296
+    si val < 0:
+        val = val + 4294967296
+    buf[off] = val % 256
+    buf[off + 1] = (val / 256) % 256
+    buf[off + 2] = (val / 65536) % 256
+    buf[off + 3] = (val / 16777216) % 256
+    retornar 4
+
+funcion escribir_u16_le_en(buf: lista, off: entero, v: entero) -> entero:
+    sea val: entero = v % 65536
+    si val < 0:
+        val = val + 65536
+    buf[off] = val % 256
+    buf[off + 1] = (val / 256) % 256
+    retornar 2
+
+funcion push_bytes_texto(buf: lista, s: texto) -> entero:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c < 0:
+            c = c + 256
+        agregar_elemento(buf, c % 256)
+        i = i + 1
+    retornar n
+
+funcion push_bytes_utf16le(buf: lista, s: texto) -> entero:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c < 0:
+            c = c + 256
+        push_u16_le(buf, c % 256)
+        i = i + 1
+    retornar n * 2
+
+funcion push_lista_bytes(dst: lista, src: lista) -> entero:
+    sea n: entero = longitud(src)
+    sea i: entero = 0
+    mientras i < n:
+        agregar_elemento(dst, src[i])
+        i = i + 1
+    retornar n
+
+funcion push_ceros(buf: lista, cantidad: entero) -> entero:
+    sea i: entero = 0
+    mientras i < cantidad:
+        agregar_elemento(buf, 0)
+        i = i + 1
+    retornar cantidad
+
+funcion adler32_bytes_desde(datos: lista, inicio: entero) -> entero:
+    sea a: entero = 1
+    sea b: entero = 0
+    sea mod_adler: entero = 65521
+    sea n: entero = longitud(datos)
+    sea i: entero = inicio
+    mientras i < n:
+        sea c: entero = datos[i] % 256
+        si c < 0:
+            c = c + 256
+        a = (a + c) % mod_adler
+        b = (b + a) % mod_adler
+        i = i + 1
+    retornar (b * 65536) + a
 
 funcion adler32_texto(datos: texto) -> entero:
     sea a: entero = 1
@@ -59,20 +160,20 @@ funcion base64_tabla_char(idx: entero) -> texto:
         retornar "="
     retornar subcadena(alpha, idx, idx + 1)
 
-funcion codificar_base64_texto(entrada: texto) -> texto:
-    sea n: entero = longitud_cadena(entrada)
+funcion codificar_base64_bytes(datos: lista) -> texto:
+    sea n: entero = longitud(datos)
     sea i: entero = 0
     sea p: lista = []
     mientras i < n:
-        sea b0: entero = caracter_en(entrada, i) % 256
+        sea b0: entero = datos[i] % 256
         sea b1: entero = 0
         sea b2: entero = 0
         sea hay1: booleano = (i + 1) < n
         sea hay2: booleano = (i + 2) < n
         si hay1:
-            b1 = caracter_en(entrada, i + 1) % 256
+            b1 = datos[i + 1] % 256
         si hay2:
-            b2 = caracter_en(entrada, i + 2) % 256
+            b2 = datos[i + 2] % 256
         sea triple: entero = (b0 * 65536) + (b1 * 256) + b2
         agregar_elemento(p, base64_tabla_char((triple / 262144) % 64))
         agregar_elemento(p, base64_tabla_char((triple / 4096) % 64))
@@ -86,6 +187,19 @@ funcion codificar_base64_texto(entrada: texto) -> texto:
             agregar_elemento(p, "=")
         i = i + 3
     retornar unir_textos(p)
+
+funcion codificar_base64_texto(txt_in: texto) -> texto:
+    sea bs: lista = []
+    push_bytes_texto(bs, txt_in)
+    retornar codificar_base64_bytes(bs)
+
+funcion escribir_archivo_bytes_b64(ruta: texto, datos: lista) -> booleano:
+    sea b64: texto = codificar_base64_bytes(datos)
+    sea tmp: texto = ruta + ".b64.tmp"
+    escribir_archivo(tmp, b64)
+    sea rc: entero = ejecutar_comando("base64 -d " + escapar_sh_simple(tmp) + " > " + escapar_sh_simple(ruta))
+    borrar_archivo(tmp)
+    retornar rc == 0 y existe_archivo(ruta)
 
 funcion sha256_k_iniciales() -> lista:
     sea ks: lista = []
@@ -101,3 +215,44 @@ funcion sha256_k_iniciales() -> lista:
 
 funcion apk_signing_block_v2_id() -> entero:
     retornar 1896449818
+
+funcion xor_u32_simple(a: entero, b: entero) -> entero:
+    sea res: entero = 0
+    sea pot: entero = 1
+    sea x: entero = a
+    sea y_v: entero = b
+    sea bit: entero = 0
+    mientras bit < 32:
+        sea ba: entero = x % 2
+        sea bb: entero = y_v % 2
+        si ba != bb:
+            res = res + pot
+        x = x / 2
+        y_v = y_v / 2
+        pot = pot * 2
+        bit = bit + 1
+    retornar res
+
+funcion crc32_ieee_bytes(datos: lista) -> entero:
+    sea crc: entero = 4294967295
+    sea n: entero = longitud(datos)
+    sea i: entero = 0
+    mientras i < n:
+        sea ch: entero = datos[i] % 256
+        si ch < 0:
+            ch = ch + 256
+        crc = xor_u32_simple(crc, ch)
+        sea b: entero = 0
+        mientras b < 8:
+            sea lsb: entero = crc % 2
+            crc = crc / 2
+            si lsb == 1:
+                crc = xor_u32_simple(crc, 3988292384)
+            b = b + 1
+        i = i + 1
+    retornar xor_u32_simple(crc, 4294967295)
+
+funcion crc32_ieee_texto(datos: texto) -> entero:
+    sea bs: lista = []
+    push_bytes_texto(bs, datos)
+    retornar crc32_ieee_bytes(bs)

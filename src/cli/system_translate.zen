@@ -1,0 +1,16 @@
+Lenguaje "español"
+Registrar "ZenCLISystemTranslate"
+importar "../core/translate.zen"
+importar "../tools/fs.zen"
+
+# ZenCLISystemTranslate — Helper de traducción por lotes ES <-> EN para archivos Zen.
+# Port de src_rust/cli/system_translate.rs.
+
+funcion previsualizar_traduccion_archivo(ruta: texto, hacia_en: booleano) -> entero:
+    si no existe_archivo(ruta):
+        mostrar "[translate] No existe: " + ruta
+        retornar 1
+    sea src: texto = leer_archivo(ruta)
+    sea res: texto = traducir_codigo_zen(src, hacia_en)
+    mostrar res
+    retornar 0

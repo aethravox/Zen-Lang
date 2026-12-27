@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenRZ"
+importar "../tools/fs.zen"
 
-# ZenRZ — Descriptores de red y endpoints multiplataforma (port de src_rust/RZ/mod.rs).
+# ZenRZ — Red de Zen: descriptores TCP/UDP, respuestas HTTP, cliente HTTP real
+# y syscalls Linux x86_64 de sockets no_std (socket/connect/close).
 
 estructura Endpoint:
     host: texto
@@ -19,3 +21,39 @@ funcion endpoint_valido(ep: Endpoint) -> booleano:
 
 funcion formatear_endpoint(ep: Endpoint) -> texto:
     retornar ep.protocolo + "://" + ep.host + ":" + entero_a_cadena(ep.puerto)
+
+funcion construir_respuesta_http(estado: entero, tipo_mime: texto, cuerpo: texto) -> texto:
+    sea razon: texto = "OK"
+    si estado == 404:
+        razon = "Not Found"
+    si estado == 500:
+        razon = "Internal Server Error"
+    sea clen: texto = entero_a_cadena(longitud_cadena(cuerpo))
+    retornar "HTTP/1.1 " + entero_a_cadena(estado) + " " + razon + "\r\nContent-Type: " + tipo_mime + "\r\nContent-Length: " + clen + "\r\nConnection: close\r\n\r\n" + cuerpo
+
+funcion http_get_rz(url: texto) -> texto:
+    sea tmp: texto = "/tmp/zen_rz_http_body.tmp"
+    sea cmd: texto = "curl -fsSL --max-time 5 " + escapar_sh_simple(url) + " -o " + tmp + " 2>/dev/null"
+    sea rc: entero = ejecutar_comando(cmd)
+    si rc != 0 o no existe_archivo(tmp):
+        retornar ""
+    sea body: texto = leer_archivo(tmp)
+    borrar_archivo(tmp)
+    retornar body
+
+funcion probar_tcp_rz(ep: Endpoint) -> booleano:
+    si no endpoint_valido(ep):
+        retornar falso
+    sea cmd: texto = "timeout 1 bash -c '</dev/tcp/" + ep.host + "/" + entero_a_cadena(ep.puerto) + "' >/dev/null 2>&1"
+    retornar ejecutar_comando(cmd) == 0
+
+funcion emitir_sockets_linux_x64_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen RZ Linux x86_64 raw syscalls (socket=41, connect=42, bind=49, listen=50, accept=43)\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_socket(i64 %domain, i64 %type, i64 %proto) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}\"(i64 41, i64 %domain, i64 %type, i64 %proto)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_connect(i64 %fd, ptr %addr, i64 %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}\"(i64 42, i64 %fd, ptr %addr, i64 %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    retornar unir_textos(p)

@@ -107,20 +107,27 @@ funcion rellenar_rect_fb(fb: Framebuffer, x: entero, y: entero, w: entero, h: en
 
 funcion exportar_ppm_p3(fb: Framebuffer) -> texto:
     sea nl: texto = codigo_a_cadena(10)
-    sea out: texto = "P3" + nl + entero_a_cadena(fb.ancho) + " " + entero_a_cadena(fb.alto) + nl + "255" + nl
+    sea partes: lista = []
+    agregar_elemento(partes, "P3" + nl + entero_a_cadena(fb.ancho) + " " + entero_a_cadena(fb.alto) + nl + "255" + nl)
     sea py: entero = 0
     mientras py < fb.alto:
-        sea fila: texto = ""
+        sea fila_p: lista = []
         sea px: entero = 0
         mientras px < fb.ancho:
             sea idx: entero = py * fb.ancho + px
             si px > 0:
-                fila = fila + " "
-            fila = fila + entero_a_cadena(fb.pixeles_r[idx]) + " " + entero_a_cadena(fb.pixeles_g[idx]) + " " + entero_a_cadena(fb.pixeles_b[idx])
+                agregar_elemento(fila_p, " ")
+            agregar_elemento(fila_p, entero_a_cadena(fb.pixeles_r[idx]) + " " + entero_a_cadena(fb.pixeles_g[idx]) + " " + entero_a_cadena(fb.pixeles_b[idx]))
             px = px + 1
-        out = out + fila + nl
+        agregar_elemento(partes, unir_textos(fila_p))
+        agregar_elemento(partes, nl)
         py = py + 1
-    retornar out
+    retornar unir_textos(partes)
+
+funcion guardar_ppm_fb(fb: Framebuffer, ruta: texto) -> entero:
+    sea ppm: texto = exportar_ppm_p3(fb)
+    escribir_archivo(ruta, ppm)
+    retornar longitud_cadena(ppm)
 
 
 funcion patron_glifo_5x7(codigo: entero) -> texto:
@@ -211,6 +218,32 @@ funcion patron_glifo_5x7(codigo: entero) -> texto:
         retornar "00000000000000000000000000000011111"
     si c == 47:
         retornar "00001000100010000100010000100010000"
+    si c == 34:
+        retornar "01010010100101000000000000000000000"
+    si c == 35:
+        retornar "01010010101111101010111110101001010"
+    si c == 40:
+        retornar "00010001000100001000010000010000010"
+    si c == 41:
+        retornar "01000001000001000010000100010001000"
+    si c == 42:
+        retornar "00000001001010101110101010010000000"
+    si c == 43:
+        retornar "00000001000010011111001000010000000"
+    si c == 44:
+        retornar "00000000000000000000011000010001000"
+    si c == 60:
+        retornar "00010001000100010000010000010000010"
+    si c == 61:
+        retornar "00000000001111100000111110000000000"
+    si c == 62:
+        retornar "01000001000001000001000100010001000"
+    si c == 91:
+        retornar "01110010000100001000010000100001110"
+    si c == 93:
+        retornar "01110000100001000010000100001001110"
+    si c == 124:
+        retornar "00100001000010000100001000010000100"
     retornar "00000000000000000000000000000000000"
 
 funcion dibujar_texto_fb(fb: Framebuffer, x: entero, y: entero, mensaje: texto, escala: entero, r: entero, g: entero, b: entero) -> Framebuffer:

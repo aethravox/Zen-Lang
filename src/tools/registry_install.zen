@@ -1,0 +1,24 @@
+Lenguaje "español"
+Registrar "ZenRegistryInstall"
+importar "fs.zen"
+importar "deps.zen"
+importar "registry_client.zen"
+
+# ZenRegistryInstall — Verificador de caché y generador de entrada Zen.lock para instalación local.
+# Port de src_rust/HZ/registry/install.rs.
+
+estructura PlanInstalacion:
+    paquete: texto
+    version: texto
+    ruta_cache: texto
+    instalado: booleano
+    comando_clon: texto
+    linea_lock: texto
+
+funcion planear_instalacion_paquete(nombre: texto, version: texto, git_url: texto, git_ref: texto) -> PlanInstalacion:
+    sea dest: texto = ruta_cache_paquete(nombre, version)
+    sea ya: booleano = existe_archivo(unir_ruta(dest, "Make.mz"))
+    sea cmd: texto = planear_clon_paquete(git_url, git_ref, dest)
+    sea h: texto = hash_dependencia_zen(nombre, git_url)
+    sea lock: texto = nombre + " = " + git_url + " #" + h
+    retornar PlanInstalacion(nombre, version, dest, ya, cmd, lock)

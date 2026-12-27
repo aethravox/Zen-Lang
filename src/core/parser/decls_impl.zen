@@ -1,0 +1,25 @@
+Lenguaje "español"
+Registrar "ZenParserDeclsImpl"
+importar "../../tools/fs.zen"
+
+# ZenParserDeclsImpl — Tabla de bloques impl / trait y resolución de métodos por tipo.
+# Port de src_rust/core/parser/decls_impl.rs.
+
+estructura EntradaMetodoImpl:
+    receptor: texto
+    rasgo: texto
+    metodo: texto
+    simbolo_mangled: texto
+
+funcion registrar_metodo_impl(receptor: texto, rasgo: texto, metodo: texto) -> EntradaMetodoImpl:
+    sea sym: texto = receptor + "__" + metodo
+    retornar EntradaMetodoImpl(receptor, rasgo, metodo, sym)
+
+funcion resolver_simbolo_metodo(tabla: lista, receptor: texto, metodo: texto) -> texto:
+    sea i: entero = 0
+    mientras i < longitud(tabla):
+        sea ent: EntradaMetodoImpl = tabla[i]
+        si ent.receptor == receptor y ent.metodo == metodo:
+            retornar ent.simbolo_mangled
+        i = i + 1
+    retornar ""

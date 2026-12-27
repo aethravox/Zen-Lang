@@ -43,12 +43,37 @@ importar "../src/core/tokens.zen"
 importar "../src/core/ast.zen"
 importar "../src/core/checker/collections.zen"
 importar "../src/core/checker/expr.zen"
+importar "../src/tools/deps.zen"
+importar "../src/tools/mz_parse.zen"
+importar "../src/ide/state.zen"
+importar "../src/ide/highlight.zen"
 importar "../src/core/frontend/loops_closure.zen"
 importar "../src/LLVMZ/rt_linux.zen"
 importar "../src/LLVMZ/emit_module.zen"
 importar "../src/LLVMZ/emit_expr.zen"
 importar "../src/LLVMZ/emit_call.zen"
 importar "../src/LLVMZ/list_hints.zen"
+importar "../src/core/lexer/scan.zen"
+importar "../src/core/parser/assign.zen"
+importar "../src/core/parser/calls.zen"
+importar "../src/core/parser/decls_fns.zen"
+importar "../src/core/parser/decls_impl.zen"
+importar "../src/core/parser/expr_ops.zen"
+importar "../src/core/parser/match_expr.zen"
+importar "../src/core/parser/primary.zen"
+importar "../src/core/parser/stmts.zen"
+importar "../src/core/parser/subst.zen"
+importar "../src/core/checker/builtins.zen"
+importar "../src/LLVMZ/emit_stmt.zen"
+importar "../src/LLVMZ/list_expr_hints.zen"
+importar "../src/LLVMZ/ir_verifier.zen"
+importar "../src/LLVMZ/panics_ir.zen"
+importar "../src/LLVMZ/floats_ir.zen"
+importar "../src/VMZ/builtins_dispatch.zen"
+importar "../src/VMZ/exec_frame.zen"
+importar "../src/tools/mz_parse.zen"
+importar "../src/tools/registry_install.zen"
+importar "../src/tools/apk_jks.zen"
 
 funcion principal() -> entero:
     sea escena: Scene3D = nueva_escena_3d("MundoTest")
@@ -164,7 +189,7 @@ funcion principal() -> entero:
     mostrar "[Frontend+VMZ+CLI] ASTExt+Builtins+ExecExt+Flags+Registry OK"
     sea src_ds: texto = "enum Estado:\n    Inicio\n    Fin\nmatch st:\n    0 => mostrar \"ok\"\n    _ => mostrar \"no\"\n"
     sea out_ds: texto = desazucarar_codigo_zen(src_ds)
-    si buscar_cadena(out_ds, "sea Estado_Inicio: entero = 0", 0) < 0:
+    si buscar_cadena(out_ds, "funcion Estado_Inicio() -> entero:", 0) < 0:
         mostrar "DESUGAR ENUM FAIL: " + out_ds
         retornar 33
     si buscar_cadena(out_ds, "si st == 0:", 0) < 0:
@@ -203,7 +228,7 @@ funcion principal() -> entero:
         retornar 45
     si buscar_cadena(desazucarar_for_c("for (i = 0; i < 10; i = i + 1):"), "mientras i < 10:", 0) < 0:
         retornar 46
-    si longitud_cadena(emitir_runtime_nostd_linux_x64_ir()) < 500:
+    si longitud_cadena(emitir_runtime_linux_completo_ir()) < 500:
         retornar 47
     si sanitizar_simbolo_ir("mi-mod.zen") != "mi_mod_zen" o no es_intrinseco_builtin_ir("mostrar"):
         retornar 48
@@ -212,5 +237,102 @@ funcion principal() -> entero:
     si simbolo_runtime_builtin("mostrar") != "@zen_rt_print_str" o simbolo_runtime_builtin("dibujar_rect") != "@vgz_dibujar_rect":
         retornar 50
     mostrar "[Core+LLVMZ] Tokens+AST+Checker+Loops+RTLinux+EmitIR+Hints OK"
-    mostrar estado_cargo("OK", "50/50 verificaciones migradas superadas")
+    si no es_ident_char(95) o leer_entero_desde("12345abc", 0) != 5:
+        retornar 51
+    si desazucarar_asignacion_compuesta("x += 3") != "x = x + (3)":
+        retornar 52
+    sea ill: InfoLlamada = analizar_llamada_simple("sumar(a=1, b=2)")
+    si ill.nombre_fn != "sumar" o ill.n_args != 2 o no ill.tiene_nombrados:
+        retornar 53
+    sea ff: FirmaFuncion = parsear_firma_funcion("funcion id<T>(x: T) -> T:")
+    si no ff.valida o no ff.es_generica o ff.param_generico != "T":
+        retornar 54
+    sea im_tbl: lista = []
+    agregar_elemento(im_tbl, registrar_metodo_impl("Vec3", "Mostrar", "norma"))
+    si resolver_simbolo_metodo(im_tbl, "Vec3", "norma") != "Vec3__norma":
+        retornar 55
+    si precedencia_op_zen("*") <= precedencia_op_zen("+"):
+        retornar 56
+    sea pats_ex: lista = ["0", "_"]
+    sea rex: ResultadoExhaustividad = verificar_exhaustividad_match(pats_ex, 3)
+    si no rex.exhaustivo:
+        retornar 57
+    si clasificar_primaria("[1, 2]") != "LISTA" o clasificar_primaria("3.14") != "FLOAT":
+        retornar 58
+    si clasificar_sentencia("sea x = 1") != "LET" o clasificar_sentencia("retornar 0") != "RETURN":
+        retornar 59
+    sea ps_t: lista = ["T", "U"]
+    sea cs_t: lista = ["entero", "texto"]
+    si sustituir_pares_tipo("funcion f(a: T, b: U)", ps_t, cs_t) != "funcion f(a: entero, b: texto)":
+        retornar 60
+    si validar_llamada_builtin("len", 1) != "OK":
+        retornar 61
+    si buscar_cadena(emitir_alloca_ir("%x", "i64"), "alloca i64", 0) < 0:
+        retornar 62
+    si inferir_elem_lista_expr("[\"a\", \"b\"]") != "ptr":
+        retornar 63
+    sea demo_ir: texto = "target triple = \"x86_64-unknown-linux-gnu\"\ndefine i32 @main() {\n  ret i32 0\n}\n"
+    sea rep_ir: ReporteIR = verificar_modulo_ir(demo_ir)
+    si no rep_ir.ok o rep_ir.definiciones_fn != 1:
+        retornar 64
+    si longitud_cadena(emitir_panics_ir()) < 150 o longitud_cadena(emitir_floats_ir()) < 150:
+        retornar 65
+    si canonicalizar_builtin_vm("print") != "mostrar":
+        retornar 66
+    sea mf_vm: MarcoEjecucion = crear_marco_vm("principal", 0, 1)
+    mf_vm = avanzar_pc_marco(mf_vm)
+    si mf_vm.pc != 1 o es_overflow_pila(mf_vm, 128):
+        retornar 67
+    sea dmz: DirectivaMZ = parsear_linea_mz("nombre \"zen\"")
+    si no dmz.valida o dmz.clave != "nombre" o dmz.valor != "zen":
+        retornar 68
+    sea pins: PlanInstalacion = planear_instalacion_paquete("http", "1.0.0", "https://github.com/aethravox/zen-http", "main")
+    si longitud_cadena(pins.linea_lock) < 10:
+        retornar 69
+    sea jks: CabeceraJKS = crear_cabecera_jks_v2(1)
+    si no validar_version_jks(jks):
+        retornar 70
+    mostrar "[FullParity] LexerScan+Parser+Checker+EmitStmt+IRVerify+VMZ+MZ+JKS OK"
+    si entero_a_hex8(crc32_ieee_texto("123456789")) != "cbf43926":
+        mostrar "CRC32 FAIL: " + entero_a_hex8(crc32_ieee_texto("123456789"))
+        retornar 71
+    si buscar_cadena(construir_respuesta_http(200, "text/plain", "hola"), "HTTP/1.1 200 OK", 0) < 0:
+        retornar 72
+    si buscar_cadena(emitir_sockets_linux_x64_ir(), "@zen_rz_sys_socket", 0) < 0:
+        retornar 73
+    sea adv_src: texto = "trait R:\n    funcion f(self) -> entero\nestructura P:\n    v: entero\nimpl R for P:\n    funcion f(self) -> entero:\n        retornar self.v\nfuncion id<T>(x: T) -> T:\n    retornar x\nfuncion principal() -> entero:\n    sea p: P = P(7)\n    sea d = |n| n * 3\n    sea a, b = [1, 2]\n    retornar id<entero>(p.f()) + d(2) + a + b\n"
+    sea adv_out: texto = preprocesar_fuente_zen(adv_src)
+    si buscar_cadena(adv_out, "funcion P__f(yo: P)", 0) < 0 o buscar_cadena(adv_out, "funcion id__entero(x: entero)", 0) < 0 o buscar_cadena(adv_out, "funcion __lam_d(", 0) < 0 o buscar_cadena(adv_out, "__des_0[1]", 0) < 0:
+        mostrar "PREPROC FAIL:\n" + adv_out
+        retornar 74
+    mostrar "[Core+RZ+CRC32] impl/trait/<T>/lambda/destructuring + HTTP/Sockets + IEEE-CRC32 OK"
+    sea dex_b: lista = generar_dex_minimal_bytes()
+    si longitud(dex_b) != 140 o dex_b[0] != 100 o dex_b[1] != 101 o dex_b[2] != 120:
+        retornar 75
+    sea p_axml: lista = []
+    agregar_elemento(p_axml, "android.permission.INTERNET")
+    sea desc_a: DescriptorAxml = construir_axml_descriptor("com.zen.test", "TestApp", "1.0", 1, 24, 34, p_axml)
+    sea axml_b: lista = construir_axml_binario_bytes(desc_a, verdadero)
+    si longitud(axml_b) < 500 o axml_b[0] != 3 o axml_b[1] != 0:
+        retornar 76
+    sea arsc_b: lista = construir_resources_arsc_bytes("com.zen.test", "TestApp")
+    si longitud(arsc_b) != 556 o arsc_b[0] != 2 o arsc_b[1] != 0:
+        retornar 77
+    sea pay_zip: lista = []
+    push_bytes_texto(pay_zip, "123456789")
+    si crc32_ieee_bytes(pay_zip) != 3421780262:
+        retornar 78
+    sea z_ents: lista = []
+    agregar_elemento(z_ents, EntradaBinariaZip("test.txt", pay_zip, 4))
+    sea zip_b: lista = construir_zip_apk_bytes(z_ents)
+    si zip_b[0] != 80 o zip_b[1] != 75 o zip_b[2] != 3 o zip_b[3] != 4:
+        retornar 79
+    sea qd: texto = codigo_a_cadena(34)
+    sea d_git: DepResuelta = parsear_dependencia_entrada("red_p2p = { git = " + qd + "https://github.com/aethravox/red.git" + qd + " }", falso)
+    sea est_i: EstadoZenIDE = crear_estado_ide(".")
+    sea toks_i: lista = resaltar_linea_zen("funcion saludar() -> entero:")
+    si d_git.origen != "git" o est_i.tema.acento_g != 185 o longitud(toks_i) < 3:
+        retornar 80
+    mostrar "[APK+MZ+Studio] DEX035 + Binary AXML + ARSC + Aligned ZIP + Deps TOML + ZenStudio OK"
+    mostrar estado_cargo("OK", "80/80 verificaciones migradas superadas")
     retornar 0

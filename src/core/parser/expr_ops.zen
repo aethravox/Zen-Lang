@@ -1,0 +1,23 @@
+Lenguaje "español"
+Registrar "ZenParserExprOps"
+
+# ZenParserExprOps — Precedencia y asociatividad de operadores binarios de Zen.
+# Port de src_rust/core/parser/expr_ops.rs.
+
+funcion precedencia_op_zen(op: texto) -> entero:
+    si op == "o" o op == "or" o op == "||":
+        retornar 10
+    si op == "y" o op == "and" o op == "&&":
+        retornar 20
+    si op == "==" o op == "!=" o op == "<" o op == "<=" o op == ">" o op == ">=":
+        retornar 30
+    si op == "+" o op == "-":
+        retornar 40
+    si op == "*" o op == "/" o op == "%":
+        retornar 50
+    si op == "**" o op == "^":
+        retornar 60
+    retornar 0
+
+funcion es_asociativo_derecha_zen(op: texto) -> booleano:
+    retornar op == "**" o op == "^"

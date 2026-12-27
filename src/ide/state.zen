@@ -1,0 +1,102 @@
+Lenguaje "español"
+Registrar "ZenIDEState"
+
+importar "../tools/fs.zen"
+
+# ZenIDEState — Estado global del IDE Zen Studio (port de zen-ide/src/state.rs).
+
+estructura TemaIDE:
+    fondo_ventana_r: entero
+    fondo_ventana_g: entero
+    fondo_ventana_b: entero
+    fondo_panel_r: entero
+    fondo_panel_g: entero
+    fondo_panel_b: entero
+    fondo_editor_r: entero
+    fondo_editor_g: entero
+    fondo_editor_b: entero
+    acento_r: entero
+    acento_g: entero
+    acento_b: entero
+
+estructura TargetSelectionsIDE:
+    linux: booleano
+    windows: booleano
+    android: booleano
+    macos: booleano
+    wasm: booleano
+
+estructura BufferArchivoIDE:
+    ruta_rel: texto
+    contenido: texto
+    modificado: booleano
+
+estructura EstadoZenIDE:
+    dir_proyecto: texto
+    std_root: texto
+    archivo_entrada: texto
+    archivo_activo: texto
+    archivos_proyecto: lista
+    buffers: lista
+    tab_derecha: entero
+    targets: TargetSelectionsIDE
+    consola_logs: lista
+    ir_preview: texto
+    apk_resumen: texto
+    estado_check: texto
+    tema: TemaIDE
+
+funcion tema_oscuro_defecto_ide() -> TemaIDE:
+    retornar TemaIDE(17, 24, 39, 13, 17, 23, 9, 13, 20, 16, 185, 129)
+
+funcion detectar_dir_proyecto_ide() -> texto:
+    si existe_archivo("Make.mz") o existe_archivo("Main.zen"):
+        retornar "."
+    si es_directorio("examples"):
+        retornar "examples"
+    retornar "."
+
+funcion buscar_std_root_ide(dir_proy: texto) -> texto:
+    si es_directorio("src") y es_directorio("src/3DZ"):
+        retornar "src"
+    sea p1: texto = unir_ruta(dir_proy, "../src")
+    si es_directorio(p1):
+        retornar p1
+    sea p2: texto = unir_ruta(dir_proy, "src")
+    si es_directorio(p2):
+        retornar p2
+    retornar ""
+
+funcion targets_activos_texto_ide(ts: TargetSelectionsIDE) -> texto:
+    sea lista_t: lista = []
+    si ts.linux:
+        agregar_elemento(lista_t, "Linux")
+    si ts.windows:
+        agregar_elemento(lista_t, "Windows")
+    si ts.android:
+        agregar_elemento(lista_t, "Android")
+    si ts.macos:
+        agregar_elemento(lista_t, "MacOS")
+    si ts.wasm:
+        agregar_elemento(lista_t, "WASM")
+    si longitud(lista_t) == 0:
+        retornar "Linux"
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < longitud(lista_t):
+        si i > 0:
+            out = out + " | "
+        out = out + lista_t[i]
+        i = i + 1
+    retornar out
+
+funcion crear_estado_ide(dir_proy: texto) -> EstadoZenIDE:
+    sea d: texto = dir_proy
+    si longitud_cadena(recortar_espacios(d)) == 0:
+        d = detectar_dir_proyecto_ide()
+    sea sr: texto = buscar_std_root_ide(d)
+    sea logs: lista = []
+    agregar_elemento(logs, "[IDE] Zen Studio v0.1 (VGZ nativo) iniciado.")
+    agregar_elemento(logs, "[IDE] Proyecto: " + d)
+    sea tg: TargetSelectionsIDE = TargetSelectionsIDE(verdadero, falso, falso, falso, falso)
+    retornar EstadoZenIDE(d, sr, "Main.zen", "", [], [], 0, tg, logs, "", "", "Pendiente", tema_oscuro_defecto_ide())

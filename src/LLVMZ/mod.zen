@@ -4,6 +4,12 @@ importar "ZenLLVM"
 importar "ZenLoader"
 importar "ZenFS"
 importar "ZenRTNostd"
+importar "platform.zen"
+importar "rt_linux.zen"
+importar "rt_windows.zen"
+importar "rt_portable.zen"
+importar "linker.zen"
+importar "ir_verifier.zen"
 
 # ZenLLVMZ — Módulo driver de backend LLVM escrito en Zen (vive en src/LLVMZ/).
 # Compila IR LLVM directamente en proceso via libLLVM.so (con fallback opcional a llc)
@@ -268,4 +274,37 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
         si longitud_cadena(extra_args) > 0:
             cmd_run = cmd_run + " " + extra_args
         retornar ejecutar_comando(cmd_run)
+    retornar 0
+
+funcion emitir_runtime_target_llvmz(spec: texto) -> texto:
+    sea info: InfoTarget = resolver_target_zen(spec)
+    si info.nombre == "linux-x86_64":
+        retornar emitir_runtime_linux_completo_ir()
+    si info.nombre == "windows-x86_64":
+        retornar emitir_runtime_nostd_windows_x64_ir()
+    retornar emitir_runtime_portable_ir(info.nombre)
+
+funcion compilar_proyecto_target_ir(entrada: texto, target_spec: texto, salida_ll: texto) -> entero:
+    sea info: InfoTarget = resolver_target_zen(target_spec)
+    si no info.valido:
+        mostrar texto_rojo("[LLVMZ] Target desconocido:") + " " + target_spec
+        retornar 1
+    sea tmp_user: texto = "/tmp/zen_target_user.ll"
+    sea rc: entero = compilar_proyecto_ir(entrada, tmp_user, [])
+    si rc != 0:
+        retornar rc
+    sea user_ir: texto = leer_archivo(tmp_user)
+    borrar_archivo(tmp_user)
+    sea rt_ir: texto = emitir_runtime_target_llvmz(info.nombre)
+    sea combinado: texto = rt_ir + "\n; === Zen User IR (" + info.triple + ") ===\n" + user_ir
+    sea rep: ReporteIR = verificar_modulo_ir(combinado)
+    sea libs_v: lista = []
+    sea pl: PlanEnlace = construir_plan_enlace(info.nombre, "app.o", nombre_base_sin_ext(entrada), libs_v)
+    si longitud_cadena(salida_ll) > 0:
+        escribir_archivo(salida_ll, combinado)
+        mostrar "[LLVMZ] Target: " + info.nombre + " (" + info.triple + ") -> " + salida_ll + " (" + entero_a_cadena(longitud_cadena(combinado)) + " bytes)"
+        mostrar "  " + formatear_reporte_ir(rep)
+        mostrar "  Linker: " + pl.comando
+    sino:
+        mostrar combinado
     retornar 0

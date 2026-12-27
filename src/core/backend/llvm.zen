@@ -2574,7 +2574,7 @@ funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) 
 funcion compilar_ast_llvm(programa: lista) -> lista:
     retornar compilar_ast_llvm_interno(programa, verdadero)
 funcion compilar_fuente_llvm(fuente: texto) -> lista:
-    sea programa: lista = parsear_sentencias(tokenizar(fuente))
+    sea programa: lista = parsear_sentencias(tokenizar(preprocesar_fuente_zen(fuente)))
     si longitud(programa) > 0:
         si programa[0].tipo == 0:
             retornar programa
@@ -2676,24 +2676,24 @@ funcion compilar_proyecto_llvm(fuente_principal: texto, fuentes_registradas: lis
 funcion compilar_archivos_proyecto_llvm(archivo_principal: texto, archivos_modulos: lista) -> lista:
     si no existe_archivo(archivo_principal):
         retornar error_llvm("el archivo principal no existe o no está accesible: " + archivo_principal)
-    sea fuente_principal: texto = leer_archivo(archivo_principal)
+    sea fuente_principal: texto = preprocesar_fuente_zen(leer_archivo(archivo_principal))
     sea fuentes_registradas: lista = []
     para i en 0..longitud(archivos_modulos):
         sea ruta_modulo: texto = archivos_modulos[i]
         si no existe_archivo(ruta_modulo):
             retornar error_llvm("el archivo de módulo no existe o no está accesible: " + ruta_modulo)
-        agregar_elemento(fuentes_registradas, leer_archivo(ruta_modulo))
+        agregar_elemento(fuentes_registradas, preprocesar_fuente_zen(leer_archivo(ruta_modulo)))
     retornar compilar_proyecto_llvm(fuente_principal, fuentes_registradas)
 
 funcion compilar_archivos_bootstrap_llvm(archivo_principal: texto, archivos_modulos: lista) -> lista:
     si no existe_archivo(archivo_principal):
         retornar error_llvm("el archivo principal no existe o no está accesible: " + archivo_principal)
-    sea fuente_principal: texto = leer_archivo(archivo_principal)
+    sea fuente_principal: texto = preprocesar_fuente_zen(leer_archivo(archivo_principal))
     sea fuentes_registradas: lista = []
     para i en 0..longitud(archivos_modulos):
         sea ruta_modulo: texto = archivos_modulos[i]
         si no existe_archivo(ruta_modulo):
             retornar error_llvm("el archivo de módulo no existe o no está accesible: " + ruta_modulo)
-        agregar_elemento(fuentes_registradas, leer_archivo(ruta_modulo))
+        agregar_elemento(fuentes_registradas, preprocesar_fuente_zen(leer_archivo(ruta_modulo)))
     retornar compilar_proyecto_llvm_interno(fuente_principal, fuentes_registradas, falso)
 

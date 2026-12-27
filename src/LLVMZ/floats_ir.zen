@@ -1,0 +1,21 @@
+Lenguaje "español"
+Registrar "ZenFloatsIR"
+
+# ZenFloatsIR — Helpers LLVM IR para operaciones con punto flotante f64 (double).
+
+funcion emitir_floats_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang Float f64 Runtime IR\n")
+    agregar_elemento(p, "define double @zen_rt_fmod(double %x, double %y) {\n")
+    agregar_elemento(p, "  %q = fdiv double %x, %y\n")
+    agregar_elemento(p, "  %qi = fptosi double %q to i64\n")
+    agregar_elemento(p, "  %qf = sitofp i64 %qi to double\n")
+    agregar_elemento(p, "  %prod = fmul double %qf, %y\n")
+    agregar_elemento(p, "  %rem = fsub double %x, %prod\n")
+    agregar_elemento(p, "  ret double %rem\n}\n")
+    agregar_elemento(p, "define double @zen_rt_fabs(double %x) {\n")
+    agregar_elemento(p, "  %neg = fcmp olt double %x, 0.0\n")
+    agregar_elemento(p, "  %nx = fsub double 0.0, %x\n")
+    agregar_elemento(p, "  %r = select i1 %neg, double %nx, double %x\n")
+    agregar_elemento(p, "  ret double %r\n}\n")
+    retornar unir_textos(p)

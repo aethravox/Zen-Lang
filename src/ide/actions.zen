@@ -1,0 +1,105 @@
+Lenguaje "español"
+Registrar "ZenIDEActions"
+
+importar "../tools/fs.zen"
+importar "../tools/loader.zen"
+importar "../core/frontend/semantic.zen"
+importar "../LLVMZ/mod.zen"
+importar "../LLVMZ/ir_verifier.zen"
+importar "../tools/apk_builder.zen"
+importar "state.zen"
+importar "highlight.zen"
+
+# ZenIDEActions — Acciones reales de compilación, análisis, LLVM IR y APK en Zen Studio.
+# Port de zen-ide/src/actions.rs.
+
+funcion log_ide(est: EstadoZenIDE, msg: texto) -> entero:
+    agregar_elemento(est.consola_logs, msg)
+    retornar longitud(est.consola_logs)
+
+funcion recargar_arbol_ide(est: EstadoZenIDE) -> entero:
+    sea lista_f: lista = escanear_archivos_zen_ide(est.dir_proyecto)
+    est.archivos_proyecto = lista_f
+    si longitud(lista_f) > 0:
+        sea elegido: texto = lista_f[0]
+        sea i: entero = 0
+        mientras i < longitud(lista_f):
+            si lista_f[i] == "Main.zen":
+                elegido = "Main.zen"
+            i = i + 1
+        est.archivo_entrada = elegido
+        est.archivo_activo = elegido
+    retornar longitud(lista_f)
+
+funcion abrir_archivo_ide(est: EstadoZenIDE, rel: texto) -> texto:
+    sea ruta: texto = unir_ruta(est.dir_proyecto, rel)
+    si no existe_archivo(ruta):
+        log_ide(est, "[IDE] No encontrado: " + ruta)
+        retornar ""
+    sea src: texto = leer_archivo(ruta)
+    est.archivo_activo = rel
+    sea buf: BufferArchivoIDE = BufferArchivoIDE(rel, src, falso)
+    sea i: entero = 0
+    sea reemplazado: booleano = falso
+    mientras i < longitud(est.buffers):
+        sea b: BufferArchivoIDE = est.buffers[i]
+        si b.ruta_rel == rel:
+            est.buffers[i] = buf
+            reemplazado = verdadero
+        i = i + 1
+    si no reemplazado:
+        agregar_elemento(est.buffers, buf)
+    log_ide(est, "[IDE] Abierto: " + rel + " (" + entero_a_cadena(longitud_cadena(src)) + "B)")
+    retornar src
+
+funcion contenido_activo_ide(est: EstadoZenIDE) -> texto:
+    sea i: entero = 0
+    mientras i < longitud(est.buffers):
+        sea b: BufferArchivoIDE = est.buffers[i]
+        si b.ruta_rel == est.archivo_activo:
+            retornar b.contenido
+        i = i + 1
+    retornar ""
+
+funcion accion_check_ide(est: EstadoZenIDE) -> booleano:
+    sea ruta: texto = unir_ruta(est.dir_proyecto, est.archivo_entrada)
+    si no existe_archivo(ruta):
+        est.estado_check = "Sin entrada"
+        log_ide(est, "[Check] No existe entrada: " + ruta)
+        retornar falso
+    sea prog: lista = cargar_programa_combinado_zen(ruta)
+    si longitud(prog) > 0 y prog[0].tipo == 0:
+        est.estado_check = "Error parse"
+        log_ide(est, "[Check Error] " + prog[0].valor_texto)
+        retornar falso
+    sea errs: lista = analizar_semantica(prog)
+    si longitud(errs) > 0:
+        est.estado_check = "Errores: " + entero_a_cadena(longitud(errs))
+        log_ide(est, "[Semántica] " + entero_a_cadena(longitud(errs)) + " error(es).")
+        retornar falso
+    est.estado_check = "OK · " + entero_a_cadena(longitud(prog)) + " nodos"
+    log_ide(est, "[Check OK] " + entero_a_cadena(longitud(prog)) + " nodo(s) verificados.")
+    retornar verdadero
+
+funcion accion_ir_ide(est: EstadoZenIDE, target_nom: texto, ruta_ll: texto) -> texto:
+    sea ruta: texto = unir_ruta(est.dir_proyecto, est.archivo_entrada)
+    si no existe_archivo(ruta):
+        log_ide(est, "[LLVMZ] No existe entrada: " + ruta)
+        retornar ""
+    sea rc: entero = compilar_proyecto_target_ir(ruta, target_nom, ruta_ll)
+    si rc != 0 o no existe_archivo(ruta_ll):
+        log_ide(est, "[LLVMZ Error] fallo compilando " + target_nom)
+        retornar ""
+    sea ir_txt: texto = leer_archivo(ruta_ll)
+    sea ver: ReporteIR = verificar_modulo_ir(ir_txt)
+    est.ir_preview = subcadena(ir_txt, 0, 500)
+    est.tab_derecha = 1
+    log_ide(est, "[LLVMZ " + target_nom + "] " + formatear_reporte_ir(ver))
+    retornar ir_txt
+
+funcion accion_apk_ide(est: EstadoZenIDE, app_nom: texto, pkg_nom: texto, abi_nom: texto, dir_out: texto) -> entero:
+    sea rc: entero = construir_artefactos_apk(app_nom, pkg_nom, abi_nom, dir_out)
+    est.apk_resumen = app_nom + ".apk (" + abi_nom + ") en " + dir_out
+    est.tab_derecha = 2
+    log_ide(est, "[APK] " + est.apk_resumen)
+    retornar rc

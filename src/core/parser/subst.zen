@@ -1,0 +1,17 @@
+Lenguaje "español"
+Registrar "ZenParserSubst"
+importar "../frontend/generics.zen"
+
+# ZenParserSubst — Sustitución múltiple de parámetros de tipo/variable para monomorfización.
+# Port de src_rust/core/parser/subst.rs y subst_vars.rs.
+
+funcion sustituir_pares_tipo(firma: texto, params_t: lista, concretos: lista) -> texto:
+    sea res: texto = firma
+    sea n: entero = longitud(params_t)
+    si longitud(concretos) < n:
+        n = longitud(concretos)
+    sea i: entero = 0
+    mientras i < n:
+        res = sustituir_identificador_tipo(res, params_t[i], concretos[i])
+        i = i + 1
+    retornar res

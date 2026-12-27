@@ -1,0 +1,30 @@
+Lenguaje "español"
+Registrar "ZenParserStmts"
+importar "../../tools/fs.zen"
+
+# ZenParserStmts — Clasificador de sentencias y validación de bloques por indentación.
+# Port de src_rust/core/parser/stmts.rs.
+
+funcion clasificar_sentencia(linea: texto) -> texto:
+    sea t: texto = recortar_espacios(linea)
+    si longitud_cadena(t) == 0 o empieza_con(t, "#"):
+        retornar "NOOP"
+    si empieza_con(t, "sea ") o empieza_con(t, "let ") o empieza_con(t, "var "):
+        retornar "LET"
+    si empieza_con(t, "constante ") o empieza_con(t, "const "):
+        retornar "CONST"
+    si empieza_con(t, "retornar") o empieza_con(t, "return"):
+        retornar "RETURN"
+    si empieza_con(t, "si ") o empieza_con(t, "if "):
+        retornar "IF"
+    si empieza_con(t, "sino") o empieza_con(t, "else"):
+        retornar "ELSE"
+    si empieza_con(t, "mientras ") o empieza_con(t, "while "):
+        retornar "WHILE"
+    si empieza_con(t, "para ") o empieza_con(t, "for "):
+        retornar "FOR"
+    si empieza_con(t, "mostrar ") o empieza_con(t, "print"):
+        retornar "PRINT"
+    si empieza_con(t, "importar ") o empieza_con(t, "import "):
+        retornar "IMPORT"
+    retornar "EXPR_OR_ASSIGN"

@@ -1,0 +1,39 @@
+Lenguaje "español"
+Registrar "ZenIDEUi"
+
+importar "../VGZ/mod.zen"
+importar "state.zen"
+importar "actions.zen"
+importar "panels.zen"
+
+# ZenIDEUi — Composición visual completa de Zen Studio sobre VGZ nativo.
+# Port de zen-ide/src/ui.rs.
+
+funcion ui_barra_superior_vgz(fb: Framebuffer, est: EstadoZenIDE, w: entero) -> Framebuffer:
+    fb = rellenar_rect_fb(fb, 0, 0, w, 28, est.tema.fondo_ventana_r, est.tema.fondo_ventana_g, est.tema.fondo_ventana_b)
+    fb = rellenar_rect_fb(fb, 0, 27, w, 1, 35, 45, 62)
+    fb = dibujar_texto_fb(fb, 10, 9, "ZEN STUDIO v0.1 VGZ NATIVO", 1, est.tema.acento_r, est.tema.acento_g, est.tema.acento_b)
+    fb = dibujar_texto_fb(fb, 220, 9, "PROY: " + subcadena(est.dir_proyecto, 0, 24), 1, 203, 213, 225)
+    fb = dibujar_texto_fb(fb, 430, 9, "RUN  CHECK  BUILD  APK", 1, 251, 191, 36)
+    retornar fb
+
+funcion renderizar_zen_studio_vgz(est: EstadoZenIDE, ruta_ppm: texto) -> Framebuffer:
+    sea w: entero = 600
+    sea h: entero = 340
+    sea fb: Framebuffer = crear_framebuffer(w, h)
+    fb = limpiar_framebuffer(fb, est.tema.fondo_ventana_r, est.tema.fondo_ventana_g, est.tema.fondo_ventana_b)
+    fb = ui_barra_superior_vgz(fb, est, w)
+    sea top_h: entero = 28
+    sea cons_h: entero = 86
+    sea body_h: entero = h - top_h - cons_h
+    sea left_w: entero = 116
+    sea right_w: entero = 176
+    sea center_w: entero = w - left_w - right_w
+    fb = ui_explorador_izq_vgz(fb, est, 0, top_h, left_w, body_h)
+    sea src: texto = contenido_activo_ide(est)
+    fb = ui_editor_centro_vgz(fb, est, src, left_w, top_h, center_w, body_h)
+    fb = ui_inspector_der_vgz(fb, est, left_w + center_w, top_h, right_w, body_h)
+    fb = ui_consola_inf_vgz(fb, est, 0, top_h + body_h, w, cons_h)
+    si longitud_cadena(ruta_ppm) > 0:
+        guardar_ppm_fb(fb, ruta_ppm)
+    retornar fb

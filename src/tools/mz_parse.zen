@@ -1,0 +1,179 @@
+Lenguaje "español"
+Registrar "ZenMZParse"
+
+importar "fs.zen"
+importar "deps.zen"
+
+# ZenMZParse — Parser completo de Make.mz / Zen.mz con secciones [dependencias] y [workspace].
+# Port de src_rust/HZ/mz_parse.rs.
+
+estructura DirectivaMZ:
+    clave: texto
+    valor: texto
+    valida: booleano
+
+estructura ConfigCompletaMZ:
+    nombre: texto
+    version: texto
+    ruta_entrada: texto
+    plataformas_txt: texto
+    nucleos: entero
+    ejecutar_vm: booleano
+    contar_czl: booleano
+    emitir_shaders: booleano
+    keystore_ruta: texto
+    dependencias: lista
+    miembros_ws: lista
+    valida: booleano
+
+funcion buscar_make_mz_en_dir(dir_base: texto) -> texto:
+    sea cands: lista = []
+    agregar_elemento(cands, "Make.mz")
+    agregar_elemento(cands, "Zen.mz")
+    agregar_elemento(cands, "make.mz")
+    agregar_elemento(cands, "zen.mz")
+    sea i: entero = 0
+    mientras i < longitud(cands):
+        sea p: texto = unir_ruta(dir_base, cands[i])
+        si existe_archivo(p):
+            retornar p
+        i = i + 1
+    retornar ""
+
+funcion a_minusculas_mz(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea p: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c >= 65 y c <= 90:
+            agregar_elemento(p, codigo_a_cadena(c + 32))
+        sino:
+            agregar_elemento(p, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(p)
+
+funcion parsear_linea_mz(linea: texto) -> DirectivaMZ:
+    sea t: texto = recortar_espacios(linea)
+    si longitud_cadena(t) == 0 o empieza_con(t, "#") o empieza_con(t, "//"):
+        retornar DirectivaMZ("", "", falso)
+    sea p_eq: entero = buscar_cadena(t, "=", 0)
+    si p_eq > 0:
+        sea cl_e: texto = recortar_espacios(subcadena(t, 0, p_eq))
+        sea vl_e: texto = quitar_comillas(recortar_espacios(subcadena(t, p_eq + 1, longitud_cadena(t))))
+        retornar DirectivaMZ(cl_e, vl_e, verdadero)
+    sea p_sp: entero = buscar_cadena(t, " ", 0)
+    si p_sp <= 0:
+        retornar DirectivaMZ(t, "", verdadero)
+    sea cl: texto = recortar_espacios(subcadena(t, 0, p_sp))
+    sea vl: texto = quitar_comillas(recortar_espacios(subcadena(t, p_sp + 1, longitud_cadena(t))))
+    retornar DirectivaMZ(cl, vl, verdadero)
+
+funcion agregar_miembros_ws_mz(dst: lista, raw_lista: texto) -> entero:
+    sea n: entero = longitud_cadena(raw_lista)
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea count: entero = 0
+    mientras i <= n:
+        sea es_fin_sep: booleano = (i == n)
+        si i < n:
+            sea c: entero = caracter_en(raw_lista, i)
+            si c == 44 o c == 32 o c == 9:
+                es_fin_sep = verdadero
+        si es_fin_sep:
+            sea tok: texto = quitar_comillas(recortar_espacios(subcadena(raw_lista, ini, i)))
+            si longitud_cadena(tok) > 0:
+                agregar_elemento(dst, tok)
+                count = count + 1
+            ini = i + 1
+        i = i + 1
+    retornar count
+
+funcion parsear_make_mz_completo(ruta: texto) -> ConfigCompletaMZ:
+    si no existe_archivo(ruta):
+        retornar ConfigCompletaMZ("", "0.1.0", "", "", 0, falso, verdadero, falso, "", [], [], falso)
+    sea contenido: texto = leer_archivo(ruta)
+    sea base_dir: texto = directorio_padre(ruta)
+    sea nom: texto = nombre_archivo_ruta(base_dir)
+    si nom == "" o nom == ".":
+        nom = "proyecto_zen"
+    sea ver: texto = "0.1.0"
+    sea ent: texto = unir_ruta(base_dir, "Main.zen")
+    sea plats: texto = ""
+    sea nuc: entero = 0
+    sea ej_vm: booleano = falso
+    sea czl_ok: booleano = verdadero
+    sea sh_ok: booleano = falso
+    sea ks: texto = ""
+    sea deps: lista = []
+    sea ws_m: lista = []
+    sea en_deps: booleano = falso
+    sea en_ws: booleano = falso
+
+    sea n: entero = longitud_cadena(contenido)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_nl: booleano = (i == n)
+        si i < n:
+            si caracter_en(contenido, i) == 10:
+                es_nl = verdadero
+        si es_nl:
+            sea ln: texto = recortar_espacios(subcadena(contenido, ini, i))
+            ini = i + 1
+            si longitud_cadena(ln) > 0 y no empieza_con(ln, "#") y no empieza_con(ln, "//"):
+                si empieza_con(ln, "[") y termina_en(ln, "]"):
+                    sea sec: texto = a_minusculas_mz(recortar_espacios(subcadena(ln, 1, longitud_cadena(ln) - 1)))
+                    en_deps = (sec == "dependencias" o sec == "dependencies" o sec == "deps")
+                    en_ws = (sec == "workspace" o sec == "espacio" o sec == "miembros" o sec == "members")
+                sino:
+                    sea lw: texto = a_minusculas_mz(ln)
+                    si empieza_con(lw, "dep ") o empieza_con(lw, "dependencia ") o empieza_con(lw, "dependency "):
+                        sea p_sp0: entero = buscar_cadena(ln, " ", 0)
+                        si p_sp0 > 0:
+                            sea resto: texto = recortar_espacios(subcadena(ln, p_sp0 + 1, longitud_cadena(ln)))
+                            sea d_p: DepResuelta = parsear_dependencia_entrada(resto, falso)
+                            si longitud_cadena(d_p.nombre) > 0:
+                                agregar_elemento(deps, d_p)
+                    sino si en_deps:
+                        sea d_s: DepResuelta = parsear_dependencia_entrada(ln, falso)
+                        si longitud_cadena(d_s.nombre) > 0:
+                            agregar_elemento(deps, d_s)
+                    sino si en_ws:
+                        sea d_w: DirectivaMZ = parsear_linea_mz(ln)
+                        sea k_w: texto = a_minusculas_mz(d_w.clave)
+                        si k_w == "miembros" o k_w == "members" o k_w == "paquetes" o k_w == "rutas":
+                            agregar_miembros_ws_mz(ws_m, d_w.valor)
+                        sino:
+                            agregar_miembros_ws_mz(ws_m, ln)
+                    sino:
+                        sea dir_kv: DirectivaMZ = parsear_linea_mz(ln)
+                        sea kl: texto = a_minusculas_mz(dir_kv.clave)
+                        sea vclean: texto = dir_kv.valor
+                        si kl == "nombre" o kl == "name" o kl == "paquete" o kl == "package":
+                            si longitud_cadena(vclean) > 0:
+                                nom = vclean
+                        sino si kl == "version" o kl == "versión":
+                            si longitud_cadena(vclean) > 0:
+                                ver = vclean
+                        sino si kl == "entrada" o kl == "entry":
+                            ent = unir_ruta(base_dir, vclean)
+                        sino si kl == "plataforma" o kl == "plataformas" o kl == "platform" o kl == "platforms":
+                            plats = vclean
+                        sino si kl == "nucleos" o kl == "jobs" o kl == "j":
+                            nuc = convertir_entero(vclean)
+                        sino si kl == "ejecutar" o kl == "run" o kl == "vm":
+                            sea vl_m: texto = a_minusculas_mz(vclean)
+                            ej_vm = (vl_m == "" o vl_m == "si" o vl_m == "true" o vl_m == "vm")
+                        sino si kl == "czl" o kl == "contar":
+                            sea vc_m: texto = a_minusculas_mz(vclean)
+                            czl_ok = (vc_m != "no" y vc_m != "false")
+                        sino si kl == "shaders" o kl == "sz":
+                            sea vs_m: texto = a_minusculas_mz(vclean)
+                            sh_ok = (vs_m == "si" o vs_m == "true")
+                        sino si kl == "keystore" o kl == "jks":
+                            ks = vclean
+                        sino si kl == "workspace" o kl == "miembros" o kl == "members":
+                            agregar_miembros_ws_mz(ws_m, vclean)
+        i = i + 1
+    retornar ConfigCompletaMZ(nom, ver, ent, plats, nuc, ej_vm, czl_ok, sh_ok, ks, deps, ws_m, verdadero)

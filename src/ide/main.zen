@@ -1,0 +1,31 @@
+Lenguaje "español"
+Registrar "ZenIDEMain"
+
+importar "../VGZ/mod.zen"
+importar "../tools/fs.zen"
+importar "state.zen"
+importar "highlight.zen"
+importar "actions.zen"
+importar "ui.zen"
+
+# ZenIDEMain — Punto de entrada de Zen Studio sobre VGZ.
+# Port de zen-ide/src/main.rs.
+
+funcion ejecutar_zen_studio(dir_proy: texto, archivo_opcional: texto, ruta_ppm: texto) -> entero:
+    sea est: EstadoZenIDE = crear_estado_ide(dir_proy)
+    sea n_arch: entero = recargar_arbol_ide(est)
+    si longitud_cadena(archivo_opcional) > 0:
+        est.archivo_entrada = archivo_opcional
+        est.archivo_activo = archivo_opcional
+    si longitud_cadena(est.archivo_activo) > 0:
+        abrir_archivo_ide(est, est.archivo_activo)
+    accion_check_ide(est)
+    sea out_img: texto = ruta_ppm
+    si longitud_cadena(out_img) == 0:
+        out_img = "zentarget/zen_studio.ppm"
+    crear_dir(directorio_padre(out_img))
+    sea fb: Framebuffer = renderizar_zen_studio_vgz(est, out_img)
+    mostrar "[Zen Studio VGZ] Proyecto: " + est.dir_proyecto + " (" + entero_a_cadena(n_arch) + " archivo(s))"
+    mostrar "  - Activo: " + est.archivo_activo + " | Check: " + est.estado_check
+    mostrar "  - Frame:  " + out_img + " (" + entero_a_cadena(fb.ancho) + "x" + entero_a_cadena(fb.alto) + ")"
+    retornar 0

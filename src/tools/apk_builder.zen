@@ -1,31 +1,68 @@
 Lenguaje "español"
 Registrar "ZenAPKBuilder"
+
 importar "fs.zen"
 importar "apk_crypto.zen"
 importar "apk_dex_axml.zen"
 importar "apk_zip.zen"
 importar "apk_keystore.zen"
 
-# ZenAPKBuilder — Constructor real de artefactos de paquete Android en zentarget/apk/.
+# ZenAPKBuilder — Constructor binario real de paquetes Android (.apk) en disco.
 # Port coordinador de src_rust/HZ/apk/mod.rs.
 
 funcion construir_artefactos_apk(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto) -> entero:
     crear_dir(dir_salida)
     sea perms: lista = []
     agregar_elemento(perms, "android.permission.INTERNET")
-    sea axml: DescriptorAxml = construir_axml_descriptor(paquete, nombre_app, "1.0.0", 1, 24, 34, perms)
-    sea ruta_mf: texto = unir_ruta(dir_salida, "AndroidManifest.xml")
-    escribir_archivo(ruta_mf, axml.xml_fuente)
-    sea dex: CabeceraDex = generar_cabecera_dex(paquete, 26)
-    sea ruta_dex: texto = unir_ruta(dir_salida, "classes.dex.meta")
-    escribir_archivo(ruta_dex, formatear_resumen_dex(dex) + "\n")
+
+    sea axml_desc: DescriptorAxml = construir_axml_descriptor(paquete, nombre_app, "1.0.0", 1, 24, 34, perms)
+    sea ruta_mf_xml: texto = unir_ruta(dir_salida, "AndroidManifest.xml")
+    escribir_archivo(ruta_mf_xml, axml_desc.xml_fuente)
+
+    sea axml_bin: lista = construir_axml_binario_bytes(axml_desc, verdadero)
+    sea arsc_bin: lista = construir_resources_arsc_bytes(paquete, nombre_app)
+    sea dex_bin: lista = generar_dex_minimal_bytes()
+
+    sea ruta_dex: texto = unir_ruta(dir_salida, "classes.dex")
+    escribir_archivo_bytes_b64(ruta_dex, dex_bin)
+    sea ruta_arsc: texto = unir_ruta(dir_salida, "resources.arsc")
+    escribir_archivo_bytes_b64(ruta_arsc, arsc_bin)
+    sea ruta_axml: texto = unir_ruta(dir_salida, "AndroidManifest.axml")
+    escribir_archivo_bytes_b64(ruta_axml, axml_bin)
+
+    # Entrada simbólica .so para la ABI solicitada (ELF stub o copia real si existe)
+    sea stub_so: lista = []
+    # Magic ELF "\x7fELF"
+    push_u8(stub_so, 127)
+    push_bytes_texto(stub_so, "ELF")
+    push_bytes_texto(stub_so, "-zen-" + abi + "-" + nombre_app)
+
+    sea mf_bytes: lista = []
+    push_bytes_texto(mf_bytes, "Manifest-Version: 1.0\nCreated-By: zen\nPackage: " + paquete + "\n")
+
+    sea zip_entradas: lista = []
+    agregar_elemento(zip_entradas, EntradaBinariaZip("AndroidManifest.xml", axml_bin, 4))
+    agregar_elemento(zip_entradas, EntradaBinariaZip("classes.dex", dex_bin, 4))
+    agregar_elemento(zip_entradas, EntradaBinariaZip("resources.arsc", arsc_bin, 4))
+    agregar_elemento(zip_entradas, EntradaBinariaZip("lib/" + abi + "/libzen_app.so", stub_so, 4096))
+    agregar_elemento(zip_entradas, EntradaBinariaZip("META-INF/MANIFEST.MF", mf_bytes, 4))
+
+    sea apk_bytes: lista = construir_zip_apk_bytes(zip_entradas)
+    sea ruta_apk: texto = unir_ruta(dir_salida, nombre_app + ".apk")
+    sea ok_apk: booleano = escribir_archivo_bytes_b64(ruta_apk, apk_bytes)
+
+    sea dex_meta: CabeceraDex = generar_cabecera_dex(paquete, 26)
     sea plan: PlanPaqueteApk = construir_plan_apk(nombre_app, paquete, abi)
     sea ks: ConfigKeystore = resolver_config_keystore("", "", nombre_app)
     sea ruta_plan: texto = unir_ruta(dir_salida, "APK_BUILD_PLAN.txt")
-    sea rep: texto = formatear_plan_apk(plan) + "Keystore: " + ks.ruta + " (" + ks.dn + ", jks=0x" + jks_magic_hex() + ")\n"
+    sea rep: texto = formatear_plan_apk(plan) + "DEX: " + formatear_resumen_dex(dex_meta) + "\nKeystore: " + ks.ruta + " (" + ks.dn + ", jks=0x" + jks_magic_hex() + ")\n"
     escribir_archivo(ruta_plan, rep)
-    mostrar "[ZenAPKBuilder] Artefactos escritos en: " + dir_salida
-    mostrar "  - " + ruta_mf
-    mostrar "  - " + ruta_dex
-    mostrar "  - " + ruta_plan
+
+    mostrar "[ZenAPKBuilder] Paquete APK binario generado en: " + dir_salida
+    mostrar "  - APK: " + ruta_apk + " (" + entero_a_cadena(longitud(apk_bytes)) + " bytes, zipalign=4096, crc32=IEEE)"
+    mostrar "  - AXML: " + ruta_axml + " (" + entero_a_cadena(longitud(axml_bin)) + " bytes)"
+    mostrar "  - ARSC: " + ruta_arsc + " (" + entero_a_cadena(longitud(arsc_bin)) + " bytes)"
+    mostrar "  - DEX:  " + ruta_dex + " (" + entero_a_cadena(longitud(dex_bin)) + " bytes)"
+    si no ok_apk:
+        retornar 1
     retornar 0

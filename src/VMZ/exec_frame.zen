@@ -1,0 +1,20 @@
+Lenguaje "español"
+Registrar "ZenVMExecFrame"
+
+# ZenVMExecFrame — Estructura de marco de ejecución (call frame) y profundidad de pila para ZenVM.
+# Port de src_rust/VMZ/exec.rs.
+
+estructura MarcoEjecucion:
+    funcion_nombre: texto
+    pc: entero
+    base_locales: entero
+    profundidad: entero
+
+funcion crear_marco_vm(fn_nom: texto, base_loc: entero, prof: entero) -> MarcoEjecucion:
+    retornar MarcoEjecucion(fn_nom, 0, base_loc, prof)
+
+funcion avanzar_pc_marco(m: MarcoEjecucion) -> MarcoEjecucion:
+    retornar MarcoEjecucion(m.funcion_nombre, m.pc + 1, m.base_locales, m.profundidad)
+
+funcion es_overflow_pila(m: MarcoEjecucion, limite: entero) -> booleano:
+    retornar m.profundidad >= limite

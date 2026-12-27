@@ -1,0 +1,16 @@
+Lenguaje "español"
+Registrar "ZenCLIRegistryCmds"
+importar "../tools/registry.zen"
+importar "../tools/registry_client.zen"
+importar "../tools/registry_install.zen"
+
+# ZenCLIRegistryCmds — Subcomandos avanzados del registro de paquetes (`registry install-plan`).
+# Port de src_rust/cli/registry_cmds.rs.
+
+funcion cli_plan_instalacion(nombre: texto, version: texto, git_url: texto) -> entero:
+    sea pl: PlanInstalacion = planear_instalacion_paquete(nombre, version, git_url, "main")
+    mostrar "[ZenRegistry] " + pl.paquete + " v" + pl.version
+    mostrar "  Cache: " + pl.ruta_cache
+    mostrar "  Lock: " + pl.linea_lock
+    mostrar "  Clone: " + pl.comando_clon
+    retornar 0

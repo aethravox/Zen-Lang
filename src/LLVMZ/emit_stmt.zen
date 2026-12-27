@@ -1,0 +1,28 @@
+Lenguaje "español"
+Registrar "ZenEmitStmt"
+
+# ZenEmitStmt — Emisores LLVM IR para sentencias (alloca, store, load, br, condbr, ret, label).
+# Port de src_rust/LLVMZ/emit_stmt.rs.
+
+funcion emitir_alloca_ir(reg: texto, tipo_ir: texto) -> texto:
+    retornar "  " + reg + " = alloca " + tipo_ir + ", align 8\n"
+
+funcion emitir_store_ir(tipo_ir: texto, val: texto, ptr_reg: texto) -> texto:
+    retornar "  store " + tipo_ir + " " + val + ", ptr " + ptr_reg + ", align 8\n"
+
+funcion emitir_load_ir(reg: texto, tipo_ir: texto, ptr_reg: texto) -> texto:
+    retornar "  " + reg + " = load " + tipo_ir + ", ptr " + ptr_reg + ", align 8\n"
+
+funcion emitir_label_ir(etiqueta: texto) -> texto:
+    retornar etiqueta + ":\n"
+
+funcion emitir_br_ir(destino: texto) -> texto:
+    retornar "  br label %" + destino + "\n"
+
+funcion emitir_cond_br_ir(cond_reg: texto, si_lbl: texto, no_lbl: texto) -> texto:
+    retornar "  br i1 " + cond_reg + ", label %" + si_lbl + ", label %" + no_lbl + "\n"
+
+funcion emitir_ret_ir(tipo_ir: texto, val: texto) -> texto:
+    si tipo_ir == "void":
+        retornar "  ret void\n"
+    retornar "  ret " + tipo_ir + " " + val + "\n"

@@ -1,0 +1,21 @@
+Lenguaje "español"
+Registrar "ZenParserAssign"
+importar "../../tools/fs.zen"
+
+# ZenParserAssign — Desazucarado de asignaciones compuestas (+=, -=, *=, /=, %=).
+# Port de src_rust/core/parser/assign.rs.
+
+funcion desazucarar_asignacion_compuesta(linea: texto) -> texto:
+    sea t: texto = recortar_espacios(linea)
+    sea ops: lista = ["+=", "-=", "*=", "/=", "%="]
+    sea bin_ops: lista = ["+", "-", "*", "/", "%"]
+    sea i: entero = 0
+    mientras i < longitud(ops):
+        sea op: texto = ops[i]
+        sea pos: entero = buscar_cadena(t, op, 0)
+        si pos > 0:
+            sea lhs: texto = recortar_espacios(subcadena(t, 0, pos))
+            sea rhs: texto = recortar_espacios(subcadena(t, pos + 2, longitud_cadena(t)))
+            retornar lhs + " = " + lhs + " " + bin_ops[i] + " (" + rhs + ")"
+        i = i + 1
+    retornar linea

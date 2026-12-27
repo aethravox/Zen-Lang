@@ -1,0 +1,40 @@
+Lenguaje "español"
+Registrar "ZenLexerScan"
+
+# ZenLexerScan — Helpers de escaneo léxico (dígitos, letras, identificadores, comentarios).
+# Port de src_rust/core/lexer/scan.rs.
+
+funcion es_digito_ascii(c: entero) -> booleano:
+    retornar c >= 48 y c <= 57
+
+funcion es_letra_ascii(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c == 95)
+
+funcion es_ident_char(c: entero) -> booleano:
+    retornar es_letra_ascii(c) o es_digito_ascii(c)
+
+funcion leer_entero_desde(src: texto, inicio: entero) -> entero:
+    sea n: entero = longitud_cadena(src)
+    sea i: entero = inicio
+    mientras i < n y es_digito_ascii(caracter_en(src, i)):
+        i = i + 1
+    retornar i
+
+funcion leer_ident_desde(src: texto, inicio: entero) -> entero:
+    sea n: entero = longitud_cadena(src)
+    sea i: entero = inicio
+    mientras i < n y es_ident_char(caracter_en(src, i)):
+        i = i + 1
+    retornar i
+
+funcion es_inicio_comentario(src: texto, i: entero) -> booleano:
+    sea n: entero = longitud_cadena(src)
+    si i >= n:
+        retornar falso
+    sea c: entero = caracter_en(src, i)
+    si c == 35:
+        retornar verdadero
+    si c == 47 y (i + 1) < n:
+        sea c2: entero = caracter_en(src, i + 1)
+        retornar c2 == 47 o c2 == 42
+    retornar falso

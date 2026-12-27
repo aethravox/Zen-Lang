@@ -1,0 +1,34 @@
+Lenguaje "español"
+Registrar "ZenVMBuiltinsDispatch"
+
+# ZenVMBuiltinsDispatch — Canonicalización ES/EN de nombres builtin para ZenVM.
+# Port de src_rust/VMZ/builtins.rs.
+
+funcion canonicalizar_builtin_vm(nombre: texto) -> texto:
+    si nombre == "print" o nombre == "mostrar":
+        retornar "mostrar"
+    si nombre == "eprint" o nombre == "mostrar_error":
+        retornar "mostrar_error"
+    si nombre == "len" o nombre == "longitud":
+        retornar "longitud"
+    si nombre == "string_len" o nombre == "longitud_cadena":
+        retornar "longitud_cadena"
+    si nombre == "push" o nombre == "agregar_elemento":
+        retornar "agregar_elemento"
+    si nombre == "pop" o nombre == "quitar_ultimo":
+        retornar "quitar_ultimo"
+    si nombre == "read_file" o nombre == "leer_archivo":
+        retornar "leer_archivo"
+    si nombre == "write_file" o nombre == "escribir_archivo":
+        retornar "escribir_archivo"
+    si nombre == "file_exists" o nombre == "existe_archivo":
+        retornar "existe_archivo"
+    si nombre == "int_to_str" o nombre == "entero_a_cadena":
+        retornar "entero_a_cadena"
+    si nombre == "parse_int" o nombre == "convertir_entero":
+        retornar "convertir_entero"
+    si nombre == "now_ms" o nombre == "tiempo_ms":
+        retornar "tiempo_ms"
+    si nombre == "exit_process" o nombre == "salir":
+        retornar "salir"
+    retornar nombre

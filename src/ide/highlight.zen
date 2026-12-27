@@ -1,0 +1,111 @@
+Lenguaje "español"
+Registrar "ZenIDEHighlight"
+
+importar "../tools/fs.zen"
+
+# ZenIDEHighlight — Resaltado sintáctico RGB y escáner de archivos para Zen Studio.
+# Port de zen-ide/src/highlight.rs.
+
+estructura TokenColorIDE:
+    texto_tok: texto
+    r: entero
+    g: entero
+    b: entero
+
+funcion es_letra_ident_ide(c: entero) -> booleano:
+    si c >= 65 y c <= 90:
+        retornar verdadero
+    si c >= 97 y c <= 122:
+        retornar verdadero
+    retornar c == 95 o c >= 128
+
+funcion es_digito_ide(c: entero) -> booleano:
+    retornar c >= 48 y c <= 57
+
+funcion clasificar_palabra_ide(pal: texto) -> texto:
+    si pal == "funcion" o pal == "fn" o pal == "estructura" o pal == "struct" o pal == "enumeracion" o pal == "enum" o pal == "si" o pal == "if" o pal == "sino" o pal == "else" o pal == "mientras" o pal == "while" o pal == "para" o pal == "for" o pal == "retornar" o pal == "return" o pal == "sea" o pal == "let" o pal == "elegir" o pal == "match" o pal == "impl" o pal == "implementar" o pal == "rasgo" o pal == "trait":
+        retornar "kw"
+    si pal == "Lenguaje" o pal == "Language" o pal == "Registrar" o pal == "Register" o pal == "importar" o pal == "import" o pal == "mostrar" o pal == "imprimir" o pal == "print" o pal == "y" o pal == "o" o pal == "no" o pal == "and" o pal == "or" o pal == "not":
+        retornar "dir"
+    si pal == "entero" o pal == "int" o pal == "decimal" o pal == "float" o pal == "texto" o pal == "string" o pal == "booleano" o pal == "bool" o pal == "lista" o pal == "list" o pal == "mapa" o pal == "map" o pal == "verdadero" o pal == "falso" o pal == "true" o pal == "false":
+        retornar "type"
+    retornar "id"
+
+funcion token_por_categoria_ide(txt_tok: texto, cat: texto) -> TokenColorIDE:
+    si cat == "kw":
+        retornar TokenColorIDE(txt_tok, 52, 211, 153)
+    si cat == "dir":
+        retornar TokenColorIDE(txt_tok, 251, 191, 36)
+    si cat == "type":
+        retornar TokenColorIDE(txt_tok, 56, 189, 248)
+    si cat == "str":
+        retornar TokenColorIDE(txt_tok, 244, 114, 182)
+    si cat == "num":
+        retornar TokenColorIDE(txt_tok, 167, 139, 250)
+    si cat == "comment":
+        retornar TokenColorIDE(txt_tok, 100, 116, 139)
+    retornar TokenColorIDE(txt_tok, 226, 232, 240)
+
+funcion resaltar_linea_zen(linea: texto) -> lista:
+    sea toks: lista = []
+    sea n: entero = longitud_cadena(linea)
+    sea i: entero = 0
+    mientras i < n:
+        sea ch: entero = caracter_en(linea, i)
+        si ch == 35:
+            agregar_elemento(toks, token_por_categoria_ide(subcadena(linea, i, n), "comment"))
+            retornar toks
+        si ch == 34:
+            sea ini_s: entero = i
+            i = i + 1
+            sea esc: booleano = falso
+            mientras i < n:
+                sea cs: entero = caracter_en(linea, i)
+                i = i + 1
+                si esc:
+                    esc = falso
+                sino si cs == 92:
+                    esc = verdadero
+                sino si cs == 34:
+                    i = i
+                    romper
+            agregar_elemento(toks, token_por_categoria_ide(subcadena(linea, ini_s, i), "str"))
+            continuar
+        si es_digito_ide(ch):
+            sea ini_n: entero = i
+            mientras i < n y (es_digito_ide(caracter_en(linea, i)) o caracter_en(linea, i) == 46):
+                i = i + 1
+            agregar_elemento(toks, token_por_categoria_ide(subcadena(linea, ini_n, i), "num"))
+            continuar
+        si es_letra_ident_ide(ch):
+            sea ini_id: entero = i
+            mientras i < n y (es_letra_ident_ide(caracter_en(linea, i)) o es_digito_ide(caracter_en(linea, i))):
+                i = i + 1
+            sea pal: texto = subcadena(linea, ini_id, i)
+            sea cat: texto = clasificar_palabra_ide(pal)
+            agregar_elemento(toks, token_por_categoria_ide(pal, cat))
+            continuar
+        sea ini_sp: entero = i
+        mientras i < n:
+            sea c2: entero = caracter_en(linea, i)
+            si c2 == 35 o c2 == 34 o es_digito_ide(c2) o es_letra_ident_ide(c2):
+                romper
+            i = i + 1
+        agregar_elemento(toks, token_por_categoria_ide(subcadena(linea, ini_sp, i), "id"))
+    retornar toks
+
+funcion escanear_archivos_zen_ide(dir_proy: texto) -> lista:
+    sea encontrados: lista = []
+    si no es_directorio(dir_proy):
+        retornar encontrados
+    sea items: lista = listar_dir(dir_proy)
+    sea i: entero = 0
+    mientras i < longitud(items):
+        sea nom: texto = items[i]
+        si no es_carpeta_omitida_fs(nom):
+            sea ruta: texto = unir_ruta(dir_proy, nom)
+            si no es_directorio(ruta):
+                si terminar_con_zen(nom) o nom == "Make.mz" o nom == "Manifest.zm":
+                    agregar_elemento(encontrados, nom)
+        i = i + 1
+    retornar ordenar_textos_asc_fs(encontrados)

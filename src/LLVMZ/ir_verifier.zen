@@ -1,0 +1,44 @@
+Lenguaje "español"
+Registrar "ZenIRVerifier"
+
+# ZenIRVerifier — Verificador estático de validez estructural de módulos LLVM IR.
+# Port de los chequeos estructurales de src_rust/LLVMZ/tests.rs.
+
+estructura ReporteIR:
+    tiene_triple: booleano
+    tiene_main: booleano
+    llaves_balanceadas: booleano
+    definiciones_fn: entero
+    ok: booleano
+
+funcion verificar_modulo_ir(ir: texto) -> ReporteIR:
+    sea tiene_t: booleano = buscar_cadena(ir, "target triple", 0) >= 0
+    sea tiene_m: booleano = buscar_cadena(ir, "@main(", 0) >= 0
+    sea balance: entero = 0
+    sea defs: entero = 0
+    sea n: entero = longitud_cadena(ir)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(ir, i)
+        si c == 123:
+            balance = balance + 1
+        si c == 125:
+            balance = balance - 1
+        si i + 7 <= n:
+            si subcadena(ir, i, i + 7) == "define ":
+                defs = defs + 1
+        i = i + 1
+    sea ok_b: booleano = (balance == 0)
+    sea todo_ok: booleano = tiene_t y ok_b y (defs > 0)
+    retornar ReporteIR(tiene_t, tiene_m, ok_b, defs, todo_ok)
+
+funcion formatear_reporte_ir(r: ReporteIR) -> texto:
+    sea estado: texto = "OK"
+    si no r.ok:
+        estado = "ERROR"
+    retornar "[IR-Verify " + estado + "] funciones=" + entero_a_cadena(r.definiciones_fn) + " triple=" + (entero_a_cadena(si_bool_i(r.tiene_triple))) + " main=" + (entero_a_cadena(si_bool_i(r.tiene_main))) + " llaves=" + (entero_a_cadena(si_bool_i(r.llaves_balanceadas)))
+
+funcion si_bool_i(b: booleano) -> entero:
+    si b:
+        retornar 1
+    retornar 0
