@@ -152,15 +152,19 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen version                                    Muestra estado de módulos"
     retornar 0
 
+funcion es_modo_mazen_cli() -> booleano:
+    retornar obtener_env("ZEN_MAZEN") == "1"
+
 funcion resolver_entrada_cli(posible: texto) -> texto:
     si longitud_cadena(posible) > 0:
         si es_directorio(posible):
-            sea mz_dir: texto = unir_ruta(posible, "Make.mz")
-            si existe_archivo(mz_dir):
-                sea cfg_dir: ConfigMakeMz = parsear_make_mz(mz_dir)
-                sea ent_dir: texto = unir_ruta(posible, cfg_dir.entrada)
-                si existe_archivo(ent_dir):
-                    retornar ent_dir
+            si es_modo_mazen_cli():
+                sea mz_dir: texto = unir_ruta(posible, "Make.mz")
+                si existe_archivo(mz_dir):
+                    sea cfg_dir: ConfigMakeMz = parsear_make_mz(mz_dir)
+                    sea ent_dir: texto = unir_ruta(posible, cfg_dir.entrada)
+                    si existe_archivo(ent_dir):
+                        retornar ent_dir
             sea main_dir: texto = unir_ruta(posible, "Main.zen")
             si existe_archivo(main_dir):
                 retornar main_dir
@@ -168,7 +172,7 @@ funcion resolver_entrada_cli(posible: texto) -> texto:
             sea sin_src: texto = subcadena(posible, 4, longitud_cadena(posible))
             si existe_archivo(sin_src):
                 retornar sin_src
-            si es_directorio(sin_src):
+            si es_directorio(sin_src) y es_modo_mazen_cli():
                 sea mz_sin: texto = unir_ruta(sin_src, "Make.mz")
                 si existe_archivo(mz_sin):
                     sea cfg_sin: ConfigMakeMz = parsear_make_mz(mz_sin)
@@ -176,7 +180,7 @@ funcion resolver_entrada_cli(posible: texto) -> texto:
                     si existe_archivo(ent_sin):
                         retornar ent_sin
         retornar posible
-    si existe_archivo("Make.mz"):
+    si es_modo_mazen_cli() y existe_archivo("Make.mz"):
         sea cfg: ConfigMakeMz = parsear_make_mz("Make.mz")
         si existe_archivo(cfg.entrada):
             retornar cfg.entrada
@@ -193,14 +197,15 @@ funcion revisar_ruta_cli(ruta: texto) -> entero:
     si no es_directorio(ruta):
         mostrar texto_verde(" Verificando") + " " + ruta
         retornar revisar_archivo_vm(ruta)
-    sea mz_ruta: texto = unir_ruta(ruta, "Make.mz")
-    si existe_archivo(mz_ruta):
-        sea cfg_chk: ConfigMakeMz = parsear_make_mz(mz_ruta)
-        sea ent_mz: texto = unir_ruta(ruta, cfg_chk.entrada)
-        si existe_archivo(ent_mz):
-            mostrar texto_cian("=== HZ · Check: " + cfg_chk.nombre + " v" + cfg_chk.version + " (" + mz_ruta + ") ===")
-            mostrar texto_verde(" Verificando") + " " + cfg_chk.nombre + " v" + cfg_chk.version + " " + texto_tenue("(" + ent_mz + ")")
-            retornar revisar_archivo_vm(ent_mz)
+    si es_modo_mazen_cli():
+        sea mz_ruta: texto = unir_ruta(ruta, "Make.mz")
+        si existe_archivo(mz_ruta):
+            sea cfg_chk: ConfigMakeMz = parsear_make_mz(mz_ruta)
+            sea ent_mz: texto = unir_ruta(ruta, cfg_chk.entrada)
+            si existe_archivo(ent_mz):
+                mostrar texto_cian("=== HZ · Check: " + cfg_chk.nombre + " v" + cfg_chk.version + " (" + mz_ruta + ") ===")
+                mostrar texto_verde(" Verificando") + " " + cfg_chk.nombre + " v" + cfg_chk.version + " " + texto_tenue("(" + ent_mz + ")")
+                retornar revisar_archivo_vm(ent_mz)
     sea main_ruta: texto = unir_ruta(ruta, "Main.zen")
     si existe_archivo(main_ruta):
         mostrar texto_verde(" Verificando") + " " + main_ruta
@@ -474,6 +479,9 @@ funcion principal() -> entero:
             st_out = obtener_arg(4)
         retornar ejecutar_zen_studio(st_dir, st_arch, st_out)
     si cmd == "check-mz" o cmd == "mz":
+        si no es_modo_mazen_cli():
+            mostrar texto_rojo("error:") + " Los archivos .mz son gestionados exclusivamente por 'mazen'. Usa: mazen build / mazen run / mazen check"
+            retornar 1
         sea mf_cm: texto = "Make.mz"
         si total >= 3:
             mf_cm = obtener_arg(2)
@@ -682,6 +690,9 @@ funcion principal() -> entero:
         retornar 0
 
     si cmd == "manifest":
+        si no es_modo_mazen_cli():
+            mostrar texto_rojo("error:") + " Los archivos .mz son gestionados exclusivamente por 'mazen'. Usa: mazen build / mazen run / mazen check"
+            retornar 1
         sea mf_ruta: texto = "Make.mz"
         si total >= 3:
             mf_ruta = obtener_arg(2)

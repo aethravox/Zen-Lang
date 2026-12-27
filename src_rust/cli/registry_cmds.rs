@@ -128,7 +128,7 @@ fn verify_project_for_publish(
         let zentarget_root = resolve_zentarget_root(&file);
         let dep_roots = resolve_entry_deps(&file, &zentarget_root, false)?;
         let project = load_project_with_deps(&file, std_root.as_deref(), &dep_roots)
-            .map_err(|e| format!("Verificación fallida en {}:\n{}", file.display(), e))?;
+            .map_err(|e| format!("Verificación fallida en {}:\n{}", zen_lang::core::color::relative_path(&file.display().to_string()), e))?;
         for prog in &project.programs {
             let p = PathBuf::from(&prog.path);
             if !compiled_paths.contains(&p) {

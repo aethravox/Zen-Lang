@@ -221,7 +221,7 @@ fn cmd_system(args: &[String]) -> Result<(), String> {
 
 fn forward_to_zen(args: &[String]) -> ! {
     let zen_bin = find_zen_bin();
-    match Command::new(&zen_bin).args(args).status() {
+    match Command::new(&zen_bin).env("ZEN_MAZEN", "1").args(args).status() {
         Ok(status) => process::exit(status.code().unwrap_or(1)),
         Err(e) => {
             print_err_red(&format!(

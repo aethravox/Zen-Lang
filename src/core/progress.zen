@@ -147,16 +147,6 @@ funcion finalizar_progreso_build(p: ProgresoBuild, destino: texto) -> ProgresoBu
     si p.terminado:
         retornar p
     p.terminado = verdadero
-    sea esc: texto = codigo_a_cadena(27)
-    si color_habilitado() y p.lineas_dibujadas > 0:
-        sea clear_seq: texto = esc + "[" + entero_a_cadena(p.lineas_dibujadas) + "A"
-        sea c: entero = 0
-        mientras c < p.lineas_dibujadas:
-            clear_seq = clear_seq + esc + "[2K\n"
-            c = c + 1
-        clear_seq = clear_seq + esc + "[" + entero_a_cadena(p.lineas_dibujadas) + "A"
-        mostrar clear_seq
-        p.lineas_dibujadas = 0
     sea dt_ms: entero = tiempo_ms() - p.inicio_ms
     sea compilados: entero = p.completados - p.en_cache
     sea detalle_stats: texto = entero_a_cadena(compilados) + " compilado(s), " + entero_a_cadena(p.en_cache) + " en caché · " + entero_a_cadena(dt_ms) + " ms"
@@ -167,6 +157,23 @@ funcion finalizar_progreso_build(p: ProgresoBuild, destino: texto) -> ProgresoBu
         ver_txt = " v" + p.version
     sea dst_txt: texto = ""
     si longitud_cadena(destino) > 0:
-        dst_txt = " -> " + destino
-    mostrar verde_negrita("       Listo") + " " + negrita(p.paquete) + ver_txt + dst_txt + " " + tenue("(" + detalle_stats + ")")
+        dst_txt = " -> " + acortar_ruta_prog(destino, 80)
+    sea linea_listo: texto = verde_negrita("       Listo") + " " + negrita(p.paquete) + ver_txt + dst_txt + " " + tenue("(" + detalle_stats + ")")
+    sea esc: texto = codigo_a_cadena(27)
+    si color_habilitado():
+        sea total_borrar: entero = p.lineas_dibujadas + 1
+        sea clear_seq: texto = esc + "[" + entero_a_cadena(total_borrar) + "A"
+        sea c: entero = 0
+        mientras c < total_borrar:
+            clear_seq = clear_seq + "\r" + esc + "[2K"
+            si c < total_borrar - 1:
+                clear_seq = clear_seq + "\n"
+            c = c + 1
+        si total_borrar > 1:
+            clear_seq = clear_seq + esc + "[" + entero_a_cadena(total_borrar - 1) + "A"
+        clear_seq = clear_seq + "\r" + esc + "[2K" + linea_listo
+        mostrar clear_seq
+        p.lineas_dibujadas = 0
+    sino:
+        mostrar linea_listo
     retornar p

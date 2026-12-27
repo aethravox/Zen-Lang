@@ -261,7 +261,7 @@ pub(crate) fn cmd_check(args: &[String]) -> Result<(), String> {
                         "{} v{} {}",
                         bold(&cfg.name, color),
                         cfg.version,
-                        dim(&format!("({})", cfg.entry.display()), color)
+                        dim(&format!("({})", zen_lang::core::color::relative_path(&cfg.entry.display().to_string())), color)
                     ),
                     color
                 )
@@ -532,7 +532,10 @@ pub(crate) fn cmd_mz_with_opts(args: &[String], run_override: Option<bool>) -> R
                 "{}",
                 cargo_status(
                     "Shaders",
-                    &format!("generados en {}", amber_bold(&sz_dir.display().to_string(), color)),
+                    &format!(
+                        "generados en {}",
+                        amber_bold(&zen_lang::core::color::relative_path(&sz_dir.display().to_string()), color)
+                    ),
                     color
                 )
             );
@@ -576,10 +579,10 @@ pub(crate) fn cmd_clean(args: &[String]) -> Result<(), String> {
         .unwrap_or_else(|| PathBuf::from("zentarget"));
     if target.exists() {
         fs::remove_dir_all(&target)
-            .map_err(|e| format!("Error eliminando {}: {}", target.display(), e))?;
-        println!("Carpeta {} eliminada.", target.display());
+            .map_err(|e| format!("Error eliminando {}: {}", zen_lang::core::color::relative_path(&target.display().to_string()), e))?;
+        println!("Carpeta {} eliminada.", zen_lang::core::color::relative_path(&target.display().to_string()));
     } else {
-        println!("No existe {}.", target.display());
+        println!("No existe {}.", zen_lang::core::color::relative_path(&target.display().to_string()));
     }
     Ok(())
 }

@@ -6,8 +6,8 @@ use std::process::{self, Command};
 use std::time::Instant;
 
 use zen_lang::core::color::{
-    amber_bold, bold, cargo_status, cargo_warn, cyan_bold, dim, green_bold, stderr_color,
-    stdout_color,
+    amber_bold, bold, cargo_status, cargo_warn, cyan_bold, dim, green_bold, relative_path,
+    stderr_color, stdout_color,
 };
 use zen_lang::hz::apk::build_android_apk_with_manifest;
 use zen_lang::hz::manifest::{emit_platform_manifest, load_or_create_app_manifest};
@@ -90,7 +90,7 @@ fn cmd_build_with_summary(
     let zm_path_disp = app_manifest
         .source_path
         .as_ref()
-        .map(|p| p.display().to_string())
+        .map(|p| relative_path(&p.display().to_string()))
         .unwrap_or_else(|| "Manifest.zm (memoria)".to_string());
     let color = stdout_color();
     let err_color = stderr_color();
@@ -185,8 +185,8 @@ fn cmd_build_with_summary(
                 println!(
                     "  {} {} -> {} ({} ms)",
                     state,
-                    m.source_path,
-                    m.obj_path,
+                    relative_path(&m.source_path),
+                    relative_path(&m.obj_path),
                     m.elapsed_ms
                 );
             }
@@ -203,7 +203,7 @@ fn cmd_build_with_summary(
                     println!(
                         "  {} => {}",
                         dim("[HZ · Manifest]", color),
-                        mpath.display()
+                        relative_path(&mpath.display().to_string())
                     );
                 }
             }
@@ -296,7 +296,10 @@ fn cmd_build_with_summary(
         if let Some(bin_path) = host_bin {
             println!(
                 "{}",
-                cyan_bold(&format!("--- Ejecución nativa no_std ({}) ---", bin_path), color)
+                cyan_bold(
+                    &format!("--- Ejecución nativa no_std ({}) ---", relative_path(&bin_path)),
+                    color
+                )
             );
             let abs_bin = fs::canonicalize(&bin_path).unwrap_or_else(|_| PathBuf::from(&bin_path));
             let run_dir = entry
@@ -475,18 +478,18 @@ pub(crate) fn cmd_llvm_zen(args: &[String]) -> Result<(), String> {
     result?;
 
     if output_ir.is_file() {
-        println!("[Zen LLVM] {}", output_ir.display());
+        println!("[Zen LLVM] {}", relative_path(&output_ir.display().to_string()));
         if flags.run_native {
             let native_dir = project_dir.join("target").join("zen-backend-native");
             let binary = assemble_link_linux_x64(&output_ir, &native_dir)
                 .map_err(|e| format!("No se pudo construir el binario LLVM Zen: {}", e))?;
-            println!("[Zen LLVM Native] {}", binary.display());
+            println!("[Zen LLVM Native] {}", relative_path(&binary.display().to_string()));
             let abs_binary = fs::canonicalize(&binary).unwrap_or_else(|_| binary.clone());
             let run = Command::new(&abs_binary)
                 .current_dir(&project_dir)
                 .args(&flags.native_args)
                 .output()
-                .map_err(|e| format!("Error ejecutando {}: {}", binary.display(), e))?;
+                .map_err(|e| format!("Error ejecutando {}: {}", relative_path(&binary.display().to_string()), e))?;
             print!("{}", String::from_utf8_lossy(&run.stdout));
             if !run.stderr.is_empty() {
                 eprint!("{}", String::from_utf8_lossy(&run.stderr));
@@ -562,7 +565,7 @@ pub(crate) fn cmd_link_ir(args: &[String]) -> Result<(), String> {
         "{} {} -> {} [{}] ({} ms)",
         green_bold("[LLVMZ · IR]", color),
         ir_path.display(),
-        cyan_bold(&binary.display().to_string(), color),
+        cyan_bold(&relative_path(&binary.display().to_string()), color),
         if release { "-O3" } else { "-O2" },
         t0.elapsed().as_millis()
     );

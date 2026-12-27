@@ -13,6 +13,7 @@ struct ProgressInner {
     cached: usize,
     workers: Vec<Option<String>>,
     rendered_lines: usize,
+    header_drawn: bool,
     is_tty: bool,
     color: bool,
     started_at: Instant,
@@ -62,6 +63,7 @@ impl BuildProgress {
                 cached: 0,
                 workers: vec![None; slots],
                 rendered_lines: 0,
+                header_drawn: false,
                 is_tty,
                 color,
                 started_at: Instant::now(),
@@ -77,6 +79,7 @@ impl BuildProgress {
             };
             let mut out = io::stdout();
             let _ = writeln!(out, "{} {}", green_bold("  Compilando", st.color), header);
+            st.header_drawn = true;
             let _ = out.flush();
             if st.is_tty {
                 Self::draw_locked(&mut st);
@@ -143,13 +146,15 @@ impl BuildProgress {
         st.finished = true;
         let secs = st.started_at.elapsed().as_secs_f64();
         let mut out = io::stdout();
-        if st.is_tty && st.rendered_lines > 0 {
-            let _ = write!(out, "\x1b[{}A", st.rendered_lines);
-            for _ in 0..st.rendered_lines {
+        let total_clear = st.rendered_lines + if st.header_drawn { 1 } else { 0 };
+        if st.is_tty && total_clear > 0 {
+            let _ = write!(out, "\x1b[{}A", total_clear);
+            for _ in 0..total_clear {
                 let _ = writeln!(out, "\r\x1b[2K");
             }
-            let _ = write!(out, "\x1b[{}A", st.rendered_lines);
+            let _ = write!(out, "\x1b[{}A", total_clear);
             st.rendered_lines = 0;
+            st.header_drawn = false;
         }
         let compiled = st.done.saturating_sub(st.cached);
         let stats = if st.cached == st.total {

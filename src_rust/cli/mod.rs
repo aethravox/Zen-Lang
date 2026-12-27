@@ -16,11 +16,21 @@ pub(crate) fn dispatch(args: &[String]) -> Result<(), String> {
     let sub = args[0].as_str();
     let rest = &args[1..];
 
-    let has_manifest = zen_lang::hz::find_manifest(std::path::Path::new(".")).is_some()
-        || rest
-            .iter()
-            .take_while(|a| a.as_str() != "--")
-            .any(|a| !a.starts_with('-') && a.ends_with(".mz"));
+    let mazen_mode = std::env::var("ZEN_MAZEN").ok().as_deref() == Some("1");
+    let mentions_mz = rest
+        .iter()
+        .take_while(|a| a.as_str() != "--")
+        .any(|a| !a.starts_with('-') && a.ends_with(".mz"));
+
+    let has_manifest = mazen_mode
+        && (zen_lang::hz::find_manifest(std::path::Path::new(".")).is_some() || mentions_mz);
+
+    if !mazen_mode && (mentions_mz || matches!(sub, "mz" | "make")) {
+        return Err(
+            "Los archivos .mz son gestionados exclusivamente por 'mazen'. Usa: mazen build / mazen run / mazen check"
+                .to_string(),
+        );
+    }
 
     match sub {
         "compilar" | "build" => {
