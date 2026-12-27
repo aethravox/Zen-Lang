@@ -235,6 +235,12 @@ pub(super) fn emit_expr_call(
             ));
             return (res, IrValKind::Ptr);
         }
+        "unir_textos" | "str_join" => {
+            let lst = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
+            let res = ctx.next_tmp();
+            out.push_str(&format!("  {} = call ptr @zen_rt_str_join(ptr {})\n", res, lst));
+            return (res, IrValKind::Ptr);
+        }
         "entero_a_cadena" | "int_to_str" => {
             let n = arg_as(&arg_regs, 0, IrValKind::I64, out, ctx);
             let res = ctx.next_tmp();

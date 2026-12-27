@@ -234,6 +234,7 @@ pub(super) fn emit_module_ir(
     header.push_str("declare i64 @zen_rt_char_at(ptr, i64)\n");
     header.push_str("declare ptr @zen_rt_substr(ptr, i64, i64)\n");
     header.push_str("declare ptr @zen_rt_from_char_code(i64)\n");
+    header.push_str("declare ptr @zen_rt_str_join(ptr)\n");
     header.push_str("declare ptr @zen_rt_int_to_str(i64)\n");
     header.push_str("declare i64 @zen_rt_parse_int(ptr)\n");
     header.push_str("declare i64 @zen_rt_str_find(ptr, ptr, i64)\n");
@@ -381,6 +382,8 @@ pub(super) fn is_builtin_intrinsic(name: &str) -> bool {
             | "substring"
             | "codigo_a_cadena"
             | "from_char_code"
+            | "unir_textos"
+            | "str_join"
             | "entero_a_cadena"
             | "int_to_str"
             | "convertir_entero"

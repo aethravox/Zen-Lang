@@ -225,6 +225,15 @@ pub(super) fn call_fn(
             }
             return Ok(Val::Str(String::from_utf8_lossy(&[b]).into_owned()));
         }
+        "unir_textos" | "str_join" => {
+            let mut out = String::new();
+            if let Some(Val::List(rc)) = args.first() {
+                for item in rc.borrow().iter() {
+                    out.push_str(&item.display_str());
+                }
+            }
+            return Ok(Val::Str(out));
+        }
         "entero_a_cadena" | "int_to_str" => {
             let n = args.get(0).map(|v| v.as_i64()).unwrap_or(0);
             return Ok(Val::Str(n.to_string()));

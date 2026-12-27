@@ -17,6 +17,14 @@ use super::rt_portable::emit_portable_nostd_rt_ir;
 use super::rt_windows::emit_windows_x64_nostd_rt_ir;
 
 pub fn assemble_link_linux_x64(ir_path: &Path, output_dir: &Path) -> Result<PathBuf, String> {
+    assemble_link_linux_x64_with_opt(ir_path, output_dir, false)
+}
+
+pub fn assemble_link_linux_x64_with_opt(
+    ir_path: &Path,
+    output_dir: &Path,
+    release: bool,
+) -> Result<PathBuf, String> {
     let linker = find_tool(&["ld.lld-23", "ld.lld", "ld"])
         .ok_or_else(|| "No se encontró ld.lld-23/ld.lld/ld para enlazar".to_string())?;
 
@@ -32,18 +40,27 @@ pub fn assemble_link_linux_x64(ir_path: &Path, output_dir: &Path) -> Result<Path
     let ir_code = fs::read_to_string(ir_path)
         .map_err(|e| format!("No se pudo leer {}: {}", ir_path.display(), e))?;
     let ir_obj = obj_dir.join("zen_backend_generated.o");
-    compile_ir_to_obj_with_opt(ir_path, &ir_obj, &ir_code, TargetPlatform::LinuxX64, false)?;
+    compile_ir_to_obj_with_opt(ir_path, &ir_obj, &ir_code, TargetPlatform::LinuxX64, release)?;
 
     let runtime_ll = ir_dir.join("0_zen_nostd_rt.ll");
     let runtime_obj = obj_dir.join("0_zen_nostd_rt.o");
+    let runtime_hash_path = obj_dir.join("0_zen_nostd_rt.hash");
     let runtime_ir = emit_linux_x64_nostd_rt_ir();
-    compile_ir_to_obj_with_opt(
-        &runtime_ll,
-        &runtime_obj,
-        &runtime_ir,
-        TargetPlatform::LinuxX64,
-        false,
-    )?;
+    let rt_key = format!("{}:{}", if release { "O3" } else { "O2" }, fnv1a_hex(&runtime_ir));
+    let rt_cached = runtime_obj.is_file()
+        && fs::read_to_string(&runtime_hash_path)
+            .map(|h| h.trim() == rt_key)
+            .unwrap_or(false);
+    if !rt_cached {
+        compile_ir_to_obj_with_opt(
+            &runtime_ll,
+            &runtime_obj,
+            &runtime_ir,
+            TargetPlatform::LinuxX64,
+            release,
+        )?;
+        let _ = fs::write(&runtime_hash_path, &rt_key);
+    }
 
     let output = output_dir.join("app_zen_backend");
     let link_out = Command::new(&linker)

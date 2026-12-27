@@ -98,21 +98,12 @@ grow:
   %nnull = icmp eq ptr %ndata, null
   br i1 %nnull, label %ret0, label %copy_init
 copy_init:
-  %i = alloca i64, align 8
-  store i64 0, ptr %i, align 8
-  br label %copy_loop
-copy_loop:
-  %ci = load i64, ptr %i, align 8
-  %ok = icmp slt i64 %ci, %len
-  br i1 %ok, label %copy_step, label %copy_done
-copy_step:
-  %sp = getelementptr inbounds i64, ptr %data, i64 %ci
-  %elem = load i64, ptr %sp, align 8
-  %dp = getelementptr inbounds i64, ptr %ndata, i64 %ci
-  store i64 %elem, ptr %dp, align 8
-  %ni = add i64 %ci, 1
-  store i64 %ni, ptr %i, align 8
-  br label %copy_loop
+  %has_old = icmp sgt i64 %len, 0
+  br i1 %has_old, label %copy_do, label %copy_done
+copy_do:
+  %old_bytes = mul i64 %len, 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %ndata, ptr %data, i64 %old_bytes, i1 false)
+  br label %copy_done
 copy_done:
   call void @zen_rt_free(ptr %data)
   store i64 %ncap, ptr %p1, align 8

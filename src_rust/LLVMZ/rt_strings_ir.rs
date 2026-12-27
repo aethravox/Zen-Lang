@@ -1,5 +1,7 @@
 pub(super) fn emit_common_strings_ir() -> &'static str {
-    r#"@zen_long_str_ptr = internal global ptr null
+    r#"declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+
+@zen_long_str_ptr = internal global ptr null
 @zen_long_str_len = internal global i64 0, align 8
 @zen_last_str_ptr = internal global ptr null
 @zen_last_str_len = internal global i64 0, align 8
@@ -166,40 +168,30 @@ entry:
 fail:
   ret ptr @zen_rt_empty_str
 copy_a_init:
-  %i = alloca i64, align 8
-  store i64 0, ptr %i, align 8
-  br label %copy_a_loop
-copy_a_loop:
-  %ia = load i64, ptr %i, align 8
-  %oka = icmp slt i64 %ia, %la
-  br i1 %oka, label %copy_a_step, label %copy_b_init
-copy_a_step:
-  %spa = getelementptr inbounds i8, ptr %sa, i64 %ia
-  %cha = load i8, ptr %spa, align 1
-  %dpa = getelementptr inbounds i8, ptr %buf, i64 %ia
-  store i8 %cha, ptr %dpa, align 1
-  %nia = add i64 %ia, 1
-  store i64 %nia, ptr %i, align 8
-  br label %copy_a_loop
+  %has_a = icmp sgt i64 %la, 0
+  br i1 %has_a, label %copy_a_do, label %copy_b_init
+copy_a_do:
+  call void @llvm.memcpy.p0.p0.i64(ptr %buf, ptr %sa, i64 %la, i1 false)
+  br label %copy_b_init
 copy_b_init:
-  store i64 0, ptr %i, align 8
-  br label %copy_b_loop
-copy_b_loop:
-  %ib = load i64, ptr %i, align 8
-  %okb = icmp slt i64 %ib, %lb
-  br i1 %okb, label %copy_b_step, label %finish
-copy_b_step:
-  %spb = getelementptr inbounds i8, ptr %sb, i64 %ib
-  %chb = load i8, ptr %spb, align 1
-  %doff = add i64 %la, %ib
-  %dpb = getelementptr inbounds i8, ptr %buf, i64 %doff
-  store i8 %chb, ptr %dpb, align 1
-  %nib = add i64 %ib, 1
-  store i64 %nib, ptr %i, align 8
-  br label %copy_b_loop
+  %has_b = icmp sgt i64 %lb, 0
+  br i1 %has_b, label %copy_b_do, label %finish
+copy_b_do:
+  %dpb = getelementptr inbounds i8, ptr %buf, i64 %la
+  call void @llvm.memcpy.p0.p0.i64(ptr %dpb, ptr %sb, i64 %lb, i1 false)
+  br label %finish
 finish:
   %zp = getelementptr inbounds i8, ptr %buf, i64 %tot
   store i8 0, ptr %zp, align 1
+  store ptr %buf, ptr @zen_last_str_ptr
+  store i64 %tot, ptr @zen_last_str_len, align 8
+  %is_long = icmp sge i64 %tot, 256
+  br i1 %is_long, label %save_long, label %done
+save_long:
+  store ptr %buf, ptr @zen_long_str_ptr
+  store i64 %tot, ptr @zen_long_str_len, align 8
+  br label %done
+done:
   ret ptr %buf
 }
 
@@ -238,22 +230,12 @@ calc:
   %bnull = icmp eq ptr %buf, null
   br i1 %bnull, label %empty, label %copy_init
 copy_init:
-  %i = alloca i64, align 8
-  store i64 0, ptr %i, align 8
-  br label %copy_loop
-copy_loop:
-  %ci = load i64, ptr %i, align 8
-  %ok = icmp slt i64 %ci, %slen
-  br i1 %ok, label %copy_step, label %done
-copy_step:
-  %src_off = add i64 %s0, %ci
-  %sp = getelementptr inbounds i8, ptr %s, i64 %src_off
-  %b = load i8, ptr %sp, align 1
-  %dp = getelementptr inbounds i8, ptr %buf, i64 %ci
-  store i8 %b, ptr %dp, align 1
-  %ni = add i64 %ci, 1
-  store i64 %ni, ptr %i, align 8
-  br label %copy_loop
+  %has_sub = icmp sgt i64 %slen, 0
+  br i1 %has_sub, label %copy_do, label %done
+copy_do:
+  %sub_src = getelementptr inbounds i8, ptr %s, i64 %s0
+  call void @llvm.memcpy.p0.p0.i64(ptr %buf, ptr %sub_src, i64 %slen, i1 false)
+  br label %done
 done:
   %zp = getelementptr inbounds i8, ptr %buf, i64 %slen
   store i8 0, ptr %zp, align 1
@@ -436,6 +418,98 @@ found:
   ret i64 %ci
 not_found:
   ret i64 -1
+}
+
+define ptr @zen_rt_str_join(ptr %list) {
+entry:
+  %is_null = icmp eq ptr %list, null
+  br i1 %is_null, label %empty, label %check_len
+empty:
+  ret ptr @zen_rt_empty_str
+check_len:
+  %len = load i64, ptr %list, align 8
+  %is_empty = icmp sle i64 %len, 0
+  br i1 %is_empty, label %empty, label %load_data
+load_data:
+  %p2 = getelementptr inbounds i64, ptr %list, i64 2
+  %data = load ptr, ptr %p2, align 8
+  %dnull = icmp eq ptr %data, null
+  br i1 %dnull, label %empty, label %sum_init
+sum_init:
+  %i = alloca i64, align 8
+  %tot = alloca i64, align 8
+  store i64 0, ptr %i, align 8
+  store i64 0, ptr %tot, align 8
+  br label %sum_loop
+sum_loop:
+  %si = load i64, ptr %i, align 8
+  %sok = icmp slt i64 %si, %len
+  br i1 %sok, label %sum_step, label %alloc_buf
+sum_step:
+  %sep = getelementptr inbounds i64, ptr %data, i64 %si
+  %sraw = load i64, ptr %sep, align 8
+  %sptr = inttoptr i64 %sraw to ptr
+  %sn = icmp eq ptr %sptr, null
+  br i1 %sn, label %sum_next, label %sum_add
+sum_add:
+  %slen = call i64 @zen_rt_strlen(ptr %sptr)
+  %curt = load i64, ptr %tot, align 8
+  %ntot = add i64 %curt, %slen
+  store i64 %ntot, ptr %tot, align 8
+  br label %sum_next
+sum_next:
+  %nsi = add i64 %si, 1
+  store i64 %nsi, ptr %i, align 8
+  br label %sum_loop
+alloc_buf:
+  %total = load i64, ptr %tot, align 8
+  %alloc_sz = add i64 %total, 1
+  %buf = call ptr @zen_rt_alloc(i64 %alloc_sz)
+  %bnull = icmp eq ptr %buf, null
+  br i1 %bnull, label %empty, label %copy_init
+copy_init:
+  %pos = alloca i64, align 8
+  store i64 0, ptr %i, align 8
+  store i64 0, ptr %pos, align 8
+  br label %copy_loop
+copy_loop:
+  %ci = load i64, ptr %i, align 8
+  %cok = icmp slt i64 %ci, %len
+  br i1 %cok, label %copy_step, label %finish
+copy_step:
+  %cep = getelementptr inbounds i64, ptr %data, i64 %ci
+  %craw = load i64, ptr %cep, align 8
+  %cptr = inttoptr i64 %craw to ptr
+  %cn = icmp eq ptr %cptr, null
+  br i1 %cn, label %copy_next, label %copy_add
+copy_add:
+  %clen = call i64 @zen_rt_strlen(ptr %cptr)
+  %cz = icmp eq i64 %clen, 0
+  br i1 %cz, label %copy_next, label %copy_do
+copy_do:
+  %cpos = load i64, ptr %pos, align 8
+  %dst = getelementptr inbounds i8, ptr %buf, i64 %cpos
+  call void @llvm.memcpy.p0.p0.i64(ptr %dst, ptr %cptr, i64 %clen, i1 false)
+  %npos = add i64 %cpos, %clen
+  store i64 %npos, ptr %pos, align 8
+  br label %copy_next
+copy_next:
+  %nci = add i64 %ci, 1
+  store i64 %nci, ptr %i, align 8
+  br label %copy_loop
+finish:
+  %zp = getelementptr inbounds i8, ptr %buf, i64 %total
+  store i8 0, ptr %zp, align 1
+  store ptr %buf, ptr @zen_last_str_ptr
+  store i64 %total, ptr @zen_last_str_len, align 8
+  %is_long = icmp sge i64 %total, 256
+  br i1 %is_long, label %save_long, label %done
+save_long:
+  store ptr %buf, ptr @zen_long_str_ptr
+  store i64 %total, ptr @zen_long_str_len, align 8
+  br label %done
+done:
+  ret ptr %buf
 }
 "#
 }

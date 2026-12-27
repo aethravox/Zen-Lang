@@ -368,6 +368,20 @@ pub fn builtin_fn_sigs() -> HashMap<String, FnSig> {
         },
     );
     m.insert(
+        "unir_textos".into(),
+        FnSig {
+            params: vec![ZenType::List],
+            ret: ZenType::Str,
+        },
+    );
+    m.insert(
+        "str_join".into(),
+        FnSig {
+            params: vec![ZenType::List],
+            ret: ZenType::Str,
+        },
+    );
+    m.insert(
         "entero_a_cadena".into(),
         FnSig {
             params: vec![ZenType::Int],

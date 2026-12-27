@@ -54,8 +54,36 @@ funcion nombre_llamada_ast_llvm(programa: lista, nodo: NodoAST) -> texto:
             retornar destino.valor
     retornar nodo.valor
 
+funcion hash_nombre_llvm(nombre: texto) -> entero:
+    sea h: entero = 5381
+    sea n: entero = longitud_cadena(nombre)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(nombre, i)
+        h = (h * 31 + c) % 1073741789
+        i = i + 1
+    si h < 0:
+        h = 0 - h
+    retornar h
+
 funcion buscar_funcion_llvm(programa: lista, nombre: texto) -> entero:
     sea ultimo: entero = longitud(programa) - 1
+    si ultimo >= 1 y programa[ultimo].tipo == 34 y programa[ultimo].valor == "zen_lookup_index" y programa[ultimo - 1].tipo == 39 y programa[ultimo - 1].valor == "zen_hash_meta":
+        sea meta: NodoAST = programa[ultimo - 1]
+        sea inicio_hash: entero = meta.izquierda
+        sea cap_hash: entero = meta.derecha
+        si cap_hash > 0:
+            sea h: entero = hash_nombre_llvm(nombre)
+            sea pasos: entero = 0
+            mientras pasos < cap_hash:
+                sea slot: entero = (h + pasos) % cap_hash
+                sea bucket: NodoAST = programa[inicio_hash + slot]
+                si bucket.izquierda < 0:
+                    retornar -1
+                si bucket.valor == nombre:
+                    retornar bucket.izquierda
+                pasos = pasos + 1
+            retornar -1
     si ultimo >= 0 y programa[ultimo].tipo == 34 y programa[ultimo].valor == "zen_lookup_index":
         sea i: entero = programa[ultimo].izquierda
         sea fin_indice: entero = programa[ultimo].derecha
@@ -77,6 +105,22 @@ funcion buscar_estructura_llvm(programa: lista, nombre: texto) -> entero:
     si nombre == "" o nombre == "entero" o nombre == "int" o nombre == "i64" o nombre == "booleano" o nombre == "bool" o nombre == "flotante" o nombre == "float" o nombre == "f64" o nombre == "decimal" o nombre == "texto" o nombre == "str" o nombre == "string" o nombre == "lista" o nombre == "list" o nombre == "vacio" o nombre == "vacío" o nombre == "void":
         retornar -1
     sea ultimo: entero = longitud(programa) - 1
+    si ultimo >= 1 y programa[ultimo].tipo == 34 y programa[ultimo].valor == "zen_lookup_index" y programa[ultimo - 1].tipo == 39 y programa[ultimo - 1].valor == "zen_hash_meta":
+        sea meta: NodoAST = programa[ultimo - 1]
+        sea inicio_hash: entero = meta.padre
+        sea cap_hash: entero = meta.linea
+        si cap_hash > 0:
+            sea h: entero = hash_nombre_llvm(nombre)
+            sea pasos: entero = 0
+            mientras pasos < cap_hash:
+                sea slot: entero = (h + pasos) % cap_hash
+                sea bucket: NodoAST = programa[inicio_hash + slot]
+                si bucket.izquierda < 0:
+                    retornar -1
+                si bucket.valor == nombre:
+                    retornar bucket.izquierda
+                pasos = pasos + 1
+            retornar -1
     si ultimo >= 0 y programa[ultimo].tipo == 34 y programa[ultimo].valor == "zen_lookup_index":
         sea i: entero = programa[ultimo].izquierda
         sea fin_indice: entero = programa[ultimo].derecha
@@ -411,6 +455,60 @@ funcion preparar_indice_busqueda_llvm(programa: lista) -> lista:
                 sea nombre_elem: texto = codigo_tipo_lista_a_texto_llvm(programa, tipos_listas[i])
                 si nombre_elem != "":
                     agregar_elemento(programa, NodoAST(35, nombre_elem, i, tipos_listas[i], 0, "", -1))
+
+    sea n_fn_idx: entero = 0
+    sea n_est_idx: entero = 0
+    sea k_cnt: entero = inicio_indice
+    mientras k_cnt < inicio_listas:
+        sea t_ent: entero = programa[k_cnt].tipo
+        si t_ent == 32:
+            n_fn_idx = n_fn_idx + 1
+        sino si t_ent == 33:
+            n_est_idx = n_est_idx + 1
+        k_cnt = k_cnt + 1
+
+    sea cap_fn: entero = 16
+    mientras cap_fn < n_fn_idx * 2 + 16:
+        cap_fn = cap_fn * 2
+    sea inicio_hash_fn: entero = longitud(programa)
+    para hi en 0..cap_fn:
+        agregar_elemento(programa, NodoAST(37, "", -1, -1, 0, "", -1))
+
+    sea cap_est: entero = 16
+    mientras cap_est < n_est_idx * 2 + 16:
+        cap_est = cap_est * 2
+    sea inicio_hash_est: entero = longitud(programa)
+    para hi en 0..cap_est:
+        agregar_elemento(programa, NodoAST(38, "", -1, -1, 0, "", -1))
+
+    sea k_ins: entero = inicio_indice
+    mientras k_ins < inicio_listas:
+        sea ent_ins: NodoAST = programa[k_ins]
+        si ent_ins.tipo == 32:
+            sea h_fn: entero = hash_nombre_llvm(ent_ins.valor)
+            sea p_fn: entero = 0
+            mientras p_fn < cap_fn:
+                sea s_fn: entero = inicio_hash_fn + ((h_fn + p_fn) % cap_fn)
+                si programa[s_fn].izquierda < 0:
+                    programa[s_fn] = NodoAST(37, ent_ins.valor, ent_ins.izquierda, -1, 0, "", -1)
+                    romper
+                si programa[s_fn].valor == ent_ins.valor:
+                    romper
+                p_fn = p_fn + 1
+        sino si ent_ins.tipo == 33:
+            sea h_est: entero = hash_nombre_llvm(ent_ins.valor)
+            sea p_est: entero = 0
+            mientras p_est < cap_est:
+                sea s_est: entero = inicio_hash_est + ((h_est + p_est) % cap_est)
+                si programa[s_est].izquierda < 0:
+                    programa[s_est] = NodoAST(38, ent_ins.valor, ent_ins.izquierda, -1, 0, "", -1)
+                    romper
+                si programa[s_est].valor == ent_ins.valor:
+                    romper
+                p_est = p_est + 1
+        k_ins = k_ins + 1
+
+    agregar_elemento(programa, NodoAST(39, "zen_hash_meta", inicio_hash_fn, cap_fn, cap_est, "", inicio_hash_est))
     agregar_elemento(programa, NodoAST(34, "zen_lookup_index", inicio_indice, inicio_listas, 0, "", -1))
     retornar programa
 
@@ -513,25 +611,32 @@ funcion campo_estructura_por_posicion_llvm(programa: lista, indice_estructura: e
     retornar -1
 
 funcion emitir_tipos_estructuras_llvm(programa: lista) -> texto:
-    sea codigo: texto = ""
-    para i en 0..longitud(programa):
+    sea partes: lista = []
+    sea total: entero = longitud(programa)
+    para i en 0..total:
         sea declaracion_estructura: NodoAST = programa[i]
         si declaracion_estructura.tipo == 27:
-            sea campos: texto = ""
+            sea campos_lista: lista = []
             sea cantidad: entero = 0
-            para j en 0..longitud(programa):
+            sea j: entero = i + 1
+            mientras j < total:
                 sea campo: NodoAST = programa[j]
-                si campo.tipo == 28 y campo.padre == i:
-                    si cantidad > 0:
-                        campos = campos + ", "
-                    campos = campos + tipo_llvm_campo(campo.detalle)
-                    cantidad = cantidad + 1
-            codigo = codigo + tipo_llvm_estructura(programa, i) + " = type { " + campos + " }\n"
-    retornar codigo
+                si campo.tipo != 28 o campo.padre != i:
+                    romper
+                si cantidad > 0:
+                    agregar_elemento(campos_lista, ", ")
+                agregar_elemento(campos_lista, tipo_llvm_campo(campo.detalle))
+                cantidad = cantidad + 1
+                j = j + 1
+            agregar_elemento(partes, tipo_llvm_estructura(programa, i))
+            agregar_elemento(partes, " = type { ")
+            agregar_elemento(partes, unir_textos(campos_lista))
+            agregar_elemento(partes, " }\n")
+    retornar unir_textos(partes)
 
 funcion es_builtin_runtime_llvm(nombre: texto) -> booleano:
     sea cadena: booleano = nombre == "longitud_cadena" o nombre == "string_len" o nombre == "caracter_en" o nombre == "char_at" o nombre == "subcadena" o nombre == "substring"
-    cadena = cadena o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "entero_a_cadena" o nombre == "int_to_str"
+    cadena = cadena o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "unir_textos" o nombre == "str_join"
     cadena = cadena o nombre == "convertir_entero" o nombre == "parse_int" o nombre == "buscar_cadena" o nombre == "str_find"
     sea archivos: booleano = nombre == "leer_archivo" o nombre == "read_file" o nombre == "escribir_archivo" o nombre == "write_file"
     archivos = archivos o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir"
@@ -543,7 +648,7 @@ funcion es_builtin_runtime_llvm(nombre: texto) -> booleano:
     retornar cadena o archivos o cli o listas
 
 funcion cantidad_argumentos_builtin_cadena_llvm(nombre: texto) -> entero:
-    si nombre == "longitud_cadena" o nombre == "string_len" o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "convertir_entero" o nombre == "parse_int":
+    si nombre == "longitud_cadena" o nombre == "string_len" o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "unir_textos" o nombre == "str_join" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "convertir_entero" o nombre == "parse_int":
         retornar 1
     si nombre == "caracter_en" o nombre == "char_at":
         retornar 2
@@ -573,10 +678,10 @@ funcion argumento_texto_builtin_cadena_llvm(nombre: texto, posicion: entero) -> 
     retornar falso
 
 funcion argumento_lista_builtin_llvm(nombre: texto, posicion: entero) -> booleano:
-    retornar (nombre == "longitud" o nombre == "len" o nombre == "sacar_elemento" o nombre == "list_pop" o nombre == "agregar_elemento" o nombre == "list_push") y posicion == 0
+    retornar (nombre == "longitud" o nombre == "len" o nombre == "sacar_elemento" o nombre == "list_pop" o nombre == "agregar_elemento" o nombre == "list_push" o nombre == "unir_textos" o nombre == "str_join") y posicion == 0
 
 funcion retorno_texto_builtin_cadena_llvm(nombre: texto) -> booleano:
-    retornar nombre == "subcadena" o nombre == "substring" o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "leer_archivo" o nombre == "read_file" o nombre == "obtener_arg" o nombre == "argv"
+    retornar nombre == "subcadena" o nombre == "substring" o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "unir_textos" o nombre == "str_join" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "leer_archivo" o nombre == "read_file" o nombre == "obtener_arg" o nombre == "argv"
 
 funcion funcion_contenedora_llvm(programa: lista, indice: entero) -> entero:
     sea funcion_actual: entero = -1
@@ -789,30 +894,38 @@ funcion longitud_texto_llvm(valor: texto) -> entero:
     retornar longitud
 
 funcion codificar_texto_llvm(valor: texto) -> texto:
-    sea salida: texto = ""
+    sea partes: lista = []
+    sea n: entero = longitud_cadena(valor)
     sea i: entero = 0
-    mientras i < longitud_cadena(valor):
+    mientras i < n:
         sea caracter: entero = caracter_en(valor, i)
-        si caracter == 92 y i + 1 < longitud_cadena(valor):
+        si caracter == 92 y i + 1 < n:
             sea traducido: entero = traducir_escape_llvm(caracter_en(valor, i + 1))
             si traducido >= 0:
-                salida = salida + byte_a_hex_llvm(traducido)
+                agregar_elemento(partes, byte_a_hex_llvm(traducido))
                 i = i + 2
             sino:
                 i = i + 1
         sino:
-            salida = salida + byte_a_hex_llvm(caracter)
+            agregar_elemento(partes, byte_a_hex_llvm(caracter))
             i = i + 1
-    retornar salida + "\\00"
+    agregar_elemento(partes, "\\00")
+    retornar unir_textos(partes)
 
 funcion emitir_cadenas_llvm(programa: lista) -> texto:
-    sea codigo: texto = ""
+    sea partes: lista = []
     para i en 0..longitud(programa):
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 3:
             sea longitud_bytes: entero = longitud_texto_llvm(nodo.valor) + 1
-            codigo = codigo + "@.zen_str_" + entero_a_cadena(i) + " = private unnamed_addr constant [" + entero_a_cadena(longitud_bytes) + " x i8] c\"" + codificar_texto_llvm(nodo.valor) + "\", align 1\n"
-    retornar codigo
+            agregar_elemento(partes, "@.zen_str_")
+            agregar_elemento(partes, entero_a_cadena(i))
+            agregar_elemento(partes, " = private unnamed_addr constant [")
+            agregar_elemento(partes, entero_a_cadena(longitud_bytes))
+            agregar_elemento(partes, " x i8] c\"")
+            agregar_elemento(partes, codificar_texto_llvm(nodo.valor))
+            agregar_elemento(partes, "\", align 1\n")
+    retornar unir_textos(partes)
 
 funcion buscar_declaracion_llvm(programa: lista, nombre: texto, funcion_actual: entero, ambito_actual: entero, limite: entero) -> entero:
     sea parametro: entero = funcion_actual - 1
@@ -1217,6 +1330,9 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
                 tipo_retorno_builtin = "ptr"
             sino si nombre.valor == "codigo_a_cadena" o nombre.valor == "from_char_code":
                 simbolo_builtin = "@zen_rt_from_char_code"
+                tipo_retorno_builtin = "ptr"
+            sino si nombre.valor == "unir_textos" o nombre.valor == "str_join":
+                simbolo_builtin = "@zen_rt_str_join"
                 tipo_retorno_builtin = "ptr"
             sino si nombre.valor == "entero_a_cadena" o nombre.valor == "int_to_str":
                 simbolo_builtin = "@zen_rt_int_to_str"
@@ -1690,7 +1806,7 @@ funcion emitir_sentencia_llvm(programa: lista, indice: entero, funcion_actual: e
     retornar ResultadoBloqueLLVM("", falso, falso, "sentencia no soportada por el backend LLVM")
 
 funcion emitir_bloque_llvm(programa: lista, funcion_actual: entero, padre: entero, es_vacia: booleano) -> ResultadoBloqueLLVM:
-    sea codigo: texto = ""
+    sea partes: lista = []
     sea fin_funcion: entero = funcion_actual + 1
     mientras fin_funcion < longitud(programa) y programa[fin_funcion].tipo != 16:
         fin_funcion = fin_funcion + 1
@@ -1701,11 +1817,11 @@ funcion emitir_bloque_llvm(programa: lista, funcion_actual: entero, padre: enter
             sea resultado: ResultadoBloqueLLVM = emitir_sentencia_llvm(programa, i, funcion_actual, es_vacia)
             si no resultado.correcto:
                 retornar resultado
-            codigo = codigo + resultado.codigo
+            agregar_elemento(partes, resultado.codigo)
             si resultado.termina:
-                retornar ResultadoBloqueLLVM(codigo, verdadero, verdadero, "")
+                retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, verdadero, "")
         i = i + 1
-    retornar ResultadoBloqueLLVM(codigo, verdadero, falso, "")
+    retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, falso, "")
 
 funcion emitir_si_llvm(programa: lista, indice: entero, funcion_actual: entero, es_vacia: booleano) -> ResultadoBloqueLLVM:
     sea nodo: NodoAST = programa[indice]
@@ -1954,103 +2070,99 @@ funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) 
             si nodo.detalle != "inferir" y tipo_canonico(nodo.detalle) != "entero" y tipo_canonico(nodo.detalle) != "booleano" y tipo_canonico(nodo.detalle) != "flotante" y tipo_canonico(nodo.detalle) != "texto" y tipo_canonico(nodo.detalle) != "lista" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
                 retornar error_llvm("el backend LLVM solo admite variables enteras, booleanas, flotantes, texto o lista")
 
-    sea codigo: texto = "; LLVM IR emitido por el backend experimental de Zen\n"
-    codigo = codigo + "target triple = \"x86_64-unknown-linux-gnu\"\n\n"
-    codigo = codigo + emitir_tipos_estructuras_llvm(programa) + "\n"
-    codigo = codigo + "declare void @zen_rt_print_i64(i64)\n\n"
-    codigo = codigo + "declare void @zen_rt_print_str(ptr)\n\n"
-    codigo = codigo + "declare i64 @zen_rt_strlen(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_streq(ptr, ptr)\n"
-    codigo = codigo + "declare ptr @zen_rt_strcat(ptr, ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_char_at(ptr, i64)\n"
-    codigo = codigo + "declare ptr @zen_rt_substr(ptr, i64, i64)\n"
-    codigo = codigo + "declare ptr @zen_rt_from_char_code(i64)\n"
-    codigo = codigo + "declare ptr @zen_rt_int_to_str(i64)\n"
-    codigo = codigo + "declare i64 @zen_rt_parse_int(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_str_find(ptr, ptr, i64)\n"
-    codigo = codigo + "declare ptr @zen_rt_read_file(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_write_file(ptr, ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_file_exists(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_is_dir(ptr)\n"
-    codigo = codigo + "declare ptr @zen_rt_list_dir(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_create_dir(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_delete_file(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_argc()\n"
-    codigo = codigo + "declare ptr @zen_rt_argv(i64)\n"
-    codigo = codigo + "declare i64 @zen_rt_run_cmd(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_exit(i64)\n"
-    codigo = codigo + "declare i64 @zen_rt_time_ms()\n\n"
-    codigo = codigo + "declare ptr @zen_rt_alloc(i64)\n"
-    codigo = codigo + "declare ptr @zen_rt_list_new(i64)\n"
-    codigo = codigo + "declare i64 @zen_rt_list_len(ptr)\n"
-    codigo = codigo + "declare i64 @zen_rt_list_get(ptr, i64)\n"
-    codigo = codigo + "declare i64 @zen_rt_list_set(ptr, i64, i64)\n"
-    codigo = codigo + "declare i64 @zen_rt_list_push(ptr, i64)\n"
-    codigo = codigo + "declare i64 @zen_rt_list_pop(ptr)\n\n"
-    codigo = codigo + "define internal i64 @zen_strcmp(ptr %left, ptr %right) {\n"
-    codigo = codigo + "entry:\n"
-    codigo = codigo + "  %left_null = icmp eq ptr %left, null\n"
-    codigo = codigo + "  %right_null = icmp eq ptr %right, null\n"
-    codigo = codigo + "  %left_safe = select i1 %left_null, ptr @.zen_empty_str, ptr %left\n"
-    codigo = codigo + "  %right_safe = select i1 %right_null, ptr @.zen_empty_str, ptr %right\n"
-    codigo = codigo + "  br label %loop\n"
-    codigo = codigo + "loop:\n"
-    codigo = codigo + "  %index = phi i64 [ 0, %entry ], [ %next_index, %advance ]\n"
-    codigo = codigo + "  %left_ptr = getelementptr inbounds i8, ptr %left_safe, i64 %index\n"
-    codigo = codigo + "  %right_ptr = getelementptr inbounds i8, ptr %right_safe, i64 %index\n"
-    codigo = codigo + "  %left_byte = load i8, ptr %left_ptr, align 1\n"
-    codigo = codigo + "  %right_byte = load i8, ptr %right_ptr, align 1\n"
-    codigo = codigo + "  %left_value = zext i8 %left_byte to i32\n"
-    codigo = codigo + "  %right_value = zext i8 %right_byte to i32\n"
-    codigo = codigo + "  %different = icmp ne i32 %left_value, %right_value\n"
-    codigo = codigo + "  br i1 %different, label %ordered, label %check_end\n"
-    codigo = codigo + "ordered:\n"
-    codigo = codigo + "  %less = icmp ult i32 %left_value, %right_value\n"
-    codigo = codigo + "  %order = select i1 %less, i64 -1, i64 1\n"
-    codigo = codigo + "  ret i64 %order\n"
-    codigo = codigo + "check_end:\n"
-    codigo = codigo + "  %at_end = icmp eq i32 %left_value, 0\n"
-    codigo = codigo + "  br i1 %at_end, label %equal, label %advance\n"
-    codigo = codigo + "advance:\n"
-    codigo = codigo + "  %next_index = add i64 %index, 1\n"
-    codigo = codigo + "  br label %loop\n"
-    codigo = codigo + "equal:\n"
-    codigo = codigo + "  ret i64 0\n"
-    codigo = codigo + "}\n\n"
-    codigo = codigo + "@.zen_empty_str = private unnamed_addr constant [1 x i8] c\"\\00\", align 1\n"
-    codigo = codigo + "@.zen_true = private unnamed_addr constant [5 x i8] c\"true\\00\", align 1\n"
-    codigo = codigo + "@.zen_false = private unnamed_addr constant [6 x i8] c\"false\\00\", align 1\n"
-    codigo = codigo + emitir_cadenas_llvm(programa) + "\n"
+    sea partes_ir: lista = []
+    agregar_elemento(partes_ir, "; LLVM IR emitido por el backend experimental de Zen\n")
+    agregar_elemento(partes_ir, "target triple = \"x86_64-unknown-linux-gnu\"\n\n")
+    agregar_elemento(partes_ir, emitir_tipos_estructuras_llvm(programa))
+    agregar_elemento(partes_ir, "\ndeclare void @zen_rt_print_i64(i64)\n\n")
+    agregar_elemento(partes_ir, "declare void @zen_rt_print_str(ptr)\n\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_strlen(ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_streq(ptr, ptr)\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_strcat(ptr, ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_char_at(ptr, i64)\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_substr(ptr, i64, i64)\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_from_char_code(i64)\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_str_join(ptr)\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_int_to_str(i64)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_parse_int(ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_str_find(ptr, ptr, i64)\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_read_file(ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_write_file(ptr, ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_file_exists(ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_is_dir(ptr)\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_list_dir(ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_create_dir(ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_delete_file(ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_argc()\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_argv(i64)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_run_cmd(ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_exit(i64)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_time_ms()\n\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_alloc(i64)\n")
+    agregar_elemento(partes_ir, "declare ptr @zen_rt_list_new(i64)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_list_len(ptr)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_list_get(ptr, i64)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_list_set(ptr, i64, i64)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_list_push(ptr, i64)\n")
+    agregar_elemento(partes_ir, "declare i64 @zen_rt_list_pop(ptr)\n\n")
+    agregar_elemento(partes_ir, "define internal i64 @zen_strcmp(ptr %left, ptr %right) {\nentry:\n")
+    agregar_elemento(partes_ir, "  %left_null = icmp eq ptr %left, null\n")
+    agregar_elemento(partes_ir, "  %right_null = icmp eq ptr %right, null\n")
+    agregar_elemento(partes_ir, "  %left_safe = select i1 %left_null, ptr @.zen_empty_str, ptr %left\n")
+    agregar_elemento(partes_ir, "  %right_safe = select i1 %right_null, ptr @.zen_empty_str, ptr %right\n")
+    agregar_elemento(partes_ir, "  br label %loop\nloop:\n")
+    agregar_elemento(partes_ir, "  %index = phi i64 [ 0, %entry ], [ %next_index, %advance ]\n")
+    agregar_elemento(partes_ir, "  %left_ptr = getelementptr inbounds i8, ptr %left_safe, i64 %index\n")
+    agregar_elemento(partes_ir, "  %right_ptr = getelementptr inbounds i8, ptr %right_safe, i64 %index\n")
+    agregar_elemento(partes_ir, "  %left_byte = load i8, ptr %left_ptr, align 1\n")
+    agregar_elemento(partes_ir, "  %right_byte = load i8, ptr %right_ptr, align 1\n")
+    agregar_elemento(partes_ir, "  %left_value = zext i8 %left_byte to i32\n")
+    agregar_elemento(partes_ir, "  %right_value = zext i8 %right_byte to i32\n")
+    agregar_elemento(partes_ir, "  %different = icmp ne i32 %left_value, %right_value\n")
+    agregar_elemento(partes_ir, "  br i1 %different, label %ordered, label %check_end\nordered:\n")
+    agregar_elemento(partes_ir, "  %less = icmp ult i32 %left_value, %right_value\n")
+    agregar_elemento(partes_ir, "  %order = select i1 %less, i64 -1, i64 1\n")
+    agregar_elemento(partes_ir, "  ret i64 %order\ncheck_end:\n")
+    agregar_elemento(partes_ir, "  %at_end = icmp eq i32 %left_value, 0\n")
+    agregar_elemento(partes_ir, "  br i1 %at_end, label %equal, label %advance\nadvance:\n")
+    agregar_elemento(partes_ir, "  %next_index = add i64 %index, 1\n")
+    agregar_elemento(partes_ir, "  br label %loop\nequal:\n  ret i64 0\n}\n\n")
+    agregar_elemento(partes_ir, "@.zen_empty_str = private unnamed_addr constant [1 x i8] c\"\\00\", align 1\n")
+    agregar_elemento(partes_ir, "@.zen_true = private unnamed_addr constant [5 x i8] c\"true\\00\", align 1\n")
+    agregar_elemento(partes_ir, "@.zen_false = private unnamed_addr constant [6 x i8] c\"false\\00\", align 1\n")
+    agregar_elemento(partes_ir, emitir_cadenas_llvm(programa))
+    agregar_elemento(partes_ir, "\n")
     para i en 0..longitud(programa):
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 16:
             sea funcion_ir: ValorLLVM = emitir_funcion_llvm(programa, i)
             si no funcion_ir.correcto:
                 retornar error_llvm(funcion_ir.motivo)
-            codigo = codigo + funcion_ir.codigo
+            agregar_elemento(partes_ir, funcion_ir.codigo)
 
-    codigo = codigo + "define i32 @main() {\nentry:\n"
+    agregar_elemento(partes_ir, "define i32 @main() {\nentry:\n")
     si tipo_canonico(principal.detalle) == "vacio":
-        codigo = codigo + "  call void @zen_fn_" + entero_a_cadena(indice_principal) + "()\n"
+        agregar_elemento(partes_ir, "  call void @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
     sino si tipo_canonico(principal.detalle) == "texto":
-        codigo = codigo + "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n"
-        codigo = codigo + "  ret i32 0\n"
+        agregar_elemento(partes_ir, "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
+        agregar_elemento(partes_ir, "  ret i32 0\n")
     sino si tipo_canonico(principal.detalle) == "lista":
-        codigo = codigo + "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n"
-        codigo = codigo + "  ret i32 0\n"
+        agregar_elemento(partes_ir, "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
+        agregar_elemento(partes_ir, "  ret i32 0\n")
     sino si tipo_canonico(principal.detalle) == "flotante":
-        codigo = codigo + "  %result = call double @zen_fn_" + entero_a_cadena(indice_principal) + "()\n"
-        codigo = codigo + "  ret i32 0\n"
+        agregar_elemento(partes_ir, "  %result = call double @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
+        agregar_elemento(partes_ir, "  ret i32 0\n")
     sino:
-        codigo = codigo + "  %result = call i64 @zen_fn_" + entero_a_cadena(indice_principal) + "()\n"
-        codigo = codigo + "  %exit_code = trunc i64 %result to i32\n"
-        codigo = codigo + "  ret i32 %exit_code\n"
+        agregar_elemento(partes_ir, "  %result = call i64 @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
+        agregar_elemento(partes_ir, "  %exit_code = trunc i64 %result to i32\n")
+        agregar_elemento(partes_ir, "  ret i32 %exit_code\n")
     si tipo_canonico(principal.detalle) == "vacio":
-        codigo = codigo + "  ret i32 0\n"
+        agregar_elemento(partes_ir, "  ret i32 0\n")
     sino si tipo_canonico(principal.detalle) == "texto":
-        codigo = codigo + "  ret i32 0\n"
-    codigo = codigo + "}\n"
+        agregar_elemento(partes_ir, "  ret i32 0\n")
+    agregar_elemento(partes_ir, "}\n")
 
+    sea codigo: texto = unir_textos(partes_ir)
     sea resultado: lista = []
     agregar_elemento(resultado, NodoAST(21, codigo, -1, -1, principal.linea, "", -1))
     retornar resultado

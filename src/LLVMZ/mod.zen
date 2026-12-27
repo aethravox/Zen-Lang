@@ -10,6 +10,32 @@ funcion info_llvm() -> entero:
     mostrar "[LLVMZ] Backend LLVM en Zen activo"
     retornar 23
 
+funcion hash_fuente_llvmz(h_ini: entero, src: texto) -> entero:
+    sea h: entero = h_ini
+    sea n: entero = longitud_cadena(src)
+    h = (h * 31 + n) % 1073741789
+    sea i: entero = 0
+    mientras i < n:
+        h = (h * 31 + caracter_en(src, i)) % 1073741789
+        i = i + 1
+    si h < 0:
+        h = 0 - h
+    retornar h
+
+funcion calcular_firma_proyecto_llvmz(entrada: texto, mods: lista) -> texto:
+    sea h: entero = 5381
+    h = hash_fuente_llvmz(h, entrada)
+    h = hash_fuente_llvmz(h, leer_archivo(entrada))
+    sea total_m: entero = longitud(mods)
+    sea i: entero = 0
+    mientras i < total_m:
+        sea ruta_m: texto = mods[i]
+        h = hash_fuente_llvmz(h, ruta_m)
+        si existe_archivo(ruta_m):
+            h = hash_fuente_llvmz(h, leer_archivo(ruta_m))
+        i = i + 1
+    retornar entero_a_cadena(total_m + 1) + ":" + entero_a_cadena(h)
+
 funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -> entero:
     si no existe_archivo(entrada):
         mostrar texto_rojo("[LLVMZ] Error:") + " no existe el archivo de entrada: " + entrada
@@ -41,6 +67,15 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
     si dir_sal != "" y dir_sal != "." y dir_sal != "/":
         crear_dir(dir_sal)
 
+    sea cache_path: texto = dest_ll + ".hash"
+    sea firma_actual: texto = calcular_firma_proyecto_llvmz(entrada, mods_final)
+    si existe_archivo(dest_ll) y existe_archivo(cache_path):
+        sea firma_guardada: texto = leer_archivo(cache_path)
+        si firma_guardada == firma_actual:
+            sea dt_hit: entero = tiempo_ms() - t_ll_ini
+            mostrar texto_verde("  [CACHED]") + " " + texto_cian(dest_ll) + " (" + entero_a_cadena(longitud(mods_final) + 1) + " archivo(s)) en " + formatear_duracion_ms(dt_hit)
+            retornar 0
+
     sea resultado: lista = compilar_archivos_proyecto_llvm(entrada, mods_final)
     si longitud(resultado) != 1:
         mostrar texto_rojo("[LLVMZ] Error:") + " el backend Zen no devolvió un resultado"
@@ -54,6 +89,7 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
     si escribir_archivo(dest_ll, nodo.valor) != 1:
         mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo escribir el archivo LLVM IR: " + dest_ll
         retornar 4
+    escribir_archivo(cache_path, firma_actual)
 
     sea dt_ll: entero = tiempo_ms() - t_ll_ini
     mostrar texto_verde("  Compilado") + " " + texto_cian(dest_ll) + " (" + entero_a_cadena(longitud(mods_final) + 1) + " archivo(s)) en " + formatear_duracion_ms(dt_ll)
@@ -67,6 +103,8 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
 
     sea out_dir: texto = "zentarget/linux-x86_64"
     sea cmd: texto = "zen enlazar-ir " + escapar_sh_simple(dest_ll) + " " + escapar_sh_simple(out_dir)
+    si es_release:
+        cmd = cmd + " --release"
     sea rc_link: entero = ejecutar_comando(cmd)
     si rc_link != 0:
         retornar rc_link

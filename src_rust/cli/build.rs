@@ -13,7 +13,10 @@ use zen_lang::hz::apk::build_android_apk_with_manifest;
 use zen_lang::hz::manifest::{emit_platform_manifest, load_or_create_app_manifest};
 use zen_lang::hz::registry::ensure_target_installed;
 use zen_lang::hz::{find_manifest, parse_make_zen};
-use zen_lang::llvmz::{assemble_link_linux_x64, compile_target_with_profile, TargetPlatform};
+use zen_lang::llvmz::{
+    assemble_link_linux_x64, assemble_link_linux_x64_with_opt, compile_target_with_profile,
+    TargetPlatform,
+};
 use zen_lang::load_project_with_deps;
 use zen_lang::vmz::{execute_programs_with_args, execute_programs_with_args_and_limit, Val};
 
@@ -521,26 +524,36 @@ pub(crate) fn cmd_vm(args: &[String]) -> Result<(), String> {
 }
 
 pub(crate) fn cmd_link_ir(args: &[String]) -> Result<(), String> {
-    if args.is_empty() {
-        return Err("Uso: zen enlazar-ir <archivo.ll> [directorio_salida]".to_string());
+    let mut release = false;
+    let mut positional: Vec<&String> = Vec::new();
+    for arg in args {
+        if arg == "--release" || arg == "-O3" {
+            release = true;
+        } else {
+            positional.push(arg);
+        }
     }
-    let ir_path = PathBuf::from(&args[0]);
+    if positional.is_empty() {
+        return Err("Uso: zen enlazar-ir <archivo.ll> [directorio_salida] [--release]".to_string());
+    }
+    let ir_path = PathBuf::from(positional[0]);
     if !ir_path.is_file() {
         return Err(format!("No existe el archivo LLVM IR '{}'", ir_path.display()));
     }
-    let out_dir = args
+    let out_dir = positional
         .get(1)
-        .map(PathBuf::from)
+        .map(|s| PathBuf::from(s.as_str()))
         .unwrap_or_else(|| PathBuf::from("zentarget/linux-x86_64"));
     let t0 = Instant::now();
-    let binary = assemble_link_linux_x64(&ir_path, &out_dir)
+    let binary = assemble_link_linux_x64_with_opt(&ir_path, &out_dir, release)
         .map_err(|e| format!("Error ensamblando/enlazando {}: {}", ir_path.display(), e))?;
     let color = stdout_color();
     println!(
-        "{} {} -> {} ({} ms)",
+        "{} {} -> {} [{}] ({} ms)",
         green_bold("[LLVMZ · IR]", color),
         ir_path.display(),
         cyan_bold(&binary.display().to_string(), color),
+        if release { "-O3" } else { "-O2" },
         t0.elapsed().as_millis()
     );
     Ok(())
