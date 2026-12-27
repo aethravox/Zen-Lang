@@ -73,7 +73,17 @@ pub fn assemble_link_linux_x64_with_opt(
         let _ = fs::write(&runtime_hash_path, &rt_key);
     }
 
-    let output = output_dir.join("app_zen_backend");
+    let ir_stem = ir_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(|s| {
+            s.chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+                .collect::<String>()
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "zen_out".to_string());
+    let output = output_dir.join(ir_stem);
     let uses_llvm_bridge = ir_code.contains("call i64 @zen_rt_llvm_") || ir_code.contains("call ptr @zen_rt_llvm_");
     if uses_llvm_bridge {
         let ffi_ll = ir_dir.join("0b_zen_ffi_entry.ll");
@@ -642,7 +652,7 @@ pub fn compile_target_with_progress(
 
     progress.set_status("Enlazando ejecutable...");
     let obj_paths: Vec<PathBuf> = work_items.iter().map(|w| w.obj_path.clone()).collect();
-    let output_name = package_name.unwrap_or("app_zen");
+    let output_name = pkg_label;
     let (output_artifact, artifact_kind, is_executable) = link_target(
         &target_dir,
         &sysroot_dir,

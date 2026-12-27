@@ -139,7 +139,13 @@ pub fn build_android_apk_with_manifest(
     let zip_parts = build_aligned_zip(&entries);
     let signed_apk = sign_apk_v2(&zip_parts, &identity, &android_out_dir)?;
 
-    let apk_path = android_out_dir.join("app_zen.apk");
+    let apk_base: String = manifest
+        .name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    let apk_stem = if apk_base.is_empty() { "zen_app" } else { apk_base.as_str() };
+    let apk_path = android_out_dir.join(format!("{}.apk", apk_stem));
     fs::write(&apk_path, &signed_apk)
         .map_err(|e| format!("APK: Error escribiendo {}: {}", apk_path.display(), e))?;
 

@@ -332,9 +332,15 @@ pub fn emit_platform_manifest(
     manifest: &ZenAppManifest,
 ) -> Option<PathBuf> {
     let _ = fs::create_dir_all(target_dir);
+    let safe_bin: String = manifest
+        .name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    let safe_bin = if safe_bin.is_empty() { "zen_app" } else { safe_bin.as_str() };
     match target_name {
         "windows-x86_64" => {
-            let p = target_dir.join("app_zen.exe.manifest");
+            let p = target_dir.join(format!("{}.exe.manifest", safe_bin));
             let win_ver = normalize_win32_version(&manifest.version);
             let xml = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
@@ -404,16 +410,16 @@ pub fn emit_platform_manifest(
             fs::write(&p, plist).ok().map(|_| p)
         }
         "linux-x86_64" | "linux-arm64" => {
-            let p = target_dir.join("app_zen.desktop");
+            let p = target_dir.join(format!("{}.desktop", safe_bin));
             let desktop = format!(
                 "[Desktop Entry]\n\
                  Type=Application\n\
                  Name={}\n\
                  Comment=Compilado con Zen Lang ({})\n\
-                 Exec=./app_zen\n\
+                 Exec=./{}\n\
                  Terminal=false\n\
                  Categories=Utility;Development;\n",
-                manifest.name, manifest.version
+                manifest.name, manifest.version, safe_bin
             );
             fs::write(&p, desktop).ok().map(|_| p)
         }

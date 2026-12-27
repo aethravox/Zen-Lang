@@ -240,7 +240,7 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
     si rc_rt == 1:
         retornar 1
 
-    sea bin_path: texto = unir_ruta(out_dir, "app_zen_backend")
+    sea bin_path: texto = unir_ruta(out_dir, nombre_base_sin_ext(entrada))
     sea usa_llvm_so: booleano = buscar_cadena(ir_code, "call i64 @zen_rt_llvm_", 0) >= 0 o buscar_cadena(ir_code, "call ptr @zen_rt_llvm_", 0) >= 0
 
     si usa_llvm_so:
