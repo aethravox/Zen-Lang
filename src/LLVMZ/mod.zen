@@ -60,16 +60,21 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
     retornar 0
 
 funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
-    sea rc_ir: entero = compilar_proyecto_ir(entrada, "", [])
+    sea dest_ll: texto = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
+    sea rc_ir: entero = compilar_proyecto_ir(entrada, dest_ll, [])
     si rc_ir != 0:
         retornar rc_ir
 
-    sea subcmd: texto = "compilar"
+    sea out_dir: texto = "zentarget/linux-x86_64"
+    sea cmd: texto = "zen enlazar-ir " + escapar_sh_simple(dest_ll) + " " + escapar_sh_simple(out_dir)
+    sea rc_link: entero = ejecutar_comando(cmd)
+    si rc_link != 0:
+        retornar rc_link
+
     si ejecutar_despues:
-        subcmd = "ejecutar"
-    sea cmd: texto = "zen " + subcmd + " " + escapar_sh_simple(entrada)
-    si es_release:
-        cmd = cmd + " --release"
-    si longitud_cadena(extra_args) > 0:
-        cmd = cmd + " " + extra_args
-    retornar ejecutar_comando(cmd)
+        sea bin_path: texto = unir_ruta(out_dir, "app_zen_backend")
+        sea cmd_run: texto = escapar_sh_simple(bin_path)
+        si longitud_cadena(extra_args) > 0:
+            cmd_run = cmd_run + " " + extra_args
+        retornar ejecutar_comando(cmd_run)
+    retornar 0

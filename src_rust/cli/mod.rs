@@ -38,6 +38,7 @@ pub(crate) fn dispatch(args: &[String]) -> Result<(), String> {
             }
         }
         "llvm-zen" | "backend-zen" => build::cmd_llvm_zen(rest),
+        "enlazar-ir" | "link-ir" | "emit-ir" => build::cmd_link_ir(rest),
         "check" | "revisar" | "verificar" | "comprobar" => check_mz::cmd_check(rest),
         "apk" => build::cmd_apk(rest),
         "vm" => build::cmd_vm(rest),

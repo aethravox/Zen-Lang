@@ -519,3 +519,30 @@ pub(crate) fn cmd_vm(args: &[String]) -> Result<(), String> {
     );
     Ok(())
 }
+
+pub(crate) fn cmd_link_ir(args: &[String]) -> Result<(), String> {
+    if args.is_empty() {
+        return Err("Uso: zen enlazar-ir <archivo.ll> [directorio_salida]".to_string());
+    }
+    let ir_path = PathBuf::from(&args[0]);
+    if !ir_path.is_file() {
+        return Err(format!("No existe el archivo LLVM IR '{}'", ir_path.display()));
+    }
+    let out_dir = args
+        .get(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("zentarget/linux-x86_64"));
+    let t0 = Instant::now();
+    let binary = assemble_link_linux_x64(&ir_path, &out_dir)
+        .map_err(|e| format!("Error ensamblando/enlazando {}: {}", ir_path.display(), e))?;
+    let color = stdout_color();
+    println!(
+        "{} {} -> {} ({} ms)",
+        green_bold("[LLVMZ · IR]", color),
+        ir_path.display(),
+        cyan_bold(&binary.display().to_string(), color),
+        t0.elapsed().as_millis()
+    );
+    Ok(())
+}
+
