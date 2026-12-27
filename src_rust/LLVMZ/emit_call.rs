@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::core::{Expr, ZenType};
+use crate::core::{Expr, UnaryOp, ZenType};
 
 use super::closures_ir::emit_indirect_call;
 use super::collections_ir::emit_collection_call;
@@ -367,6 +367,137 @@ pub(super) fn emit_expr_call(
         );
     }
 
+    // 4b. C FFI external functions (`externo` / `extern`)
+    if let Some(abi) = ctx.extern_c_abis.get(callee).cloned() {
+        let sym = sanitize_sym(callee);
+        let mut formatted_args = Vec::with_capacity(args.len());
+        for (idx, (r, k)) in arg_regs.into_iter().enumerate() {
+            let c_ty = abi
+                .params
+                .get(idx)
+                .map(|s| s.as_str())
+                .unwrap_or_else(|| ir_ty_name(k));
+            match c_ty {
+                "i8" | "i16" | "i32" => {
+                    let i64_r = coerce_val(&r, k, IrValKind::I64, out, ctx);
+                    let trunc = ctx.next_tmp();
+                    out.push_str(&format!("  {} = trunc i64 {} to {}\n", trunc, i64_r, c_ty));
+                    formatted_args.push(format!("{} {}", c_ty, trunc));
+                }
+                "i64" => {
+                    let i64_r = coerce_val(&r, k, IrValKind::I64, out, ctx);
+                    formatted_args.push(format!("i64 {}", i64_r));
+                }
+                "float" => {
+                    let float_lit = args.get(idx).and_then(extract_f64_lit);
+                    if let Some(v) = float_lit {
+                        let bits = (v as f32).to_bits();
+                        let cast = ctx.next_tmp();
+                        out.push_str(&format!("  {} = bitcast i32 {} to float\n", cast, bits));
+                        formatted_args.push(format!("float {}", cast));
+                    } else {
+                        let i64_r = coerce_val(&r, k, IrValKind::I64, out, ctx);
+                        let fp = ctx.next_tmp();
+                        out.push_str(&format!("  {} = sitofp i64 {} to float\n", fp, i64_r));
+                        formatted_args.push(format!("float {}", fp));
+                    }
+                }
+                "double" => {
+                    let float_lit = args.get(idx).and_then(extract_f64_lit);
+                    if let Some(v) = float_lit {
+                        let bits = v.to_bits() as i64;
+                        let cast = ctx.next_tmp();
+                        out.push_str(&format!("  {} = bitcast i64 {} to double\n", cast, bits));
+                        formatted_args.push(format!("double {}", cast));
+                    } else {
+                        let i64_r = coerce_val(&r, k, IrValKind::I64, out, ctx);
+                        let fp = ctx.next_tmp();
+                        out.push_str(&format!("  {} = sitofp i64 {} to double\n", fp, i64_r));
+                        formatted_args.push(format!("double {}", fp));
+                    }
+                }
+                "ptr" => {
+                    let p_r = coerce_val(&r, k, IrValKind::Ptr, out, ctx);
+                    formatted_args.push(format!("ptr {}", p_r));
+                }
+                _ => {
+                    formatted_args.push(format!("{} {}", ir_ty_name(k), r));
+                }
+            }
+        }
+        return match abi.ret.as_str() {
+            "void" => {
+                out.push_str(&format!(
+                    "  call void @{}({})\n",
+                    sym,
+                    formatted_args.join(", ")
+                ));
+                ("0".to_string(), IrValKind::I64)
+            }
+            "i8" | "i16" | "i32" => {
+                let raw = ctx.next_tmp();
+                out.push_str(&format!(
+                    "  {} = call {} @{}({})\n",
+                    raw,
+                    abi.ret,
+                    sym,
+                    formatted_args.join(", ")
+                ));
+                let ext_op = if abi.ret_unsigned { "zext" } else { "sext" };
+                let ext = ctx.next_tmp();
+                out.push_str(&format!(
+                    "  {} = {} {} {} to i64\n",
+                    ext, ext_op, abi.ret, raw
+                ));
+                (ext, IrValKind::I64)
+            }
+            "float" => {
+                let raw = ctx.next_tmp();
+                out.push_str(&format!(
+                    "  {} = call float @{}({})\n",
+                    raw,
+                    sym,
+                    formatted_args.join(", ")
+                ));
+                let iv = ctx.next_tmp();
+                out.push_str(&format!("  {} = fptosi float {} to i64\n", iv, raw));
+                (iv, IrValKind::I64)
+            }
+            "double" => {
+                let raw = ctx.next_tmp();
+                out.push_str(&format!(
+                    "  {} = call double @{}({})\n",
+                    raw,
+                    sym,
+                    formatted_args.join(", ")
+                ));
+                let iv = ctx.next_tmp();
+                out.push_str(&format!("  {} = fptosi double {} to i64\n", iv, raw));
+                (iv, IrValKind::I64)
+            }
+            "ptr" => {
+                let raw = ctx.next_tmp();
+                out.push_str(&format!(
+                    "  {} = call ptr @{}({})\n",
+                    raw,
+                    sym,
+                    formatted_args.join(", ")
+                ));
+                (raw, IrValKind::Ptr)
+            }
+            _ => {
+                let raw = ctx.next_tmp();
+                out.push_str(&format!(
+                    "  {} = call i64 @{}({})\n",
+                    raw,
+                    sym,
+                    formatted_args.join(", ")
+                ));
+                (raw, IrValKind::I64)
+            }
+        };
+    }
+
     // 5. User functions
     let sym = if callee == "main" {
         "zen_user_main".to_string()
@@ -397,4 +528,19 @@ pub(super) fn emit_expr_call(
         formatted_args.join(", ")
     ));
     (res, ret_kind)
+}
+
+fn extract_f64_lit(expr: &Expr) -> Option<f64> {
+    match expr {
+        Expr::Float(v, _) => Some(*v),
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            expr: inner,
+            ..
+        } => match inner.as_ref() {
+            Expr::Float(v, _) => Some(-*v),
+            _ => None,
+        },
+        _ => None,
+    }
 }

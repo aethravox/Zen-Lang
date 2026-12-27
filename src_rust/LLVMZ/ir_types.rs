@@ -2,6 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use crate::core::{BinOp, Expr, FnSig, FunctionDecl, UnaryOp, ZenType};
 
+#[derive(Debug, Clone)]
+pub(super) struct ExternCAbi {
+    pub(super) params: Vec<String>,
+    pub(super) ret: String,
+    pub(super) ret_unsigned: bool,
+}
+
 pub(super) struct IrCtx {
     pub(super) strings: Vec<(String, usize, String)>,
     pub(super) tmp_id: usize,
@@ -10,6 +17,7 @@ pub(super) struct IrCtx {
     pub(super) defined_here: HashMap<String, FunctionDecl>,
     pub(super) all_sigs: HashMap<String, FnSig>,
     pub(super) all_structs: HashMap<String, Vec<(String, ZenType)>>,
+    pub(super) extern_c_abis: HashMap<String, ExternCAbi>,
     pub(super) struct_order: Vec<String>,
     pub(super) fn_ret_list_elems: HashMap<String, ZenType>,
     pub(super) var_types: HashMap<String, ZenType>,

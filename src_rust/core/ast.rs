@@ -77,6 +77,7 @@ pub struct Program {
     pub imports: Vec<ImportStmt>,
     pub structs: Vec<StructDecl>,
     pub functions: Vec<FunctionDecl>,
+    pub extern_fns: Vec<ExternFnDecl>,
     pub top_stmts: Vec<Stmt>,
     pub initial_memory: MemoryMode,
 }
@@ -110,6 +111,20 @@ pub struct FunctionDecl {
     pub params: Vec<Param>,
     pub return_type: Option<ZenType>,
     pub body: Vec<Stmt>,
+    pub is_pub: bool,
+    pub span: Span,
+    pub lang: Lang,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExternFnDecl {
+    pub name: String,
+    pub lib: Option<String>,
+    pub params: Vec<Param>,
+    pub c_params: Vec<String>,
+    pub return_type: ZenType,
+    pub c_ret: String,
+    pub c_ret_unsigned: bool,
     pub is_pub: bool,
     pub span: Span,
     pub lang: Lang,

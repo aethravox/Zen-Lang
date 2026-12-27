@@ -4,13 +4,39 @@ use crate::core::{CheckedInfo, FnSig, Program, ZenType};
 
 use super::emit_stmt::emit_stmt;
 use super::ir_types::{
-    build_unique_field_struct_map, ir_ty_name, zen_type_to_ir_kind, IrCtx, IrValKind,
+    build_unique_field_struct_map, ir_ty_name, zen_type_to_ir_kind, ExternCAbi, IrCtx, IrValKind,
 };
 use super::list_hints::infer_fn_list_elems;
 use super::platform::TargetPlatform;
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_module_ir(
+    prog: &Program,
+    info: Option<&CheckedInfo>,
+    all_sigs: &HashMap<String, FnSig>,
+    all_structs: &HashMap<String, Vec<(String, ZenType)>>,
+    fn_ret_list_elems: &HashMap<String, ZenType>,
+    fn_param_list_elems: &HashMap<(String, usize), ZenType>,
+    target: TargetPlatform,
+    is_entry: bool,
+) -> String {
+    let empty_externs = HashMap::new();
+    emit_module_ir_with_externs(
+        prog,
+        info,
+        all_sigs,
+        all_structs,
+        fn_ret_list_elems,
+        fn_param_list_elems,
+        target,
+        is_entry,
+        &empty_externs,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_module_ir_with_externs(
     prog: &Program,
     _info: Option<&CheckedInfo>,
     all_sigs: &HashMap<String, FnSig>,
@@ -19,10 +45,23 @@ pub(super) fn emit_module_ir(
     fn_param_list_elems: &HashMap<(String, usize), ZenType>,
     target: TargetPlatform,
     is_entry: bool,
+    project_extern_abis: &HashMap<String, ExternCAbi>,
 ) -> String {
     let mut defined_here = HashMap::new();
     for f in &prog.functions {
         defined_here.insert(f.name.clone(), f.clone());
+    }
+
+    let mut extern_c_abis = project_extern_abis.clone();
+    for ef in &prog.extern_fns {
+        extern_c_abis.insert(
+            ef.name.clone(),
+            ExternCAbi {
+                params: ef.c_params.clone(),
+                ret: ef.c_ret.clone(),
+                ret_unsigned: ef.c_ret_unsigned,
+            },
+        );
     }
 
     let mut struct_order: Vec<String> = prog.structs.iter().map(|s| s.name.clone()).collect();
@@ -44,6 +83,7 @@ pub(super) fn emit_module_ir(
         defined_here,
         all_sigs: all_sigs.clone(),
         all_structs: all_structs.clone(),
+        extern_c_abis,
         struct_order,
         fn_ret_list_elems: fn_ret_list_elems.clone(),
         var_types: HashMap::new(),
@@ -287,26 +327,39 @@ pub(super) fn emit_module_ir(
         .all_sigs
         .keys()
         .filter(|name| {
-            !ctx.defined_here.contains_key(*name)
-                && !is_builtin_intrinsic(name)
-                && !ctx.all_structs.contains_key(*name)
+            ctx.extern_c_abis.contains_key(*name)
+                || (!ctx.defined_here.contains_key(*name)
+                    && !is_builtin_intrinsic(name)
+                    && !ctx.all_structs.contains_key(*name))
         })
         .cloned()
         .collect();
+    for k in ctx.extern_c_abis.keys() {
+        if !external_names.contains(k) {
+            external_names.push(k.clone());
+        }
+    }
     external_names.sort();
     for ext in external_names {
-        if let Some(sig) = ctx.all_sigs.get(&ext) {
+        let sym = if ext == "main" {
+            "zen_user_main".to_string()
+        } else {
+            sanitize_sym(&ext)
+        };
+        if let Some(abi) = ctx.extern_c_abis.get(&ext) {
+            header.push_str(&format!(
+                "declare {} @{}({})\n",
+                abi.ret,
+                sym,
+                abi.params.join(", ")
+            ));
+        } else if let Some(sig) = ctx.all_sigs.get(&ext) {
             let ptypes: Vec<&str> = sig
                 .params
                 .iter()
                 .map(|t| ir_ty_name(zen_type_to_ir_kind(t)))
                 .collect();
             let ret_ll = ir_ty_name(zen_type_to_ir_kind(&sig.ret));
-            let sym = if ext == "main" {
-                "zen_user_main".to_string()
-            } else {
-                sanitize_sym(&ext)
-            };
             header.push_str(&format!(
                 "declare {} @{}({})\n",
                 ret_ll,

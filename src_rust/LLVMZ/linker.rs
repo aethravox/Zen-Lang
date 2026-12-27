@@ -10,20 +10,40 @@ pub(super) fn link_target(
     sysroot_dir: &Path,
     obj_paths: &[PathBuf],
     target: TargetPlatform,
+    extern_libs: &[String],
 ) -> Result<(String, String, bool), String> {
-    // 1. Linux x86_64: Pure no_std static ELF linked directly (ZERO libc, ZERO clang)
+    // 1. Linux x86_64: Pure no_std static ELF by default (ZERO libc), or dynamic ELF when C FFI is declared
     if target.is_host_linux_x64() {
         let out_bin = target_dir.join("app_zen");
         if let Some(linker) = find_tool(&["ld.lld-23", "ld.lld", "ld"]) {
             let mut cmd = Command::new(&linker);
-            cmd.arg("--gc-sections");
+            if extern_libs.is_empty() {
+                cmd.arg("--gc-sections");
+            } else {
+                cmd.arg("-dynamic-linker")
+                    .arg("/lib64/ld-linux-x86-64.so.2")
+                    .arg("-L/usr/lib/x86_64-linux-gnu")
+                    .arg("-L/lib/x86_64-linux-gnu")
+                    .arg("--gc-sections");
+                if extern_libs.iter().any(|l| l == "c" || l == "-lc") {
+                    cmd.arg("-e").arg("_zen_ffi_start");
+                }
+            }
             for obj in obj_paths {
                 cmd.arg(obj);
+            }
+            for lib in extern_libs {
+                let clean = lib.strip_prefix("-l").unwrap_or(lib.as_str());
+                if clean.contains('/') {
+                    cmd.arg(clean);
+                } else {
+                    cmd.arg(format!("-l{}", clean));
+                }
             }
             cmd.arg("-o").arg(&out_bin);
             let out = cmd
                 .output()
-                .map_err(|e| format!("Error enlazando no_std con {}: {}", linker, e))?;
+                .map_err(|e| format!("Error enlazando con {}: {}", linker, e))?;
             if !out.status.success() {
                 return Err(format!(
                     "Error del linker {}:\n{}",
@@ -31,11 +51,15 @@ pub(super) fn link_target(
                     String::from_utf8_lossy(&out.stderr)
                 ));
             }
-            return Ok((
-                out_bin.display().to_string(),
-                "Ejecutable estático no_std Linux ELF x86_64 (sin libc)".to_string(),
-                true,
-            ));
+            let desc = if extern_libs.is_empty() {
+                "Ejecutable estático no_std Linux ELF x86_64 (sin libc)".to_string()
+            } else {
+                format!(
+                    "Ejecutable dinámico Linux ELF x86_64 (FFI C: {})",
+                    extern_libs.join(", ")
+                )
+            };
+            return Ok((out_bin.display().to_string(), desc, true));
         }
     }
 

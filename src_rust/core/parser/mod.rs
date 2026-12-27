@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::ast::{Expr, FunctionDecl, ImportStmt, Program, Stmt, StructDecl, ZenType};
+use super::ast::{Expr, ExternFnDecl, FunctionDecl, ImportStmt, Program, Stmt, StructDecl, ZenType};
 use super::diagnostics::{Diagnostic, FileId, Lang, MemoryMode};
 use super::tokens::{Token, TokenKind};
 
@@ -101,6 +101,12 @@ impl Parser {
             .unwrap_or_else(|| self.tokens.last().unwrap())
     }
 
+    pub(super) fn peek_at(&self, offset: usize) -> &Token {
+        self.tokens
+            .get(self.pos + offset)
+            .unwrap_or_else(|| self.tokens.last().unwrap())
+    }
+
     pub(super) fn advance(&mut self) -> Token {
         let tok = self.peek().clone();
         if tok.kind != TokenKind::Eof {
@@ -184,6 +190,7 @@ impl Parser {
         let mut imports = Vec::new();
         let mut structs = Vec::new();
         let mut functions = Vec::new();
+        let mut extern_fns: Vec<ExternFnDecl> = Vec::new();
         let mut top_stmts = Vec::new();
         let mut initial_memory = MemoryMode::Auto;
 
@@ -310,6 +317,23 @@ impl Parser {
                     }
                 }
                 TokenKind::Ident(ref kw)
+                    if (kw == "externo" || kw == "extern")
+                        && (matches!(self.peek_next().kind, TokenKind::Fn)
+                            || matches!(
+                                &self.peek_next().kind,
+                                TokenKind::Ident(n) if n == "fn" || n == "funcion" || n == "función"
+                            )
+                            || (matches!(self.peek_next().kind, TokenKind::StrLit(_))
+                                && (matches!(self.peek_at(2).kind, TokenKind::Fn)
+                                    || matches!(
+                                        &self.peek_at(2).kind,
+                                        TokenKind::Ident(n)
+                                            if n == "fn" || n == "funcion" || n == "función"
+                                    )))) =>
+                {
+                    extern_fns.push(self.parse_extern_fn(is_pub)?);
+                }
+                TokenKind::Ident(ref kw)
                     if kw == "extern" && matches!(self.peek_next().kind, TokenKind::StrLit(_)) =>
                 {
                     self.advance();
@@ -389,6 +413,7 @@ impl Parser {
             imports,
             structs,
             functions,
+            extern_fns,
             top_stmts,
             initial_memory,
         })
@@ -420,7 +445,7 @@ impl Parser {
             TokenKind::Ident(ref nkw)
                 if matches!(
                     nkw.as_str(),
-                    "rasgo" | "interfaz" | "trait" | "tipo" | "type"
+                    "rasgo" | "interfaz" | "trait" | "tipo" | "type" | "externo" | "extern"
                 )
         );
         if is_decl {

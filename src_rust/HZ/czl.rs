@@ -90,7 +90,7 @@ pub fn run_czl(paths: &[PathBuf]) -> Result<CzlSummary, String> {
     Ok(summary)
 }
 
-pub(crate) fn collect_zen_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+pub fn collect_zen_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     if path.is_file() {
         if path.extension().and_then(|e| e.to_str()) == Some("zen") {
             out.push(path.to_path_buf());

@@ -243,3 +243,70 @@ funcion principal() -> entero {
     );
 }
 
+#[test]
+fn c_ffi_emits_exact_abi_declarations_and_casts() {
+    let src = r#"
+Lenguaje "Español"
+externo funcion puts(s: texto) -> i32
+externo "c" funcion abs(x: i32) -> i32
+externo "m" funcion pow(base: f64, exp: f64) -> f64
+extern fn strlen(s: str) -> u64
+
+funcion main() -> i32:
+    puts("Hola C")
+    sea a = abs(-42)
+    sea p = pow(2.0, 10.0)
+    sea n = strlen("zen")
+    mostrar(a)
+    mostrar(p)
+    mostrar(n)
+    retornar 0
+"#;
+    let mut sm = SourceMap::new();
+    let fid = sm.add_file("ffi_test.zen", src);
+    let (toks, _) = lex(fid, src).expect("lex failed");
+    let prog = parse(fid, "ffi_test.zen".into(), toks).expect("parse failed");
+    assert_eq!(prog.extern_fns.len(), 4);
+    assert_eq!(prog.extern_fns[1].lib.as_deref(), Some("c"));
+    assert_eq!(prog.extern_fns[2].lib.as_deref(), Some("m"));
+    let mut all_sigs = crate::core::builtin_fn_sigs();
+    for ef in &prog.extern_fns {
+        all_sigs.insert(
+            ef.name.clone(),
+            FnSig {
+                params: ef
+                    .params
+                    .iter()
+                    .map(|p| p.ty.clone().unwrap_or(ZenType::Int))
+                    .collect(),
+                ret: ef.return_type.clone(),
+            },
+        );
+    }
+    let all_structs = HashMap::new();
+    let programs = vec![prog];
+    let (fn_ret, fn_param) = infer_project_list_types(&programs, &all_sigs, &all_structs);
+    let ir = emit_module_ir(
+        &programs[0],
+        None,
+        &all_sigs,
+        &all_structs,
+        &fn_ret,
+        &fn_param,
+        TargetPlatform::LinuxX64,
+        true,
+    );
+    assert!(ir.contains("declare i32 @puts(ptr)"), "{}", ir);
+    assert!(ir.contains("declare i32 @abs(i32)"), "{}", ir);
+    assert!(ir.contains("declare double @pow(double, double)"), "{}", ir);
+    assert!(ir.contains("declare i64 @strlen(ptr)"), "{}", ir);
+    assert!(ir.contains("sub i64 0, 42"), "{}", ir);
+    assert!(ir.contains(" = trunc i64 %"), "{}", ir);
+    assert!(ir.contains(" to i32"), "{}", ir);
+    assert!(ir.contains("call i32 @abs(i32 "), "{}", ir);
+    assert!(ir.contains("sext i32 "), "{}", ir);
+    assert!(ir.contains("bitcast i64 4611686018427387904 to double"), "{}", ir);
+    assert!(ir.contains("call double @pow(double "), "{}", ir);
+    assert!(ir.contains("fptosi double "), "{}", ir);
+    assert!(ir.contains("call i64 @strlen(ptr "), "{}", ir);
+}

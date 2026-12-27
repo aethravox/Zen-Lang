@@ -9,7 +9,8 @@ mod parser;
 mod tokens;
 
 pub use ast::{
-    BinOp, Expr, FunctionDecl, ImportStmt, Param, Program, Stmt, StructDecl, UnaryOp, ZenType,
+    BinOp, Expr, ExternFnDecl, FunctionDecl, ImportStmt, Param, Program, Stmt, StructDecl, UnaryOp,
+    ZenType,
 };
 pub use checker::{
     builtin_fn_sigs, check_program, check_program_with_visibility, CheckedInfo, FnSig,

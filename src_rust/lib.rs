@@ -120,6 +120,20 @@ pub fn load_project_with_deps(
             let ret = f.return_type.clone().unwrap_or(ZenType::Int);
             global_sigs.insert(f.name.clone(), FnSig { params, ret });
         }
+        for ef in &prog.extern_fns {
+            let params = ef
+                .params
+                .iter()
+                .map(|p| p.ty.clone().unwrap_or(ZenType::Int))
+                .collect();
+            global_sigs.insert(
+                ef.name.clone(),
+                FnSig {
+                    params,
+                    ret: ef.return_type.clone(),
+                },
+            );
+        }
     }
 
     let mut checked_map = HashMap::new();
@@ -152,6 +166,14 @@ pub fn load_project_with_deps(
                 }
                 if !f.is_pub {
                     ext_vis.private_fns.insert(f.name.clone());
+                }
+            }
+            for ef in &other.extern_fns {
+                if local_fns.contains(ef.name.as_str()) {
+                    continue;
+                }
+                if !ef.is_pub {
+                    ext_vis.private_fns.insert(ef.name.clone());
                 }
             }
         }

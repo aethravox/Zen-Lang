@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::super::ast::{Expr, FunctionDecl, Param, StructDecl, ZenType};
+use super::super::ast::{Expr, ExternFnDecl, FunctionDecl, Param, StructDecl, ZenType};
 use super::super::diagnostics::{Diagnostic, Lang, Span};
 use super::super::tokens::TokenKind;
 use super::generics::GenericFnTemplate;
@@ -190,6 +190,169 @@ impl Parser {
             span: fn_tok.span,
             lang: fn_tok.lang_at_token,
         }))
+    }
+
+    fn parse_c_abi_type(&mut self) -> Result<(ZenType, String, bool), Diagnostic> {
+        let tok = self.peek().clone();
+        if tok.kind == TokenKind::Amp {
+            let (ty, _) = self.parse_type_with_enum()?;
+            return Ok((ty, "ptr".to_string(), false));
+        }
+        if let TokenKind::Ident(ref raw_name) = tok.kind {
+            let lower = raw_name.to_lowercase();
+            let (c_ty, unsigned) = match lower.as_str() {
+                "i8" | "char" => ("i8", false),
+                "u8" | "byte" => ("i8", true),
+                "i16" => ("i16", false),
+                "u16" => ("i16", true),
+                "i32" => ("i32", false),
+                "u32" => ("i32", true),
+                "bool" | "booleano" => ("i8", true),
+                "f32" => ("float", false),
+                "f64" | "float" | "decimal" => ("double", false),
+                "str" | "texto" | "string" | "ptr" | "puntero" => ("ptr", false),
+                "void" | "vacio" | "vacío" => ("void", false),
+                "i64" | "u64" | "isize" | "usize" | "int" | "entero" => ("i64", false),
+                _ => ("i64", false),
+            };
+            let (ty, _) = self.parse_type_with_enum()?;
+            let final_c = if c_ty == "i64" && matches!(ty, ZenType::Ptr | ZenType::Str) {
+                "ptr"
+            } else if c_ty == "i64" && matches!(ty, ZenType::Float) {
+                "double"
+            } else if c_ty == "i64" && matches!(ty, ZenType::Void) {
+                "void"
+            } else {
+                c_ty
+            };
+            return Ok((ty, final_c.to_string(), unsigned));
+        }
+        let (ty, _) = self.parse_type_with_enum()?;
+        let c_ty = match ty {
+            ZenType::Float => "double",
+            ZenType::Ptr | ZenType::Str => "ptr",
+            ZenType::Void => "void",
+            _ => "i64",
+        };
+        Ok((ty, c_ty.to_string(), false))
+    }
+
+    pub(super) fn parse_extern_fn(&mut self, is_pub: bool) -> Result<ExternFnDecl, Diagnostic> {
+        let ext_tok = self.advance();
+        let lib = match self.peek().kind.clone() {
+            TokenKind::StrLit(s) => {
+                self.advance();
+                Some(s)
+            }
+            _ => None,
+        };
+        let fn_tok = self.peek().clone();
+        let is_fn_kw = fn_tok.kind == TokenKind::Fn
+            || matches!(
+                &fn_tok.kind,
+                TokenKind::Ident(n) if n == "fn" || n == "funcion" || n == "función"
+            );
+        if !is_fn_kw {
+            let msg = match ext_tok.lang_at_token {
+                Lang::Spanish => "Se esperaba 'funcion' o 'fn' tras 'externo'",
+                Lang::English => "Expected 'fn' or 'funcion' after 'extern'",
+            };
+            return Err(Diagnostic::new(fn_tok.span, ext_tok.lang_at_token, msg));
+        }
+        self.advance();
+
+        let name_tok = self.peek().clone();
+        let name = match name_tok.kind {
+            TokenKind::Ident(ref n) => {
+                self.advance();
+                n.clone()
+            }
+            _ => {
+                let msg = match ext_tok.lang_at_token {
+                    Lang::Spanish => "Se esperaba el nombre de la función externa",
+                    Lang::English => "Expected external function name",
+                };
+                return Err(Diagnostic::new(name_tok.span, ext_tok.lang_at_token, msg));
+            }
+        };
+
+        self.expect(
+            TokenKind::LParen,
+            "Se esperaba '(' después del nombre de la función externa",
+            "Expected '(' after external function name",
+        )?;
+
+        let mut params = Vec::new();
+        let mut c_params = Vec::new();
+        while self.peek().kind != TokenKind::RParen && self.peek().kind != TokenKind::Eof {
+            let p_tok = self.peek().clone();
+            let p_name = match ident_like_name(&p_tok.kind, p_tok.lang_at_token) {
+                Some(n) => {
+                    self.advance();
+                    n
+                }
+                None => {
+                    let msg = match p_tok.lang_at_token {
+                        Lang::Spanish => "Se esperaba nombre de parámetro en función externa",
+                        Lang::English => "Expected parameter name in external function",
+                    };
+                    return Err(Diagnostic::new(p_tok.span, p_tok.lang_at_token, msg));
+                }
+            };
+            let (p_ty, c_ty) = if self.peek().kind == TokenKind::Colon {
+                self.advance();
+                let (ty, c_abi, _) = self.parse_c_abi_type()?;
+                (ty, c_abi)
+            } else {
+                (ZenType::Int, "i64".to_string())
+            };
+            params.push(Param {
+                name: p_name,
+                ty: Some(p_ty),
+                span: p_tok.span,
+            });
+            c_params.push(c_ty);
+            if self.peek().kind == TokenKind::Comma {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        self.expect(
+            TokenKind::RParen,
+            "Se esperaba ')' al cerrar parámetros de función externa",
+            "Expected ')' after external function parameters",
+        )?;
+
+        let (return_type, c_ret, c_ret_unsigned) = if self.peek().kind == TokenKind::Arrow {
+            self.advance();
+            self.parse_c_abi_type()?
+        } else {
+            (ZenType::Void, "void".to_string(), false)
+        };
+
+        if self.peek().kind == TokenKind::Semicolon {
+            self.advance();
+        }
+
+        self.fn_params.insert(
+            name.clone(),
+            params.iter().map(|p| p.name.clone()).collect(),
+        );
+        self.fn_ret_types.insert(name.clone(), return_type.clone());
+
+        Ok(ExternFnDecl {
+            name,
+            lib,
+            params,
+            c_params,
+            return_type,
+            c_ret,
+            c_ret_unsigned,
+            is_pub,
+            span: ext_tok.span,
+            lang: ext_tok.lang_at_token,
+        })
     }
 
     pub(super) fn ensure_tuple_struct(

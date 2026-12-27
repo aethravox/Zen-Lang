@@ -174,6 +174,21 @@ pub fn check_program_with_visibility(
         struct_defs.insert(s.name.clone(), fields);
     }
 
+    for ef in &program.extern_fns {
+        let params = ef
+            .params
+            .iter()
+            .map(|p| p.ty.clone().unwrap_or(ZenType::Int))
+            .collect();
+        fn_sigs.insert(
+            ef.name.clone(),
+            FnSig {
+                params,
+                ret: ef.return_type.clone(),
+            },
+        );
+    }
+
     for f in &program.functions {
         let params = f
             .params

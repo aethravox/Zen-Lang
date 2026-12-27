@@ -57,30 +57,77 @@ pub fn search_registry(query: &str, explicit_url: Option<&str>) -> Result<String
     http_get(&endpoint, None)
 }
 
-pub fn publish_project(project_dir: &Path, explicit_url: Option<&str>) -> Result<String, String> {
+#[derive(Debug, Clone)]
+pub struct PublishPackage {
+    pub name: String,
+    pub version: String,
+    pub files: Vec<(String, String)>,
+    pub skipped_zen: Vec<String>,
+}
+
+impl PublishPackage {
+    pub fn total_bytes(&self) -> usize {
+        self.files.iter().map(|(_, c)| c.len()).sum()
+    }
+}
+
+fn validate_semver(raw: &str) -> Result<String, String> {
+    let clean = raw.trim().trim_start_matches('v').to_string();
+    if clean.is_empty() {
+        return Err("Make.mz debe definir una versión válida (ej: version \"1.0.0\").".to_string());
+    }
+    let core = clean
+        .split(['-', '+'])
+        .next()
+        .unwrap_or(clean.as_str());
+    let parts: Vec<&str> = core.split('.').collect();
+    if !(2..=3).contains(&parts.len())
+        || parts.iter().any(|p| p.is_empty() || !p.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(format!(
+            "Versión '{}' inválida en Make.mz (usa formato semántico, ej: \"0.1.0\" o \"1.0.0\").",
+            raw
+        ));
+    }
+    Ok(clean)
+}
+
+pub fn prepare_publish_package(
+    project_dir: &Path,
+    included_zen_files: Option<&[std::path::PathBuf]>,
+) -> Result<PublishPackage, String> {
     let manifest_path = find_manifest(project_dir).ok_or_else(|| {
         "No se encontró Make.mz en la carpeta actual. Crea un proyecto con `zen nuevo` primero."
             .to_string()
     })?;
     let cfg = parse_make_zen(&manifest_path)?;
     let pkg_name = validate_publishable_name(&cfg.name)?;
-    let version = cfg.version.trim().trim_start_matches('v').to_string();
-    if version.is_empty() {
-        return Err("Make.mz debe definir una versión válida (ej: version \"1.0.0\").".to_string());
-    }
+    let version = validate_semver(&cfg.version)?;
 
-    let token = load_credentials()?;
-    let files = collect_publishable_files(project_dir)?;
+    let (files, skipped_zen) = collect_publishable_files(project_dir, included_zen_files)?;
     if files.is_empty() {
         return Err("No se encontraron archivos .zen ni manifiestos para publicar.".to_string());
     }
+    Ok(PublishPackage {
+        name: pkg_name,
+        version,
+        files,
+        skipped_zen,
+    })
+}
+
+pub fn upload_publish_package(
+    pkg: &PublishPackage,
+    explicit_url: Option<&str>,
+) -> Result<String, String> {
+    let token = load_credentials()?;
 
     let mut payload = String::new();
     payload.push('{');
-    payload.push_str(&format!("\"name\":\"{}\",", json_escape(&pkg_name)));
-    payload.push_str(&format!("\"version\":\"{}\",", json_escape(&version)));
+    payload.push_str(&format!("\"name\":\"{}\",", json_escape(&pkg.name)));
+    payload.push_str(&format!("\"version\":\"{}\",", json_escape(&pkg.version)));
     payload.push_str("\"files\":[");
-    for (idx, (rel_path, content)) in files.iter().enumerate() {
+    for (idx, (rel_path, content)) in pkg.files.iter().enumerate() {
         if idx > 0 {
             payload.push(',');
         }
@@ -97,22 +144,70 @@ pub fn publish_project(project_dir: &Path, explicit_url: Option<&str>) -> Result
     http_post_json(&endpoint, &payload, Some(&token))
 }
 
-fn collect_publishable_files(project_dir: &Path) -> Result<Vec<(String, String)>, String> {
-    let mut zen_paths = Vec::new();
-    collect_zen_files(project_dir, &mut zen_paths)?;
+pub fn publish_project(project_dir: &Path, explicit_url: Option<&str>) -> Result<String, String> {
+    let pkg = prepare_publish_package(project_dir, None)?;
+    upload_publish_package(&pkg, explicit_url)
+}
 
-    let mut all_paths = zen_paths;
-    for extra in ["Make.mz", "Zen.mz", "Manifest.zm", "README.md"] {
+fn collect_publishable_files(
+    project_dir: &Path,
+    included_zen_files: Option<&[std::path::PathBuf]>,
+) -> Result<(Vec<(String, String)>, Vec<String>), String> {
+    let canon_root = fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
+    let mut disk_zen_paths = Vec::new();
+    collect_zen_files(project_dir, &mut disk_zen_paths)?;
+
+    let mut selected_paths = Vec::new();
+    let mut skipped_zen = Vec::new();
+    if let Some(included) = included_zen_files {
+        let mut allowed_canon = std::collections::HashSet::new();
+        for p in included {
+            if let Ok(c) = fs::canonicalize(p) {
+                if c.starts_with(&canon_root) {
+                    allowed_canon.insert(c);
+                }
+            }
+        }
+        for p in disk_zen_paths {
+            let c = fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+            if allowed_canon.contains(&c) {
+                selected_paths.push(p);
+            } else {
+                let rel = p
+                    .strip_prefix(project_dir)
+                    .unwrap_or(&p)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                skipped_zen.push(rel);
+            }
+        }
+    } else {
+        selected_paths = disk_zen_paths;
+    }
+
+    for extra in [
+        "Make.mz",
+        "Zen.mz",
+        "Manifest.zm",
+        "README.md",
+        "LICENSE",
+        "LICENCIA",
+        "LICENSE.md",
+        "LICENSE-MIT",
+        "LICENSE-APACHE",
+    ] {
         let p = project_dir.join(extra);
         if p.is_file() {
-            all_paths.push(p);
+            selected_paths.push(p);
         }
     }
-    all_paths.sort();
-    all_paths.dedup();
+    selected_paths.sort();
+    selected_paths.dedup();
+    skipped_zen.sort();
+    skipped_zen.dedup();
 
     let mut out = Vec::new();
-    for p in all_paths {
+    for p in selected_paths {
         let rel = p
             .strip_prefix(project_dir)
             .unwrap_or(&p)
@@ -122,7 +217,7 @@ fn collect_publishable_files(project_dir: &Path) -> Result<Vec<(String, String)>
             .map_err(|e| format!("Error leyendo {} para publicar: {}", p.display(), e))?;
         out.push((rel, content));
     }
-    Ok(out)
+    Ok((out, skipped_zen))
 }
 
 pub(super) fn http_get(url: &str, token: Option<&str>) -> Result<String, String> {

@@ -7,7 +7,8 @@ use std::time::Instant;
 
 use crate::core::{CheckedInfo, FnSig, Program, ZenType};
 
-use super::emit_module::emit_module_ir;
+use super::emit_module::emit_module_ir_with_externs;
+use super::ir_types::ExternCAbi;
 use super::linker::{find_tool, link_target, write_embedded_sysroot};
 use super::list_hints::infer_project_list_types;
 use super::llvm_so;
@@ -208,6 +209,42 @@ pub fn compile_target_with_profile(
         }
     }
 
+    let mut all_extern_abis: HashMap<String, ExternCAbi> = HashMap::new();
+    let mut extern_libs: Vec<String> = Vec::new();
+    for prog in programs {
+        for ef in &prog.extern_fns {
+            let params: Vec<ZenType> = ef
+                .params
+                .iter()
+                .map(|p| p.ty.clone().unwrap_or(ZenType::Int))
+                .collect();
+            all_sigs.insert(
+                ef.name.clone(),
+                FnSig {
+                    params,
+                    ret: ef.return_type.clone(),
+                },
+            );
+            all_extern_abis.insert(
+                ef.name.clone(),
+                ExternCAbi {
+                    params: ef.c_params.clone(),
+                    ret: ef.c_ret.clone(),
+                    ret_unsigned: ef.c_ret_unsigned,
+                },
+            );
+            if let Some(ref lib) = ef.lib {
+                let clean = lib.trim();
+                if !clean.is_empty() && !extern_libs.iter().any(|l| l == clean) {
+                    extern_libs.push(clean.to_string());
+                }
+            }
+        }
+    }
+    if !all_extern_abis.is_empty() && !extern_libs.iter().any(|l| l == "c" || l == "-lc") {
+        extern_libs.insert(0, "c".to_string());
+    }
+
     let (fn_ret_list_elems, fn_param_list_elems) =
         infer_project_list_types(programs, &all_sigs, &all_structs);
 
@@ -268,6 +305,56 @@ pub fn compile_target_with_profile(
         is_cached: rt_cached,
     });
 
+    if target.is_host_linux_x64()
+        && extern_libs
+            .iter()
+            .any(|l| l == "c" || l == "-lc")
+    {
+        let ffi_name = "0b_zen_ffi_entry".to_string();
+        let ffi_ir_path = ir_dir.join(format!("{}.ll", ffi_name));
+        let ffi_obj_path = obj_dir.join(format!("{}.o", ffi_name));
+        let ffi_ir = r#"; Zen Lang C FFI entry shim (flushes libc stdio buffers on exit)
+target triple = "x86_64-unknown-linux-gnu"
+
+declare void @zen_rt_init_args(i64, ptr)
+declare i32 @main()
+declare i32 @fflush(ptr)
+
+define i32 @zen_ffi_run_main() {
+entry:
+  %rc = call i32 @main()
+  %ignored = call i32 @fflush(ptr null)
+  ret i32 %rc
+}
+
+define void @_zen_ffi_start() #0 {
+  call void asm sideeffect "movq (%rsp), %rdi\0Aleaq 8(%rsp), %rsi\0Aandq $$-16, %rsp\0Acall zen_rt_init_args\0Acall zen_ffi_run_main\0Amovq %rax, %rdi\0Amovq $$60, %rax\0Asyscall", ""()
+  unreachable
+}
+
+attributes #0 = { naked }
+"#
+        .to_string();
+        let ffi_hash = fnv1a_hex(&format!("ffi-entry-v1|{}|{}|{}", profile_tag, target.triple(), ffi_ir));
+        let ffi_cached = !force_rebuild
+            && ffi_obj_path.exists()
+            && ffi_ir_path.exists()
+            && cache_map
+                .get(&ffi_name)
+                .map(|h| h == &ffi_hash)
+                .unwrap_or(false);
+        work_items.push(WorkItem {
+            idx: 1,
+            module_name: ffi_name,
+            source_path: "runtime/ffi_linux_x64".to_string(),
+            ir_path: ffi_ir_path,
+            obj_path: ffi_obj_path,
+            ir_code: ffi_ir,
+            hash: ffi_hash,
+            is_cached: ffi_cached,
+        });
+    }
+
     let offset = work_items.len();
     for (idx, prog) in programs.iter().enumerate() {
         let p = Path::new(&prog.path);
@@ -284,7 +371,7 @@ pub fn compile_target_with_profile(
         let is_entry = prog_canon == entry_canonical || idx == programs.len() - 1;
         let info = checked_map.get(&prog.path);
 
-        let ir_code = emit_module_ir(
+        let ir_code = emit_module_ir_with_externs(
             prog,
             info,
             &all_sigs,
@@ -293,6 +380,7 @@ pub fn compile_target_with_profile(
             &fn_param_list_elems,
             target,
             is_entry,
+            &all_extern_abis,
         );
         let hash = fnv1a_hex(&format!(
             "nostd-v4|{}|{}|{}|{}",
@@ -393,7 +481,7 @@ pub fn compile_target_with_profile(
 
     let obj_paths: Vec<PathBuf> = work_items.iter().map(|w| w.obj_path.clone()).collect();
     let (output_artifact, artifact_kind, is_executable) =
-        link_target(&target_dir, &sysroot_dir, &obj_paths, target)?;
+        link_target(&target_dir, &sysroot_dir, &obj_paths, target, &extern_libs)?;
 
     Ok(TargetBuildResult {
         target,
