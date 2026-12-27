@@ -305,8 +305,82 @@ funcion main() -> i32:
     assert!(ir.contains(" to i32"), "{}", ir);
     assert!(ir.contains("call i32 @abs(i32 "), "{}", ir);
     assert!(ir.contains("sext i32 "), "{}", ir);
-    assert!(ir.contains("bitcast i64 4611686018427387904 to double"), "{}", ir);
+    assert!(ir.contains("0x4000000000000000"), "{}", ir);
+    assert!(ir.contains("0x4024000000000000"), "{}", ir);
     assert!(ir.contains("call double @pow(double "), "{}", ir);
-    assert!(ir.contains("fptosi double "), "{}", ir);
+    assert!(!ir.contains("fptosi double "), "Unexpected float truncation:\n{}", ir);
+    assert!(ir.contains("call void @zen_rt_print_f64(double "), "{}", ir);
     assert!(ir.contains("call i64 @strlen(ptr "), "{}", ir);
 }
+
+#[test]
+fn emits_native_f64_arithmetic_comparisons_and_concat_ir() {
+    let source = r#"
+Lenguaje "español"
+
+funcion principal() -> entero {
+    sea a: decimal = 2.5
+    sea b = 3.75
+    sea s = a + b
+    sea d = a - b
+    sea p = a * 2.0
+    sea q = 10.0 / 4.0
+    sea neg = -a
+    sea ok = s > 6.0
+    sea msg = "s=" + s
+    sea xs: Lista<decimal> = [a, b]
+    xs.agregar(s)
+    mostrar(s)
+    mostrar(msg)
+    si ok && xs[0] < xs[2]:
+        retornar 1
+    retornar 0
+}
+"#;
+    let mut sm = SourceMap::new();
+    let fid = sm.add_file("<f64_ir>", source);
+    let (toks, _) = lex(fid, source).expect("lex");
+    let prog = parse(fid, "<f64_ir>".to_string(), toks).expect("parse");
+
+    let mut all_sigs = crate::core::builtin_fn_sigs();
+    let all_structs: HashMap<String, Vec<(String, ZenType)>> = HashMap::new();
+    for f in &prog.functions {
+        all_sigs.insert(
+            f.name.clone(),
+            FnSig {
+                params: f
+                    .params
+                    .iter()
+                    .map(|p| p.ty.clone().unwrap_or(ZenType::Int))
+                    .collect(),
+                ret: f.return_type.clone().unwrap_or(ZenType::Int),
+            },
+        );
+    }
+
+    let programs = vec![prog];
+    let (fn_ret, fn_param) = infer_project_list_types(&programs, &all_sigs, &all_structs);
+    let ir = emit_module_ir(
+        &programs[0],
+        None,
+        &all_sigs,
+        &all_structs,
+        &fn_ret,
+        &fn_param,
+        TargetPlatform::LinuxX64,
+        true,
+    );
+    assert!(ir.contains("fadd double "), "{}", ir);
+    assert!(ir.contains("fsub double "), "{}", ir);
+    assert!(ir.contains("fmul double "), "{}", ir);
+    assert!(ir.contains("fdiv double "), "{}", ir);
+    assert!(ir.contains("fneg double "), "{}", ir);
+    assert!(ir.contains("fcmp ogt double "), "{}", ir);
+    assert!(ir.contains("fcmp olt double "), "{}", ir);
+    assert!(ir.contains("call ptr @zen_rt_f64_to_str(double "), "{}", ir);
+    assert!(ir.contains("call void @zen_rt_print_f64(double "), "{}", ir);
+    assert!(ir.contains("bitcast double "), "{}", ir);
+    assert!(ir.contains(" to i64"), "{}", ir);
+    assert!(ir.contains(" to double"), "{}", ir);
+}
+

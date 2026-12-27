@@ -37,10 +37,10 @@ pub(super) fn emit_closure_lit(
                 .get(cname)
                 .cloned()
                 .or_else(|| cty_opt.clone())
-                .unwrap_or(if kind == IrValKind::Ptr {
-                    ZenType::Ptr
-                } else {
-                    ZenType::Int
+                .unwrap_or(match kind {
+                    IrValKind::Ptr => ZenType::Ptr,
+                    IrValKind::F64 => ZenType::Float,
+                    IrValKind::I64 => ZenType::Int,
                 });
             cap_kinds.push(kind);
             cap_tys.push(ty);
@@ -143,10 +143,10 @@ pub(super) fn emit_closure_lit(
             }
         }
         if !returned {
-            if ret_kind == IrValKind::Ptr {
-                fn_body.push_str("  ret ptr null\n");
-            } else {
-                fn_body.push_str("  ret i64 0\n");
+            match ret_kind {
+                IrValKind::Ptr => fn_body.push_str("  ret ptr null\n"),
+                IrValKind::F64 => fn_body.push_str("  ret double 0.0\n"),
+                IrValKind::I64 => fn_body.push_str("  ret i64 0\n"),
             }
         }
 

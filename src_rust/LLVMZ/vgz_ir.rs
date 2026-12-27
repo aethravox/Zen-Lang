@@ -314,11 +314,234 @@ done:
 }
 "#;
     format!(
-        "{}{}{}{}{}",
+        "{}{}{}{}{}{}",
         prefix,
         emit_common_strings_ir(),
         emit_common_lists_ir(),
         emit_common_maps_ir(),
+        emit_common_floats_ir(),
         vgz
     )
+}
+
+fn emit_common_floats_ir() -> &'static str {
+    r#"
+define ptr @zen_rt_f64_to_str(double %x) {
+entry:
+  %out = call ptr @zen_rt_alloc(i64 64)
+  %is_nan = fcmp uno double %x, %x
+  br i1 %is_nan, label %emit_nan, label %check_sign
+
+emit_nan:
+  %n0 = getelementptr inbounds i8, ptr %out, i64 0
+  %n1 = getelementptr inbounds i8, ptr %out, i64 1
+  %n2 = getelementptr inbounds i8, ptr %out, i64 2
+  %n3 = getelementptr inbounds i8, ptr %out, i64 3
+  store i8 110, ptr %n0, align 1
+  store i8 97, ptr %n1, align 1
+  store i8 110, ptr %n2, align 1
+  store i8 0, ptr %n3, align 1
+  ret ptr %out
+
+check_sign:
+  %pos = alloca i64, align 8
+  store i64 0, ptr %pos, align 8
+  %is_neg = fcmp olt double %x, 0.0
+  %neg_x = fneg double %x
+  %abs_x = select i1 %is_neg, double %neg_x, double %x
+  br i1 %is_neg, label %write_minus, label %check_inf
+
+write_minus:
+  %mp = getelementptr inbounds i8, ptr %out, i64 0
+  store i8 45, ptr %mp, align 1
+  store i64 1, ptr %pos, align 8
+  br label %check_inf
+
+check_inf:
+  %is_inf = fcmp oeq double %abs_x, 0x7FF0000000000000
+  %is_huge = fcmp oge double %abs_x, 0x43D0000000000000
+  %bad_mag = or i1 %is_inf, %is_huge
+  br i1 %bad_mag, label %emit_inf, label %split_parts
+
+emit_inf:
+  %ip0 = load i64, ptr %pos, align 8
+  %ip1 = add i64 %ip0, 1
+  %ip2 = add i64 %ip0, 2
+  %ip3 = add i64 %ip0, 3
+  %q0 = getelementptr inbounds i8, ptr %out, i64 %ip0
+  %q1 = getelementptr inbounds i8, ptr %out, i64 %ip1
+  %q2 = getelementptr inbounds i8, ptr %out, i64 %ip2
+  %q3 = getelementptr inbounds i8, ptr %out, i64 %ip3
+  store i8 105, ptr %q0, align 1
+  store i8 110, ptr %q1, align 1
+  store i8 102, ptr %q2, align 1
+  store i8 0, ptr %q3, align 1
+  ret ptr %out
+
+split_parts:
+  %int_raw = fptoui double %abs_x to i64
+  %int_d = uitofp i64 %int_raw to double
+  %frac_d = fsub double %abs_x, %int_d
+  %scaled = fmul double %frac_d, 1000000.0
+  %rounded = fadd double %scaled, 0.5
+  %frac_raw = fptoui double %rounded to i64
+  %carry = icmp uge i64 %frac_raw, 1000000
+  %int_inc = add i64 %int_raw, 1
+  %int_val = select i1 %carry, i64 %int_inc, i64 %int_raw
+  %frac_val = select i1 %carry, i64 0, i64 %frac_raw
+  %int_is_z = icmp eq i64 %int_val, 0
+  %frac_is_z = icmp eq i64 %frac_val, 0
+  %both_z = and i1 %int_is_z, %frac_is_z
+  %pos_cur = load i64, ptr %pos, align 8
+  %pos_adj = select i1 %both_z, i64 0, i64 %pos_cur
+  store i64 %pos_adj, ptr %pos, align 8
+
+  %ibuf = alloca [32 x i8], align 1
+  %ic = alloca i64, align 8
+  %ilen = alloca i64, align 8
+  store i64 %int_val, ptr %ic, align 8
+  store i64 32, ptr %ilen, align 8
+  br i1 %int_is_z, label %int_emit_zero, label %int_loop
+
+int_emit_zero:
+  %izp = getelementptr inbounds i8, ptr %ibuf, i64 31
+  store i8 48, ptr %izp, align 1
+  store i64 31, ptr %ilen, align 8
+  br label %copy_int
+
+int_loop:
+  %iv = load i64, ptr %ic, align 8
+  %iv_z = icmp eq i64 %iv, 0
+  br i1 %iv_z, label %copy_int, label %int_digit
+
+int_digit:
+  %rem = urem i64 %iv, 10
+  %div = udiv i64 %iv, 10
+  store i64 %div, ptr %ic, align 8
+  %asc = add i64 %rem, 48
+  %ch = trunc i64 %asc to i8
+  %il0 = load i64, ptr %ilen, align 8
+  %il1 = sub i64 %il0, 1
+  store i64 %il1, ptr %ilen, align 8
+  %islot = getelementptr inbounds i8, ptr %ibuf, i64 %il1
+  store i8 %ch, ptr %islot, align 1
+  br label %int_loop
+
+copy_int:
+  %ci = alloca i64, align 8
+  %start_i = load i64, ptr %ilen, align 8
+  store i64 %start_i, ptr %ci, align 8
+  br label %copy_int_loop
+
+copy_int_loop:
+  %idx = load i64, ptr %ci, align 8
+  %done_i = icmp uge i64 %idx, 32
+  br i1 %done_i, label %check_frac, label %copy_int_step
+
+copy_int_step:
+  %src_p = getelementptr inbounds i8, ptr %ibuf, i64 %idx
+  %src_b = load i8, ptr %src_p, align 1
+  %op = load i64, ptr %pos, align 8
+  %dst_p = getelementptr inbounds i8, ptr %out, i64 %op
+  store i8 %src_b, ptr %dst_p, align 1
+  %op1 = add i64 %op, 1
+  store i64 %op1, ptr %pos, align 8
+  %idx1 = add i64 %idx, 1
+  store i64 %idx1, ptr %ci, align 8
+  br label %copy_int_loop
+
+check_frac:
+  %f_zero = icmp eq i64 %frac_val, 0
+  br i1 %f_zero, label %finish, label %emit_frac
+
+emit_frac:
+  %fbuf = alloca [6 x i8], align 1
+  %fc = alloca i64, align 8
+  %fi = alloca i64, align 8
+  store i64 %frac_val, ptr %fc, align 8
+  store i64 6, ptr %fi, align 8
+  br label %frac_loop
+
+frac_loop:
+  %fidx = load i64, ptr %fi, align 8
+  %f_done = icmp eq i64 %fidx, 0
+  br i1 %f_done, label %trim_frac_init, label %frac_digit
+
+frac_digit:
+  %fidx1 = sub i64 %fidx, 1
+  store i64 %fidx1, ptr %fi, align 8
+  %fv = load i64, ptr %fc, align 8
+  %frem = urem i64 %fv, 10
+  %fdiv = udiv i64 %fv, 10
+  store i64 %fdiv, ptr %fc, align 8
+  %fasc = add i64 %frem, 48
+  %fch = trunc i64 %fasc to i8
+  %fslot = getelementptr inbounds i8, ptr %fbuf, i64 %fidx1
+  store i8 %fch, ptr %fslot, align 1
+  br label %frac_loop
+
+trim_frac_init:
+  %flen = alloca i64, align 8
+  store i64 6, ptr %flen, align 8
+  br label %trim_frac_loop
+
+trim_frac_loop:
+  %fl = load i64, ptr %flen, align 8
+  %fl_z = icmp eq i64 %fl, 0
+  br i1 %fl_z, label %finish, label %trim_frac_check
+
+trim_frac_check:
+  %fl_m1 = sub i64 %fl, 1
+  %fl_p = getelementptr inbounds i8, ptr %fbuf, i64 %fl_m1
+  %fl_b = load i8, ptr %fl_p, align 1
+  %is_zch = icmp eq i8 %fl_b, 48
+  br i1 %is_zch, label %trim_frac_dec, label %write_dot
+
+trim_frac_dec:
+  store i64 %fl_m1, ptr %flen, align 8
+  br label %trim_frac_loop
+
+write_dot:
+  %dp = load i64, ptr %pos, align 8
+  %dot_p = getelementptr inbounds i8, ptr %out, i64 %dp
+  store i8 46, ptr %dot_p, align 1
+  %dp1 = add i64 %dp, 1
+  store i64 %dp1, ptr %pos, align 8
+  %cf = alloca i64, align 8
+  store i64 0, ptr %cf, align 8
+  br label %copy_frac_loop
+
+copy_frac_loop:
+  %cfi = load i64, ptr %cf, align 8
+  %fl_end = load i64, ptr %flen, align 8
+  %cf_done = icmp uge i64 %cfi, %fl_end
+  br i1 %cf_done, label %finish, label %copy_frac_step
+
+copy_frac_step:
+  %fsrc = getelementptr inbounds i8, ptr %fbuf, i64 %cfi
+  %fb = load i8, ptr %fsrc, align 1
+  %fop = load i64, ptr %pos, align 8
+  %fdst = getelementptr inbounds i8, ptr %out, i64 %fop
+  store i8 %fb, ptr %fdst, align 1
+  %fop1 = add i64 %fop, 1
+  store i64 %fop1, ptr %pos, align 8
+  %cfi1 = add i64 %cfi, 1
+  store i64 %cfi1, ptr %cf, align 8
+  br label %copy_frac_loop
+
+finish:
+  %end_p = load i64, ptr %pos, align 8
+  %nul_p = getelementptr inbounds i8, ptr %out, i64 %end_p
+  store i8 0, ptr %nul_p, align 1
+  ret ptr %out
+}
+
+define void @zen_rt_print_f64(double %x) {
+entry:
+  %s = call ptr @zen_rt_f64_to_str(double %x)
+  call void @zen_rt_print_str(ptr %s)
+  call void @zen_rt_free(ptr %s)
+  ret void
+}
+"#
 }

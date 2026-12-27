@@ -157,10 +157,10 @@ pub(super) fn emit_module_ir_with_externs(
             }
         }
         if !returned {
-            if ret_kind == IrValKind::Ptr {
-                fn_body.push_str("  ret ptr null\n");
-            } else {
-                fn_body.push_str("  ret i64 0\n");
+            match ret_kind {
+                IrValKind::Ptr => fn_body.push_str("  ret ptr null\n"),
+                IrValKind::F64 => fn_body.push_str("  ret double 0.0\n"),
+                IrValKind::I64 => fn_body.push_str("  ret i64 0\n"),
             }
         }
 
@@ -276,6 +276,8 @@ pub(super) fn emit_module_ir_with_externs(
     header.push_str("declare ptr @zen_rt_from_char_code(i64)\n");
     header.push_str("declare ptr @zen_rt_str_join(ptr)\n");
     header.push_str("declare ptr @zen_rt_int_to_str(i64)\n");
+    header.push_str("declare ptr @zen_rt_f64_to_str(double)\n");
+    header.push_str("declare void @zen_rt_print_f64(double)\n");
     header.push_str("declare i64 @zen_rt_parse_int(ptr)\n");
     header.push_str("declare i64 @zen_rt_str_find(ptr, ptr, i64)\n");
     header.push_str("declare ptr @zen_rt_list_new(i64)\n");
@@ -508,7 +510,55 @@ pub(super) fn coerce_val(
         (IrValKind::I64, IrValKind::Ptr) => {
             out.push_str(&format!("  {} = inttoptr i64 {} to ptr\n", tmp, reg));
         }
+        (IrValKind::I64, IrValKind::F64) => {
+            out.push_str(&format!("  {} = sitofp i64 {} to double\n", tmp, reg));
+        }
+        (IrValKind::F64, IrValKind::I64) => {
+            out.push_str(&format!("  {} = fptosi double {} to i64\n", tmp, reg));
+        }
+        (IrValKind::F64, IrValKind::Ptr) => {
+            out.push_str(&format!("  {} = fptosi double {} to i64\n", tmp, reg));
+            let tmp2 = ctx.next_tmp();
+            out.push_str(&format!("  {} = inttoptr i64 {} to ptr\n", tmp2, tmp));
+            return tmp2;
+        }
+        (IrValKind::Ptr, IrValKind::F64) => {
+            out.push_str(&format!("  {} = ptrtoint ptr {} to i64\n", tmp, reg));
+            let tmp2 = ctx.next_tmp();
+            out.push_str(&format!("  {} = sitofp i64 {} to double\n", tmp2, tmp));
+            return tmp2;
+        }
         _ => return reg.to_string(),
     }
     tmp
+}
+
+pub(super) fn pack_slot_i64(
+    reg: &str,
+    from: IrValKind,
+    out: &mut String,
+    ctx: &mut IrCtx,
+) -> String {
+    if from == IrValKind::F64 {
+        let tmp = ctx.next_tmp();
+        out.push_str(&format!("  {} = bitcast double {} to i64\n", tmp, reg));
+        tmp
+    } else {
+        coerce_val(reg, from, IrValKind::I64, out, ctx)
+    }
+}
+
+pub(super) fn unpack_slot_i64(
+    reg: &str,
+    to: IrValKind,
+    out: &mut String,
+    ctx: &mut IrCtx,
+) -> String {
+    if to == IrValKind::F64 {
+        let tmp = ctx.next_tmp();
+        out.push_str(&format!("  {} = bitcast i64 {} to double\n", tmp, reg));
+        tmp
+    } else {
+        coerce_val(reg, IrValKind::I64, to, out, ctx)
+    }
 }

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::core::{Stmt, ZenType};
 
 use super::emit_expr::emit_expr;
-use super::emit_module::coerce_val;
+use super::emit_module::{coerce_val, pack_slot_i64};
 use super::ir_types::{ir_ty_name, zen_type_to_ir_kind, IrCtx, IrValKind};
 
 pub(super) fn emit_stmt(
@@ -107,7 +107,19 @@ pub(super) fn emit_stmt(
             let (i_raw, i_kind) = emit_expr(index, vars, out, ctx);
             let i_reg = coerce_val(&i_raw, i_kind, IrValKind::I64, out, ctx);
             let (v_raw, v_kind) = emit_expr(value, vars, out, ctx);
-            let v_reg = coerce_val(&v_raw, v_kind, IrValKind::I64, out, ctx);
+            let expected_val_kind = if is_map {
+                ctx.infer_map_types(target)
+                    .map(|(_, vt)| zen_type_to_ir_kind(&vt))
+            } else {
+                ctx.infer_list_elem_type(target)
+                    .map(|et| zen_type_to_ir_kind(&et))
+            };
+            let v_reg = if expected_val_kind == Some(IrValKind::F64) && v_kind == IrValKind::I64 {
+                let f = coerce_val(&v_raw, v_kind, IrValKind::F64, out, ctx);
+                pack_slot_i64(&f, IrValKind::F64, out, ctx)
+            } else {
+                pack_slot_i64(&v_raw, v_kind, out, ctx)
+            };
             if t_kind == IrValKind::Ptr {
                 let ign = ctx.next_tmp();
                 let rt_fn = if is_map {
@@ -166,6 +178,8 @@ pub(super) fn emit_stmt(
                     len_reg, reg
                 ));
                 out.push_str(&format!("  call void @zen_rt_print_i64(i64 {})\n", len_reg));
+            } else if kind == IrValKind::F64 {
+                out.push_str(&format!("  call void @zen_rt_print_f64(double {})\n", reg));
             } else {
                 let ireg = coerce_val(&reg, kind, IrValKind::I64, out, ctx);
                 out.push_str(&format!("  call void @zen_rt_print_i64(i64 {})\n", ireg));
@@ -199,6 +213,8 @@ pub(super) fn emit_stmt(
                         out.push_str(&format!("  ret {} {}\n", ll_ret, final_r));
                     } else if expected_kind == IrValKind::Ptr {
                         out.push_str("  ret ptr null\n");
+                    } else if expected_kind == IrValKind::F64 {
+                        out.push_str("  ret double 0.0\n");
                     } else {
                         out.push_str("  ret i64 0\n");
                     }
@@ -229,9 +245,13 @@ pub(super) fn emit_stmt(
             ..
         } => {
             let (creg, ckind) = emit_expr(cond, vars, out, ctx);
-            let ci = coerce_val(&creg, ckind, IrValKind::I64, out, ctx);
             let cmp = ctx.next_tmp();
-            out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", cmp, ci));
+            if ckind == IrValKind::F64 {
+                out.push_str(&format!("  {} = fcmp one double {}, 0.0\n", cmp, creg));
+            } else {
+                let ci = coerce_val(&creg, ckind, IrValKind::I64, out, ctx);
+                out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", cmp, ci));
+            }
 
             if else_body.is_empty() {
                 let l_then = ctx.next_lbl("then");
@@ -299,9 +319,13 @@ pub(super) fn emit_stmt(
             out.push_str(&format!("  br label %{}\n", l_cond));
             out.push_str(&format!("{}:\n", l_cond));
             let (creg, ckind) = emit_expr(cond, vars, out, ctx);
-            let ci = coerce_val(&creg, ckind, IrValKind::I64, out, ctx);
             let cmp = ctx.next_tmp();
-            out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", cmp, ci));
+            if ckind == IrValKind::F64 {
+                out.push_str(&format!("  {} = fcmp one double {}, 0.0\n", cmp, creg));
+            } else {
+                let ci = coerce_val(&creg, ckind, IrValKind::I64, out, ctx);
+                out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", cmp, ci));
+            }
             out.push_str(&format!(
                 "  br i1 {}, label %{}, label %{}\n",
                 cmp, l_body, l_end

@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
-use crate::core::{Expr, UnaryOp, ZenType};
+use crate::core::{Expr, ZenType};
 
 use super::closures_ir::emit_indirect_call;
 use super::collections_ir::emit_collection_call;
 use super::emit_expr::emit_expr;
-use super::emit_module::{coerce_val, is_builtin_intrinsic, sanitize_sym};
+use super::emit_module::{coerce_val, is_builtin_intrinsic, pack_slot_i64, sanitize_sym, unpack_slot_i64};
 use super::ir_types::{ir_ty_name, zen_type_to_ir_kind, IrCtx, IrValKind};
 
 fn arg_as(
@@ -111,11 +111,24 @@ pub(super) fn emit_expr_call(
             if let (Some(Expr::Var(lname, _)), Some(val_expr)) = (args.first(), args.get(1)) {
                 let ety = ctx.infer_expr_type(val_expr);
                 if ety != ZenType::Unknown {
-                    ctx.list_elem_types.insert(lname.clone(), ety);
+                    ctx.list_elem_types.entry(lname.clone()).or_insert(ety);
                 }
             }
+            let target_elem_kind = args
+                .first()
+                .and_then(|a| ctx.infer_list_elem_type(a))
+                .map(|t| zen_type_to_ir_kind(&t));
             let lp = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
-            let val = arg_as(&arg_regs, 1, IrValKind::I64, out, ctx);
+            let val = if let Some((r, k)) = arg_regs.get(1) {
+                if target_elem_kind == Some(IrValKind::F64) && *k == IrValKind::I64 {
+                    let f = coerce_val(r, *k, IrValKind::F64, out, ctx);
+                    pack_slot_i64(&f, IrValKind::F64, out, ctx)
+                } else {
+                    pack_slot_i64(r, *k, out, ctx)
+                }
+            } else {
+                "0".to_string()
+            };
             let res = ctx.next_tmp();
             out.push_str(&format!(
                 "  {} = call i64 @zen_rt_list_push(ptr {}, i64 {})\n",
@@ -132,7 +145,7 @@ pub(super) fn emit_expr_call(
                 "  {} = call i64 @zen_rt_list_pop(ptr {})\n",
                 res, lp
             ));
-            let coerced = coerce_val(&res, IrValKind::I64, elem_kind, out, ctx);
+            let coerced = unpack_slot_i64(&res, elem_kind, out, ctx);
             return (coerced, elem_kind);
         }
         "leer_archivo" | "read_file" => {
@@ -319,6 +332,11 @@ pub(super) fn emit_expr_call(
             if let Some((reg, kind)) = arg_regs.first() {
                 if *kind == IrValKind::Ptr {
                     out.push_str(&format!("  call void @zen_rt_eprint_str(ptr {})\n", reg));
+                } else if *kind == IrValKind::F64 {
+                    let s = ctx.next_tmp();
+                    out.push_str(&format!("  {} = call ptr @zen_rt_f64_to_str(double {})\n", s, reg));
+                    out.push_str(&format!("  call void @zen_rt_eprint_str(ptr {})\n", s));
+                    out.push_str(&format!("  call void @zen_rt_free(ptr {})\n", s));
                 } else {
                     let v = coerce_val(reg, *kind, IrValKind::I64, out, ctx);
                     out.push_str(&format!("  call void @zen_rt_eprint_i64(i64 {})\n", v));
@@ -389,32 +407,14 @@ pub(super) fn emit_expr_call(
                     formatted_args.push(format!("i64 {}", i64_r));
                 }
                 "float" => {
-                    let float_lit = args.get(idx).and_then(extract_f64_lit);
-                    if let Some(v) = float_lit {
-                        let bits = (v as f32).to_bits();
-                        let cast = ctx.next_tmp();
-                        out.push_str(&format!("  {} = bitcast i32 {} to float\n", cast, bits));
-                        formatted_args.push(format!("float {}", cast));
-                    } else {
-                        let i64_r = coerce_val(&r, k, IrValKind::I64, out, ctx);
-                        let fp = ctx.next_tmp();
-                        out.push_str(&format!("  {} = sitofp i64 {} to float\n", fp, i64_r));
-                        formatted_args.push(format!("float {}", fp));
-                    }
+                    let d_r = coerce_val(&r, k, IrValKind::F64, out, ctx);
+                    let f_r = ctx.next_tmp();
+                    out.push_str(&format!("  {} = fptrunc double {} to float\n", f_r, d_r));
+                    formatted_args.push(format!("float {}", f_r));
                 }
                 "double" => {
-                    let float_lit = args.get(idx).and_then(extract_f64_lit);
-                    if let Some(v) = float_lit {
-                        let bits = v.to_bits() as i64;
-                        let cast = ctx.next_tmp();
-                        out.push_str(&format!("  {} = bitcast i64 {} to double\n", cast, bits));
-                        formatted_args.push(format!("double {}", cast));
-                    } else {
-                        let i64_r = coerce_val(&r, k, IrValKind::I64, out, ctx);
-                        let fp = ctx.next_tmp();
-                        out.push_str(&format!("  {} = sitofp i64 {} to double\n", fp, i64_r));
-                        formatted_args.push(format!("double {}", fp));
-                    }
+                    let d_r = coerce_val(&r, k, IrValKind::F64, out, ctx);
+                    formatted_args.push(format!("double {}", d_r));
                 }
                 "ptr" => {
                     let p_r = coerce_val(&r, k, IrValKind::Ptr, out, ctx);
@@ -459,9 +459,9 @@ pub(super) fn emit_expr_call(
                     sym,
                     formatted_args.join(", ")
                 ));
-                let iv = ctx.next_tmp();
-                out.push_str(&format!("  {} = fptosi float {} to i64\n", iv, raw));
-                (iv, IrValKind::I64)
+                let dv = ctx.next_tmp();
+                out.push_str(&format!("  {} = fpext float {} to double\n", dv, raw));
+                (dv, IrValKind::F64)
             }
             "double" => {
                 let raw = ctx.next_tmp();
@@ -471,9 +471,7 @@ pub(super) fn emit_expr_call(
                     sym,
                     formatted_args.join(", ")
                 ));
-                let iv = ctx.next_tmp();
-                out.push_str(&format!("  {} = fptosi double {} to i64\n", iv, raw));
-                (iv, IrValKind::I64)
+                (raw, IrValKind::F64)
             }
             "ptr" => {
                 let raw = ctx.next_tmp();
@@ -528,19 +526,4 @@ pub(super) fn emit_expr_call(
         formatted_args.join(", ")
     ));
     (res, ret_kind)
-}
-
-fn extract_f64_lit(expr: &Expr) -> Option<f64> {
-    match expr {
-        Expr::Float(v, _) => Some(*v),
-        Expr::Unary {
-            op: UnaryOp::Neg,
-            expr: inner,
-            ..
-        } => match inner.as_ref() {
-            Expr::Float(v, _) => Some(-*v),
-            _ => None,
-        },
-        _ => None,
-    }
 }

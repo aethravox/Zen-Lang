@@ -181,6 +181,31 @@ pub(super) fn infer_expr_type_strict(
                 );
                 if lt == ZenType::Str || rt == ZenType::Str {
                     ZenType::Str
+                } else if lt == ZenType::Float || rt == ZenType::Float {
+                    ZenType::Float
+                } else {
+                    ZenType::Int
+                }
+            }
+            BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
+                let lt = infer_expr_type_strict(
+                    left,
+                    var_types,
+                    list_elems,
+                    fn_ret_list_elems,
+                    all_structs,
+                    all_sigs,
+                );
+                let rt = infer_expr_type_strict(
+                    right,
+                    var_types,
+                    list_elems,
+                    fn_ret_list_elems,
+                    all_structs,
+                    all_sigs,
+                );
+                if lt == ZenType::Float || rt == ZenType::Float {
+                    ZenType::Float
                 } else {
                     ZenType::Int
                 }

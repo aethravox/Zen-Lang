@@ -316,6 +316,8 @@ pub(super) fn emit_collection_call(
 
             let acc_kind = if init_kind == IrValKind::Ptr || r_kind == IrValKind::Ptr {
                 IrValKind::Ptr
+            } else if init_kind == IrValKind::F64 || r_kind == IrValKind::F64 {
+                IrValKind::F64
             } else {
                 IrValKind::I64
             };

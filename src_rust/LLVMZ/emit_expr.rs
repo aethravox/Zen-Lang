@@ -4,7 +4,7 @@ use crate::core::{BinOp, Expr, UnaryOp, ZenType};
 
 use super::closures_ir::{emit_closure_lit, emit_fn_ref_cell, emit_indirect_call};
 use super::emit_call::emit_expr_call;
-use super::emit_module::{coerce_val, is_builtin_intrinsic};
+use super::emit_module::{coerce_val, is_builtin_intrinsic, pack_slot_i64, unpack_slot_i64};
 use super::ir_types::{ir_ty_name, zen_type_to_ir_kind, IrCtx, IrValKind};
 
 pub(super) fn emit_expr(
@@ -15,7 +15,7 @@ pub(super) fn emit_expr(
 ) -> (String, IrValKind) {
     match expr {
         Expr::Int(v, _) => (v.to_string(), IrValKind::I64),
-        Expr::Float(v, _) => ((*v as i64).to_string(), IrValKind::I64),
+        Expr::Float(v, _) => (format!("0x{:016X}", v.to_bits()), IrValKind::F64),
         Expr::Bool(b, _) => (if *b { "1" } else { "0" }.to_string(), IrValKind::I64),
         Expr::Str(s, _) => {
             let (name, _) = ctx.add_str(s);
@@ -45,7 +45,7 @@ pub(super) fn emit_expr(
             ));
             for item in items {
                 let (val_reg, kind) = emit_expr(item, vars, out, ctx);
-                let val_i64 = coerce_val(&val_reg, kind, IrValKind::I64, out, ctx);
+                let val_i64 = pack_slot_i64(&val_reg, kind, out, ctx);
                 let ign = ctx.next_tmp();
                 out.push_str(&format!(
                     "  {} = call i64 @zen_rt_list_push(ptr {}, i64 {})\n",
@@ -71,9 +71,9 @@ pub(super) fn emit_expr(
             ));
             for (k_expr, v_expr) in entries {
                 let (kr, kk) = emit_expr(k_expr, vars, out, ctx);
-                let ki = coerce_val(&kr, kk, IrValKind::I64, out, ctx);
+                let ki = pack_slot_i64(&kr, kk, out, ctx);
                 let (vr, vk) = emit_expr(v_expr, vars, out, ctx);
-                let vi = coerce_val(&vr, vk, IrValKind::I64, out, ctx);
+                let vi = pack_slot_i64(&vr, vk, out, ctx);
                 let ign = ctx.next_tmp();
                 out.push_str(&format!(
                     "  {} = call i64 @zen_rt_map_set(ptr {}, i64 {}, i64 {})\n",
@@ -102,7 +102,7 @@ pub(super) fn emit_expr(
                 "  {} = call i64 @{}(ptr {}, i64 {})\n",
                 loaded, rt_fn, t_reg, i_reg
             ));
-            let coerced = coerce_val(&loaded, IrValKind::I64, elem_kind, out, ctx);
+            let coerced = unpack_slot_i64(&loaded, elem_kind, out, ctx);
             (coerced, elem_kind)
         }
         Expr::FieldAccess { target, field, .. } => {
@@ -138,9 +138,13 @@ pub(super) fn emit_expr(
             let res_llty = ir_ty_name(res_kind);
             let slot = ctx.alloc_entry(res_llty);
             let (c_raw, ck) = emit_expr(cond, vars, out, ctx);
-            let c_i64 = coerce_val(&c_raw, ck, IrValKind::I64, out, ctx);
             let cb = ctx.next_tmp();
-            out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", cb, c_i64));
+            if ck == IrValKind::F64 {
+                out.push_str(&format!("  {} = fcmp one double {}, 0.0\n", cb, c_raw));
+            } else {
+                let c_i64 = coerce_val(&c_raw, ck, IrValKind::I64, out, ctx);
+                out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", cb, c_i64));
+            }
             let l_then = ctx.next_lbl("tern_then");
             let l_else = ctx.next_lbl("tern_else");
             let l_end = ctx.next_lbl("tern_end");
@@ -165,6 +169,26 @@ pub(super) fn emit_expr(
         }
         Expr::Unary { op, expr, .. } => {
             let (r_raw, rk) = emit_expr(expr, vars, out, ctx);
+            if rk == IrValKind::F64 {
+                let tmp = ctx.next_tmp();
+                return match op {
+                    UnaryOp::Neg => {
+                        out.push_str(&format!("  {} = fneg double {}\n", tmp, r_raw));
+                        (tmp, IrValKind::F64)
+                    }
+                    UnaryOp::Not => {
+                        let cmp = ctx.next_tmp();
+                        out.push_str(&format!("  {} = fcmp oeq double {}, 0.0\n", cmp, r_raw));
+                        out.push_str(&format!("  {} = zext i1 {} to i64\n", tmp, cmp));
+                        (tmp, IrValKind::I64)
+                    }
+                    UnaryOp::BitNot => {
+                        let i = coerce_val(&r_raw, rk, IrValKind::I64, out, ctx);
+                        out.push_str(&format!("  {} = xor i64 {}, -1\n", tmp, i));
+                        (tmp, IrValKind::I64)
+                    }
+                };
+            }
             let r = coerce_val(&r_raw, rk, IrValKind::I64, out, ctx);
             let tmp = ctx.next_tmp();
             match op {
@@ -185,9 +209,13 @@ pub(super) fn emit_expr(
             if matches!(op, BinOp::And | BinOp::Or) {
                 let sc_slot = ctx.alloc_entry("i64");
                 let (l_raw, lk) = emit_expr(left, vars, out, ctx);
-                let l = coerce_val(&l_raw, lk, IrValKind::I64, out, ctx);
                 let lb = ctx.next_tmp();
-                out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", lb, l));
+                if lk == IrValKind::F64 {
+                    out.push_str(&format!("  {} = fcmp one double {}, 0.0\n", lb, l_raw));
+                } else {
+                    let l = coerce_val(&l_raw, lk, IrValKind::I64, out, ctx);
+                    out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", lb, l));
+                }
 
                 if *op == BinOp::And {
                     let l_rhs = ctx.next_lbl("and_rhs");
@@ -202,10 +230,14 @@ pub(super) fn emit_expr(
                     out.push_str(&format!("  br label %{}\n", l_end));
                     out.push_str(&format!("{}:\n", l_rhs));
                     let (r_raw, rk) = emit_expr(right, vars, out, ctx);
-                    let r = coerce_val(&r_raw, rk, IrValKind::I64, out, ctx);
                     let rb = ctx.next_tmp();
                     let rz = ctx.next_tmp();
-                    out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", rb, r));
+                    if rk == IrValKind::F64 {
+                        out.push_str(&format!("  {} = fcmp one double {}, 0.0\n", rb, r_raw));
+                    } else {
+                        let r = coerce_val(&r_raw, rk, IrValKind::I64, out, ctx);
+                        out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", rb, r));
+                    }
                     out.push_str(&format!("  {} = zext i1 {} to i64\n", rz, rb));
                     out.push_str(&format!("  store i64 {}, ptr {}\n", rz, sc_slot));
                     out.push_str(&format!("  br label %{}\n", l_end));
@@ -223,10 +255,14 @@ pub(super) fn emit_expr(
                     out.push_str(&format!("  br label %{}\n", l_end));
                     out.push_str(&format!("{}:\n", l_rhs));
                     let (r_raw, rk) = emit_expr(right, vars, out, ctx);
-                    let r = coerce_val(&r_raw, rk, IrValKind::I64, out, ctx);
                     let rb = ctx.next_tmp();
                     let rz = ctx.next_tmp();
-                    out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", rb, r));
+                    if rk == IrValKind::F64 {
+                        out.push_str(&format!("  {} = fcmp one double {}, 0.0\n", rb, r_raw));
+                    } else {
+                        let r = coerce_val(&r_raw, rk, IrValKind::I64, out, ctx);
+                        out.push_str(&format!("  {} = icmp ne i64 {}, 0\n", rb, r));
+                    }
                     out.push_str(&format!("  {} = zext i1 {} to i64\n", rz, rb));
                     out.push_str(&format!("  store i64 {}, ptr {}\n", rz, sc_slot));
                     out.push_str(&format!("  br label %{}\n", l_end));
@@ -269,6 +305,13 @@ pub(super) fn emit_expr(
                     }
                 } else if lt == ZenType::Str {
                     coerce_val(&l_raw, lk, IrValKind::Ptr, out, ctx)
+                } else if lk == IrValKind::F64 {
+                    let sreg = ctx.next_tmp();
+                    out.push_str(&format!(
+                        "  {} = call ptr @zen_rt_f64_to_str(double {})\n",
+                        sreg, l_raw
+                    ));
+                    sreg
                 } else {
                     let sreg = ctx.next_tmp();
                     out.push_str(&format!(
@@ -298,6 +341,13 @@ pub(super) fn emit_expr(
                     }
                 } else if rt == ZenType::Str {
                     coerce_val(&r_raw, rk, IrValKind::Ptr, out, ctx)
+                } else if rk == IrValKind::F64 {
+                    let sreg = ctx.next_tmp();
+                    out.push_str(&format!(
+                        "  {} = call ptr @zen_rt_f64_to_str(double {})\n",
+                        sreg, r_raw
+                    ));
+                    sreg
                 } else {
                     let sreg = ctx.next_tmp();
                     out.push_str(&format!(
@@ -332,6 +382,65 @@ pub(super) fn emit_expr(
                     out.push_str(&format!("  {} = zext i1 {} to i64\n", neq, cmp));
                     return (neq, IrValKind::I64);
                 }
+            }
+
+            if (lk == IrValKind::F64 || rk == IrValKind::F64)
+                && matches!(
+                    op,
+                    BinOp::Add
+                        | BinOp::Sub
+                        | BinOp::Mul
+                        | BinOp::Div
+                        | BinOp::Mod
+                        | BinOp::Eq
+                        | BinOp::Neq
+                        | BinOp::Lt
+                        | BinOp::Le
+                        | BinOp::Gt
+                        | BinOp::Ge
+                )
+            {
+                let lf = coerce_val(&l_raw, lk, IrValKind::F64, out, ctx);
+                let rf = coerce_val(&r_raw, rk, IrValKind::F64, out, ctx);
+                let tmp = ctx.next_tmp();
+                return match op {
+                    BinOp::Add => {
+                        out.push_str(&format!("  {} = fadd double {}, {}\n", tmp, lf, rf));
+                        (tmp, IrValKind::F64)
+                    }
+                    BinOp::Sub => {
+                        out.push_str(&format!("  {} = fsub double {}, {}\n", tmp, lf, rf));
+                        (tmp, IrValKind::F64)
+                    }
+                    BinOp::Mul => {
+                        out.push_str(&format!("  {} = fmul double {}, {}\n", tmp, lf, rf));
+                        (tmp, IrValKind::F64)
+                    }
+                    BinOp::Div => {
+                        out.push_str(&format!("  {} = fdiv double {}, {}\n", tmp, lf, rf));
+                        (tmp, IrValKind::F64)
+                    }
+                    BinOp::Mod => {
+                        out.push_str(&format!("  {} = frem double {}, {}\n", tmp, lf, rf));
+                        (tmp, IrValKind::F64)
+                    }
+                    BinOp::Eq | BinOp::Neq | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                        let pred = match op {
+                            BinOp::Eq => "oeq",
+                            BinOp::Neq => "one",
+                            BinOp::Lt => "olt",
+                            BinOp::Le => "ole",
+                            BinOp::Gt => "ogt",
+                            BinOp::Ge => "oge",
+                            _ => unreachable!(),
+                        };
+                        let cmp = ctx.next_tmp();
+                        out.push_str(&format!("  {} = fcmp {} double {}, {}\n", cmp, pred, lf, rf));
+                        out.push_str(&format!("  {} = zext i1 {} to i64\n", tmp, cmp));
+                        (tmp, IrValKind::I64)
+                    }
+                    _ => unreachable!(),
+                };
             }
 
             let l = coerce_val(&l_raw, lk, IrValKind::I64, out, ctx);

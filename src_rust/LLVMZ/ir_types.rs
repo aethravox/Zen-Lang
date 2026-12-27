@@ -254,6 +254,17 @@ impl IrCtx {
                     let rt = self.infer_expr_type(right);
                     if lt == ZenType::Str || rt == ZenType::Str {
                         ZenType::Str
+                    } else if lt == ZenType::Float || rt == ZenType::Float {
+                        ZenType::Float
+                    } else {
+                        ZenType::Int
+                    }
+                }
+                BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
+                    let lt = self.infer_expr_type(left);
+                    let rt = self.infer_expr_type(right);
+                    if lt == ZenType::Float || rt == ZenType::Float {
+                        ZenType::Float
                     } else {
                         ZenType::Int
                     }
@@ -368,11 +379,13 @@ pub(super) fn escape_llvm_cstr(s: &str) -> (String, usize) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum IrValKind {
     I64,
+    F64,
     Ptr,
 }
 
 pub(super) fn zen_type_to_ir_kind(ty: &ZenType) -> IrValKind {
     match ty {
+        ZenType::Float => IrValKind::F64,
         ZenType::Str
         | ZenType::Ptr
         | ZenType::List
@@ -386,10 +399,10 @@ pub(super) fn zen_type_to_ir_kind(ty: &ZenType) -> IrValKind {
 }
 
 pub(super) fn ir_ty_name(kind: IrValKind) -> &'static str {
-    if kind == IrValKind::Ptr {
-        "ptr"
-    } else {
-        "i64"
+    match kind {
+        IrValKind::Ptr => "ptr",
+        IrValKind::F64 => "double",
+        IrValKind::I64 => "i64",
     }
 }
 
