@@ -276,7 +276,8 @@ funcion leer_git_head_deps(dir_repo: texto) -> texto:
 funcion indice_visitado_deps(lista_v: lista, item: texto) -> entero:
     sea i: entero = 0
     mientras i < longitud(lista_v):
-        si lista_v[i] == item:
+        sea v_it: texto = lista_v[i]
+        si v_it == item:
             retornar i
         i = i + 1
     retornar -1

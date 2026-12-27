@@ -192,7 +192,8 @@ funcion construir_axml_descriptor(paquete: texto, nombre_app: texto, version_nom
     agregar_elemento(p, "  <uses-sdk android:minSdkVersion=" + q + entero_a_cadena(min_sdk) + q + " android:targetSdkVersion=" + q + entero_a_cadena(target_sdk) + q + " />\n")
     sea i: entero = 0
     mientras i < longitud(permisos):
-        agregar_elemento(p, "  <uses-permission android:name=" + q + permisos[i] + q + " />\n")
+        sea perm_txt: texto = permisos[i]
+        agregar_elemento(p, "  <uses-permission android:name=" + q + perm_txt + q + " />\n")
         i = i + 1
     agregar_elemento(p, "  <application android:label=" + q + nombre_app + q + " android:hasCode=" + q + "true" + q + ">\n")
     agregar_elemento(p, "    <activity android:name=" + q + "android.app.NativeActivity" + q + " android:exported=" + q + "true" + q + ">\n")

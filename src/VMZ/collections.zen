@@ -16,7 +16,8 @@ funcion mapa_indice_clave(m: MapaTxt, clave: texto) -> entero:
     sea n: entero = longitud(m.claves)
     sea i: entero = 0
     mientras i < n:
-        si m.claves[i] == clave:
+        sea ck_idx: texto = m.claves[i]
+        si ck_idx == clave:
             retornar i
         i = i + 1
     retornar -1
@@ -41,7 +42,8 @@ funcion mapa_poner(m: MapaTxt, clave: texto, valor: texto) -> MapaTxt:
 funcion mapa_obtener_o(m: MapaTxt, clave: texto, defecto: texto) -> texto:
     sea idx: entero = mapa_indice_clave(m, clave)
     si idx >= 0:
-        retornar m.valores[idx]
+        sea v_out: texto = m.valores[idx]
+        retornar v_out
     retornar defecto
 
 funcion mapa_obtener(m: MapaTxt, clave: texto) -> texto:
@@ -53,9 +55,11 @@ funcion mapa_eliminar(m: MapaTxt, clave: texto) -> MapaTxt:
     sea nv: lista = []
     sea i: entero = 0
     mientras i < n:
-        si m.claves[i] != clave:
-            agregar_elemento(nc, m.claves[i])
-            agregar_elemento(nv, m.valores[i])
+        sea ck_del: texto = m.claves[i]
+        si ck_del != clave:
+            sea cv_del: texto = m.valores[i]
+            agregar_elemento(nc, ck_del)
+            agregar_elemento(nv, cv_del)
         i = i + 1
     retornar MapaTxt(nc, nv)
 
@@ -63,7 +67,8 @@ funcion lista_contiene_txt(items: lista, objetivo: texto) -> booleano:
     sea n: entero = longitud(items)
     sea i: entero = 0
     mientras i < n:
-        si items[i] == objetivo:
+        sea it_txt: texto = items[i]
+        si it_txt == objetivo:
             retornar verdadero
         i = i + 1
     retornar falso
@@ -84,6 +89,7 @@ funcion lista_unir_con(items: lista, separador: texto) -> texto:
     mientras i < n:
         si i > 0:
             out = out + separador
-        out = out + items[i]
+        sea it_unir: texto = items[i]
+        out = out + it_unir
         i = i + 1
     retornar out

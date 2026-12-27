@@ -249,7 +249,8 @@ funcion resolver_import_con_deps(spec: texto, dir_actual: texto, raices: lista, 
         retornar local
     sea idx_reg: entero = indice_texto_en_lista(alias_reg, spec)
     si idx_reg >= 0:
-        retornar rutas_reg[idx_reg]
+        sea r_reg: texto = rutas_reg[idx_reg]
+        retornar r_reg
     sea p_slash: entero = buscar_cadena(spec, "/", 0)
     sea pkg_nom: texto = spec
     sea sub_nom: texto = ""

@@ -43,7 +43,8 @@ funcion formatear_plan_compilacion(pc: PlanCompilacion) -> texto:
     agregar_elemento(p, "[ZenDriver] " + pc.entrada + " -> " + pc.target + " (" + pc.triple + ") [" + pc.perfil + "]\n")
     sea i: entero = 0
     mientras i < longitud(pc.etapas):
-        agregar_elemento(p, "  " + pc.etapas[i] + "\n")
+        sea etapa_txt: texto = pc.etapas[i]
+        agregar_elemento(p, "  " + etapa_txt + "\n")
         i = i + 1
     agregar_elemento(p, "  Linker: " + pc.plan_enlace.comando + "\n")
     retornar unir_textos(p)

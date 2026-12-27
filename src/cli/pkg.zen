@@ -34,7 +34,8 @@ funcion cli_pkg_list() -> entero:
     sino:
         sea j: entero = 0
         mientras j < longitud(globales):
-            mostrar "    * " + globales[j]
+            sea gl_nom: texto = globales[j]
+            mostrar "    * " + gl_nom
             j = j + 1
     retornar 0
 

@@ -25,12 +25,14 @@ funcion es_inicio_clausura(linea: texto) -> booleano:
 funcion registrar_captura_clausura(info: InfoClausura, variable: texto) -> InfoClausura:
     sea i: entero = 0
     mientras i < longitud(info.parametros):
-        si info.parametros[i] == variable:
+        sea p_cl: texto = info.parametros[i]
+        si p_cl == variable:
             retornar info
         i = i + 1
     sea j: entero = 0
     mientras j < longitud(info.capturas):
-        si info.capturas[j] == variable:
+        sea c_cl: texto = info.capturas[j]
+        si c_cl == variable:
             retornar info
         j = j + 1
     agregar_elemento(info.capturas, variable)

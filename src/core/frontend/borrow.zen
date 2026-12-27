@@ -243,6 +243,7 @@ funcion formatear_reporte_borrow(ctx: ContextoOwnership) -> texto:
     sea out: texto = "[ZenBorrow] " + entero_a_cadena(ne) + " error(es) de memoria:\n"
     sea i: entero = 0
     mientras i < ne:
-        out = out + "  - " + ctx.errores[i] + "\n"
+        sea err_txt: texto = ctx.errores[i]
+        out = out + "  - " + err_txt + "\n"
         i = i + 1
     retornar out

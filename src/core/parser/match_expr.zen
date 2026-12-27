@@ -15,7 +15,8 @@ funcion verificar_exhaustividad_match(patrones: lista, total_variantes: entero) 
     sea n: entero = longitud(patrones)
     sea i: entero = 0
     mientras i < n:
-        si patrones[i] == "_":
+        sea pat_m: texto = patrones[i]
+        si pat_m == "_":
             comodin = verdadero
         i = i + 1
     sea ok: booleano = comodin o (n >= total_variantes y total_variantes > 0)

@@ -77,10 +77,12 @@ funcion formatear_reporte_raii(rr: ReporteRAII) -> texto:
     sea out: texto = "[ZenRAII] alloc=" + entero_a_cadena(rr.allocs) + " | free=" + entero_a_cadena(rr.frees) + " | move=" + entero_a_cadena(rr.movimientos) + " | manual=" + entero_a_cadena(rr.bloques_manual) + " | fugas=" + entero_a_cadena(rr.posibles_fugas)
     sea i: entero = 0
     mientras i < longitud(rr.avisos):
-        out = out + "\n  aviso: " + rr.avisos[i]
+        sea av_txt: texto = rr.avisos[i]
+        out = out + "\n  aviso: " + av_txt
         i = i + 1
     sea j: entero = 0
     mientras j < longitud(rr.drops_sugeridos):
-        out = out + "\n  drop: " + rr.drops_sugeridos[j]
+        sea dr_txt: texto = rr.drops_sugeridos[j]
+        out = out + "\n  drop: " + dr_txt
         j = j + 1
     retornar out

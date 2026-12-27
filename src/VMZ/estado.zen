@@ -39,7 +39,8 @@ funcion vm_internar_texto(pool_txt: lista, s: texto) -> entero:
 funcion vm_obtener_texto(pool_txt: lista, id: entero) -> texto:
     si id < 0 o id >= longitud(pool_txt):
         retornar ""
-    retornar pool_txt[id]
+    sea res_txt: texto = pool_txt[id]
+    retornar res_txt
 
 funcion vm_internar_decimal(pool_dec: lista, d: decimal) -> entero:
     agregar_elemento(pool_dec, d)

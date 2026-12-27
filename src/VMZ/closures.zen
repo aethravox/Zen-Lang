@@ -25,7 +25,8 @@ funcion cantidad_closures(tabla: TablaClosures) -> entero:
 funcion obtener_closure_fn(tabla: TablaClosures, id: entero) -> texto:
     si id < 0 o id >= longitud(tabla.nombres_fn):
         retornar ""
-    retornar tabla.nombres_fn[id]
+    sea fn_nom: texto = tabla.nombres_fn[id]
+    retornar fn_nom
 
 funcion obtener_closure_entorno(tabla: TablaClosures, id: entero) -> entero:
     si id < 0 o id >= longitud(tabla.ids_entorno):

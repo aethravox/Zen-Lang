@@ -24,7 +24,8 @@ funcion recargar_arbol_ide(est: EstadoZenIDE) -> entero:
         sea elegido: texto = lista_f[0]
         sea i: entero = 0
         mientras i < longitud(lista_f):
-            si lista_f[i] == "Main.zen":
+            sea f_nom: texto = lista_f[i]
+            si f_nom == "Main.zen":
                 elegido = "Main.zen"
             i = i + 1
         est.archivo_entrada = elegido
@@ -70,7 +71,7 @@ funcion accion_check_ide(est: EstadoZenIDE) -> booleano:
     sea prog: lista = cargar_programa_combinado_zen(ruta)
     si longitud(prog) > 0 y prog[0].tipo == 0:
         est.estado_check = "Error parse"
-        log_ide(est, "[Check Error] " + prog[0].valor_texto)
+        log_ide(est, "[Check Error] " + prog[0].detalle)
         retornar falso
     sea errs: lista = analizar_semantica(prog)
     si longitud(errs) > 0:
