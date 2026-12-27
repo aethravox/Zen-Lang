@@ -1129,12 +1129,22 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
         mientras elemento >= 0:
             sea nodo_elemento_actual: NodoAST = programa[elemento]
             # Permitir cualquier tipo de elemento en listas (texto, enteros, flotantes, structs)
+            sea elem_es_ptr: booleano = expresion_contiene_texto_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite) o expresion_es_lista_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite) o (expresion_es_estructura_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite) != "")
+            sea elem_es_flotante: booleano = expresion_es_flotante_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite)
             sea valor_elemento: ValorLLVM = emitir_expresion_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite)
             si no valor_elemento.correcto:
                 retornar valor_elemento
             si valor_elemento.valor == "":
                 retornar ValorLLVM("", "", falso, "una función vacía no puede ser un elemento de lista")
-            codigo_lista = codigo_lista + valor_elemento.codigo + "  %list_push_" + entero_a_cadena(indice) + "_" + entero_a_cadena(posicion_elemento) + " = call i64 @zen_rt_list_push(ptr " + registro_lista + ", i64 " + valor_elemento.valor + ")\n"
+            codigo_lista = codigo_lista + valor_elemento.codigo
+            sea valor_push_i64: texto = valor_elemento.valor
+            si elem_es_ptr:
+                valor_push_i64 = "%list_push_i64_" + entero_a_cadena(indice) + "_" + entero_a_cadena(posicion_elemento)
+                codigo_lista = codigo_lista + "  " + valor_push_i64 + " = ptrtoint ptr " + valor_elemento.valor + " to i64\n"
+            sino si elem_es_flotante:
+                valor_push_i64 = "%list_push_i64_" + entero_a_cadena(indice) + "_" + entero_a_cadena(posicion_elemento)
+                codigo_lista = codigo_lista + "  " + valor_push_i64 + " = bitcast double " + valor_elemento.valor + " to i64\n"
+            codigo_lista = codigo_lista + "  %list_push_" + entero_a_cadena(indice) + "_" + entero_a_cadena(posicion_elemento) + " = call i64 @zen_rt_list_push(ptr " + registro_lista + ", i64 " + valor_push_i64 + ")\n"
             elemento = nodo_elemento_actual.derecha
             posicion_elemento = posicion_elemento + 1
         retornar ValorLLVM(codigo_lista, registro_lista, verdadero, "")
