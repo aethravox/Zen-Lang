@@ -908,7 +908,7 @@ funcion expresion_contiene_texto_llvm(programa: lista, indice: entero, funcion_a
                     retornar expresion_contiene_texto_llvm(programa, declaracion_ast.izquierda, funcion_actual, declaracion_ast.padre, declaracion)
         retornar falso
     si nodo.tipo == 4:
-        si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=" o nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or":
+        si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=" o nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "&&" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "||":
             retornar falso
         retornar expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite) o expresion_contiene_texto_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
     si nodo.tipo == 24:
@@ -1864,7 +1864,13 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
 
     si nodo.tipo == 5:
         si expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite):
-            retornar ValorLLVM("", "", falso, "el backend LLVM solo admite literales de texto directamente en mostrar")
+            sea fn_err_u: texto = ""
+            si funcion_actual >= 0 y funcion_actual < longitud(programa):
+                fn_err_u = programa[funcion_actual].valor
+            sea op_err_val: texto = ""
+            si nodo.izquierda >= 0 y nodo.izquierda < longitud(programa):
+                op_err_val = programa[nodo.izquierda].valor
+            retornar ValorLLVM("", "", falso, "operador unario '" + nodo.valor + "' aplicado a texto (función: " + fn_err_u + ", línea: " + entero_a_cadena(nodo.linea) + ", operando: " + op_err_val + ")")
         sea operando: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
         si no operando.correcto:
             retornar operando
@@ -2069,7 +2075,11 @@ funcion emitir_sentencia_llvm(programa: lista, indice: entero, funcion_actual: e
 
     si nodo.tipo == 13:
         si nodo.izquierda >= 0 y nodo.izquierda < longitud(programa) y programa[nodo.izquierda].tipo != 6 y expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
-            retornar ResultadoBloqueLLVM("", falso, falso, "el backend LLVM solo admite literales de texto directamente en mostrar")
+            sea fn_err_s: texto = ""
+            si funcion_actual >= 0 y funcion_actual < longitud(programa):
+                fn_err_s = programa[funcion_actual].valor
+            sea sub_s: NodoAST = programa[nodo.izquierda]
+            retornar ResultadoBloqueLLVM("", falso, falso, "expresión de texto suelta no soportada (función: " + fn_err_s + ", línea: " + entero_a_cadena(nodo.linea) + ", tipo: " + entero_a_cadena(sub_s.tipo) + ", valor: " + sub_s.valor + ")")
         sea valor_expresion: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
         si no valor_expresion.correcto:
             retornar ResultadoBloqueLLVM("", falso, falso, valor_expresion.motivo)
