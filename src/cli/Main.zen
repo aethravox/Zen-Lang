@@ -437,7 +437,8 @@ funcion principal() -> entero:
         si longitud_cadena(tgt_bp) == 0 y longitud(fl_bp.posicionales) > 1:
             tgt_bp = fl_bp.posicionales[1]
         si jobs_bp == 1 y longitud(fl_bp.posicionales) > 2:
-            sea j_try: entero = convertir_entero(fl_bp.posicionales[2])
+            sea j_arg_bp: texto = fl_bp.posicionales[2]
+            sea j_try: entero = convertir_entero(j_arg_bp)
             si j_try >= 1:
                 jobs_bp = j_try
         sea pi_bp: entero = 0

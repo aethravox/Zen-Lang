@@ -84,7 +84,8 @@ funcion formatear_diagnostico(sm: SourceMapZen, diag: DiagnosticoZen) -> texto:
     sea sp: SpanZen = diag.span
     si sp.archivo_id >= 0 y sp.archivo_id < longitud(sm.rutas):
         ruta = sm.rutas[sp.archivo_id]
-        linea_src = extraer_linea_texto(sm.fuentes[sp.archivo_id], sp.linea)
+        sea fuente_diag: texto = sm.fuentes[sp.archivo_id]
+        linea_src = extraer_linea_texto(fuente_diag, sp.linea)
     sea head: texto = diag.severidad + ": " + diag.mensaje + " (" + ruta + ":" + entero_a_cadena(sp.linea) + ":" + entero_a_cadena(sp.columna) + ")"
     si longitud_cadena(linea_src) == 0:
         retornar head

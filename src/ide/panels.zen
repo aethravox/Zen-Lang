@@ -105,7 +105,8 @@ funcion ui_consola_inf_vgz(fb: Framebuffer, est: EstadoZenIDE, x0: entero, y0: e
     sea cy: entero = y0 + 20
     sea i: entero = start
     mientras i < total y cy < (y0 + h - 10):
-        sea msg: texto = subcadena(est.consola_logs[i], 0, 96)
+        sea log_raw: texto = est.consola_logs[i]
+        sea msg: texto = subcadena(log_raw, 0, 96)
         fb = dibujar_texto_fb(fb, x0 + 10, cy, msg, 1, 203, 213, 225)
         cy = cy + 12
         i = i + 1
