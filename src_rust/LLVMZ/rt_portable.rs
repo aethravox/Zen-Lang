@@ -360,6 +360,7 @@ target triple = "{triple}"
 
 @zen_heap = internal global [2097152 x i8] zeroinitializer, align 16
 @zen_heap_off = internal global i64 0, align 8
+@zen_free_lists = internal global [13 x ptr] zeroinitializer, align 8
 @vgz_fb_ptr = internal global ptr null, align {ptr_align}
 @vgz_fb_w = internal global i64 0, align 8
 @vgz_fb_h = internal global i64 0, align 8
@@ -367,24 +368,118 @@ target triple = "{triple}"
 
 define ptr @zen_rt_alloc(i64 %size) {{
 entry:
+  %too_small = icmp slt i64 %size, 1
+  %s_safe = select i1 %too_small, i64 1, i64 %size
+  %is_large = icmp sgt i64 %s_safe, 65536
+  br i1 %is_large, label %bump_large, label %cls_loop_init
+
+cls_loop_init:
+  br label %cls_loop
+
+cls_loop:
+  %cls = phi i64 [ 0, %cls_loop_init ], [ %cls_next, %cls_step ]
+  %blk = phi i64 [ 16, %cls_loop_init ], [ %blk_next, %cls_step ]
+  %fits = icmp sge i64 %blk, %s_safe
+  br i1 %fits, label %fl_check, label %cls_step
+
+cls_step:
+  %cls_next = add i64 %cls, 1
+  %blk_next = shl i64 %blk, 1
+  br label %cls_loop
+
+fl_check:
+  %tag = sub i64 -1, %cls
+  %fl_slot = getelementptr inbounds [13 x ptr], ptr @zen_free_lists, i64 0, i64 %cls
+  %head = load ptr, ptr %fl_slot, align 8
+  %has_free = icmp ne ptr %head, null
+  br i1 %has_free, label %fl_pop, label %bump_slab
+
+fl_pop:
+  %next_ptr_addr = getelementptr inbounds i8, ptr %head, i64 8
+  %fl_next = load ptr, ptr %next_ptr_addr, align 8
+  store ptr %fl_next, ptr %fl_slot, align 8
+  store i64 %tag, ptr %head, align 8
+  store ptr null, ptr %next_ptr_addr, align 8
+  %fl_user = getelementptr inbounds i8, ptr %head, i64 16
+  ret ptr %fl_user
+
+bump_slab:
   %cur = load i64, ptr @zen_heap_off, align 8
-  %sz_adj = add i64 %size, 15
-  %mask = and i64 %sz_adj, -16
-  %sz_final = select i1 false, i64 16, i64 %mask
-  %min_check = icmp slt i64 %sz_final, 16
-  %alloc_sz = select i1 %min_check, i64 16, i64 %sz_final
-  %next = add i64 %cur, %alloc_sz
+  %need = add i64 %blk, 16
+  %next = add i64 %cur, %need
   %oob = icmp sgt i64 %next, 2097152
-  br i1 %oob, label %fail, label %ok
+  br i1 %oob, label %fail, label %slab_ok
+
+slab_ok:
+  store i64 %next, ptr @zen_heap_off, align 8
+  %base = getelementptr inbounds i8, ptr @zen_heap, i64 %cur
+  store i64 %tag, ptr %base, align 8
+  %nptr = getelementptr inbounds i8, ptr %base, i64 8
+  store ptr null, ptr %nptr, align 8
+  %user = getelementptr inbounds i8, ptr %base, i64 16
+  ret ptr %user
+
+bump_large:
+  %lcur = load i64, ptr @zen_heap_off, align 8
+  %sz_adj = add i64 %s_safe, 15
+  %mask = and i64 %sz_adj, -16
+  %lneed = add i64 %mask, 16
+  %lnext = add i64 %lcur, %lneed
+  %loob = icmp sgt i64 %lnext, 2097152
+  br i1 %loob, label %fail, label %large_ok
+
+large_ok:
+  store i64 %lnext, ptr @zen_heap_off, align 8
+  %lbase = getelementptr inbounds i8, ptr @zen_heap, i64 %lcur
+  store i64 -200, ptr %lbase, align 8
+  %lnptr = getelementptr inbounds i8, ptr %lbase, i64 8
+  store ptr null, ptr %lnptr, align 8
+  %luser = getelementptr inbounds i8, ptr %lbase, i64 16
+  ret ptr %luser
+
 fail:
   ret ptr null
-ok:
-  store i64 %next, ptr @zen_heap_off, align 8
-  %p = getelementptr inbounds i8, ptr @zen_heap, i64 %cur
-  ret ptr %p
 }}
 
-define void @zen_rt_free(ptr %p) {{
+define void @zen_rt_free(ptr %user_ptr) {{
+entry:
+  %is_null = icmp eq ptr %user_ptr, null
+  br i1 %is_null, label %done, label %chk_cache
+
+chk_cache:
+  %clp = load ptr, ptr @zen_long_str_ptr
+  %m_long = icmp eq ptr %user_ptr, %clp
+  br i1 %m_long, label %clr_long, label %chk_last_free
+clr_long:
+  store ptr null, ptr @zen_long_str_ptr
+  br label %chk_last_free
+chk_last_free:
+  %csp = load ptr, ptr @zen_last_str_ptr
+  %m_last = icmp eq ptr %user_ptr, %csp
+  br i1 %m_last, label %clr_last, label %chk_hdr
+clr_last:
+  store ptr null, ptr @zen_last_str_ptr
+  br label %chk_hdr
+
+chk_hdr:
+  %base = getelementptr inbounds i8, ptr %user_ptr, i64 -16
+  %tag = load i64, ptr %base, align 8
+  %ge_m13 = icmp sge i64 %tag, -13
+  %le_m1 = icmp sle i64 %tag, -1
+  %valid_cls = and i1 %ge_m13, %le_m1
+  br i1 %valid_cls, label %fl_push, label %done
+
+fl_push:
+  %cls = sub i64 -1, %tag
+  %fl_slot = getelementptr inbounds [13 x ptr], ptr @zen_free_lists, i64 0, i64 %cls
+  %old_head = load ptr, ptr %fl_slot, align 8
+  store i64 -100, ptr %base, align 8
+  %nptr_addr = getelementptr inbounds i8, ptr %base, i64 8
+  store ptr %old_head, ptr %nptr_addr, align 8
+  store ptr %base, ptr %fl_slot, align 8
+  br label %done
+
+done:
   ret void
 }}
 
@@ -448,6 +543,24 @@ define i64 @zen_rt_exit(i64 %code) {{
 
 define i64 @zen_rt_time_ms() {{
   ret i64 0
+}}
+
+define ptr @zen_rt_env_get(ptr %key) {{
+  ret ptr @zen_rt_empty_str
+}}
+
+define ptr @zen_rt_read_line() {{
+  ret ptr @zen_rt_empty_str
+}}
+
+define void @zen_rt_eprint_str(ptr %s) {{
+  call void @zen_rt_print_str(ptr %s)
+  ret void
+}}
+
+define void @zen_rt_eprint_i64(i64 %n) {{
+  call void @zen_rt_print_i64(i64 %n)
+  ret void
 }}
 "#,
         triple = triple,

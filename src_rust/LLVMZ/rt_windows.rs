@@ -296,6 +296,33 @@ empty:
   ret ptr @zen_rt_empty_str
 }}
 
+define ptr @zen_rt_env_get(ptr %key) {{
+  ret ptr @zen_rt_empty_str
+}}
+
+define ptr @zen_rt_read_line() {{
+  ret ptr @zen_rt_empty_str
+}}
+
+define void @zen_rt_eprint_str(ptr %s) {{
+entry:
+  %h = call ptr @GetStdHandle(i32 -12)
+  %len = call i64 @zen_rt_strlen(ptr %s)
+  %len32 = trunc i64 %len to i32
+  %wr = alloca i32, align 4
+  %r1 = call i32 @WriteFile(ptr %h, ptr %s, i32 %len32, ptr %wr, ptr null)
+  %r2 = call i32 @WriteFile(ptr %h, ptr @.nl, i32 1, ptr %wr, ptr null)
+  ret void
+}}
+
+define void @zen_rt_eprint_i64(i64 %n) {{
+entry:
+  %s = call ptr @zen_rt_int_to_str(i64 %n)
+  call void @zen_rt_eprint_str(ptr %s)
+  call void @zen_rt_free(ptr %s)
+  ret void
+}}
+
 {win_io}
 "#,
         common = emit_common_vgz_helpers_ir(),

@@ -102,7 +102,7 @@ copy_init:
   br i1 %has_old, label %copy_do, label %copy_done
 copy_do:
   %old_bytes = mul i64 %len, 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %ndata, ptr %data, i64 %old_bytes, i1 false)
+  call void @zen_rt_memcpy(ptr %ndata, ptr %data, i64 %old_bytes)
   br label %copy_done
 copy_done:
   call void @zen_rt_free(ptr %data)

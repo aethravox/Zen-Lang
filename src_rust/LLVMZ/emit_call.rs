@@ -304,6 +304,28 @@ pub(super) fn emit_expr_call(
             out.push_str(&format!("  {} = call i64 @zen_rt_time_ms()\n", res));
             return (res, IrValKind::I64);
         }
+        "obtener_env" | "get_env" => {
+            let key = arg_as(&arg_regs, 0, IrValKind::Ptr, out, ctx);
+            let res = ctx.next_tmp();
+            out.push_str(&format!("  {} = call ptr @zen_rt_env_get(ptr {})\n", res, key));
+            return (res, IrValKind::Ptr);
+        }
+        "leer_linea" | "read_line" => {
+            let res = ctx.next_tmp();
+            out.push_str(&format!("  {} = call ptr @zen_rt_read_line()\n", res));
+            return (res, IrValKind::Ptr);
+        }
+        "mostrar_error" | "eprint" => {
+            if let Some((reg, kind)) = arg_regs.first() {
+                if *kind == IrValKind::Ptr {
+                    out.push_str(&format!("  call void @zen_rt_eprint_str(ptr {})\n", reg));
+                } else {
+                    let v = coerce_val(reg, *kind, IrValKind::I64, out, ctx);
+                    out.push_str(&format!("  call void @zen_rt_eprint_i64(i64 {})\n", v));
+                }
+            }
+            return ("0".to_string(), IrValKind::I64);
+        }
         _ => {}
     }
 

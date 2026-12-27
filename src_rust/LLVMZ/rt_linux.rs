@@ -20,6 +20,7 @@ declare i32 @main()
 @zen_saved_envp = internal global ptr null, align 8
 @zen_slab_ptr = internal global ptr null, align 8
 @zen_slab_rem = internal global i64 0, align 8
+@zen_free_lists = internal global [13 x ptr] zeroinitializer, align 8
 
 define i64 @zen_rt_sys_read(i64 %fd, ptr %buf, i64 %len) {{
   %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},~{{rcx}},~{{r11}},~{{memory}}"(i64 0, i64 %fd, ptr %buf, i64 %len)
@@ -151,13 +152,41 @@ define ptr @zen_rt_alloc(i64 %size) {{
 entry:
   %too_small = icmp slt i64 %size, 1
   %s_safe = select i1 %too_small, i64 1, i64 %size
-  %s_p15 = add i64 %s_safe, 15
-  %aligned = and i64 %s_p15, -16
-  %is_large = icmp sgt i64 %aligned, 65536
-  br i1 %is_large, label %direct_mmap, label %slab_try
+  %is_large = icmp sgt i64 %s_safe, 65536
+  br i1 %is_large, label %direct_mmap, label %cls_loop_init
+
+cls_loop_init:
+  br label %cls_loop
+
+cls_loop:
+  %cls = phi i64 [ 0, %cls_loop_init ], [ %cls_next, %cls_step ]
+  %blk = phi i64 [ 16, %cls_loop_init ], [ %blk_next, %cls_step ]
+  %fits = icmp sge i64 %blk, %s_safe
+  br i1 %fits, label %fl_check, label %cls_step
+
+cls_step:
+  %cls_next = add i64 %cls, 1
+  %blk_next = shl i64 %blk, 1
+  br label %cls_loop
+
+fl_check:
+  %tag = sub i64 -1, %cls
+  %fl_slot = getelementptr inbounds [13 x ptr], ptr @zen_free_lists, i64 0, i64 %cls
+  %head = load ptr, ptr %fl_slot, align 8
+  %has_free = icmp ne ptr %head, null
+  br i1 %has_free, label %fl_pop, label %slab_try
+
+fl_pop:
+  %next_ptr_addr = getelementptr inbounds i8, ptr %head, i64 8
+  %fl_next = load ptr, ptr %next_ptr_addr, align 8
+  store ptr %fl_next, ptr %fl_slot, align 8
+  store i64 %tag, ptr %head, align 8
+  store ptr null, ptr %next_ptr_addr, align 8
+  %fl_user = getelementptr inbounds i8, ptr %head, i64 16
+  ret ptr %fl_user
 
 slab_try:
-  %need = add i64 %aligned, 16
+  %need = add i64 %blk, 16
   %rem = load i64, ptr @zen_slab_rem, align 8
   %has_room = icmp sge i64 %rem, %need
   br i1 %has_room, label %slab_hit, label %slab_new
@@ -168,7 +197,9 @@ slab_hit:
   %nrem = sub i64 %rem, %need
   store ptr %next, ptr @zen_slab_ptr, align 8
   store i64 %nrem, ptr @zen_slab_rem, align 8
-  store i64 0, ptr %cur, align 8
+  store i64 %tag, ptr %cur, align 8
+  %cur_nptr = getelementptr inbounds i8, ptr %cur, i64 8
+  store ptr null, ptr %cur_nptr, align 8
   %user = getelementptr inbounds i8, ptr %cur, i64 16
   ret ptr %user
 
@@ -183,11 +214,15 @@ slab_init:
   %s_rem = sub i64 2097152, %need
   store ptr %s_next, ptr @zen_slab_ptr, align 8
   store i64 %s_rem, ptr @zen_slab_rem, align 8
-  store i64 0, ptr %slab, align 8
+  store i64 %tag, ptr %slab, align 8
+  %slab_nptr = getelementptr inbounds i8, ptr %slab, i64 8
+  store ptr null, ptr %slab_nptr, align 8
   %s_user = getelementptr inbounds i8, ptr %slab, i64 16
   ret ptr %s_user
 
 direct_mmap:
+  %s_p15 = add i64 %s_safe, 15
+  %aligned = and i64 %s_p15, -16
   %raw_sz = add i64 %aligned, 16
   %addr = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},{{rdx}},{{r10}},{{r8}},{{r9}},~{{rcx}},~{{r11}},~{{memory}}"(i64 9, i64 0, i64 %raw_sz, i64 3, i64 34, i64 -1, i64 0)
   %is_err = icmp slt i64 %addr, 0
@@ -199,6 +234,8 @@ fail:
 ok:
   %base = inttoptr i64 %addr to ptr
   store i64 %raw_sz, ptr %base, align 8
+  %d_nptr = getelementptr inbounds i8, ptr %base, i64 8
+  store ptr null, ptr %d_nptr, align 8
   %d_user = getelementptr inbounds i8, ptr %base, i64 16
   ret ptr %d_user
 }}
@@ -206,13 +243,9 @@ ok:
 define void @zen_rt_free(ptr %user_ptr) {{
 entry:
   %is_null = icmp eq ptr %user_ptr, null
-  br i1 %is_null, label %done, label %chk_hdr
-chk_hdr:
-  %base = getelementptr inbounds i8, ptr %user_ptr, i64 -16
-  %raw_sz = load i64, ptr %base, align 8
-  %is_slab = icmp sle i64 %raw_sz, 0
-  br i1 %is_slab, label %done, label %do_unmap
-do_unmap:
+  br i1 %is_null, label %done, label %chk_cache
+
+chk_cache:
   %clp = load ptr, ptr @zen_long_str_ptr
   %m_long = icmp eq ptr %user_ptr, %clp
   br i1 %m_long, label %clr_long, label %chk_last_free
@@ -222,10 +255,33 @@ clr_long:
 chk_last_free:
   %csp = load ptr, ptr @zen_last_str_ptr
   %m_last = icmp eq ptr %user_ptr, %csp
-  br i1 %m_last, label %clr_last, label %exec_unmap
+  br i1 %m_last, label %clr_last, label %chk_hdr
 clr_last:
   store ptr null, ptr @zen_last_str_ptr
-  br label %exec_unmap
+  br label %chk_hdr
+
+chk_hdr:
+  %base = getelementptr inbounds i8, ptr %user_ptr, i64 -16
+  %raw_sz = load i64, ptr %base, align 8
+  %is_mmap = icmp sgt i64 %raw_sz, 0
+  br i1 %is_mmap, label %exec_unmap, label %chk_slab
+
+chk_slab:
+  %ge_m13 = icmp sge i64 %raw_sz, -13
+  %le_m1 = icmp sle i64 %raw_sz, -1
+  %valid_cls = and i1 %ge_m13, %le_m1
+  br i1 %valid_cls, label %fl_push, label %done
+
+fl_push:
+  %cls = sub i64 -1, %raw_sz
+  %fl_slot = getelementptr inbounds [13 x ptr], ptr @zen_free_lists, i64 0, i64 %cls
+  %old_head = load ptr, ptr %fl_slot, align 8
+  store i64 -100, ptr %base, align 8
+  %nptr_addr = getelementptr inbounds i8, ptr %base, i64 8
+  store ptr %old_head, ptr %nptr_addr, align 8
+  store ptr %base, ptr %fl_slot, align 8
+  br label %done
+
 exec_unmap:
   %addr = ptrtoint ptr %base to i64
   %r = call i64 asm sideeffect "syscall", "={{rax}},{{rax}},{{rdi}},{{rsi}},~{{rcx}},~{{r11}},~{{memory}}"(i64 11, i64 %addr, i64 %raw_sz)
@@ -762,6 +818,146 @@ do_write:
   br label %done
 done:
   ret i64 1
+}}
+
+define ptr @zen_rt_env_get(ptr %key) {{
+entry:
+  %k_null = icmp eq ptr %key, null
+  br i1 %k_null, label %empty, label %chk_env
+chk_env:
+  %klen = call i64 @zen_rt_strlen(ptr %key)
+  %k_empty = icmp eq i64 %klen, 0
+  br i1 %k_empty, label %empty, label %load_envp
+load_envp:
+  %envp = load ptr, ptr @zen_saved_envp, align 8
+  %e_null = icmp eq ptr %envp, null
+  br i1 %e_null, label %empty, label %loop_init
+loop_init:
+  %idx = alloca i64, align 8
+  store i64 0, ptr %idx, align 8
+  br label %loop_cond
+loop_cond:
+  %i = load i64, ptr %idx, align 8
+  %ep = getelementptr inbounds ptr, ptr %envp, i64 %i
+  %entry_s = load ptr, ptr %ep, align 8
+  %end = icmp eq ptr %entry_s, null
+  br i1 %end, label %empty, label %cmp_init
+cmp_init:
+  %j = alloca i64, align 8
+  store i64 0, ptr %j, align 8
+  br label %cmp_loop
+cmp_loop:
+  %cj = load i64, ptr %j, align 8
+  %at_key_end = icmp eq i64 %cj, %klen
+  br i1 %at_key_end, label %chk_eq, label %cmp_byte
+cmp_byte:
+  %kp = getelementptr inbounds i8, ptr %key, i64 %cj
+  %sp = getelementptr inbounds i8, ptr %entry_s, i64 %cj
+  %kb = load i8, ptr %kp, align 1
+  %sb = load i8, ptr %sp, align 1
+  %same = icmp eq i8 %kb, %sb
+  br i1 %same, label %cmp_next, label %loop_next
+cmp_next:
+  %cj1 = add i64 %cj, 1
+  store i64 %cj1, ptr %j, align 8
+  br label %cmp_loop
+chk_eq:
+  %eqp = getelementptr inbounds i8, ptr %entry_s, i64 %klen
+  %eqb = load i8, ptr %eqp, align 1
+  %is_eq = icmp eq i8 %eqb, 61
+  br i1 %is_eq, label %found, label %loop_next
+found:
+  %val_off = add i64 %klen, 1
+  %val_p = getelementptr inbounds i8, ptr %entry_s, i64 %val_off
+  %vlen = call i64 @zen_rt_strlen(ptr %val_p)
+  %vsz = add i64 %vlen, 1
+  %buf = call ptr @zen_rt_alloc(i64 %vsz)
+  call void @zen_rt_memcpy(ptr %buf, ptr %val_p, i64 %vsz)
+  ret ptr %buf
+loop_next:
+  %i1 = add i64 %i, 1
+  store i64 %i1, ptr %idx, align 8
+  br label %loop_cond
+empty:
+  ret ptr @zen_rt_empty_str
+}}
+
+define ptr @zen_rt_read_line() {{
+entry:
+  %cap = alloca i64, align 8
+  %len = alloca i64, align 8
+  %bufp = alloca ptr, align 8
+  %ch = alloca i8, align 1
+  store i64 128, ptr %cap, align 8
+  store i64 0, ptr %len, align 8
+  %init_buf = call ptr @zen_rt_alloc(i64 128)
+  store ptr %init_buf, ptr %bufp, align 8
+  br label %read_loop
+read_loop:
+  %n = call i64 @zen_rt_sys_read(i64 0, ptr %ch, i64 1)
+  %eof = icmp sle i64 %n, 0
+  br i1 %eof, label %finish, label %chk_nl
+chk_nl:
+  %b = load i8, ptr %ch, align 1
+  %is_nl = icmp eq i8 %b, 10
+  br i1 %is_nl, label %finish, label %chk_cap
+chk_cap:
+  %cur_len = load i64, ptr %len, align 8
+  %cur_cap = load i64, ptr %cap, align 8
+  %need = add i64 %cur_len, 2
+  %full = icmp sgt i64 %need, %cur_cap
+  br i1 %full, label %grow, label %append
+grow:
+  %new_cap = shl i64 %cur_cap, 1
+  %new_buf = call ptr @zen_rt_alloc(i64 %new_cap)
+  %old_buf = load ptr, ptr %bufp, align 8
+  call void @zen_rt_memcpy(ptr %new_buf, ptr %old_buf, i64 %cur_len)
+  call void @zen_rt_free(ptr %old_buf)
+  store ptr %new_buf, ptr %bufp, align 8
+  store i64 %new_cap, ptr %cap, align 8
+  br label %append
+append:
+  %dst_buf = load ptr, ptr %bufp, align 8
+  %dst_p = getelementptr inbounds i8, ptr %dst_buf, i64 %cur_len
+  store i8 %b, ptr %dst_p, align 1
+  %next_len = add i64 %cur_len, 1
+  store i64 %next_len, ptr %len, align 8
+  br label %read_loop
+finish:
+  %f_len = load i64, ptr %len, align 8
+  %f_buf = load ptr, ptr %bufp, align 8
+  %has_bytes = icmp sgt i64 %f_len, 0
+  br i1 %has_bytes, label %chk_cr, label %terminate
+chk_cr:
+  %last_i = sub i64 %f_len, 1
+  %last_p = getelementptr inbounds i8, ptr %f_buf, i64 %last_i
+  %last_b = load i8, ptr %last_p, align 1
+  %is_cr = icmp eq i8 %last_b, 13
+  br i1 %is_cr, label %strip_cr, label %terminate
+strip_cr:
+  store i64 %last_i, ptr %len, align 8
+  br label %terminate
+terminate:
+  %t_len = load i64, ptr %len, align 8
+  %t_p = getelementptr inbounds i8, ptr %f_buf, i64 %t_len
+  store i8 0, ptr %t_p, align 1
+  ret ptr %f_buf
+}}
+
+define void @zen_rt_eprint_str(ptr %s) {{
+entry:
+  %len = call i64 @zen_rt_strlen(ptr %s)
+  %w1 = call i64 @zen_rt_sys_write(i64 2, ptr %s, i64 %len)
+  %w2 = call i64 @zen_rt_sys_write(i64 2, ptr @.nl, i64 1)
+  ret void
+}}
+
+define void @zen_rt_eprint_i64(i64 %n) {{
+entry:
+  %s = call ptr @zen_rt_int_to_str(i64 %n)
+  call void @zen_rt_eprint_str(ptr %s)
+  call void @zen_rt_free(ptr %s)
+  ret void
 }}
 
 define void @_start() #0 {{

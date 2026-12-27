@@ -273,6 +273,27 @@ pub(super) fn call_fn(
             }
             return Ok(Val::Str(String::new()));
         }
+        "obtener_env" | "get_env" => {
+            let key = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            if key.is_empty() {
+                return Ok(Val::Str(String::new()));
+            }
+            return Ok(Val::Str(std::env::var(&key).unwrap_or_default()));
+        }
+        "leer_linea" | "read_line" => {
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            while line.ends_with('\n') || line.ends_with('\r') {
+                line.pop();
+            }
+            return Ok(Val::Str(line));
+        }
+        "mostrar_error" | "eprint" => {
+            if let Some(v) = args.get(0) {
+                eprintln!("{}", v.display_str());
+            }
+            return Ok(Val::Int(0));
+        }
         "ejecutar_comando" | "run_command" => {
             let cmd_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
             if cmd_str.is_empty() {

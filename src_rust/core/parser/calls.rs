@@ -329,6 +329,18 @@ impl Parser {
                                 owner = matches.pop();
                             }
                         }
+                        if owner.is_none() {
+                            if let Some(ZenType::Struct(tp)) = self.infer_expr_ty(&expr) {
+                                if self.active_type_params.contains(&tp)
+                                    && self
+                                        .traits
+                                        .values()
+                                        .any(|ms| ms.iter().any(|m| m.0 == field))
+                                {
+                                    owner = Some(tp);
+                                }
+                            }
+                        }
                         if let Some(sname) = owner {
                             let callee = format!("{}__{}", sname, field);
                             args.insert(0, (None, expr));
@@ -455,14 +467,13 @@ impl Parser {
         )?;
         let mut args = Vec::new();
         while self.peek().kind != TokenKind::RParen && self.peek().kind != TokenKind::Eof {
-            let named = if matches!(self.peek().kind, TokenKind::Ident(_))
-                && self.peek_next().kind == TokenKind::Colon
-            {
-                let ntok = self.advance();
-                self.advance();
-                match ntok.kind {
-                    TokenKind::Ident(n) => Some(n),
-                    _ => None,
+            let named = if self.peek_next().kind == TokenKind::Colon {
+                if let Some(name) = ident_like_name(&self.peek().kind, self.peek().lang_at_token) {
+                    self.advance();
+                    self.advance();
+                    Some(name)
+                } else {
+                    None
                 }
             } else {
                 None

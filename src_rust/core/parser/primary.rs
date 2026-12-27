@@ -123,6 +123,13 @@ impl Parser {
                     span: if_tok.span,
                 })
             }
+            TokenKind::And | TokenKind::Or
+                if tok.lang_at_token == Lang::Spanish && tok.span.len == 1 =>
+            {
+                self.advance();
+                let name = if tok.kind == TokenKind::And { "y" } else { "o" };
+                Ok(Expr::Var(name.to_string(), tok.span))
+            }
             TokenKind::Pipe | TokenKind::Or => self.parse_closure_expr(),
             TokenKind::Match => self.parse_match_expr(),
             TokenKind::Ident(name) => {

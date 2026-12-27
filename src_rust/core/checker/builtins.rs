@@ -452,6 +452,48 @@ pub fn builtin_fn_sigs() -> HashMap<String, FnSig> {
         },
     );
     m.insert(
+        "obtener_env".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Str,
+        },
+    );
+    m.insert(
+        "get_env".into(),
+        FnSig {
+            params: vec![ZenType::Str],
+            ret: ZenType::Str,
+        },
+    );
+    m.insert(
+        "leer_linea".into(),
+        FnSig {
+            params: vec![],
+            ret: ZenType::Str,
+        },
+    );
+    m.insert(
+        "read_line".into(),
+        FnSig {
+            params: vec![],
+            ret: ZenType::Str,
+        },
+    );
+    m.insert(
+        "mostrar_error".into(),
+        FnSig {
+            params: vec![ZenType::Unknown],
+            ret: ZenType::Int,
+        },
+    );
+    m.insert(
+        "eprint".into(),
+        FnSig {
+            params: vec![ZenType::Unknown],
+            ret: ZenType::Int,
+        },
+    );
+    m.insert(
         "ejecutar_comando".into(),
         FnSig {
             params: vec![ZenType::Str],

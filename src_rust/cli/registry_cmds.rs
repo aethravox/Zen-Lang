@@ -18,6 +18,13 @@ pub(crate) fn cmd_login(args: &[String]) -> Result<(), String> {
             i += 2;
             continue;
         }
+        if args[i] == "--url" || args[i] == "--registry" || args[i] == "--registro" {
+            i += 2;
+            continue;
+        }
+        if !args[i].starts_with('-') && token.is_none() {
+            token = Some(args[i].clone());
+        }
         i += 1;
     }
 

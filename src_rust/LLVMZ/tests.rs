@@ -231,6 +231,15 @@ funcion principal() -> entero {
     assert!(ir.contains("call i64 @zen_rt_map_get_or("), "{}", ir);
     assert!(ir.contains("call i64 @zen_rt_list_contains("), "{}", ir);
     assert!(ir.contains("@__zen_closure_"), "{}", ir);
-    assert!(ir.contains("call ptr @__zen_closure_"), "Expected typed str closure in mapear:\n{}", ir);
+    assert!(
+        ir.contains("define internal ptr @__zen_closure_"),
+        "Expected typed str closure definition in mapear:\n{}",
+        ir
+    );
+    assert!(
+        ir.contains("call ptr %"),
+        "Expected typed ptr closure dispatch call in mapear:\n{}",
+        ir
+    );
 }
 
