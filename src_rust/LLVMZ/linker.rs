@@ -5,16 +5,36 @@ use std::process::Command;
 use super::driver::compile_ir_to_obj;
 use super::platform::TargetPlatform;
 
+fn sanitize_output_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if cleaned.is_empty() {
+        "app_zen".to_string()
+    } else {
+        cleaned
+    }
+}
+
 pub(super) fn link_target(
     target_dir: &Path,
     sysroot_dir: &Path,
     obj_paths: &[PathBuf],
     target: TargetPlatform,
     extern_libs: &[String],
+    output_name: &str,
 ) -> Result<(String, String, bool), String> {
+    let safe_name = sanitize_output_name(output_name);
     // 1. Linux x86_64: Pure no_std static ELF by default (ZERO libc), or dynamic ELF when C FFI is declared
     if target.is_host_linux_x64() {
-        let out_bin = target_dir.join("app_zen");
+        let out_bin = target_dir.join(&safe_name);
         if let Some(linker) = find_tool(&["ld.lld-23", "ld.lld", "ld"]) {
             let mut cmd = Command::new(&linker);
             if extern_libs.is_empty() {
@@ -65,7 +85,7 @@ pub(super) fn link_target(
 
     // 2. Windows x86_64: Pure no_std PE32+ .exe via llvm-dlltool-23 + lld-link-23
     if target == TargetPlatform::WindowsX64 {
-        let out_exe = target_dir.join("app_zen.exe");
+        let out_exe = target_dir.join(format!("{}.exe", safe_name));
         let def_path = sysroot_dir.join("kernel32.def");
         let lib_path = sysroot_dir.join("kernel32.lib");
         if let (Some(dlltool), Some(lld_link)) = (
@@ -241,7 +261,7 @@ pub(super) fn link_target(
 
     // 5. WebAssembly: Pure no_std .wasm via wasm-ld-23
     if target == TargetPlatform::Wasm32 {
-        let out_wasm = target_dir.join("app_zen.wasm");
+        let out_wasm = target_dir.join(format!("{}.wasm", safe_name));
         if let Some(wasm_ld) = find_tool(&["wasm-ld-23", "wasm-ld"]) {
             let mut cmd = Command::new(&wasm_ld);
             for obj in obj_paths {

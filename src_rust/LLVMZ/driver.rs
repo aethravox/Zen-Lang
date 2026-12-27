@@ -642,8 +642,15 @@ pub fn compile_target_with_progress(
 
     progress.set_status("Enlazando ejecutable...");
     let obj_paths: Vec<PathBuf> = work_items.iter().map(|w| w.obj_path.clone()).collect();
-    let (output_artifact, artifact_kind, is_executable) =
-        link_target(&target_dir, &sysroot_dir, &obj_paths, target, &extern_libs)?;
+    let output_name = package_name.unwrap_or("app_zen");
+    let (output_artifact, artifact_kind, is_executable) = link_target(
+        &target_dir,
+        &sysroot_dir,
+        &obj_paths,
+        target,
+        &extern_libs,
+        output_name,
+    )?;
     progress.finish(&output_artifact);
 
     Ok(TargetBuildResult {
