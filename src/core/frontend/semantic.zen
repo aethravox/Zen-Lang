@@ -742,7 +742,7 @@ funcion tipos_compatibles(esperado: texto, encontrado: texto) -> booleano:
     sea tipo_encontrado: texto = tipo_canonico(encontrado)
     retornar tipo_encontrado == "desconocido" o tipo_canonico(esperado) == tipo_encontrado
 
-funcion es_tipo_numerico(tipo: texto) -> booleano:
+funcion es_tipo_numerico_sem(tipo: texto) -> booleano:
     sea canonico: texto = tipo_canonico(tipo)
     retornar canonico == "entero" o canonico == "flotante" o canonico == "desconocido"
 
@@ -765,13 +765,13 @@ funcion validar_operadores_en(programa: lista, raiz: entero, ambito: entero, amb
             sino si nodo.valor == "+":
                 si tipo_izquierdo != "desconocido" y tipo_derecho != "desconocido":
                     si tipo_izquierdo == "texto" o tipo_derecho == "texto":
-                        si no (tipo_izquierdo == "texto" o es_tipo_numerico(tipo_izquierdo)) o no (tipo_derecho == "texto" o es_tipo_numerico(tipo_derecho)):
+                        si no (tipo_izquierdo == "texto" o es_tipo_numerico_sem(tipo_izquierdo)) o no (tipo_derecho == "texto" o es_tipo_numerico_sem(tipo_derecho)):
                             agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
-                    sino si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                    sino si no es_tipo_numerico_sem(tipo_izquierdo) o no es_tipo_numerico_sem(tipo_derecho):
                         agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
             sino si nodo.valor == "-" o nodo.valor == "*" o nodo.valor == "/" o nodo.valor == "%" o nodo.valor == "^" o nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "<<" o nodo.valor == ">>":
                 si tipo_izquierdo != "desconocido" y tipo_derecho != "desconocido":
-                    si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                    si no es_tipo_numerico_sem(tipo_izquierdo) o no es_tipo_numerico_sem(tipo_derecho):
                         agregar_error_semantico(errores, nodo, -1, -1, "el operador aritmético requiere operandos numéricos")
             si nodo.izquierda >= 0:
                 agregar_elemento(pendientes, nodo.izquierda)
@@ -796,7 +796,7 @@ funcion validar_operadores_en(programa: lista, raiz: entero, ambito: entero, amb
             sea tipo_operando: texto = inferir_tipo_rapido(programa, nodo.izquierda, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
             si (nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!") y tipo_operando != "booleano" y tipo_operando != "desconocido":
                 agregar_error_semantico(errores, nodo, -1, -1, "el operador 'no' requiere un operando booleano")
-            sino si (nodo.valor == "u-" o nodo.valor == "u+" o nodo.valor == "~") y no es_tipo_numerico(tipo_operando):
+            sino si (nodo.valor == "u-" o nodo.valor == "u+" o nodo.valor == "~") y no es_tipo_numerico_sem(tipo_operando):
                 agregar_error_semantico(errores, nodo, -1, -1, "el operador unario requiere un operando numérico")
             si nodo.izquierda >= 0:
                 agregar_elemento(pendientes, nodo.izquierda)
@@ -829,13 +829,13 @@ funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbol
             sino si nodo.valor == "+":
                 si tipo_izquierdo != "desconocido" y tipo_derecho != "desconocido":
                     si tipo_izquierdo == "texto" o tipo_derecho == "texto":
-                        si no (tipo_izquierdo == "texto" o es_tipo_numerico(tipo_izquierdo)) o no (tipo_derecho == "texto" o es_tipo_numerico(tipo_derecho)):
+                        si no (tipo_izquierdo == "texto" o es_tipo_numerico_sem(tipo_izquierdo)) o no (tipo_derecho == "texto" o es_tipo_numerico_sem(tipo_derecho)):
                             errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
-                    sino si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                    sino si no es_tipo_numerico_sem(tipo_izquierdo) o no es_tipo_numerico_sem(tipo_derecho):
                         errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
             sino si nodo.valor == "-" o nodo.valor == "*" o nodo.valor == "/" o nodo.valor == "%" o nodo.valor == "^" o nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "<<" o nodo.valor == ">>":
                 si tipo_izquierdo != "desconocido" y tipo_derecho != "desconocido":
-                    si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                    si no es_tipo_numerico_sem(tipo_izquierdo) o no es_tipo_numerico_sem(tipo_derecho):
                         errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador aritmético requiere operandos numéricos")
             si nodo.izquierda >= 0:
                 agregar_elemento(pendientes, nodo.izquierda)
@@ -860,7 +860,7 @@ funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbol
             sea tipo_operando: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
             si (nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!") y tipo_operando != "booleano" y tipo_operando != "desconocido":
                 errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador 'no' requiere un operando booleano")
-            sino si (nodo.valor == "u-" o nodo.valor == "u+" o nodo.valor == "~") y no es_tipo_numerico(tipo_operando):
+            sino si (nodo.valor == "u-" o nodo.valor == "u+" o nodo.valor == "~") y no es_tipo_numerico_sem(tipo_operando):
                 errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador unario requiere un operando numérico")
             si nodo.izquierda >= 0:
                 agregar_elemento(pendientes, nodo.izquierda)
