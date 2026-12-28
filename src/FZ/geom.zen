@@ -1,0 +1,198 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "ZenFZGeom"
+
+importar "../3DZ/math_core.zen"
+
+# ZenFZGeom — Primitivas geométricas 3D portadas de forja3d-physics/src/physics_geom.rs:
+# segmentos más cercanos, punto más cercano en triángulo y raycasts (triángulo, caja, esfera).
+
+estructura SegmentPair3D:
+    pt_a: Vec3
+    pt_b: Vec3
+
+estructura RayHitGeom3D:
+    hit: booleano
+    dist: decimal
+    normal: Vec3
+
+estructura RayAxisState:
+    ok: booleano
+    tmin: decimal
+    tmax: decimal
+    chg: decimal
+
+funcion fz_closest_point_segment(pt: Vec3, seg_a: Vec3, seg_b: Vec3) -> Vec3:
+    sea ab: Vec3 = vec3_sub(seg_b, seg_a)
+    sea denom: decimal = vec3_dot(ab, ab)
+    si denom <= 1e-8:
+        retornar seg_a
+    sea tt: decimal = z3d_clamp(vec3_dot(vec3_sub(pt, seg_a), ab) / denom, 0.0, 1.0)
+    retornar vec3_add(seg_a, vec3_scale_s(ab, tt))
+
+funcion fz_closest_points_segments(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> SegmentPair3D:
+    sea d1: Vec3 = vec3_sub(q1, p1)
+    sea d2: Vec3 = vec3_sub(q2, p2)
+    sea rv: Vec3 = vec3_sub(p1, p2)
+    sea aa: decimal = vec3_dot(d1, d1)
+    sea ee: decimal = vec3_dot(d2, d2)
+    sea ff: decimal = vec3_dot(d2, rv)
+    sea ps: decimal = 0.0
+    sea pt: decimal = 0.0
+    si aa <= 1e-6 y ee <= 1e-6:
+        retornar SegmentPair3D(p1, p2)
+    sino si aa <= 1e-6:
+        pt = z3d_clamp(ff / ee, 0.0, 1.0)
+    sino:
+        sea cc: decimal = vec3_dot(d1, rv)
+        si ee <= 1e-6:
+            ps = z3d_clamp(-cc / aa, 0.0, 1.0)
+        sino:
+            sea bb: decimal = vec3_dot(d1, d2)
+            sea denom: decimal = aa * ee - bb * bb
+            si denom != 0.0:
+                ps = z3d_clamp((bb * ff - cc * ee) / denom, 0.0, 1.0)
+            pt = (bb * ps + ff) / ee
+            si pt < 0.0:
+                pt = 0.0
+                ps = z3d_clamp(-cc / aa, 0.0, 1.0)
+            sino si pt > 1.0:
+                pt = 1.0
+                ps = z3d_clamp((bb - cc) / aa, 0.0, 1.0)
+    retornar SegmentPair3D(vec3_add(p1, vec3_scale_s(d1, ps)), vec3_add(p2, vec3_scale_s(d2, pt)))
+
+funcion fz_closest_point_triangle(pt: Vec3, va: Vec3, vb: Vec3, vc: Vec3) -> Vec3:
+    sea ab: Vec3 = vec3_sub(vb, va)
+    sea ac: Vec3 = vec3_sub(vc, va)
+    sea ap: Vec3 = vec3_sub(pt, va)
+    sea d1: decimal = vec3_dot(ab, ap)
+    sea d2: decimal = vec3_dot(ac, ap)
+    si d1 <= 0.0 y d2 <= 0.0:
+        retornar va
+    sea bp: Vec3 = vec3_sub(pt, vb)
+    sea d3: decimal = vec3_dot(ab, bp)
+    sea d4: decimal = vec3_dot(ac, bp)
+    si d3 >= 0.0 y d4 <= d3:
+        retornar vb
+    sea vc_bar: decimal = d1 * d4 - d3 * d2
+    si vc_bar <= 0.0 y d1 >= 0.0 y d3 <= 0.0:
+        sea v1: decimal = d1 / (d1 - d3)
+        retornar vec3_add(va, vec3_scale_s(ab, v1))
+    sea cp: Vec3 = vec3_sub(pt, vc)
+    sea d5: decimal = vec3_dot(ab, cp)
+    sea d6: decimal = vec3_dot(ac, cp)
+    si d6 >= 0.0 y d5 <= d6:
+        retornar vc
+    sea vb_bar: decimal = d5 * d2 - d1 * d6
+    si vb_bar <= 0.0 y d2 >= 0.0 y d6 <= 0.0:
+        sea w1: decimal = d2 / (d2 - d6)
+        retornar vec3_add(va, vec3_scale_s(ac, w1))
+    sea va_bar: decimal = d3 * d6 - d5 * d4
+    si va_bar <= 0.0 y (d4 - d3) >= 0.0 y (d5 - d6) >= 0.0:
+        sea w2: decimal = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+        retornar vec3_add(vb, vec3_scale_s(vec3_sub(vc, vb), w2))
+    sea denom: decimal = 1.0 / (va_bar + vb_bar + vc_bar)
+    sea vf: decimal = vb_bar * denom
+    sea wf: decimal = vc_bar * denom
+    retornar vec3_add(va, vec3_add(vec3_scale_s(ab, vf), vec3_scale_s(ac, wf)))
+
+funcion fz_ray_triangle(orig: Vec3, dir: Vec3, va: Vec3, vb: Vec3, vc: Vec3, max_dist: decimal) -> RayHitGeom3D:
+    sea miss: RayHitGeom3D = RayHitGeom3D(falso, 0.0, vec3_new(0.0, 1.0, 0.0))
+    sea e1: Vec3 = vec3_sub(vb, va)
+    sea e2: Vec3 = vec3_sub(vc, va)
+    sea hv: Vec3 = vec3_cross(dir, e2)
+    sea det: decimal = vec3_dot(e1, hv)
+    si z3d_abs(det) < 1e-6:
+        retornar miss
+    sea inv_det: decimal = 1.0 / det
+    sea sv: Vec3 = vec3_sub(orig, va)
+    sea uu: decimal = inv_det * vec3_dot(sv, hv)
+    si uu < 0.0 o uu > 1.0:
+        retornar miss
+    sea qv: Vec3 = vec3_cross(sv, e1)
+    sea vv: decimal = inv_det * vec3_dot(dir, qv)
+    si vv < 0.0 o uu + vv > 1.0:
+        retornar miss
+    sea tt: decimal = inv_det * vec3_dot(e2, qv)
+    si tt >= 0.0 y tt <= max_dist:
+        retornar RayHitGeom3D(verdadero, tt, vec3_normalized(vec3_cross(e1, e2)))
+    retornar miss
+
+funcion fz_ray_box_axis(orig_c: decimal, dir_c: decimal, min_c: decimal, max_c: decimal, tmin_in: decimal, tmax_in: decimal) -> RayAxisState:
+    si z3d_abs(dir_c) < 1e-6:
+        si orig_c < min_c o orig_c > max_c:
+            retornar RayAxisState(falso, tmin_in, tmax_in, 0.0)
+        retornar RayAxisState(verdadero, tmin_in, tmax_in, 0.0)
+    sea inv: decimal = 1.0 / dir_c
+    sea t1: decimal = (min_c - orig_c) * inv
+    sea t2: decimal = (max_c - orig_c) * inv
+    sea n_sgn: decimal = -1.0
+    si t1 > t2:
+        sea tmp: decimal = t1
+        t1 = t2
+        t2 = tmp
+        n_sgn = 1.0
+    sea n_tmin: decimal = tmin_in
+    sea chg: decimal = 0.0
+    si t1 > n_tmin:
+        n_tmin = t1
+        chg = n_sgn
+    sea n_tmax: decimal = z3d_min(tmax_in, t2)
+    si n_tmin > n_tmax:
+        retornar RayAxisState(falso, n_tmin, n_tmax, 0.0)
+    retornar RayAxisState(verdadero, n_tmin, n_tmax, chg)
+
+funcion fz_ray_box(orig: Vec3, dir: Vec3, ctr: Vec3, half: Vec3, max_dist: decimal) -> RayHitGeom3D:
+    sea miss: RayHitGeom3D = RayHitGeom3D(falso, 0.0, vec3_new(0.0, 1.0, 0.0))
+    sea tmin: decimal = 0.0
+    sea tmax: decimal = max_dist
+    sea nx: decimal = 0.0
+    sea ny: decimal = 1.0
+    sea nz: decimal = 0.0
+
+    sea rx: RayAxisState = fz_ray_box_axis(orig.x, dir.x, ctr.x - half.x, ctr.x + half.x, tmin, tmax)
+    si no rx.ok:
+        retornar miss
+    tmin = rx.tmin
+    tmax = rx.tmax
+    si rx.chg != 0.0:
+        nx = rx.chg
+        ny = 0.0
+        nz = 0.0
+
+    sea ry: RayAxisState = fz_ray_box_axis(orig.y, dir.y, ctr.y - half.y, ctr.y + half.y, tmin, tmax)
+    si no ry.ok:
+        retornar miss
+    tmin = ry.tmin
+    tmax = ry.tmax
+    si ry.chg != 0.0:
+        nx = 0.0
+        ny = ry.chg
+        nz = 0.0
+
+    sea rz: RayAxisState = fz_ray_box_axis(orig.z, dir.z, ctr.z - half.z, ctr.z + half.z, tmin, tmax)
+    si no rz.ok:
+        retornar miss
+    tmin = rz.tmin
+    tmax = rz.tmax
+    si rz.chg != 0.0:
+        nx = 0.0
+        ny = 0.0
+        nz = rz.chg
+
+    retornar RayHitGeom3D(verdadero, tmin, Vec3(nx, ny, nz))
+
+funcion fz_ray_sphere(orig: Vec3, dir: Vec3, ctr: Vec3, rad: decimal, max_dist: decimal) -> RayHitGeom3D:
+    sea miss: RayHitGeom3D = RayHitGeom3D(falso, 0.0, vec3_new(0.0, 1.0, 0.0))
+    sea oc: Vec3 = vec3_sub(orig, ctr)
+    sea bb: decimal = vec3_dot(oc, dir)
+    sea cc: decimal = vec3_dot(oc, oc) - rad * rad
+    sea disc: decimal = bb * bb - cc
+    si disc < 0.0:
+        retornar miss
+    sea tt: decimal = -bb - z3d_sqrt(disc)
+    si tt < 0.0 o tt > max_dist:
+        retornar miss
+    sea hit_pt: Vec3 = vec3_add(orig, vec3_scale_s(dir, tt))
+    sea nrm: Vec3 = vec3_normalized(vec3_sub(hit_pt, ctr))
+    retornar RayHitGeom3D(verdadero, tt, nrm)

@@ -1,12 +1,10 @@
 Lenguaje "español"
 Registrar "Zen3DZ"
 
-# Zen3DZ — Grafo de escena 3D, vectores y mallas básicas (port de src_rust/3DZ/mod.rs).
+importar "math_core.zen"
 
-estructura Vec3:
-    x: decimal
-    y: decimal
-    z: decimal
+# Zen3DZ — Núcleo 3D de Zen: grafo de escena, vectores, matrices, cuaterniones y Aabb
+# (base compartida de forja3d/src/math.rs para FZ y VGZ).
 
 estructura Scene3D:
     nombre: texto
@@ -15,14 +13,17 @@ estructura Scene3D:
     pos_y: lista
     pos_z: lista
 
-funcion crear_vec3(x: decimal, y: decimal, z: decimal) -> Vec3:
-    retornar Vec3(x, y, z)
+funcion crear_vec3(vx: decimal, vy: decimal, vz: decimal) -> Vec3:
+    retornar Vec3(vx, vy, vz)
 
-funcion vec3_sumar(a: Vec3, b: Vec3) -> Vec3:
-    retornar Vec3(a.x + b.x, a.y + b.y, a.z + b.z)
+funcion vec3_sumar(va: Vec3, vb: Vec3) -> Vec3:
+    retornar Vec3(va.x + vb.x, va.y + vb.y, va.z + vb.z)
 
-funcion vec3_escalar(v: Vec3, s: decimal) -> Vec3:
-    retornar Vec3(v.x * s, v.y * s, v.z * s)
+funcion vec3_restar(va: Vec3, vb: Vec3) -> Vec3:
+    retornar Vec3(va.x - vb.x, va.y - vb.y, va.z - vb.z)
+
+funcion vec3_escalar(v: Vec3, sc: decimal) -> Vec3:
+    retornar Vec3(v.x * sc, v.y * sc, v.z * sc)
 
 funcion nueva_escena_3d(nombre: texto) -> Scene3D:
     sea ls_e: lista = []
@@ -42,8 +43,8 @@ funcion agregar_nodo_escena(escena: Scene3D, etiqueta: texto, pos: Vec3) -> Scen
     agregar_elemento(ls_z, pos.z)
     retornar Scene3D(escena.nombre, ls_e, ls_x, ls_y, ls_z)
 
-funcion agregar_cubo_3d(escena: Scene3D, etiqueta: texto, x: decimal, y: decimal, z: decimal) -> Scene3D:
-    retornar agregar_nodo_escena(escena, etiqueta, Vec3(x, y, z))
+funcion agregar_cubo_3d(escena: Scene3D, etiqueta: texto, vx: decimal, vy: decimal, vz: decimal) -> Scene3D:
+    retornar agregar_nodo_escena(escena, etiqueta, Vec3(vx, vy, vz))
 
 funcion cantidad_nodos_escena(escena: Scene3D) -> entero:
     retornar longitud(escena.etiquetas)

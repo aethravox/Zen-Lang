@@ -1,7 +1,16 @@
 Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
 Registrar "ZenFZ"
 
-# ZenFZ — Motor de físicas 2D básico (port de src_rust/FZ/mod.rs).
+importar "../3DZ/math_core.zen"
+importar "geom.zen"
+importar "broadphase.zen"
+importar "bvh.zen"
+importar "body.zen"
+importar "manifold.zen"
+
+# ZenFZ — Motor de físicas 2D/3D (reemplazo modular basado en forja3d-physics):
+# Mantiene API 2D clásica e integra PhysicsWorld3D con BroadphaseGrid, BVH, Manifolds y Raycasts.
 
 estructura RigidBody:
     x: decimal
@@ -10,8 +19,8 @@ estructura RigidBody:
     vy: decimal
     masa: decimal
 
-funcion crear_cuerpo_rigido(x: decimal, y: decimal, vx: decimal, vy: decimal, masa: decimal) -> RigidBody:
-    retornar RigidBody(x, y, vx, vy, masa)
+funcion crear_cuerpo_rigido(vx_in: decimal, vy_in: decimal, vel_x: decimal, vel_y: decimal, masa: decimal) -> RigidBody:
+    retornar RigidBody(vx_in, vy_in, vel_x, vel_y, masa)
 
 funcion paso_cuerpo_rigido(cuerpo: RigidBody, gravedad: decimal, dt: decimal) -> RigidBody:
     sea n_vy: decimal = cuerpo.vy + gravedad * dt
@@ -21,3 +30,219 @@ funcion paso_cuerpo_rigido(cuerpo: RigidBody, gravedad: decimal, dt: decimal) ->
 
 funcion comprobar_aabb(ax: entero, ay: entero, aw: entero, ah: entero, bx: entero, by: entero, bw: entero, bh: entero) -> booleano:
     retornar ax < bx + bw y ax + aw > bx y ay < by + bh y ay + ah > by
+
+# --- Mundo físico 3D (PhysicsWorld3D) ---
+
+estructura PhysicsWorld3D:
+    gravity: Vec3
+    has_ground: booleano
+    ground_y: decimal
+    ground_friction: decimal
+    ground_restitution: decimal
+    bodies: lista
+    manifolds: lista
+    events: lista
+
+funcion physics_world_new() -> PhysicsWorld3D:
+    retornar PhysicsWorld3D(Vec3(0.0, -9.81, 0.0), falso, 0.0, 0.55, 0.25, [], [], [])
+
+funcion physics_world_with_ground(gy: decimal) -> PhysicsWorld3D:
+    retornar PhysicsWorld3D(Vec3(0.0, -9.81, 0.0), verdadero, gy, 0.55, 0.25, [], [], [])
+
+funcion physics_world_add_body(world: PhysicsWorld3D, bd: RigidBody3D) -> entero:
+    sea idx: entero = longitud(world.bodies)
+    agregar_elemento(world.bodies, bd)
+    retornar idx
+
+funcion physics_world_apply_impulse(world: PhysicsWorld3D, idx: entero, impulse: Vec3) -> entero:
+    si idx < 0 o idx >= longitud(world.bodies):
+        retornar 0
+    sea bd: RigidBody3D = world.bodies[idx]
+    si bd.body_kind == 1 y bd.inv_mass > 0.0:
+        bd.sleeping = falso
+        bd.velocity = vec3_add(bd.velocity, vec3_scale_s(impulse, bd.inv_mass))
+        world.bodies[idx] = bd
+        retornar 1
+    retornar 0
+
+funcion fz_detectar_contacto_par(ba: RigidBody3D, bb: RigidBody3D, ia: entero, ib: entero) -> Contact3D:
+    sea no_hit: Contact3D = Contact3D(-1, -1, vec3_zero(), Vec3(0.0, 1.0, 0.0), -1.0)
+    si ba.body_kind != 1 y bb.body_kind != 1:
+        retornar no_hit
+    sea ca: Vec3 = body_world_center(ba)
+    sea cb: Vec3 = body_world_center(bb)
+
+    si ba.collider.shape_kind == 0 y bb.collider.shape_kind == 0:
+        sea ra: decimal = ba.collider.extents.x
+        sea rb: decimal = bb.collider.extents.x
+        sea delta: Vec3 = vec3_sub(cb, ca)
+        sea dist_sq: decimal = vec3_dot(delta, delta)
+        sea rsum: decimal = ra + rb
+        si dist_sq < rsum * rsum:
+            sea dist: decimal = z3d_sqrt(dist_sq)
+            sea nrm: Vec3 = Vec3(0.0, 1.0, 0.0)
+            si dist > 1e-6:
+                nrm = vec3_scale_s(delta, 1.0 / dist)
+            sea pen: decimal = rsum - dist
+            sea pt: Vec3 = vec3_add(ca, vec3_scale_s(nrm, ra - pen * 0.5))
+            retornar Contact3D(ia, ib, pt, nrm, pen)
+        retornar no_hit
+
+    sea aabb_a: Aabb = body_world_aabb(ba)
+    sea aabb_b: Aabb = body_world_aabb(bb)
+    si no aabb_overlaps(aabb_a, aabb_b):
+        retornar no_hit
+    sea ox: decimal = z3d_min(aabb_a.max.x, aabb_b.max.x) - z3d_max(aabb_a.min.x, aabb_b.min.x)
+    sea oy: decimal = z3d_min(aabb_a.max.y, aabb_b.max.y) - z3d_max(aabb_a.min.y, aabb_b.min.y)
+    sea oz: decimal = z3d_min(aabb_a.max.z, aabb_b.max.z) - z3d_max(aabb_a.min.z, aabb_b.min.z)
+    sea nrm_box: Vec3 = Vec3(0.0, 1.0, 0.0)
+    sea min_ov: decimal = oy
+    si cb.y < ca.y:
+        nrm_box = Vec3(0.0, -1.0, 0.0)
+    si ox < min_ov:
+        min_ov = ox
+        nrm_box = Vec3(1.0, 0.0, 0.0)
+        si cb.x < ca.x:
+            nrm_box = Vec3(-1.0, 0.0, 0.0)
+    si oz < min_ov:
+        min_ov = oz
+        nrm_box = Vec3(0.0, 0.0, 1.0)
+        si cb.z < ca.z:
+            nrm_box = Vec3(0.0, 0.0, -1.0)
+    sea mid_pt: Vec3 = vec3_scale_s(vec3_add(ca, cb), 0.5)
+    retornar Contact3D(ia, ib, mid_pt, nrm_box, min_ov)
+
+funcion physics_world_step(world: PhysicsWorld3D, dt_in: decimal, substeps_in: entero) -> entero:
+    sea substeps: entero = substeps_in
+    si substeps < 1:
+        substeps = 1
+    sea dt: decimal = dt_in / (substeps * 1.0)
+    world.events = []
+
+    sea step_i: entero = 0
+    mientras step_i < substeps:
+        sea nb: entero = longitud(world.bodies)
+        sea bi: entero = 0
+        mientras bi < nb:
+            sea bd: RigidBody3D = world.bodies[bi]
+            si bd.body_kind == 1 y no bd.sleeping:
+                sea acc: Vec3 = vec3_add(vec3_scale_s(world.gravity, bd.gravity_scale), vec3_scale_s(bd.force_accum, bd.inv_mass))
+                bd.velocity = vec3_add(bd.velocity, vec3_scale_s(acc, dt))
+                sea damp: decimal = z3d_clamp(1.0 - bd.linear_damping * dt, 0.0, 1.0)
+                bd.velocity = vec3_scale_s(bd.velocity, damp)
+                bd.position = vec3_add(bd.position, vec3_scale_s(bd.velocity, dt))
+                bd.force_accum = vec3_zero()
+                bd.on_ground = falso
+                world.bodies[bi] = bd
+            bi = bi + 1
+
+        sea grid: BroadphaseGrid = broadphase_default()
+        bi = 0
+        mientras bi < nb:
+            sea b_aabb: RigidBody3D = world.bodies[bi]
+            broadphase_insert(grid, bi, body_world_aabb(b_aabb))
+            bi = bi + 1
+
+        sea contacts: lista = []
+        sea acc_imp: lista = []
+
+        # Colisión contra el suelo si está activo
+        si world.has_ground:
+            bi = 0
+            mientras bi < nb:
+                sea b_g: RigidBody3D = world.bodies[bi]
+                si b_g.body_kind == 1:
+                    sea bx: Aabb = body_world_aabb(b_g)
+                    si bx.min.y < world.ground_y:
+                        sea pen_g: decimal = world.ground_y - bx.min.y
+                        sea cpt: Vec3 = Vec3(b_g.position.x, world.ground_y, b_g.position.z)
+                        agregar_elemento(contacts, Contact3D(-1, bi, cpt, Vec3(0.0, 1.0, 0.0), pen_g))
+                        agregar_elemento(acc_imp, WarmStartImpulse(0.0, vec3_zero()))
+                bi = bi + 1
+
+        # Pares candidatos del BroadphaseGrid
+        sea pairs: lista = broadphase_pairs(grid)
+        sea pi: entero = 0
+        mientras pi < longitud(pairs):
+            sea pr: BroadphasePair = pairs[pi]
+            sea ba: RigidBody3D = world.bodies[pr.idx_a]
+            sea bb: RigidBody3D = world.bodies[pr.idx_b]
+            sea ct: Contact3D = fz_detectar_contacto_par(ba, bb, pr.idx_a, pr.idx_b)
+            si ct.penetration > 0.0:
+                agregar_elemento(contacts, ct)
+                agregar_elemento(acc_imp, WarmStartImpulse(0.0, vec3_zero()))
+            pi = pi + 1
+
+        # Resolver impulsos con warm-starting
+        sea ci: entero = 0
+        mientras ci < longitud(contacts):
+            sea c: Contact3D = contacts[ci]
+            sea warm: WarmStartImpulse = warm_start_lookup(world.manifolds, world.bodies, c)
+            sea bd_b: RigidBody3D = world.bodies[c.body_b]
+            sea inv_mb: decimal = bd_b.inv_mass
+            sea inv_ma: decimal = 0.0
+            sea vel_a: Vec3 = vec3_zero()
+            sea rest_ab: decimal = world.ground_restitution
+            si c.body_a >= 0:
+                sea bd_a: RigidBody3D = world.bodies[c.body_a]
+                inv_ma = bd_a.inv_mass
+                vel_a = bd_a.velocity
+                rest_ab = z3d_min(bd_a.restitution, bd_b.restitution)
+                si warm.normal_impulse > 0.0:
+                    bd_a.velocity = vec3_sub(bd_a.velocity, vec3_scale_s(c.normal, warm.normal_impulse * inv_ma))
+            si warm.normal_impulse > 0.0:
+                bd_b.velocity = vec3_add(bd_b.velocity, vec3_scale_s(c.normal, warm.normal_impulse * inv_mb))
+
+            sea rel_v: Vec3 = vec3_sub(bd_b.velocity, vel_a)
+            sea vn: decimal = vec3_dot(rel_v, c.normal)
+            sea inv_sum: decimal = inv_ma + inv_mb
+            sea j_delta: decimal = 0.0
+            si inv_sum > 0.0 y vn < 0.0:
+                sea e_coef: decimal = rest_ab
+                si vn > -1.0:
+                    e_coef = 0.0
+                j_delta = -(1.0 + e_coef) * vn / inv_sum
+                bd_b.velocity = vec3_add(bd_b.velocity, vec3_scale_s(c.normal, j_delta * inv_mb))
+                si c.body_a >= 0:
+                    sea bd_a2: RigidBody3D = world.bodies[c.body_a]
+                    bd_a2.velocity = vec3_sub(bd_a2.velocity, vec3_scale_s(c.normal, j_delta * inv_ma))
+                    world.bodies[c.body_a] = bd_a2
+
+            # Corrección posicional
+            si inv_sum > 0.0 y c.penetration > 0.001:
+                sea corr: decimal = (c.penetration - 0.001) * 0.45 / inv_sum
+                bd_b.position = vec3_add(bd_b.position, vec3_scale_s(c.normal, corr * inv_mb))
+                si c.body_a < 0 y c.normal.y > 0.7:
+                    bd_b.on_ground = verdadero
+                si c.body_a >= 0:
+                    sea bd_a3: RigidBody3D = world.bodies[c.body_a]
+                    bd_a3.position = vec3_sub(bd_a3.position, vec3_scale_s(c.normal, corr * inv_ma))
+                    world.bodies[c.body_a] = bd_a3
+
+            world.bodies[c.body_b] = bd_b
+            sea tot_jn: decimal = warm.normal_impulse + j_delta
+            acc_imp[ci] = WarmStartImpulse(tot_jn, warm.tangent_impulse)
+            si step_i == substeps - 1:
+                agregar_elemento(world.events, CollisionEvent3D(c.body_a, c.body_b, c.body_a < 0, c.normal, c.penetration, c.point, tot_jn))
+            ci = ci + 1
+
+        world.manifolds = update_manifolds(world.manifolds, contacts, world.bodies, acc_imp)
+        step_i = step_i + 1
+    retornar longitud(world.events)
+
+funcion physics_world_raycast(world: PhysicsWorld3D, orig: Vec3, dir_in: Vec3, max_dist: decimal) -> RaycastHit3D:
+    sea dir: Vec3 = vec3_normalized(dir_in)
+    sea best: RaycastHit3D = RaycastHit3D(falso, -1, max_dist, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    sea bi: entero = 0
+    mientras bi < longitud(world.bodies):
+        sea bd: RigidBody3D = world.bodies[bi]
+        sea ctr: Vec3 = body_world_center(bd)
+        sea gh: RayHitGeom3D = RayHitGeom3D(falso, 0.0, vec3_zero())
+        si bd.collider.shape_kind == 0:
+            gh = fz_ray_sphere(orig, dir, ctr, bd.collider.extents.x, best.distance)
+        sino:
+            gh = fz_ray_box(orig, dir, ctr, bd.collider.extents, best.distance)
+        si gh.hit y gh.dist < best.distance:
+            best = RaycastHit3D(verdadero, bi, gh.dist, vec3_add(orig, vec3_scale_s(dir, gh.dist)), gh.normal)
+        bi = bi + 1
+    retornar best

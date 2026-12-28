@@ -1,0 +1,28 @@
+# Zen.lock — Archivo generado automáticamente por HZ (no editar a mano)
+paquete = "zen_cli"
+version = "0.1.0"
+
+[[dependencia]]
+nombre = "zen_core"
+origen = "ruta"
+fuente = "../core"
+hash = "306686a567ac9d28"
+
+[[dependencia]]
+nombre = "zen_llvmz"
+origen = "ruta"
+fuente = "../LLVMZ"
+hash = "ebe4ae846f503991"
+
+[[dependencia]]
+nombre = "zen_tools"
+origen = "ruta"
+fuente = "../tools"
+hash = "898199cd1d5f956b"
+
+[[dependencia]]
+nombre = "zen_vmz"
+origen = "ruta"
+fuente = "../VMZ"
+hash = "7a675d8416f8e9b0"
+

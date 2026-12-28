@@ -1,0 +1,307 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "Zen3DZMath"
+
+# Zen3DZMath — Núcleo matemático #![no_std] portado de forja3d/src/math.rs:
+# Funciones trig/sqrt puras, Vec3, Quat, Mat4 y Aabb.
+
+funcion z3d_pi() -> decimal:
+    retornar 3.141592653589793
+
+funcion z3d_tau() -> decimal:
+    retornar 6.283185307179586
+
+funcion z3d_half_pi() -> decimal:
+    retornar 1.5707963267948966
+
+funcion z3d_abs(v: decimal) -> decimal:
+    si v < 0.0:
+        retornar -v
+    retornar v
+
+funcion z3d_min(va: decimal, vb: decimal) -> decimal:
+    si va < vb:
+        retornar va
+    retornar vb
+
+funcion z3d_max(va: decimal, vb: decimal) -> decimal:
+    si va > vb:
+        retornar va
+    retornar vb
+
+funcion z3d_clamp(v: decimal, lo: decimal, hi: decimal) -> decimal:
+    si v < lo:
+        retornar lo
+    si v > hi:
+        retornar hi
+    retornar v
+
+funcion z3d_floor(v: decimal) -> entero:
+    si v >= 0.0:
+        sea acc: entero = 0
+        sea step_i: entero = 1
+        sea step_d: decimal = 1.0
+        mientras step_d * 2.0 <= v y step_i < 1073741824:
+            step_i = step_i * 2
+            step_d = step_d * 2.0
+        mientras step_i >= 1:
+            sea cand_d: decimal = (acc + step_i) * 1.0
+            si cand_d <= v:
+                acc = acc + step_i
+            step_i = step_i / 2
+        retornar acc
+    sea pos: decimal = -v
+    sea fl: entero = z3d_floor(pos)
+    si (fl * 1.0) == pos:
+        retornar -fl
+    retornar -(fl + 1)
+
+funcion z3d_deg_to_rad(deg: decimal) -> decimal:
+    retornar deg * (z3d_pi() / 180.0)
+
+funcion z3d_rad_to_deg(rad: decimal) -> decimal:
+    retornar rad * (180.0 / z3d_pi())
+
+funcion z3d_sqrt(v: decimal) -> decimal:
+    si v <= 0.0:
+        retornar 0.0
+    sea xval: decimal = v
+    si xval < 1.0:
+        xval = 1.0
+    sea k: entero = 0
+    mientras k < 14:
+        xval = 0.5 * (xval + v / xval)
+        k = k + 1
+    retornar xval
+
+funcion z3d_sin_poly(rad_in: decimal) -> decimal:
+    sea rx: decimal = rad_in
+    sea tau: decimal = z3d_tau()
+    sea pi: decimal = z3d_pi()
+    mientras rx > pi:
+        rx = rx - tau
+    mientras rx < -pi:
+        rx = rx + tau
+    sea x2: decimal = rx * rx
+    retornar rx * (1.0 - x2 * (1.0 / 6.0 - x2 * (1.0 / 120.0 - x2 * (1.0 / 5040.0 - x2 / 362880.0))))
+
+funcion z3d_sin(rad: decimal) -> decimal:
+    retornar z3d_sin_poly(rad)
+
+funcion z3d_cos(rad: decimal) -> decimal:
+    retornar z3d_sin_poly(rad + z3d_half_pi())
+
+funcion z3d_atan_poly(vx: decimal) -> decimal:
+    sea x2: decimal = vx * vx
+    retornar vx * (0.99997726 + x2 * (-0.33262347 + x2 * (0.19354346 + x2 * (-0.11643287 + x2 * (0.05265332 - x2 * 0.0117212)))))
+
+funcion z3d_atan2(vy: decimal, vx: decimal) -> decimal:
+    sea hpi: decimal = z3d_half_pi()
+    sea pi: decimal = z3d_pi()
+    si vx == 0.0:
+        si vy > 0.0:
+            retornar hpi
+        si vy < 0.0:
+            retornar -hpi
+        retornar 0.0
+    sea zr: decimal = vy / vx
+    sea az: decimal = z3d_abs(zr)
+    sea atan_a: decimal = 0.0
+    si az <= 1.0:
+        atan_a = z3d_atan_poly(az)
+    sino:
+        atan_a = hpi - z3d_atan_poly(1.0 / az)
+    sea base: decimal = atan_a
+    si zr < 0.0:
+        base = -atan_a
+    si vx > 0.0:
+        retornar base
+    si vy >= 0.0:
+        retornar base + pi
+    retornar base - pi
+
+funcion z3d_asin(v: decimal) -> decimal:
+    sea xv: decimal = z3d_clamp(v, -1.0, 1.0)
+    sea disc: decimal = z3d_max(1.0 - xv * xv, 0.0)
+    retornar z3d_atan2(xv, z3d_sqrt(disc))
+
+# --- Estructuras matemáticas base (compatibles con forja3d y forja3d-physics) ---
+
+estructura Vec3:
+    x: decimal
+    y: decimal
+    z: decimal
+
+estructura Quat:
+    x: decimal
+    y: decimal
+    z: decimal
+    w: decimal
+
+estructura Mat4:
+    c0: Quat
+    c1: Quat
+    c2: Quat
+    c3: Quat
+
+estructura Aabb:
+    min: Vec3
+    max: Vec3
+
+funcion vec3_zero() -> Vec3:
+    retornar Vec3(0.0, 0.0, 0.0)
+
+funcion vec3_one() -> Vec3:
+    retornar Vec3(1.0, 1.0, 1.0)
+
+funcion vec3_new(vx: decimal, vy: decimal, vz: decimal) -> Vec3:
+    retornar Vec3(vx, vy, vz)
+
+funcion vec3_add(va: Vec3, vb: Vec3) -> Vec3:
+    retornar Vec3(va.x + vb.x, va.y + vb.y, va.z + vb.z)
+
+funcion vec3_sub(va: Vec3, vb: Vec3) -> Vec3:
+    retornar Vec3(va.x - vb.x, va.y - vb.y, va.z - vb.z)
+
+funcion vec3_scale_s(v: Vec3, sc: decimal) -> Vec3:
+    retornar Vec3(v.x * sc, v.y * sc, v.z * sc)
+
+funcion vec3_dot(va: Vec3, vb: Vec3) -> decimal:
+    retornar va.x * vb.x + va.y * vb.y + va.z * vb.z
+
+funcion vec3_cross(va: Vec3, vb: Vec3) -> Vec3:
+    retornar Vec3(va.y * vb.z - va.z * vb.y, va.z * vb.x - va.x * vb.z, va.x * vb.y - va.y * vb.x)
+
+funcion vec3_length(v: Vec3) -> decimal:
+    retornar z3d_sqrt(vec3_dot(v, v))
+
+funcion vec3_normalized(v: Vec3) -> Vec3:
+    sea ln: decimal = vec3_length(v)
+    si ln > 1e-6:
+        retornar Vec3(v.x / ln, v.y / ln, v.z / ln)
+    retornar Vec3(0.0, 1.0, 0.0)
+
+funcion vec3_lerp(va: Vec3, vb: Vec3, frac: decimal) -> Vec3:
+    retornar Vec3(va.x + (vb.x - va.x) * frac, va.y + (vb.y - va.y) * frac, va.z + (vb.z - va.z) * frac)
+
+# --- Cuaterniones ---
+
+funcion quat_identity() -> Quat:
+    retornar Quat(0.0, 0.0, 0.0, 1.0)
+
+funcion quat_normalize(q: Quat) -> Quat:
+    sea ln: decimal = z3d_sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+    si ln > 1e-6:
+        retornar Quat(q.x / ln, q.y / ln, q.z / ln, q.w / ln)
+    retornar quat_identity()
+
+funcion quat_conjugate(q: Quat) -> Quat:
+    retornar Quat(-q.x, -q.y, -q.z, q.w)
+
+funcion quat_mul(qa: Quat, qb: Quat) -> Quat:
+    sea nx: decimal = qa.w * qb.x + qa.x * qb.w + qa.y * qb.z - qa.z * qb.y
+    sea ny: decimal = qa.w * qb.y - qa.x * qb.z + qa.y * qb.w + qa.z * qb.x
+    sea nz: decimal = qa.w * qb.z + qa.x * qb.y - qa.y * qb.x + qa.z * qb.w
+    sea nw: decimal = qa.w * qb.w - qa.x * qb.x - qa.y * qb.y - qa.z * qb.z
+    retornar Quat(nx, ny, nz, nw)
+
+funcion quat_rotate_vec3(q: Quat, v: Vec3) -> Vec3:
+    sea qv: Vec3 = Vec3(q.x, q.y, q.z)
+    sea vt: Vec3 = vec3_scale_s(vec3_cross(qv, v), 2.0)
+    sea res: Vec3 = vec3_add(v, vec3_add(vec3_scale_s(vt, q.w), vec3_cross(qv, vt)))
+    retornar res
+
+funcion quat_inv_rotate(q: Quat, v: Vec3) -> Vec3:
+    retornar quat_rotate_vec3(quat_conjugate(quat_normalize(q)), v)
+
+funcion quat_from_euler_deg(deg: Vec3) -> Quat:
+    sea rx: decimal = z3d_deg_to_rad(deg.x) * 0.5
+    sea ry: decimal = z3d_deg_to_rad(deg.y) * 0.5
+    sea rz: decimal = z3d_deg_to_rad(deg.z) * 0.5
+    sea qx: Quat = Quat(z3d_sin(rx), 0.0, 0.0, z3d_cos(rx))
+    sea qy: Quat = Quat(0.0, z3d_sin(ry), 0.0, z3d_cos(ry))
+    sea qz: Quat = Quat(0.0, 0.0, z3d_sin(rz), z3d_cos(rz))
+    retornar quat_normalize(quat_mul(qz, quat_mul(qy, qx)))
+
+# --- Matrices 4x4 (column-major 16 elementos) ---
+
+funcion mat4_identity() -> Mat4:
+    retornar Mat4(Quat(1.0, 0.0, 0.0, 0.0), Quat(0.0, 1.0, 0.0, 0.0), Quat(0.0, 0.0, 1.0, 0.0), Quat(0.0, 0.0, 0.0, 1.0))
+
+funcion mat4_from_trs_quat(pos: Vec3, q_in: Quat, scl: Vec3) -> Mat4:
+    sea q: Quat = quat_normalize(q_in)
+    sea xx: decimal = q.x * q.x
+    sea yy: decimal = q.y * q.y
+    sea zz: decimal = q.z * q.z
+    sea xy: decimal = q.x * q.y
+    sea xz: decimal = q.x * q.z
+    sea yz: decimal = q.y * q.z
+    sea wx: decimal = q.w * q.x
+    sea wy: decimal = q.w * q.y
+    sea wz: decimal = q.w * q.z
+    sea r00: decimal = 1.0 - 2.0 * (yy + zz)
+    sea r01: decimal = 2.0 * (xy - wz)
+    sea r02: decimal = 2.0 * (xz + wy)
+    sea r10: decimal = 2.0 * (xy + wz)
+    sea r11: decimal = 1.0 - 2.0 * (xx + zz)
+    sea r12: decimal = 2.0 * (yz - wx)
+    sea r20: decimal = 2.0 * (xz - wy)
+    sea r21: decimal = 2.0 * (yz + wx)
+    sea r22: decimal = 1.0 - 2.0 * (xx + yy)
+    sea c0: Quat = Quat(r00 * scl.x, r10 * scl.x, r20 * scl.x, 0.0)
+    sea c1: Quat = Quat(r01 * scl.y, r11 * scl.y, r21 * scl.y, 0.0)
+    sea c2: Quat = Quat(r02 * scl.z, r12 * scl.z, r22 * scl.z, 0.0)
+    sea c3: Quat = Quat(pos.x, pos.y, pos.z, 1.0)
+    retornar Mat4(c0, c1, c2, c3)
+
+funcion mat4_from_trs(pos: Vec3, rot_deg: Vec3, scl: Vec3) -> Mat4:
+    retornar mat4_from_trs_quat(pos, quat_from_euler_deg(rot_deg), scl)
+
+funcion mat4_transform_point(mat: Mat4, pt: Vec3) -> Vec3:
+    sea vx: decimal = mat.c0.x * pt.x + mat.c1.x * pt.y + mat.c2.x * pt.z + mat.c3.x
+    sea vy: decimal = mat.c0.y * pt.x + mat.c1.y * pt.y + mat.c2.y * pt.z + mat.c3.y
+    sea vz: decimal = mat.c0.z * pt.x + mat.c1.z * pt.y + mat.c2.z * pt.z + mat.c3.z
+    retornar Vec3(vx, vy, vz)
+
+funcion mat4_mul_col(ma: Mat4, col: Quat) -> Quat:
+    sea rx: decimal = ma.c0.x * col.x + ma.c1.x * col.y + ma.c2.x * col.z + ma.c3.x * col.w
+    sea ry: decimal = ma.c0.y * col.x + ma.c1.y * col.y + ma.c2.y * col.z + ma.c3.y * col.w
+    sea rz: decimal = ma.c0.z * col.x + ma.c1.z * col.y + ma.c2.z * col.z + ma.c3.z * col.w
+    sea rw: decimal = ma.c0.w * col.x + ma.c1.w * col.y + ma.c2.w * col.z + ma.c3.w * col.w
+    retornar Quat(rx, ry, rz, rw)
+
+funcion mat4_mul(ma: Mat4, mb: Mat4) -> Mat4:
+    retornar Mat4(mat4_mul_col(ma, mb.c0), mat4_mul_col(ma, mb.c1), mat4_mul_col(ma, mb.c2), mat4_mul_col(ma, mb.c3))
+
+# --- Cajas envolventes 3D (Aabb) ---
+
+funcion aabb_empty() -> Aabb:
+    retornar Aabb(Vec3(1e30, 1e30, 1e30), Vec3(-1e30, -1e30, -1e30))
+
+funcion aabb_new(vmin: Vec3, vmax: Vec3) -> Aabb:
+    retornar Aabb(vmin, vmax)
+
+funcion aabb_from_center_half(ctr: Vec3, half: Vec3) -> Aabb:
+    retornar Aabb(Vec3(ctr.x - half.x, ctr.y - half.y, ctr.z - half.z), Vec3(ctr.x + half.x, ctr.y + half.y, ctr.z + half.z))
+
+funcion aabb_is_valid(box: Aabb) -> booleano:
+    retornar box.min.x <= box.max.x y box.min.y <= box.max.y y box.min.z <= box.max.z
+
+funcion aabb_include_point(box: Aabb, pt: Vec3) -> Aabb:
+    sea bmin: Vec3 = Vec3(z3d_min(box.min.x, pt.x), z3d_min(box.min.y, pt.y), z3d_min(box.min.z, pt.z))
+    sea bmax: Vec3 = Vec3(z3d_max(box.max.x, pt.x), z3d_max(box.max.y, pt.y), z3d_max(box.max.z, pt.z))
+    retornar Aabb(bmin, bmax)
+
+funcion aabb_merge(ba: Aabb, bb: Aabb) -> Aabb:
+    si no aabb_is_valid(ba):
+        retornar bb
+    si no aabb_is_valid(bb):
+        retornar ba
+    sea bmin: Vec3 = Vec3(z3d_min(ba.min.x, bb.min.x), z3d_min(ba.min.y, bb.min.y), z3d_min(ba.min.z, bb.min.z))
+    sea bmax: Vec3 = Vec3(z3d_max(ba.max.x, bb.max.x), z3d_max(ba.max.y, bb.max.y), z3d_max(ba.max.z, bb.max.z))
+    retornar Aabb(bmin, bmax)
+
+funcion aabb_overlaps(ba: Aabb, bb: Aabb) -> booleano:
+    si no aabb_is_valid(ba) o no aabb_is_valid(bb):
+        retornar falso
+    retornar ba.max.x >= bb.min.x y ba.min.x <= bb.max.x y ba.max.y >= bb.min.y y ba.min.y <= bb.max.y y ba.max.z >= bb.min.z y ba.min.z <= bb.max.z
