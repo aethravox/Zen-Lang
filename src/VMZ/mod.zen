@@ -513,6 +513,19 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
             retornar vm_struct_get(s_id, s_camp, s_tipo, s_num, v_st.num, nodo.valor)
         retornar ValorVM(0, 0)
 
+    si nodo.tipo == 43:
+        sea v_cast: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+        sea tc_vm: texto = nodo.valor
+        si tc_vm == "entero" o tc_vm == "int" o tc_vm == "i64" o tc_vm == "i32" o tc_vm == "i16" o tc_vm == "i8" o tc_vm == "u64" o tc_vm == "u32" o tc_vm == "u16" o tc_vm == "u8" o tc_vm == "usize" o tc_vm == "isize":
+            retornar ValorVM(0, vm_a_entero(v_cast, pool_txt, pool_dec))
+        si tc_vm == "decimal" o tc_vm == "flotante" o tc_vm == "float" o tc_vm == "f64" o tc_vm == "f32":
+            retornar ValorVM(5, vm_internar_decimal(pool_dec, vm_a_decimal(v_cast, pool_txt, pool_dec)))
+        si tc_vm == "booleano" o tc_vm == "bool":
+            si vm_es_verdad(v_cast, pool_txt, pool_dec):
+                retornar ValorVM(1, 1)
+            retornar ValorVM(1, 0)
+        retornar v_cast
+
     si nodo.tipo == 5:
         sea op_un: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
         si nodo.valor == "u-":

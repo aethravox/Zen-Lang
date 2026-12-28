@@ -70,6 +70,13 @@ funcion parsear_expresion(tokens: lista) -> lista:
         sea es_logico_unario: booleano = token.tipo == 2 y (token.lexema == "no" o token.lexema == "not")
         sea es_logico: booleano = es_logico_unario o (es_logico_binario y no esperando_valor)
 
+        si token.tipo == 2 y (token.lexema == "como" o token.lexema == "as"):
+            si esperando_valor o i + 1 >= longitud(tokens) o tokens[i + 1].tipo != 2:
+                retornar crear_error_en(token, "se esperaba un tipo después de 'como'")
+            agregar_elemento(salida, Token(11, tokens[i + 1].lexema, token.linea, token.columna, 0))
+            i = i + 2
+            continuar
+
         si (token.tipo == 1 o token.tipo == 2 o token.tipo == 3) y no es_logico:
             si no esperando_valor:
                 retornar crear_error_en(token, "falta un operador antes de este token")
@@ -337,6 +344,14 @@ funcion parsear_expresion(tokens: lista) -> lista:
             sea indice_campo: entero = longitud(nodos)
             agregar_elemento(nodos, NodoAST(29, actual.lexema, raiz_objeto, -1, actual.linea, "", -1))
             agregar_elemento(pila, indice_campo)
+        sino si actual.tipo == 11:
+            si longitud(pila) < 1:
+                retornar crear_error_en(actual, "falta la expresión antes de 'como'")
+            sea raiz_cast: entero = pila[longitud(pila) - 1]
+            sea quitar_cast: entero = sacar_elemento(pila)
+            sea indice_cast: entero = longitud(nodos)
+            agregar_elemento(nodos, NodoAST(43, actual.lexema, raiz_cast, -1, actual.linea, "", -1))
+            agregar_elemento(pila, indice_cast)
         sino si actual.tipo == 4:
             si actual.lexema == "u-" o actual.lexema == "u+" o actual.lexema == "u&" o actual.lexema == "u*" o actual.lexema == "no" o actual.lexema == "not" o actual.lexema == "~" o actual.lexema == "!":
                 si longitud(pila) < 1:

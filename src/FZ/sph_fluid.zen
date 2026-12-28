@@ -215,7 +215,7 @@ funcion sph_world_step(world: SphFluidWorld, dt_in: decimal) -> entero:
                             sea p_b: SphParticle = world.particles[j2]
                             sea dv2: Vec3 = vec3_sub(p_a.pos, p_b.pos)
                             sea r2_2: decimal = vec3_dot(dv2, dv2)
-                            si r2_2 < h2 y r2_2 >= 1e-10:
+                            si r2_2 < h2 y r2_2 >= 0.0000000001:
                                 sea r_v: decimal = z3d_sqrt(r2_2)
                                 sea hr: decimal = h - r_v
                                 sea dir_v: Vec3 = vec3_scale_s(dv2, 1.0 / r_v)
@@ -235,7 +235,7 @@ funcion sph_world_step(world: SphFluidWorld, dt_in: decimal) -> entero:
                 dy2 = dy2 + 1
             dz2 = dz2 + 1
 
-        sea inv_rho: decimal = 1.0 / z3d_max(p_a.density, 1e-3)
+        sea inv_rho: decimal = 1.0 / z3d_max(p_a.density, 0.001)
         sea total_f: Vec3 = vec3_add(f_press, vec3_add(f_visc, f_coh))
         p_a.accel = vec3_add(vec3_scale_s(total_f, inv_rho), world.params.gravity)
         world.particles[i] = p_a

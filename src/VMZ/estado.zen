@@ -61,7 +61,11 @@ funcion vm_a_decimal(v: ValorVM, pool_txt: lista, pool_dec: lista) -> decimal:
 
 funcion vm_a_entero(v: ValorVM, pool_txt: lista, pool_dec: lista) -> entero:
     si v.tipo == 5:
-        retornar convertir_entero(decimal_a_cadena(vm_obtener_decimal(pool_dec, v.num)))
+        sea ds: texto = decimal_a_cadena(vm_obtener_decimal(pool_dec, v.num))
+        sea pos_pt: entero = buscar_cadena(ds, ".", 0)
+        si pos_pt > 0:
+            ds = subcadena(ds, 0, pos_pt)
+        retornar convertir_entero(ds)
     si v.tipo == 2:
         retornar convertir_entero(vm_obtener_texto(pool_txt, v.num))
     retornar v.num

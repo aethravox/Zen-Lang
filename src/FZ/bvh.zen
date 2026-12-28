@@ -61,7 +61,7 @@ funcion bvh_ray_intersects_aabb(orig: Vec3, dir: Vec3, box: Aabb, max_dist: deci
             oc = orig.z
             mn = box.min.z
             mx = box.max.z
-        si z3d_abs(dc) < 1e-8:
+        si z3d_abs(dc) < 0.00000001:
             si oc < mn o oc > mx:
                 retornar falso
         sino:
@@ -113,12 +113,12 @@ funcion mesh_bvh_build(tris: lista) -> MeshBvh:
         sea task: BvhTask = sacar_elemento(stack)
         sea cnt: entero = task.end_idx - task.start_idx
         sea node_bounds: Aabb = aabb_empty()
-        sea cmin_x: decimal = 1e30
-        sea cmin_y: decimal = 1e30
-        sea cmin_z: decimal = 1e30
-        sea cmax_x: decimal = -1e30
-        sea cmax_y: decimal = -1e30
-        sea cmax_z: decimal = -1e30
+        sea cmin_x: decimal = 1000000000000000019884624838656.0
+        sea cmin_y: decimal = 1000000000000000019884624838656.0
+        sea cmin_z: decimal = 1000000000000000019884624838656.0
+        sea cmax_x: decimal = -1000000000000000019884624838656.0
+        sea cmax_y: decimal = -1000000000000000019884624838656.0
+        sea cmax_z: decimal = -1000000000000000019884624838656.0
 
         sea k: entero = task.start_idx
         mientras k < task.end_idx:
@@ -155,7 +155,7 @@ funcion mesh_bvh_build(tris: lista) -> MeshBvh:
             max_ext = ez
             piv = (cmin_z + cmax_z) * 0.5
 
-        si max_ext <= 1e-6:
+        si max_ext <= 0.000001:
             nodes[task.node_idx] = BvhNode(node_bounds, task.start_idx, cnt)
             continuar
 

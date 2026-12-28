@@ -90,7 +90,7 @@ funcion update_manifolds(manifolds: lista, contacts: lista, bodies: lista, acc_i
         sea imp: WarmStartImpulse = acc_imp[ci]
         sea jn: decimal = imp.normal_impulse
         sea jt: Vec3 = imp.tangent_impulse
-        si jn > 1e-6 o vec3_dot(jt, jt) > 1e-10:
+        si jn > 0.000001 o vec3_dot(jt, jt) > 0.0000000001:
             sea key: ManifoldKey = manifold_key_new(ct.body_a, ct.body_b)
             sea body_b_obj: RigidBody3D = bodies[ct.body_b]
             sea local_b: Vec3 = mf_world_to_local(body_b_obj, ct.point)
@@ -108,7 +108,7 @@ funcion update_manifolds(manifolds: lista, contacts: lista, bodies: lista, acc_i
                 mientras pi < longitud(mf_cur.points):
                     sea old_cp: CachedContactPoint = mf_cur.points[pi]
                     sea diff_b: Vec3 = vec3_sub(old_cp.local_b, local_b)
-                    si vec3_dot(diff_b, diff_b) < 1e-4 y vec3_dot(old_cp.normal, ct.normal) > 0.92:
+                    si vec3_dot(diff_b, diff_b) < 0.0001 y vec3_dot(old_cp.normal, ct.normal) > 0.92:
                         matched = pi
                         romper
                     pi = pi + 1

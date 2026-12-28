@@ -328,16 +328,29 @@ funcion existe_simbolo_scope(programa: lista, simbolos_fn: lista, simbolos_glob:
     sea tipo_enc: texto = buscar_tipo_simbolo_scope(programa, simbolos_fn, simbolos_glob, nombre, ambito, ambito_en_cur_fn)
     retornar tipo_enc != ""
 
+funcion es_literal_flotante_sem(valor: texto) -> booleano:
+    sea lv: entero = longitud_cadena(valor)
+    si lv == 0:
+        retornar falso
+    si lv >= 2 y caracter_en(valor, 0) == 48:
+        sea p1: entero = caracter_en(valor, 1)
+        si p1 == 120 o p1 == 88 o p1 == 98 o p1 == 66 o p1 == 111 o p1 == 79:
+            retornar falso
+    sea i: entero = 0
+    mientras i < lv:
+        sea c: entero = caracter_en(valor, i)
+        si c == 46 o c == 101 o c == 69:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
 funcion inferir_tipo(programa: lista, indice: entero, ambito: entero, simbolos: lista, firmas: lista) -> texto:
     si indice < 0 o indice >= longitud(programa):
         retornar "desconocido"
     sea nodo: NodoAST = programa[indice]
     si nodo.tipo == 1:
-        sea i: entero = 0
-        mientras i < longitud_cadena(nodo.valor):
-            si caracter_en(nodo.valor, i) == 46:
-                retornar "flotante"
-            i = i + 1
+        si es_literal_flotante_sem(nodo.valor):
+            retornar "flotante"
         retornar "entero"
     si nodo.tipo == 2:
         si es_literal_booleano(nodo.valor):
@@ -366,6 +379,8 @@ funcion inferir_tipo(programa: lista, indice: entero, ambito: entero, simbolos: 
                 si campo.tipo == 28 y campo.padre == indice_estructura y campo.valor == nodo.valor:
                     retornar tipo_canonico(campo.detalle)
         retornar "desconocido"
+    si nodo.tipo == 43:
+        retornar tipo_canonico(nodo.valor)
     si nodo.tipo == 4:
         si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=":
             retornar "booleano"
@@ -414,14 +429,10 @@ funcion inferir_tipo_rapido(programa: lista, indice: entero, ambito: entero, amb
     sea nodo: NodoAST = programa[indice]
     sea res: texto = "desconocido"
     si nodo.tipo == 1:
-        res = "entero"
-        sea i: entero = 0
-        sea lv: entero = longitud_cadena(nodo.valor)
-        mientras i < lv:
-            si caracter_en(nodo.valor, i) == 46:
-                res = "flotante"
-                romper
-            i = i + 1
+        si es_literal_flotante_sem(nodo.valor):
+            res = "flotante"
+        sino:
+            res = "entero"
     sino si nodo.tipo == 2:
         si es_literal_booleano(nodo.valor):
             res = "booleano"
@@ -451,6 +462,8 @@ funcion inferir_tipo_rapido(programa: lista, indice: entero, ambito: entero, amb
                     res = tipo_canonico(campo.detalle)
                     romper
                 kf = kf + 1
+    sino si nodo.tipo == 43:
+        res = tipo_canonico(nodo.valor)
     sino si nodo.tipo == 4:
         si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=":
             res = "booleano"
@@ -523,7 +536,7 @@ funcion revisar_referencias_en(programa: lista, raiz: entero, ambito: entero, am
         sino si nodo.tipo == 25:
             agregar_elemento(pendientes, nodo.izquierda)
             agregar_elemento(pendientes, nodo.derecha)
-        sino si nodo.tipo == 29:
+        sino si nodo.tipo == 29 o nodo.tipo == 43:
             agregar_elemento(pendientes, nodo.izquierda)
         sino si nodo.tipo == 5:
             si nodo.izquierda >= 0:
@@ -562,7 +575,7 @@ funcion revisar_referencias(programa: lista, raiz: entero, ambito: entero, simbo
         sino si nodo.tipo == 25:
             agregar_elemento(pendientes, nodo.izquierda)
             agregar_elemento(pendientes, nodo.derecha)
-        sino si nodo.tipo == 29:
+        sino si nodo.tipo == 29 o nodo.tipo == 43:
             agregar_elemento(pendientes, nodo.izquierda)
         sino si nodo.tipo == 5:
             si nodo.izquierda >= 0:
@@ -636,7 +649,7 @@ funcion revisar_llamadas_en(programa: lista, raiz: entero, ambito: entero, ambit
         sino si nodo.tipo == 25:
             agregar_elemento(pendientes, nodo.izquierda)
             agregar_elemento(pendientes, nodo.derecha)
-        sino si nodo.tipo == 29:
+        sino si nodo.tipo == 29 o nodo.tipo == 43:
             agregar_elemento(pendientes, nodo.izquierda)
         sino si nodo.tipo == 5:
             si nodo.izquierda >= 0:
@@ -694,7 +707,7 @@ funcion revisar_llamadas_en_expresion(programa: lista, raiz: entero, ambito: ent
         sino si nodo.tipo == 25:
             agregar_elemento(pendientes, nodo.izquierda)
             agregar_elemento(pendientes, nodo.derecha)
-        sino si nodo.tipo == 29:
+        sino si nodo.tipo == 29 o nodo.tipo == 43:
             agregar_elemento(pendientes, nodo.izquierda)
         sino si nodo.tipo == 5:
             si nodo.izquierda >= 0:
@@ -789,7 +802,7 @@ funcion validar_operadores_en(programa: lista, raiz: entero, ambito: entero, amb
                 agregar_error_semantico(errores, nodo, -1, -1, "el índice de una lista debe ser entero")
             agregar_elemento(pendientes, nodo.izquierda)
             agregar_elemento(pendientes, nodo.derecha)
-        sino si nodo.tipo == 29:
+        sino si nodo.tipo == 29 o nodo.tipo == 43:
             si nodo.izquierda >= 0:
                 agregar_elemento(pendientes, nodo.izquierda)
         sino si nodo.tipo == 5:
@@ -853,7 +866,7 @@ funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbol
                 errores = agregar_error_semantico(errores, nodo, -1, -1, "el índice de una lista debe ser entero")
             agregar_elemento(pendientes, nodo.izquierda)
             agregar_elemento(pendientes, nodo.derecha)
-        sino si nodo.tipo == 29:
+        sino si nodo.tipo == 29 o nodo.tipo == 43:
             si nodo.izquierda >= 0:
                 agregar_elemento(pendientes, nodo.izquierda)
         sino si nodo.tipo == 5:

@@ -25,7 +25,7 @@ estructura RayAxisState:
 funcion fz_closest_point_segment(pt: Vec3, seg_a: Vec3, seg_b: Vec3) -> Vec3:
     sea ab: Vec3 = vec3_sub(seg_b, seg_a)
     sea denom: decimal = vec3_dot(ab, ab)
-    si denom <= 1e-8:
+    si denom <= 0.00000001:
         retornar seg_a
     sea tt: decimal = z3d_clamp(vec3_dot(vec3_sub(pt, seg_a), ab) / denom, 0.0, 1.0)
     retornar vec3_add(seg_a, vec3_scale_s(ab, tt))
@@ -39,13 +39,13 @@ funcion fz_closest_points_segments(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> Se
     sea ff: decimal = vec3_dot(d2, rv)
     sea ps: decimal = 0.0
     sea pt: decimal = 0.0
-    si aa <= 1e-6 y ee <= 1e-6:
+    si aa <= 0.000001 y ee <= 0.000001:
         retornar SegmentPair3D(p1, p2)
-    sino si aa <= 1e-6:
+    sino si aa <= 0.000001:
         pt = z3d_clamp(ff / ee, 0.0, 1.0)
     sino:
         sea cc: decimal = vec3_dot(d1, rv)
-        si ee <= 1e-6:
+        si ee <= 0.000001:
             ps = z3d_clamp(-cc / aa, 0.0, 1.0)
         sino:
             sea bb: decimal = vec3_dot(d1, d2)
@@ -102,7 +102,7 @@ funcion fz_ray_triangle(orig: Vec3, dir: Vec3, va: Vec3, vb: Vec3, vc: Vec3, max
     sea e2: Vec3 = vec3_sub(vc, va)
     sea hv: Vec3 = vec3_cross(dir, e2)
     sea det: decimal = vec3_dot(e1, hv)
-    si z3d_abs(det) < 1e-6:
+    si z3d_abs(det) < 0.000001:
         retornar miss
     sea inv_det: decimal = 1.0 / det
     sea sv: Vec3 = vec3_sub(orig, va)
@@ -119,7 +119,7 @@ funcion fz_ray_triangle(orig: Vec3, dir: Vec3, va: Vec3, vb: Vec3, vc: Vec3, max
     retornar miss
 
 funcion fz_ray_box_axis(orig_c: decimal, dir_c: decimal, min_c: decimal, max_c: decimal, tmin_in: decimal, tmax_in: decimal) -> RayAxisState:
-    si z3d_abs(dir_c) < 1e-6:
+    si z3d_abs(dir_c) < 0.000001:
         si orig_c < min_c o orig_c > max_c:
             retornar RayAxisState(falso, tmin_in, tmax_in, 0.0)
         retornar RayAxisState(verdadero, tmin_in, tmax_in, 0.0)
