@@ -4,7 +4,7 @@ importar "ZenFS"
 
 # ZenProyecto — Creación y limpieza de proyectos Zen sin depender de comandos de shell.
 
-funcion crear_proyecto_zen(carpeta: texto) -> entero:
+funcion crear_proyecto_con_opciones_zen(carpeta: texto, es_libreria: booleano, licencia_in: texto) -> entero:
     si longitud_cadena(carpeta) == 0:
         mostrar "[ZenProyecto] Indica el nombre de la carpeta."
         retornar 2
@@ -17,23 +17,42 @@ funcion crear_proyecto_zen(carpeta: texto) -> entero:
     si nombre == "." o nombre == "/" o longitud_cadena(nombre) == 0:
         nombre = "zen_app"
 
-    sea main_path: texto = unir_ruta(carpeta, "Main.zen")
+    sea lic_eff: texto = recortar_espacios(licencia_in)
+    si longitud_cadena(lic_eff) == 0:
+        lic_eff = "MIT"
+
+    sea entrada_nom: texto = "Main.zen"
+    sea main_code: texto = "Lenguaje \"español\"\nPlataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfuncion principal() -> entero:\n    mostrar \"Hola desde " + nombre + " en Zen Lang!\"\n    retornar 0\n"
+    si es_libreria:
+        entrada_nom = "lib.zen"
+        main_code = "Lenguaje \"español\"\nRegistrar \"" + nombre + "\"\n\n# Librería Zen abierta (Licencia: " + lic_eff + ")\nfuncion " + nombre + "_saludar(dest: texto) -> texto:\n    retornar \"Hola, \" + dest + \" desde " + nombre + "!\"\n"
+
+    sea main_path: texto = unir_ruta(carpeta, entrada_nom)
     sea make_path: texto = unir_ruta(carpeta, "Make.mz")
     sea zm_path: texto = unir_ruta(carpeta, "Manifest.zm")
+    sea lic_path: texto = unir_ruta(carpeta, "LICENSE")
 
-    sea main_code: texto = "Lenguaje \"español\"\nPlataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfuncion principal() -> entero:\n    mostrar \"Hola desde " + nombre + " en Zen Lang!\"\n    retornar 0\n"
-    sea make_code: texto = "# Make Zen (MZ)\nnombre \"" + nombre + "\"\nversion \"0.1.0\"\nentrada \"Main.zen\"\nplataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\nejecutar si\nczl si\n"
+    sea make_code: texto = "# Make Zen (MZ) — Compilador Zen privado; librerías abiertas bajo la licencia de su autor\nnombre \"" + nombre + "\"\nversion \"0.1.0\"\nlicencia \"" + lic_eff + "\"\nautor \"\"\nrepositorio \"\"\nentrada \"" + entrada_nom + "\"\nplataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\nejecutar si\nczl si\n"
     sea zm_code: texto = "# Manifest.zm — Metadatos de aplicación\nnombre \"" + nombre + "\"\npaquete \"com.zen." + nombre + "\"\nversion \"1.0\"\ncodigo_version 1\norientacion \"auto\"\n"
+    sea lic_code: texto = "Licencia declarada del paquete '" + nombre + "': " + lic_eff + "\nCada librería Zen adopta libremente la licencia elegida por su autor (MIT, Apache-2.0, GPL-3.0, etc.).\n"
 
     si no existe_archivo(main_path):
         escribir_archivo(main_path, main_code)
     si no existe_archivo(make_path):
         escribir_archivo(make_path, make_code)
-    si no existe_archivo(zm_path):
+    si no es_libreria y no existe_archivo(zm_path):
         escribir_archivo(zm_path, zm_code)
+    si no existe_archivo(lic_path):
+        escribir_archivo(lic_path, lic_code)
 
-    mostrar "[ZenProyecto] Proyecto '" + nombre + "' creado en " + carpeta
+    si es_libreria:
+        mostrar "[ZenProyecto] Librería abierta '" + nombre + "' (licencia " + lic_eff + ") creada en " + carpeta
+    sino:
+        mostrar "[ZenProyecto] Proyecto '" + nombre + "' (licencia " + lic_eff + ") creado en " + carpeta
     retornar 0
+
+funcion crear_proyecto_zen(carpeta: texto) -> entero:
+    retornar crear_proyecto_con_opciones_zen(carpeta, falso, "MIT")
 
 funcion limpiar_proyecto_zen(ruta: texto) -> entero:
     sea objetivo: texto = ruta

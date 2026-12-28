@@ -1,16 +1,21 @@
 Lenguaje "español"
 Registrar "ZenBorrow"
+importar "../mir.zen"
+importar "../checker/expr.zen"
 
-# ZenBorrow — Verificador de Ownership, Move Semantics y Borrow Checker en Zen.
-# Paridad con src_rust/core/checker/ownership.rs y BorrowState en src_rust/core/checker/mod.rs.
-# Estados de variable: 0 = activa, 1 = movida, 2 = liberada.
+# ZenBorrow — Verificador de Ownership, Lifetimes ('a), NLL sobre MIR, movimientos parciales,
+# mutabilidad estricta (inmut/const/& vs mut/&mut), use-after-move, escapes de ámbito,
+# frontera segura (inseguro/unsafe) y Send/Sync en Zen puro.
+# Estados de variable: 0 = activa, 1 = movida, 2 = liberada, 3 = movida parcialmente.
 
 estructura PrestamoActivo:
     dueno: texto
     titular: texto
     es_mutable: booleano
+    region: texto
     ambito: entero
     linea: entero
+    ultima_linea_uso: entero
 
 estructura VariablePropia:
     nombre: texto
@@ -18,12 +23,15 @@ estructura VariablePropia:
     estado: entero
     ambito: entero
     linea_movida: entero
+    campos_movidos: lista
+    es_inmutable: booleano
 
 estructura ContextoOwnership:
     variables: lista
     prestamos: lista
     ambito_actual: entero
     modo_manual: booleano
+    modo_inseguro: booleano
     errores: lista
     avisos: lista
 
@@ -32,20 +40,61 @@ funcion nuevo_contexto_ownership() -> ContextoOwnership:
     sea ps: lista = []
     sea es: lista = []
     sea av: lista = []
-    retornar ContextoOwnership(vs, ps, 0, falso, es, av)
+    retornar ContextoOwnership(vs, ps, 0, falso, falso, es, av)
 
 funcion es_tipo_copia(tipo: texto) -> booleano:
-    si tipo == "entero" o tipo == "int" o tipo == "i64" o tipo == "i32" o tipo == "u8" o tipo == "u64":
+    sea t: texto = recortar_espacios(tipo)
+    si es_tipo_numerico(t):
         retornar verdadero
-    si tipo == "flotante" o tipo == "decimal" o tipo == "float" o tipo == "f64" o tipo == "f32":
+    si t == "booleano" o t == "bool" o t == "vacio" o t == "void":
         retornar verdadero
-    si tipo == "booleano" o tipo == "bool" o tipo == "vacio" o tipo == "void":
-        retornar verdadero
-    si longitud_cadena(tipo) > 0 y subcadena(tipo, 0, 1) == "&":
-        si buscar_cadena(tipo, "&mut", 0) == 0:
+    si longitud_cadena(t) > 0 y subcadena(t, 0, 1) == "&":
+        si buscar_cadena(t, "&mut", 0) == 0 o (buscar_cadena(t, "&'", 0) == 0 y buscar_cadena(t, " mut ", 0) > 0):
             retornar falso
         retornar verdadero
     retornar falso
+
+funcion extraer_region_lifetime_own(tipo: texto) -> texto:
+    sea p_sq: entero = buscar_cadena(tipo, "'", 0)
+    si p_sq < 0:
+        retornar "'local"
+    sea i: entero = p_sq + 1
+    sea n: entero = longitud_cadena(tipo)
+    mientras i < n:
+        sea c: entero = caracter_en(tipo, i)
+        sea ok: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+        si no ok:
+            romper
+        i = i + 1
+    si i == p_sq + 1:
+        retornar "'local"
+    retornar subcadena(tipo, p_sq, i)
+
+funcion quitar_literales_cadena_own(linea: texto) -> texto:
+    sea n: entero = longitud_cadena(linea)
+    sea partes: lista = []
+    sea i: entero = 0
+    sea en_com: booleano = falso
+    sea com_c: entero = 34
+    mientras i < n:
+        sea c: entero = caracter_en(linea, i)
+        si en_com:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == com_c:
+                en_com = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_com = verdadero
+            com_c = 34
+            agregar_elemento(partes, " ")
+            i = i + 1
+            continuar
+        agregar_elemento(partes, subcadena(linea, i, i + 1))
+        i = i + 1
+    retornar unir_textos(partes)
 
 funcion buscar_indice_var_own(ctx: ContextoOwnership, nombre: texto) -> entero:
     sea i: entero = longitud(ctx.variables) - 1
@@ -55,6 +104,40 @@ funcion buscar_indice_var_own(ctx: ContextoOwnership, nombre: texto) -> entero:
             retornar i
         i = i - 1
     retornar -1
+
+funcion es_raiz_o_campo_own(ruta: texto) -> lista:
+    sea p_dot: entero = buscar_cadena(ruta, ".", 0)
+    sea out: lista = []
+    si p_dot > 0:
+        agregar_elemento(out, subcadena(ruta, 0, p_dot))
+        agregar_elemento(out, subcadena(ruta, p_dot + 1, longitud_cadena(ruta)))
+    sino:
+        agregar_elemento(out, ruta)
+        agregar_elemento(out, "")
+    retornar out
+
+funcion campo_esta_movido_own(v: VariablePropia, campo: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(v.campos_movidos):
+        sea cm: texto = v.campos_movidos[i]
+        si cm == campo:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion liberar_prestamos_expirados_nll(ctx: ContextoOwnership, linea_actual: entero) -> ContextoOwnership:
+    sea activos: lista = []
+    sea i: entero = 0
+    mientras i < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[i]
+        sea sigue_vivo: booleano = verdadero
+        si p.ultima_linea_uso >= 0 y linea_actual > p.ultima_linea_uso:
+            sigue_vivo = falso
+        si sigue_vivo:
+            agregar_elemento(activos, p)
+        i = i + 1
+    ctx.prestamos = activos
+    retornar ctx
 
 funcion tiene_prestamo_activo(ctx: ContextoOwnership, dueno: texto, solo_mut: booleano) -> booleano:
     sea i: entero = 0
@@ -75,31 +158,69 @@ funcion titular_prestamo(ctx: ContextoOwnership, dueno: texto) -> texto:
         i = i + 1
     retornar "?"
 
-funcion declarar_variable_own(ctx: ContextoOwnership, nombre: texto, tipo: texto, linea: entero) -> ContextoOwnership:
+funcion declarar_variable_own_mut(ctx: ContextoOwnership, nombre: texto, tipo: texto, linea: entero, es_inmut: booleano) -> ContextoOwnership:
     sea idx: entero = buscar_indice_var_own(ctx, nombre)
     si idx >= 0:
-        si tiene_prestamo_activo(ctx, nombre, falso):
-            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede modificar '" + nombre + "' mientras está prestada por '" + titular_prestamo(ctx, nombre) + "'")
-            retornar ctx
         sea act: VariablePropia = ctx.variables[idx]
-        act.estado = 0
-        act.linea_movida = 0
-        si longitud_cadena(tipo) > 0:
-            act.tipo = tipo
-        ctx.variables[idx] = act
-        retornar ctx
-    agregar_elemento(ctx.variables, VariablePropia(nombre, tipo, 0, ctx.ambito_actual, 0))
+        si act.ambito == ctx.ambito_actual:
+            si tiene_prestamo_activo(ctx, nombre, falso):
+                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede modificar '" + nombre + "' mientras está prestada por '" + titular_prestamo(ctx, nombre) + "'")
+                retornar ctx
+            act.estado = 0
+            act.linea_movida = 0
+            act.campos_movidos = []
+            act.es_inmutable = es_inmut
+            si longitud_cadena(tipo) > 0:
+                act.tipo = tipo
+            ctx.variables[idx] = act
+            retornar ctx
+    sea vac_campos: lista = []
+    agregar_elemento(ctx.variables, VariablePropia(nombre, tipo, 0, ctx.ambito_actual, 0, vac_campos, es_inmut))
     retornar ctx
 
-funcion prestar_variable_own(ctx: ContextoOwnership, dueno: texto, titular: texto, es_mutable: booleano, linea: entero) -> ContextoOwnership:
-    sea idx: entero = buscar_indice_var_own(ctx, dueno)
+funcion declarar_variable_own(ctx: ContextoOwnership, nombre: texto, tipo: texto, linea: entero) -> ContextoOwnership:
+    retornar declarar_variable_own_mut(ctx, nombre, tipo, linea, falso)
+
+funcion verificar_mutacion_variable_own(ctx: ContextoOwnership, objetivo: texto, linea: entero) -> ContextoOwnership:
+    sea partes: lista = es_raiz_o_campo_own(objetivo)
+    sea raiz: texto = partes[0]
+    sea campo: texto = partes[1]
+    sea idx: entero = buscar_indice_var_own(ctx, raiz)
+    si idx >= 0:
+        sea v: VariablePropia = ctx.variables[idx]
+        si v.es_inmutable:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mutar '" + objetivo + "' porque es inmutable (usa 'sea mut' / '&mut' o 'let mut')")
+            retornar ctx
+        si v.estado == 2:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": escritura después de liberar '" + objetivo + "' (use-after-free)")
+            retornar ctx
+        si longitud_cadena(campo) == 0 y v.estado == 1:
+            v.estado = 0
+            v.linea_movida = 0
+            v.campos_movidos = []
+            ctx.variables[idx] = v
+    si tiene_prestamo_activo(ctx, objetivo, falso) o (longitud_cadena(campo) > 0 y tiene_prestamo_activo(ctx, raiz, falso)):
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mutar '" + objetivo + "' mientras tiene un préstamo activo por '" + titular_prestamo(ctx, raiz) + "'")
+    retornar ctx
+
+funcion prestar_variable_own(ctx: ContextoOwnership, dueno: texto, titular: texto, es_mutable: booleano, region: texto, linea: entero, ultima_linea_nll: entero) -> ContextoOwnership:
+    sea partes: lista = es_raiz_o_campo_own(dueno)
+    sea raiz: texto = partes[0]
+    sea campo: texto = partes[1]
+    sea idx: entero = buscar_indice_var_own(ctx, raiz)
     si idx >= 0:
         sea v: VariablePropia = ctx.variables[idx]
         si v.estado == 1:
             agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede prestar '" + dueno + "' después de haber sido movida (línea " + entero_a_cadena(v.linea_movida) + ")")
             retornar ctx
+        si v.estado == 3 y (longitud_cadena(campo) == 0 o campo_esta_movido_own(v, campo)):
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede prestar '" + dueno + "' porque ese campo fue movido")
+            retornar ctx
         si v.estado == 2:
             agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso después de liberar al prestar '" + dueno + "'")
+            retornar ctx
+        si es_mutable y v.es_inmutable:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede tomar préstamo mutable '&mut " + dueno + "' sobre enlace inmutable")
             retornar ctx
     sea hay_alguno: booleano = tiene_prestamo_activo(ctx, dueno, falso)
     sea hay_mut: booleano = tiene_prestamo_activo(ctx, dueno, verdadero)
@@ -109,11 +230,14 @@ funcion prestar_variable_own(ctx: ContextoOwnership, dueno: texto, titular: text
     si no es_mutable y hay_mut:
         agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": préstamo inmutable '&' inválido sobre '" + dueno + "' (préstamo mutable activo por '" + titular_prestamo(ctx, dueno) + "')")
         retornar ctx
-    agregar_elemento(ctx.prestamos, PrestamoActivo(dueno, titular, es_mutable, ctx.ambito_actual, linea))
+    agregar_elemento(ctx.prestamos, PrestamoActivo(dueno, titular, es_mutable, region, ctx.ambito_actual, linea, ultima_linea_nll))
     retornar ctx
 
 funcion mover_variable_own(ctx: ContextoOwnership, nombre: texto, linea: entero) -> ContextoOwnership:
-    sea idx: entero = buscar_indice_var_own(ctx, nombre)
+    sea partes: lista = es_raiz_o_campo_own(nombre)
+    sea raiz: texto = partes[0]
+    sea campo: texto = partes[1]
+    sea idx: entero = buscar_indice_var_own(ctx, raiz)
     si idx < 0:
         retornar ctx
     sea v: VariablePropia = ctx.variables[idx]
@@ -123,8 +247,23 @@ funcion mover_variable_own(ctx: ContextoOwnership, nombre: texto, linea: entero)
     si v.estado == 2:
         agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover '" + nombre + "' porque ya fue liberada")
         retornar ctx
-    si tiene_prestamo_activo(ctx, nombre, falso):
-        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover '" + nombre + "' mientras está prestada por '" + titular_prestamo(ctx, nombre) + "'")
+    si longitud_cadena(campo) > 0:
+        si campo_esta_movido_own(v, campo):
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": doble movimiento parcial sobre '" + nombre + "'")
+            retornar ctx
+        si tiene_prestamo_activo(ctx, nombre, falso) o tiene_prestamo_activo(ctx, raiz, falso):
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover el campo '" + nombre + "' mientras está prestado")
+            retornar ctx
+        v.estado = 3
+        v.linea_movida = linea
+        agregar_elemento(v.campos_movidos, campo)
+        ctx.variables[idx] = v
+        retornar ctx
+    si v.estado == 3:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover '" + raiz + "' completo porque ya tiene campos movidos parcialmente")
+        retornar ctx
+    si tiene_prestamo_activo(ctx, raiz, falso):
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover '" + raiz + "' mientras está prestada por '" + titular_prestamo(ctx, raiz) + "'")
         retornar ctx
     si no es_tipo_copia(v.tipo):
         v.estado = 1
@@ -133,8 +272,8 @@ funcion mover_variable_own(ctx: ContextoOwnership, nombre: texto, linea: entero)
     retornar ctx
 
 funcion liberar_variable_own(ctx: ContextoOwnership, nombre: texto, linea: entero) -> ContextoOwnership:
-    si no ctx.modo_manual:
-        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": 'liberar' requiere Memoria \"manual\" o bloque 'manual:'")
+    si no ctx.modo_manual y no ctx.modo_inseguro:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": 'liberar' requiere Memoria \"manual\", bloque 'manual:' o bloque 'inseguro:'/'unsafe:'")
         retornar ctx
     sea idx: entero = buscar_indice_var_own(ctx, nombre)
     si idx < 0:
@@ -150,13 +289,47 @@ funcion liberar_variable_own(ctx: ContextoOwnership, nombre: texto, linea: enter
     ctx.variables[idx] = v
     retornar ctx
 
-funcion salir_ambito_own(ctx: ContextoOwnership) -> ContextoOwnership:
+funcion verificar_usos_post_movimiento_own(ctx: ContextoOwnership, tr_sin_cad: texto, lhs_asig: texto, es_decl: booleano, linea: entero) -> ContextoOwnership:
+    sea i: entero = 0
+    mientras i < longitud(ctx.variables):
+        sea v: VariablePropia = ctx.variables[i]
+        si v.estado == 1 o v.estado == 2 o v.estado == 3:
+            si no es_decl y lhs_asig != v.nombre:
+                si v.estado == 1 y contiene_ident_mir(tr_sin_cad, v.nombre):
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso después de mover '" + v.nombre + "' (movida en línea " + entero_a_cadena(v.linea_movida) + ")")
+                sino si v.estado == 2 y contiene_ident_mir(tr_sin_cad, v.nombre):
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso después de liberar '" + v.nombre + "' (use-after-free)")
+                sino si v.estado == 3:
+                    sea ci: entero = 0
+                    mientras ci < longitud(v.campos_movidos):
+                        sea cm: texto = v.campos_movidos[ci]
+                        sea acceso_cmp: texto = v.nombre + "." + cm
+                        si lhs_asig != acceso_cmp y buscar_cadena(tr_sin_cad, acceso_cmp, 0) >= 0:
+                            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso de campo movido '" + acceso_cmp + "' (movido en línea " + entero_a_cadena(v.linea_movida) + ")")
+                        ci = ci + 1
+        i = i + 1
+    retornar ctx
+
+funcion salir_ambito_con_escape_own(ctx: ContextoOwnership, linea: entero) -> ContextoOwnership:
+    sea pi: entero = 0
+    mientras pi < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[pi]
+        sea partes_d: lista = es_raiz_o_campo_own(p.dueno)
+        sea idx_d: entero = buscar_indice_var_own(ctx, partes_d[0])
+        sea idx_t: entero = buscar_indice_var_own(ctx, p.titular)
+        si idx_d >= 0 y idx_t >= 0:
+            sea vd: VariablePropia = ctx.variables[idx_d]
+            sea vt: VariablePropia = ctx.variables[idx_t]
+            si vd.ambito >= ctx.ambito_actual y vt.ambito < ctx.ambito_actual:
+                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": '" + p.dueno + "' no vive lo suficiente; la referencia en '" + p.titular + "' escaparía del ámbito")
+        pi = pi + 1
+
     sea nuevos_p: lista = []
     sea i: entero = 0
     mientras i < longitud(ctx.prestamos):
-        sea p: PrestamoActivo = ctx.prestamos[i]
-        si p.ambito < ctx.ambito_actual:
-            agregar_elemento(nuevos_p, p)
+        sea pr: PrestamoActivo = ctx.prestamos[i]
+        si pr.ambito < ctx.ambito_actual:
+            agregar_elemento(nuevos_p, pr)
         i = i + 1
     ctx.prestamos = nuevos_p
     sea nuevas_v: lista = []
@@ -171,6 +344,34 @@ funcion salir_ambito_own(ctx: ContextoOwnership) -> ContextoOwnership:
         ctx.ambito_actual = ctx.ambito_actual - 1
     retornar ctx
 
+funcion salir_ambito_own(ctx: ContextoOwnership) -> ContextoOwnership:
+    retornar salir_ambito_con_escape_own(ctx, 0)
+
+funcion validar_lifetimes_cabecera_own(ctx: ContextoOwnership, linea_txt: texto, linea_num: entero) -> ContextoOwnership:
+    sea p_ret: entero = buscar_cadena(linea_txt, "->", 0)
+    si p_ret < 0:
+        retornar ctx
+    sea ret_seg: texto = subcadena(linea_txt, p_ret + 2, longitud_cadena(linea_txt))
+    sea p_sq_r: entero = buscar_cadena(ret_seg, "'", 0)
+    si p_sq_r < 0:
+        retornar ctx
+    sea reg_ret: texto = extraer_region_lifetime_own(ret_seg)
+    si reg_ret == "'static" o reg_ret == "'estatico" o reg_ret == "'local":
+        retornar ctx
+    sea cab_params: texto = subcadena(linea_txt, 0, p_ret)
+    si buscar_cadena(cab_params, reg_ret, 0) < 0:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea_num) + ": lifetime de retorno " + reg_ret + " no está vinculado a ningún parámetro de entrada (posible referencia colgante)")
+    retornar ctx
+
+funcion buscar_funcion_mir_por_nombre(prog: ProgramaMIR, nombre: texto) -> FuncionMIR:
+    sea i: entero = 0
+    mientras i < longitud(prog.funciones):
+        sea f: FuncionMIR = prog.funciones[i]
+        si f.nombre == nombre:
+            retornar f
+        i = i + 1
+    retornar FuncionMIR("", [], [], "entero", falso, falso, [])
+
 funcion extraer_ident_antes_own(texto_in: texto, inicio: entero) -> texto:
     sea n: entero = longitud_cadena(texto_in)
     sea i: entero = inicio
@@ -179,14 +380,26 @@ funcion extraer_ident_antes_own(texto_in: texto, inicio: entero) -> texto:
     sea s0: entero = i
     mientras i < n:
         sea c: entero = caracter_en(texto_in, i)
-        sea es_id: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+        sea es_id: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95 o c == 46
         si no es_id:
             romper
         i = i + 1
     retornar subcadena(texto_in, s0, i)
 
 funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
+    sea prog_mir: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(codigo))
     sea ctx: ContextoOwnership = nuevo_contexto_ownership()
+    sea ai_mir: entero = 0
+    mientras ai_mir < longitud(prog_mir.avisos):
+        sea av_m: texto = prog_mir.avisos[ai_mir]
+        agregar_elemento(ctx.avisos, av_m)
+        ai_mir = ai_mir + 1
+
+    sea cur_fn_mir: FuncionMIR = FuncionMIR("", [], [], "entero", falso, falso, [])
+    sea unsafe_indent: entero = -1
+    sea extern_fns_decl: lista = []
+    sea ambito_inds: lista = []
+
     sea n: entero = longitud_cadena(codigo)
     sea pos: entero = 0
     sea linea: entero = 1
@@ -195,52 +408,218 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
         mientras fin_linea < n y caracter_en(codigo, fin_linea) != 10:
             fin_linea = fin_linea + 1
         sea raw: texto = subcadena(codigo, pos, fin_linea)
+        sea ind: entero = contar_indent_mir(raw)
         sea tr: texto = recortar_espacios(raw)
-        si longitud_cadena(tr) > 0 y subcadena(tr, 0, 1) != "#":
+
+        ctx = liberar_prestamos_expirados_nll(ctx, linea)
+
+        si ctx.modo_inseguro y unsafe_indent >= 0 y ind <= unsafe_indent y longitud_cadena(tr) > 0 y no empieza_con(tr, "#"):
+            ctx.modo_inseguro = falso
+            unsafe_indent = -1
+
+        si longitud_cadena(tr) > 0 y subcadena(tr, 0, 1) != "#" y no empieza_con(tr, "//"):
+            mientras longitud(ambito_inds) > 0:
+                sea top_ind: entero = ambito_inds[longitud(ambito_inds) - 1]
+                si ind <= top_ind y no empieza_con(tr, "sino") y no empieza_con(tr, "else"):
+                    sacar_elemento(ambito_inds)
+                    ctx = salir_ambito_con_escape_own(ctx, linea)
+                sino:
+                    romper
+
+            sea tr_sin_cad: texto = quitar_literales_cadena_own(tr)
+
             si buscar_cadena(tr, "Memoria \"manual\"", 0) == 0 o tr == "manual:":
                 ctx.modo_manual = verdadero
-            si buscar_cadena(tr, "funcion ", 0) == 0 o buscar_cadena(tr, "fn ", 0) == 0:
-                ctx = salir_ambito_own(ctx)
+            si tr == "inseguro:" o tr == "unsafe:" o tr == "inseguro {" o tr == "unsafe {":
+                ctx.modo_inseguro = verdadero
+                unsafe_indent = ind
+            si empieza_con(tr, "extern ") y (buscar_cadena(tr, "funcion ", 0) >= 0 o buscar_cadena(tr, "fn ", 0) >= 0):
+                sea p_ef: entero = buscar_cadena(tr, "funcion ", 0)
+                sea off_ef: entero = 8
+                si p_ef < 0:
+                    p_ef = buscar_cadena(tr, "fn ", 0)
+                    off_ef = 3
+                si p_ef >= 0:
+                    sea nom_ex: texto = extraer_ident_antes_own(tr, p_ef + off_ef)
+                    si longitud_cadena(nom_ex) > 0:
+                        agregar_elemento(extern_fns_decl, nom_ex)
+
+            sea es_fn_hdr: booleano = empieza_con(tr, "funcion ") o empieza_con(tr, "fn ") o empieza_con(tr, "inseguro funcion ") o empieza_con(tr, "unsafe fn ") o empieza_con(tr, "asincrono funcion ") o empieza_con(tr, "async fn ")
+            si es_fn_hdr:
+                mientras longitud(ambito_inds) > 0:
+                    sacar_elemento(ambito_inds)
+                    ctx = salir_ambito_con_escape_own(ctx, linea)
+                ctx = salir_ambito_con_escape_own(ctx, linea)
                 ctx.ambito_actual = ctx.ambito_actual + 1
-            sea pm: entero = buscar_cadena(tr, "mover(", 0)
+                ctx = validar_lifetimes_cabecera_own(ctx, tr, linea)
+                si empieza_con(tr, "inseguro ") o empieza_con(tr, "unsafe "):
+                    ctx.modo_inseguro = verdadero
+                    unsafe_indent = ind
+                sea p_fn_k: entero = buscar_cadena(tr, "funcion ", 0)
+                sea off_fn_k: entero = 8
+                si p_fn_k < 0:
+                    p_fn_k = buscar_cadena(tr, "fn ", 0)
+                    off_fn_k = 3
+                sea fn_nom_cur: texto = ""
+                si p_fn_k >= 0:
+                    fn_nom_cur = extraer_ident_antes_own(tr, p_fn_k + off_fn_k)
+                    sea plt_n: entero = buscar_cadena(fn_nom_cur, "<", 0)
+                    si plt_n > 0:
+                        fn_nom_cur = subcadena(fn_nom_cur, 0, plt_n)
+                cur_fn_mir = buscar_funcion_mir_por_nombre(prog_mir, fn_nom_cur)
+                sea p_noms_h: lista = []
+                sea p_tips_h: lista = []
+                parsear_params_fn_mir(tr, p_noms_h, p_tips_h)
+                sea phi: entero = 0
+                mientras phi < longitud(p_noms_h):
+                    sea pn_h: texto = p_noms_h[phi]
+                    sea pt_h: texto = p_tips_h[phi]
+                    ctx = declarar_variable_own(ctx, pn_h, pt_h, linea)
+                    phi = phi + 1
+            sino si empieza_con(tr, "si ") o empieza_con(tr, "if ") o empieza_con(tr, "mientras ") o empieza_con(tr, "while ") o empieza_con(tr, "para ") o empieza_con(tr, "for ") o tr == "inseguro:" o tr == "unsafe:":
+                ctx.ambito_actual = ctx.ambito_actual + 1
+                agregar_elemento(ambito_inds, ind)
+
+            sea deref_v: texto = detectar_deref_puntero_mir(tr)
+            si longitud_cadena(deref_v) > 0 y no ctx.modo_inseguro y no ctx.modo_manual:
+                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": desreferencia de puntero '*" + deref_v + "' requiere bloque 'inseguro:' / 'unsafe:'")
+
+            sea ei: entero = 0
+            mientras ei < longitud(extern_fns_decl):
+                sea exf: texto = extern_fns_decl[ei]
+                si buscar_cadena(tr_sin_cad, exf + "(", 0) >= 0 y no empieza_con(tr, "extern ") y no ctx.modo_inseguro y no ctx.modo_manual:
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": llamada FFI a '" + exf + "' requiere bloque 'inseguro:' / 'unsafe:'")
+                ei = ei + 1
+
+            si buscar_cadena(tr_sin_cad, "hilo_lanzar(", 0) >= 0 o buscar_cadena(tr_sin_cad, "spawn(", 0) >= 0:
+                sea vi_s: entero = 0
+                mientras vi_s < longitud(ctx.variables):
+                    sea vs_i: VariablePropia = ctx.variables[vi_s]
+                    si contiene_ident_mir(tr_sin_cad, vs_i.nombre):
+                        si no es_enviable_send(vs_i.tipo):
+                            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": el tipo '" + vs_i.tipo + "' de '" + vs_i.nombre + "' no implementa 'Send/Enviable' para enviarse entre hilos")
+                        sino si empieza_con(recortar_espacios(vs_i.tipo), "&") y no es_sincronizable_sync(vs_i.tipo):
+                            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": la referencia '" + vs_i.nombre + "' (" + vs_i.tipo + ") no implementa 'Sync/Sincronizable'")
+                    vi_s = vi_s + 1
+
+            sea es_decl_linea: booleano = empieza_con(tr, "sea ") o empieza_con(tr, "let ") o empieza_con(tr, "constante ") o empieza_con(tr, "const ")
+            sea lhs_asig_linea: texto = ""
+            sea p_eq_l: entero = buscar_cadena(tr_sin_cad, "=", 0)
+            si no es_decl_linea y p_eq_l > 0:
+                sea es_cmp_eq: booleano = (buscar_cadena(tr_sin_cad, "==", 0) == p_eq_l) o (buscar_cadena(tr_sin_cad, "!=", 0) == p_eq_l - 1) o (buscar_cadena(tr_sin_cad, "<=", 0) == p_eq_l - 1) o (buscar_cadena(tr_sin_cad, ">=", 0) == p_eq_l - 1)
+                si no es_cmp_eq:
+                    lhs_asig_linea = extraer_ident_antes_own(tr_sin_cad, 0)
+
+            ctx = verificar_usos_post_movimiento_own(ctx, tr_sin_cad, lhs_asig_linea, es_decl_linea, linea)
+
+            si longitud_cadena(lhs_asig_linea) > 0:
+                ctx = verificar_mutacion_variable_own(ctx, lhs_asig_linea, linea)
+                sea ult_uso_r: entero = calcular_ultima_linea_uso_mir(cur_fn_mir, lhs_asig_linea)
+                sea p_mut_a: entero = buscar_cadena(tr_sin_cad, "&mut ", 0)
+                si p_mut_a >= 0:
+                    sea d_ma: texto = extraer_ident_antes_own(tr_sin_cad, p_mut_a + 5)
+                    si longitud_cadena(d_ma) > 0:
+                        ctx = prestar_variable_own(ctx, d_ma, lhs_asig_linea, verdadero, "'local", linea, ult_uso_r)
+                sino:
+                    sea p_ref_a: entero = buscar_cadena(tr_sin_cad, " &", 0)
+                    si p_ref_a >= 0:
+                        sea d_ra: texto = extraer_ident_antes_own(tr_sin_cad, p_ref_a + 2)
+                        si longitud_cadena(d_ra) > 0:
+                            ctx = prestar_variable_own(ctx, d_ra, lhs_asig_linea, falso, "'local", linea, ult_uso_r)
+
+            sea pm: entero = buscar_cadena(tr_sin_cad, "mover(", 0)
+            si pm < 0:
+                pm = buscar_cadena(tr_sin_cad, "move(", 0)
             si pm >= 0:
-                sea v_mov: texto = extraer_ident_antes_own(tr, pm + 6)
+                sea salto_m: entero = 6
+                si buscar_cadena(tr_sin_cad, "move(", 0) == pm:
+                    salto_m = 5
+                sea v_mov: texto = extraer_ident_antes_own(tr_sin_cad, pm + salto_m)
                 si longitud_cadena(v_mov) > 0:
                     ctx = mover_variable_own(ctx, v_mov, linea)
+
             sea pl: entero = buscar_cadena(tr, "liberar ", 0)
             si pl == 0:
                 sea v_lib: texto = extraer_ident_antes_own(tr, 8)
                 si longitud_cadena(v_lib) > 0:
                     ctx = liberar_variable_own(ctx, v_lib, linea)
-            si buscar_cadena(tr, "sea ", 0) == 0:
-                sea v_dec: texto = extraer_ident_antes_own(tr, 4)
+
+            si es_decl_linea:
+                sea off_dec: entero = 4
+                si empieza_con(tr, "constante "):
+                    off_dec = 10
+                sino si empieza_con(tr, "const "):
+                    off_dec = 6
+                sea decl_es_inmut: booleano = (off_dec >= 6)
+                sea resto_decl: texto = recortar_espacios(subcadena(tr, off_dec, longitud_cadena(tr)))
+                si empieza_con(resto_decl, "mut "):
+                    resto_decl = recortar_espacios(subcadena(resto_decl, 4, longitud_cadena(resto_decl)))
+                    decl_es_inmut = falso
+                sino si empieza_con(resto_decl, "inmut "):
+                    resto_decl = recortar_espacios(subcadena(resto_decl, 6, longitud_cadena(resto_decl)))
+                    decl_es_inmut = verdadero
+                sino si empieza_con(resto_decl, "immut "):
+                    resto_decl = recortar_espacios(subcadena(resto_decl, 6, longitud_cadena(resto_decl)))
+                    decl_es_inmut = verdadero
+
+                sea v_dec: texto = extraer_ident_antes_own(resto_decl, 0)
                 sea tipo_dec: texto = "desconocido"
-                sea p_dp: entero = buscar_cadena(tr, ":", 0)
+                sea p_dp: entero = buscar_cadena(resto_decl, ":", 0)
                 si p_dp > 0:
-                    tipo_dec = extraer_ident_antes_own(tr, p_dp + 1)
-                ctx = declarar_variable_own(ctx, v_dec, tipo_dec, linea)
-                sea p_mut: entero = buscar_cadena(tr, "&mut ", 0)
+                    sea p_eq_d: entero = buscar_cadena(resto_decl, "=", p_dp)
+                    si p_eq_d > p_dp:
+                        tipo_dec = recortar_espacios(subcadena(resto_decl, p_dp + 1, p_eq_d))
+                    sino:
+                        tipo_dec = extraer_ident_antes_own(resto_decl, p_dp + 1)
+
+                sea es_ref_inmut_dec: booleano = (buscar_cadena(tr_sin_cad, " &", 0) >= 0 y buscar_cadena(tr_sin_cad, "&mut ", 0) < 0)
+                si es_ref_inmut_dec:
+                    decl_es_inmut = verdadero
+
+                ctx = declarar_variable_own_mut(ctx, v_dec, tipo_dec, linea, decl_es_inmut)
+                sea ult_uso_nll: entero = calcular_ultima_linea_uso_mir(cur_fn_mir, v_dec)
+                sea reg_dec: texto = extraer_region_lifetime_own(tipo_dec)
+                sea p_mut: entero = buscar_cadena(tr_sin_cad, "&mut ", 0)
                 si p_mut >= 0:
-                    sea dueno_m: texto = extraer_ident_antes_own(tr, p_mut + 5)
+                    sea dueno_m: texto = extraer_ident_antes_own(tr_sin_cad, p_mut + 5)
                     si longitud_cadena(dueno_m) > 0:
-                        ctx = prestar_variable_own(ctx, dueno_m, v_dec, verdadero, linea)
+                        ctx = prestar_variable_own(ctx, dueno_m, v_dec, verdadero, reg_dec, linea, ult_uso_nll)
                 sino:
-                    sea p_ref: entero = buscar_cadena(tr, " &", 0)
+                    sea p_ref: entero = buscar_cadena(tr_sin_cad, " &", 0)
                     si p_ref >= 0:
-                        sea dueno_r: texto = extraer_ident_antes_own(tr, p_ref + 2)
+                        sea dueno_r: texto = extraer_ident_antes_own(tr_sin_cad, p_ref + 2)
                         si longitud_cadena(dueno_r) > 0:
-                            ctx = prestar_variable_own(ctx, dueno_r, v_dec, falso, linea)
+                            ctx = prestar_variable_own(ctx, dueno_r, v_dec, falso, reg_dec, linea, ult_uso_nll)
+
             si buscar_cadena(tr, "retornar &", 0) == 0 o buscar_cadena(tr, "return &", 0) == 0:
-                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede retornar una referencia a una variable local (referencia colgante)")
+                sea p_amp_r: entero = buscar_cadena(tr, "&", 0)
+                sea var_ret_r: texto = extraer_ident_antes_own(tr, p_amp_r + 1)
+                si buscar_indice_var_own(ctx, var_ret_r) >= 0:
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede retornar una referencia a '" + var_ret_r + "' (referencia colgante)")
+
         pos = fin_linea + 1
         linea = linea + 1
+
+    mientras longitud(ambito_inds) > 0:
+        sacar_elemento(ambito_inds)
+        ctx = salir_ambito_con_escape_own(ctx, linea)
+
     retornar ctx
 
 funcion formatear_reporte_borrow(ctx: ContextoOwnership) -> texto:
     sea ne: entero = longitud(ctx.errores)
+    sea na: entero = longitud(ctx.avisos)
     si ne == 0:
-        retornar "[ZenBorrow] OK · Sin conflictos de ownership ni préstamos"
-    sea out: texto = "[ZenBorrow] " + entero_a_cadena(ne) + " error(es) de memoria:\n"
+        sea base_ok: texto = "[ZenBorrow/NLL] OK · Lifetimes, NLL MIR, mutabilidad, aliasing y frontera unsafe verificados"
+        si na == 0:
+            retornar base_ok
+        sea av_i: entero = 0
+        mientras av_i < na:
+            sea av_t: texto = ctx.avisos[av_i]
+            base_ok = base_ok + "\n  aviso: " + av_t
+            av_i = av_i + 1
+        retornar base_ok
+    sea out: texto = "[ZenBorrow/NLL] " + entero_a_cadena(ne) + " error(es) de memoria/seguridad:\n"
     sea i: entero = 0
     mientras i < ne:
         sea err_txt: texto = ctx.errores[i]

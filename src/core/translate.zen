@@ -166,6 +166,40 @@ funcion traducir_palabra_a_en(p: texto) -> texto:
         retornar "exit_process"
     si p == "tiempo_ms":
         retornar "now_ms"
+    si p == "inseguro":
+        retornar "unsafe"
+    si p == "asincrono" o p == "asíncrono":
+        retornar "async"
+    si p == "esperar":
+        retornar "await"
+    si p == "dinamico" o p == "dinámico":
+        retornar "dyn"
+    si p == "donde":
+        retornar "where"
+    si p == "regla_macro":
+        retornar "macro_rules"
+    si p == "mover":
+        retornar "move"
+    si p == "diferir":
+        retornar "defer"
+    si p == "derivar":
+        retornar "derive"
+    si p == "Mostrar":
+        retornar "Debug"
+    si p == "Clonar":
+        retornar "Clone"
+    si p == "Igualdad":
+        retornar "PartialEq"
+    si p == "Caja":
+        retornar "Box"
+    si p == "Opcion" o p == "Opción":
+        retornar "Option"
+    si p == "Resultado":
+        retornar "Result"
+    si p == "asegurar":
+        retornar "assert"
+    si p == "inmut":
+        retornar "immut"
     retornar p
 
 funcion traducir_palabra_a_es(p: texto) -> texto:
@@ -325,6 +359,40 @@ funcion traducir_palabra_a_es(p: texto) -> texto:
         retornar "salir"
     si p == "now_ms":
         retornar "tiempo_ms"
+    si p == "unsafe":
+        retornar "inseguro"
+    si p == "async":
+        retornar "asincrono"
+    si p == "await":
+        retornar "esperar"
+    si p == "dyn":
+        retornar "dinamico"
+    si p == "where":
+        retornar "donde"
+    si p == "macro_rules":
+        retornar "regla_macro"
+    si p == "move":
+        retornar "mover"
+    si p == "defer":
+        retornar "diferir"
+    si p == "derive":
+        retornar "derivar"
+    si p == "Debug":
+        retornar "Mostrar"
+    si p == "Clone":
+        retornar "Clonar"
+    si p == "PartialEq":
+        retornar "Igualdad"
+    si p == "Box":
+        retornar "Caja"
+    si p == "Option":
+        retornar "Opcion"
+    si p == "Result":
+        retornar "Resultado"
+    si p == "assert":
+        retornar "asegurar"
+    si p == "immut":
+        retornar "inmut"
     retornar p
 
 funcion traducir_codigo_zen(fuente: texto, destino_en: booleano) -> texto:
@@ -368,7 +436,15 @@ funcion traducir_codigo_zen(fuente: texto, destino_en: booleano) -> texto:
             agregar_elemento(partes, subcadena(fuente, ini_c, i))
             continuar
 
-        # Literal de cadena "..." o '...'
+        # Lifetime ('a) vs literal de cadena/caracter "..." o '...'
+        si c == 39 y i + 1 < n y es_inicio_ident_tr(caracter_en(fuente, i + 1)):
+            sea j_lt: entero = i + 1
+            mientras j_lt < n y es_cont_ident_tr(caracter_en(fuente, j_lt)):
+                j_lt = j_lt + 1
+            si j_lt >= n o caracter_en(fuente, j_lt) != 39:
+                agregar_elemento(partes, subcadena(fuente, i, j_lt))
+                i = j_lt
+                continuar
         si c == 34 o c == 39:
             sea comilla: entero = c
             sea ini_s: entero = i
@@ -380,6 +456,8 @@ funcion traducir_codigo_zen(fuente: texto, destino_en: booleano) -> texto:
                     continuar
                 si sc == comilla:
                     i = i + 1
+                    romper
+                si comilla == 39 y sc == 10:
                     romper
                 i = i + 1
             sea lit: texto = subcadena(fuente, ini_s, i)

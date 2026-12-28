@@ -11,6 +11,7 @@ estructura ConfigMakeMz:
     plataformas: texto
     ejecutar: booleano
     czl: booleano
+    licencia: texto
 
 estructura ConfigManifestZm:
     nombre: texto
@@ -30,9 +31,10 @@ funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
     sea plataformas: texto = "Linux"
     sea ejecutar: booleano = falso
     sea czl: booleano = falso
+    sea licencia: texto = "MIT"
 
     si no existe_archivo(ruta):
-        retornar ConfigMakeMz(nombre, version, entrada, plataformas, ejecutar, czl)
+        retornar ConfigMakeMz(nombre, version, entrada, plataformas, ejecutar, czl, licencia)
 
     sea contenido: texto = leer_archivo(ruta)
     sea n: entero = longitud_cadena(contenido)
@@ -63,6 +65,12 @@ funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
         si longitud_cadena(v_plat) > 0:
             plataformas = v_plat
             continuar
+        sea v_lic: texto = obtener_valor_tras_espacio(linea, "licencia")
+        si longitud_cadena(v_lic) == 0:
+            v_lic = obtener_valor_tras_espacio(linea, "license")
+        si longitud_cadena(v_lic) > 0:
+            licencia = v_lic
+            continuar
         sea v_ejec: texto = obtener_valor_tras_espacio(linea, "ejecutar")
         si longitud_cadena(v_ejec) > 0:
             ejecutar = es_si_booleano(v_ejec)
@@ -72,7 +80,7 @@ funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
             czl = es_si_booleano(v_czl)
             continuar
 
-    retornar ConfigMakeMz(nombre, version, entrada, plataformas, ejecutar, czl)
+    retornar ConfigMakeMz(nombre, version, entrada, plataformas, ejecutar, czl, licencia)
 
 funcion parsear_manifest_zm(ruta: texto, nombre_defecto: texto) -> ConfigManifestZm:
     sea nombre: texto = nombre_defecto

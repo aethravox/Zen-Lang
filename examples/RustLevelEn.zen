@@ -1,0 +1,32 @@
+Language "english"
+
+# English Zen example verifying `fn main()`, lifetimes, `let mut`, `unsafe:`, and `assert_eq!`.
+
+macro_rules! double_it(x) => ((x) * 2)
+
+#[derive(Debug, Clone, PartialEq)]
+struct PacketData:
+    header: str
+    payload: str
+    size: i64
+
+fn pick_first<'a>(left: &'a str, right: &'a str, use_left: bool) -> &'a str:
+    if use_left:
+        return left
+    return right
+
+async fn compute_async(val: i32) -> int:
+    let d: int = double_it!(val)
+    return await (d + 10)
+
+fn main() -> int:
+    let mut pkt: PacketData = PacketData("ZenEN", "data", 32)
+    let r: &'a str = &pkt.header
+    print pick_first(r, "fallback", true)
+
+    let out: int = compute_async(21)
+    assert_eq!(out, 52)
+    unsafe:
+        print out
+
+    return 0

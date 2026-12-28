@@ -1,0 +1,538 @@
+Lenguaje "español"
+Registrar "ZenMIR"
+importar "frontend/lexer.zen"
+importar "frontend/parser.zen"
+
+# ZenMIR — Representación Intermedia de Nivel Medio (Mid-level IR) basada en Bloques Básicos y CFG.
+# Permite análisis NLL (Non-Lexical Lifetimes), movimientos parciales por proyección,
+# drop flags condicionales, detección de código inalcanzable y plegado de constantes.
+
+estructura LugarMIR:
+    raiz: texto
+    proyeccion: texto
+    es_campo: booleano
+    es_indice: booleano
+    es_deref: booleano
+
+estructura InstruccionMIR:
+    op: texto
+    destino: texto
+    tipo_dest: texto
+    origen_izq: texto
+    origen_der: texto
+    linea: entero
+
+estructura BloqueBasicoMIR:
+    id: entero
+    etiqueta: texto
+    instrucciones: lista
+    terminador: texto
+    sucesor_a: entero
+    sucesor_b: entero
+    condicion: texto
+    alcanzable: booleano
+
+estructura FuncionMIR:
+    nombre: texto
+    parametros: lista
+    tipos_params: lista
+    retorno: texto
+    es_insegura: booleano
+    es_asincrona: booleano
+    bloques: lista
+
+estructura ProgramaMIR:
+    funciones: lista
+    errores: lista
+    avisos: lista
+
+funcion crear_bloque_mir(id_blk: entero, etiq: texto) -> BloqueBasicoMIR:
+    sea ins: lista = []
+    retornar BloqueBasicoMIR(id_blk, etiq, ins, "return", -1, -1, "", verdadero)
+
+funcion crear_lugar_mir(ruta: texto) -> LugarMIR:
+    sea t: texto = recortar_espacios(ruta)
+    si longitud_cadena(t) > 0 y subcadena(t, 0, 1) == "*":
+        sea base_d: texto = recortar_espacios(subcadena(t, 1, longitud_cadena(t)))
+        retornar LugarMIR(base_d, "*", falso, falso, verdadero)
+    sea p_dot: entero = buscar_cadena(t, ".", 0)
+    si p_dot > 0:
+        sea rz: texto = subcadena(t, 0, p_dot)
+        sea pr: texto = subcadena(t, p_dot, longitud_cadena(t))
+        retornar LugarMIR(rz, pr, verdadero, falso, falso)
+    sea p_brk: entero = buscar_cadena(t, "[", 0)
+    si p_brk > 0:
+        sea rzb: texto = subcadena(t, 0, p_brk)
+        sea prb: texto = subcadena(t, p_brk, longitud_cadena(t))
+        retornar LugarMIR(rzb, prb, falso, verdadero, falso)
+    retornar LugarMIR(t, "", falso, falso, falso)
+
+funcion contar_indent_mir(linea: texto) -> entero:
+    sea n: entero = longitud_cadena(linea)
+    sea i: entero = 0
+    mientras i < n:
+        si caracter_en(linea, i) != 32:
+            retornar i
+        i = i + 1
+    retornar i
+
+funcion extraer_ident_mir(s: texto, inicio: entero) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = inicio
+    mientras i < n y (caracter_en(s, i) == 32 o caracter_en(s, i) == 9):
+        i = i + 1
+    sea s0: entero = i
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        sea ok: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95 o c == 46
+        si no ok:
+            romper
+        i = i + 1
+    retornar subcadena(s, s0, i)
+
+funcion es_ident_mir_char(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+
+funcion contiene_ident_mir(expr: texto, ident: texto) -> booleano:
+    sea ne: entero = longitud_cadena(expr)
+    sea ni: entero = longitud_cadena(ident)
+    si ni == 0 o ne < ni:
+        retornar falso
+    sea pos: entero = buscar_cadena(expr, ident, 0)
+    mientras pos >= 0:
+        sea izq_ok: booleano = (pos == 0)
+        si no izq_ok:
+            izq_ok = no es_ident_mir_char(caracter_en(expr, pos - 1))
+        sea der_ok: booleano = ((pos + ni) == ne)
+        si no der_ok:
+            der_ok = no es_ident_mir_char(caracter_en(expr, pos + ni))
+        si izq_ok y der_ok:
+            retornar verdadero
+        pos = buscar_cadena(expr, ident, pos + 1)
+    retornar falso
+
+funcion parsear_params_fn_mir(cab: texto, out_noms: lista, out_tipos: lista) -> entero:
+    sea p1: entero = buscar_cadena(cab, "(", 0)
+    sea p2: entero = buscar_cadena(cab, ")", p1)
+    si p1 < 0 o p2 <= p1 + 1:
+        retornar 0
+    sea seg: texto = subcadena(cab, p1 + 1, p2)
+    sea n: entero = longitud_cadena(seg)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea fin: booleano = (i == n)
+        si no fin:
+            fin = (caracter_en(seg, i) == 44)
+        si fin:
+            sea item: texto = recortar_espacios(subcadena(seg, ini, i))
+            sea pc: entero = buscar_cadena(item, ":", 0)
+            si pc > 0:
+                agregar_elemento(out_noms, recortar_espacios(subcadena(item, 0, pc)))
+                agregar_elemento(out_tipos, recortar_espacios(subcadena(item, pc + 1, longitud_cadena(item))))
+            sino si longitud_cadena(item) > 0:
+                agregar_elemento(out_noms, item)
+                agregar_elemento(out_tipos, "entero")
+            ini = i + 1
+        i = i + 1
+    retornar longitud(out_noms)
+
+funcion extraer_retorno_fn_mir(cab: texto) -> texto:
+    sea pf: entero = buscar_cadena(cab, "->", 0)
+    si pf < 0:
+        retornar "entero"
+    sea resto: texto = recortar_espacios(subcadena(cab, pf + 2, longitud_cadena(cab)))
+    sea lr: entero = longitud_cadena(resto)
+    si lr > 0 y (subcadena(resto, lr - 1, lr) == ":" o subcadena(resto, lr - 1, lr) == "{"):
+        resto = recortar_espacios(subcadena(resto, 0, lr - 1))
+    si longitud_cadena(resto) == 0:
+        retornar "entero"
+    retornar resto
+
+funcion es_entero_puro_mir(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar falso
+    sea i: entero = 0
+    si caracter_en(t, 0) == 45:
+        si n == 1:
+            retornar falso
+        i = 1
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c < 48 o c > 57:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion plegar_constante_binaria_mir(expr: texto) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    sea ops: lista = ["+", "-", "*", "/"]
+    sea oi: entero = 0
+    mientras oi < longitud(ops):
+        sea op: texto = ops[oi]
+        sea pat: texto = " " + op + " "
+        sea pos: entero = buscar_cadena(t, pat, 0)
+        si pos > 0:
+            sea izq: texto = recortar_espacios(subcadena(t, 0, pos))
+            sea der: texto = recortar_espacios(subcadena(t, pos + 3, longitud_cadena(t)))
+            si es_entero_puro_mir(izq) y es_entero_puro_mir(der):
+                sea a: entero = convertir_entero(izq)
+                sea b: entero = convertir_entero(der)
+                si op == "+":
+                    retornar entero_a_cadena(a + b)
+                si op == "-":
+                    retornar entero_a_cadena(a - b)
+                si op == "*":
+                    retornar entero_a_cadena(a * b)
+                si op == "/" y b != 0:
+                    retornar entero_a_cadena(a / b)
+        oi = oi + 1
+    retornar t
+
+funcion detectar_deref_puntero_mir(tr: texto) -> texto:
+    sea n: entero = longitud_cadena(tr)
+    sea i: entero = 0
+    sea en_com: booleano = falso
+    mientras i + 1 < n:
+        sea ch: entero = caracter_en(tr, i)
+        si ch == 34:
+            en_com = no en_com
+        si no en_com y ch == 42:
+            sea cp_ok: booleano = (i == 0)
+            sea cp_val: entero = 0
+            si no cp_ok:
+                cp_val = caracter_en(tr, i - 1)
+                cp_ok = (cp_val == 32 o cp_val == 40 o cp_val == 61 o cp_val == 44)
+            sea cn: entero = caracter_en(tr, i + 1)
+            si cp_ok y cp_val != 47 y cn != 42 y ((cn >= 65 y cn <= 90) o (cn >= 97 y cn <= 122) o cn == 95):
+                retornar extraer_ident_mir(tr, i + 1)
+        i = i + 1
+    retornar ""
+
+funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
+    sea funcs: lista = []
+    sea errs: lista = []
+    sea avs: lista = []
+
+    sea n: entero = longitud_cadena(codigo)
+    sea pos: entero = 0
+    sea linea: entero = 1
+
+    sea en_fn: booleano = falso
+    sea fn_ind: entero = 0
+    sea cur_fn: FuncionMIR = FuncionMIR("", [], [], "entero", falso, falso, [])
+    sea cur_blk_idx: entero = 0
+    sea next_blk_id: entero = 1
+    sea en_unsafe_blk: booleano = falso
+    sea unsafe_ind: entero = 0
+    sea loop_stack: lista = []
+    sea if_stack: lista = []
+    sea bloque_terminado: booleano = falso
+
+    mientras pos <= n:
+        sea fin_l: entero = pos
+        mientras fin_l < n y caracter_en(codigo, fin_l) != 10:
+            fin_l = fin_l + 1
+        sea raw: texto = ""
+        si pos < n:
+            raw = subcadena(codigo, pos, fin_l)
+        sea ind: entero = contar_indent_mir(raw)
+        sea tr: texto = recortar_espacios(raw)
+
+        si pos >= n:
+            si en_fn:
+                agregar_elemento(funcs, cur_fn)
+                en_fn = falso
+            romper
+
+        si longitud_cadena(tr) > 0 y no empieza_con(tr, "#") y no empieza_con(tr, "//"):
+            si en_fn y ind <= fn_ind y tr != "}":
+                agregar_elemento(funcs, cur_fn)
+                en_fn = falso
+                en_unsafe_blk = falso
+                loop_stack = []
+                if_stack = []
+                bloque_terminado = falso
+
+            si en_unsafe_blk y ind <= unsafe_ind:
+                sea b_u: BloqueBasicoMIR = cur_fn.bloques[cur_blk_idx]
+                agregar_elemento(b_u.instrucciones, InstruccionMIR("unsafe_exit", "", "", "", "", linea))
+                cur_fn.bloques[cur_blk_idx] = b_u
+                en_unsafe_blk = falso
+
+            si longitud(if_stack) > 0:
+                sea top_if_ind: entero = if_stack[longitud(if_stack) - 1]
+                si ind <= top_if_ind y no empieza_con(tr, "sino") y no empieza_con(tr, "else"):
+                    sacar_elemento(if_stack)
+                    sea merge_id: entero = next_blk_id
+                    next_blk_id = next_blk_id + 1
+                    sea b_prev: BloqueBasicoMIR = cur_fn.bloques[cur_blk_idx]
+                    si b_prev.terminador == "return" y b_prev.sucesor_a < 0:
+                        b_prev.terminador = "goto"
+                        b_prev.sucesor_a = merge_id
+                        cur_fn.bloques[cur_blk_idx] = b_prev
+                    agregar_elemento(cur_fn.bloques, crear_bloque_mir(merge_id, "bb_merge_" + entero_a_cadena(merge_id)))
+                    cur_blk_idx = longitud(cur_fn.bloques) - 1
+                    bloque_terminado = falso
+
+            sea es_unsafe_fn: booleano = empieza_con(tr, "inseguro funcion ") o empieza_con(tr, "unsafe fn ") o empieza_con(tr, "unsafe funcion ")
+            sea es_async_fn: booleano = empieza_con(tr, "asincrono funcion ") o empieza_con(tr, "async fn ") o empieza_con(tr, "async funcion ")
+            sea es_fn_std: booleano = empieza_con(tr, "funcion ") o empieza_con(tr, "fn ")
+            si es_unsafe_fn o es_async_fn o es_fn_std:
+                si en_fn:
+                    agregar_elemento(funcs, cur_fn)
+                sea rest_fn: texto = tr
+                si empieza_con(tr, "inseguro "):
+                    rest_fn = recortar_espacios(subcadena(tr, 9, longitud_cadena(tr)))
+                sino si empieza_con(tr, "unsafe "):
+                    rest_fn = recortar_espacios(subcadena(tr, 7, longitud_cadena(tr)))
+                sino si empieza_con(tr, "asincrono "):
+                    rest_fn = recortar_espacios(subcadena(tr, 10, longitud_cadena(tr)))
+                sino si empieza_con(tr, "async "):
+                    rest_fn = recortar_espacios(subcadena(tr, 6, longitud_cadena(tr)))
+                sea nom_fn: texto = ""
+                si empieza_con(rest_fn, "funcion "):
+                    nom_fn = extraer_ident_mir(rest_fn, 8)
+                sino:
+                    nom_fn = extraer_ident_mir(rest_fn, 3)
+                sea p_lt_fn: entero = buscar_cadena(nom_fn, "<", 0)
+                si p_lt_fn > 0:
+                    nom_fn = subcadena(nom_fn, 0, p_lt_fn)
+                sea pnoms: lista = []
+                sea ptipos: lista = []
+                parsear_params_fn_mir(rest_fn, pnoms, ptipos)
+                sea ret_fn: texto = extraer_retorno_fn_mir(rest_fn)
+                sea blks_ini: lista = []
+                agregar_elemento(blks_ini, crear_bloque_mir(0, "bb0_entry"))
+                cur_fn = FuncionMIR(nom_fn, pnoms, ptipos, ret_fn, es_unsafe_fn, es_async_fn, blks_ini)
+                en_fn = verdadero
+                fn_ind = ind
+                cur_blk_idx = 0
+                next_blk_id = 1
+                en_unsafe_blk = es_unsafe_fn
+                unsafe_ind = ind
+                loop_stack = []
+                if_stack = []
+                bloque_terminado = falso
+            sino si en_fn:
+                sea blk: BloqueBasicoMIR = cur_fn.bloques[cur_blk_idx]
+                si tr == "inseguro:" o tr == "unsafe:" o tr == "manual:" o tr == "inseguro {" o tr == "unsafe {":
+                    en_unsafe_blk = verdadero
+                    unsafe_ind = ind
+                    agregar_elemento(blk.instrucciones, InstruccionMIR("unsafe_enter", "", "", "", "", linea))
+                    cur_fn.bloques[cur_blk_idx] = blk
+                sino si empieza_con(tr, "si ") o empieza_con(tr, "if "):
+                    sea cond_if: texto = tr
+                    sea then_id: entero = next_blk_id
+                    sea else_id: entero = next_blk_id + 1
+                    next_blk_id = next_blk_id + 2
+                    blk.terminador = "switchInt"
+                    blk.condicion = cond_if
+                    blk.sucesor_a = then_id
+                    blk.sucesor_b = else_id
+                    cur_fn.bloques[cur_blk_idx] = blk
+                    agregar_elemento(cur_fn.bloques, crear_bloque_mir(then_id, "bb_then_" + entero_a_cadena(then_id)))
+                    cur_blk_idx = longitud(cur_fn.bloques) - 1
+                    agregar_elemento(if_stack, ind)
+                    bloque_terminado = falso
+                sino si empieza_con(tr, "sino") o empieza_con(tr, "else"):
+                    sea else_blk_id: entero = next_blk_id
+                    next_blk_id = next_blk_id + 1
+                    blk.terminador = "goto"
+                    blk.sucesor_a = else_blk_id
+                    cur_fn.bloques[cur_blk_idx] = blk
+                    agregar_elemento(cur_fn.bloques, crear_bloque_mir(else_blk_id, "bb_else_" + entero_a_cadena(else_blk_id)))
+                    cur_blk_idx = longitud(cur_fn.bloques) - 1
+                    bloque_terminado = falso
+                sino si empieza_con(tr, "mientras ") o empieza_con(tr, "while ") o empieza_con(tr, "para ") o empieza_con(tr, "for "):
+                    sea hdr_id: entero = next_blk_id
+                    sea body_id: entero = next_blk_id + 1
+                    next_blk_id = next_blk_id + 2
+                    blk.terminador = "goto"
+                    blk.sucesor_a = hdr_id
+                    cur_fn.bloques[cur_blk_idx] = blk
+                    sea hdr_blk: BloqueBasicoMIR = crear_bloque_mir(hdr_id, "bb_loop_hdr_" + entero_a_cadena(hdr_id))
+                    hdr_blk.terminador = "switchInt"
+                    hdr_blk.condicion = tr
+                    hdr_blk.sucesor_a = body_id
+                    agregar_elemento(cur_fn.bloques, hdr_blk)
+                    agregar_elemento(cur_fn.bloques, crear_bloque_mir(body_id, "bb_loop_body_" + entero_a_cadena(body_id)))
+                    cur_blk_idx = longitud(cur_fn.bloques) - 1
+                    agregar_elemento(loop_stack, hdr_id)
+                    bloque_terminado = falso
+                sino si tr == "romper" o tr == "break" o tr == "continuar" o tr == "continue":
+                    si bloque_terminado:
+                        agregar_elemento(avs, "Línea " + entero_a_cadena(linea) + " en " + cur_fn.nombre + "(): sentencia '" + tr + "' inalcanzable")
+                    blk.terminador = tr
+                    si longitud(loop_stack) > 0:
+                        blk.sucesor_a = loop_stack[longitud(loop_stack) - 1]
+                    cur_fn.bloques[cur_blk_idx] = blk
+                    bloque_terminado = verdadero
+                sino si tr == "retornar" o empieza_con(tr, "retornar ") o tr == "return" o empieza_con(tr, "return "):
+                    si bloque_terminado:
+                        agregar_elemento(avs, "Línea " + entero_a_cadena(linea) + " en " + cur_fn.nombre + "(): 'retornar' inalcanzable después de terminar el bloque")
+                    sea rval: texto = ""
+                    si empieza_con(tr, "retornar "):
+                        rval = recortar_espacios(subcadena(tr, 9, longitud_cadena(tr)))
+                    sino si empieza_con(tr, "return "):
+                        rval = recortar_espacios(subcadena(tr, 7, longitud_cadena(tr)))
+                    agregar_elemento(blk.instrucciones, InstruccionMIR("return_val", "__ret", cur_fn.retorno, rval, "", linea))
+                    blk.terminador = "return"
+                    blk.sucesor_a = -1
+                    blk.sucesor_b = -1
+                    cur_fn.bloques[cur_blk_idx] = blk
+                    bloque_terminado = verdadero
+                sino:
+                    si bloque_terminado y tr != "}" y tr != "fin" y tr != "end":
+                        agregar_elemento(avs, "Línea " + entero_a_cadena(linea) + " en " + cur_fn.nombre + "(): código inalcanzable en bloque ya terminado (" + blk.etiqueta + ")")
+                    sea deref_v: texto = detectar_deref_puntero_mir(tr)
+                    si longitud_cadena(deref_v) > 0:
+                        agregar_elemento(blk.instrucciones, InstruccionMIR("deref_read", deref_v, "ptr", tr, "", linea))
+
+                    sea pm: entero = buscar_cadena(tr, "mover(", 0)
+                    si pm < 0:
+                        pm = buscar_cadena(tr, "move(", 0)
+                    si pm >= 0:
+                        sea salto_m: entero = 6
+                        si buscar_cadena(tr, "move(", 0) == pm:
+                            salto_m = 5
+                        sea v_mov: texto = extraer_ident_mir(tr, pm + salto_m)
+                        sea dst_m: texto = ""
+                        si empieza_con(tr, "sea ") o empieza_con(tr, "let "):
+                            dst_m = extraer_ident_mir(tr, 4)
+                        agregar_elemento(blk.instrucciones, InstruccionMIR("move", dst_m, "", v_mov, "", linea))
+
+                    sea pl: entero = buscar_cadena(tr, "liberar ", 0)
+                    si pl == 0:
+                        sea v_lib: texto = extraer_ident_mir(tr, 8)
+                        agregar_elemento(blk.instrucciones, InstruccionMIR("drop", v_lib, "", v_lib, "", linea))
+
+                    sea p_eq: entero = buscar_cadena(tr, "=", 0)
+                    sea es_decl_mir: booleano = (empieza_con(tr, "sea ") o empieza_con(tr, "let ") o empieza_con(tr, "constante ") o empieza_con(tr, "const "))
+                    si es_decl_mir y p_eq > 4:
+                        sea off_dm: entero = 4
+                        si empieza_con(tr, "constante "):
+                            off_dm = 10
+                        sino si empieza_con(tr, "const "):
+                            off_dm = 6
+                        sea decl_izq: texto = recortar_espacios(subcadena(tr, off_dm, p_eq))
+                        si empieza_con(decl_izq, "mut "):
+                            decl_izq = recortar_espacios(subcadena(decl_izq, 4, longitud_cadena(decl_izq)))
+                        sino si empieza_con(decl_izq, "inmut "):
+                            decl_izq = recortar_espacios(subcadena(decl_izq, 6, longitud_cadena(decl_izq)))
+                        sea p_col: entero = buscar_cadena(decl_izq, ":", 0)
+                        sea d_nom: texto = decl_izq
+                        sea d_tip: texto = "inferir"
+                        si p_col > 0:
+                            d_nom = recortar_espacios(subcadena(decl_izq, 0, p_col))
+                            d_tip = recortar_espacios(subcadena(decl_izq, p_col + 1, longitud_cadena(decl_izq)))
+                        sea rhs: texto = recortar_espacios(subcadena(tr, p_eq + 1, longitud_cadena(tr)))
+                        sea p_mut: entero = buscar_cadena(rhs, "&mut ", 0)
+                        si p_mut >= 0:
+                            sea d_m: texto = extraer_ident_mir(rhs, p_mut + 5)
+                            agregar_elemento(blk.instrucciones, InstruccionMIR("borrow_mut", d_nom, d_tip, d_m, "", linea))
+                        sino:
+                            sea p_ref: entero = buscar_cadena(rhs, "&", 0)
+                            si p_ref == 0:
+                                sea d_r: texto = extraer_ident_mir(rhs, 1)
+                                agregar_elemento(blk.instrucciones, InstruccionMIR("borrow_shared", d_nom, d_tip, d_r, "", linea))
+                            sino si buscar_cadena(rhs, ".clonar()", 0) >= 0 o buscar_cadena(rhs, ".clone()", 0) >= 0:
+                                agregar_elemento(blk.instrucciones, InstruccionMIR("clone", d_nom, d_tip, rhs, "", linea))
+                            sino:
+                                agregar_elemento(blk.instrucciones, InstruccionMIR("assign", d_nom, d_tip, rhs, "", linea))
+                    sino si p_eq > 0 y buscar_cadena(tr, "==", 0) != p_eq y buscar_cadena(tr, "!=", 0) != p_eq - 1:
+                        sea lhs_a: texto = recortar_espacios(subcadena(tr, 0, p_eq))
+                        sea rhs_a: texto = recortar_espacios(subcadena(tr, p_eq + 1, longitud_cadena(tr)))
+                        agregar_elemento(blk.instrucciones, InstruccionMIR("assign", lhs_a, "", rhs_a, "", linea))
+                    sino si buscar_cadena(tr, "(", 0) > 0:
+                        agregar_elemento(blk.instrucciones, InstruccionMIR("call", "", "", tr, "", linea))
+                    cur_fn.bloques[cur_blk_idx] = blk
+
+        pos = fin_l + 1
+        linea = linea + 1
+
+    retornar ProgramaMIR(funcs, errs, avs)
+
+funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
+    sea nuevas_fns: lista = []
+    sea fi: entero = 0
+    mientras fi < longitud(prog.funciones):
+        sea fn_m: FuncionMIR = prog.funciones[fi]
+        sea nb: entero = longitud(fn_m.bloques)
+        sea nuevos_blks: lista = []
+        sea bi: entero = 0
+        mientras bi < nb:
+            sea blk: BloqueBasicoMIR = fn_m.bloques[bi]
+            sea nuevas_ins: lista = []
+            sea ii: entero = 0
+            mientras ii < longitud(blk.instrucciones):
+                sea ins: InstruccionMIR = blk.instrucciones[ii]
+                si ins.op == "assign":
+                    ins.origen_izq = plegar_constante_binaria_mir(ins.origen_izq)
+                agregar_elemento(nuevas_ins, ins)
+                ii = ii + 1
+            blk.instrucciones = nuevas_ins
+            agregar_elemento(nuevos_blks, blk)
+            bi = bi + 1
+        fn_m.bloques = nuevos_blks
+        agregar_elemento(nuevas_fns, fn_m)
+        fi = fi + 1
+    retornar ProgramaMIR(nuevas_fns, prog.errores, prog.avisos)
+
+funcion calcular_ultima_linea_uso_mir(fn_mir: FuncionMIR, nombre_var: texto) -> entero:
+    sea ultima: entero = -1
+    sea bi: entero = 0
+    mientras bi < longitud(fn_mir.bloques):
+        sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
+        sea ii: entero = 0
+        mientras ii < longitud(blk.instrucciones):
+            sea ins: InstruccionMIR = blk.instrucciones[ii]
+            si ins.op != "borrow_shared" y ins.op != "borrow_mut":
+                si contiene_ident_mir(ins.origen_izq, nombre_var) o contiene_ident_mir(ins.origen_der, nombre_var):
+                    si ins.linea > ultima:
+                        ultima = ins.linea
+                si ins.destino != nombre_var y contiene_ident_mir(ins.destino, nombre_var):
+                    si ins.linea > ultima:
+                        ultima = ins.linea
+            ii = ii + 1
+        bi = bi + 1
+    retornar ultima
+
+funcion formatear_mir_programa(prog: ProgramaMIR) -> texto:
+    sea out: lista = []
+    agregar_elemento(out, "[ZenMIR] " + entero_a_cadena(longitud(prog.funciones)) + " función(es) en CFG:\n")
+    sea fi: entero = 0
+    mientras fi < longitud(prog.funciones):
+        sea fn_m: FuncionMIR = prog.funciones[fi]
+        sea tag_m: texto = ""
+        si fn_m.es_insegura:
+            tag_m = tag_m + "unsafe "
+        si fn_m.es_asincrona:
+            tag_m = tag_m + "async "
+        agregar_elemento(out, "fn " + tag_m + fn_m.nombre + "() -> " + fn_m.retorno + " {\n")
+        sea bi: entero = 0
+        mientras bi < longitud(fn_m.bloques):
+            sea blk: BloqueBasicoMIR = fn_m.bloques[bi]
+            agregar_elemento(out, "  " + blk.etiqueta + ":\n")
+            sea ii: entero = 0
+            mientras ii < longitud(blk.instrucciones):
+                sea ins: InstruccionMIR = blk.instrucciones[ii]
+                agregar_elemento(out, "    L" + entero_a_cadena(ins.linea) + " [" + ins.op + "] " + ins.destino + " <- " + ins.origen_izq + "\n")
+                ii = ii + 1
+            agregar_elemento(out, "    -> " + blk.terminador)
+            si blk.sucesor_a >= 0:
+                agregar_elemento(out, " bb" + entero_a_cadena(blk.sucesor_a))
+            si blk.sucesor_b >= 0:
+                agregar_elemento(out, " / bb" + entero_a_cadena(blk.sucesor_b))
+            agregar_elemento(out, "\n")
+            bi = bi + 1
+        agregar_elemento(out, "}\n")
+        fi = fi + 1
+    sea ai_w: entero = 0
+    mientras ai_w < longitud(prog.avisos):
+        sea av_m: texto = prog.avisos[ai_w]
+        agregar_elemento(out, "  aviso CFG: " + av_m + "\n")
+        ai_w = ai_w + 1
+    retornar unir_textos(out)

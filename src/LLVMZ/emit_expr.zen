@@ -1,37 +1,76 @@
 Lenguaje "español"
 Registrar "ZenEmitExpr"
 
-# ZenEmitExpr — Emisión de instrucciones LLVM IR para expresiones aritméticas, unarias, lógicas y constantes.
-# Port de src_rust/LLVMZ/emit_expr.rs.
+# ZenEmitExpr — Emisión de instrucciones LLVM IR para anchos exactos (i8..i128), f32/f64,
+# operaciones sin signo, atómicos (cmpxchg/atomicrmw/fence) y despacho dinámico (vtable).
+# Port extendido de src_rust/LLVMZ/emit_expr.rs.
 
-funcion emitir_op_binaria_i64_ir(reg_dest: texto, op: texto, lhs: texto, rhs: texto) -> texto:
+funcion emitir_op_binaria_ancho_ir(reg_dest: texto, op: texto, ir_tipo: texto, es_unsigned: booleano, lhs: texto, rhs: texto) -> texto:
     si op == "+":
-        retornar "  " + reg_dest + " = add i64 " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = add " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == "-":
-        retornar "  " + reg_dest + " = sub i64 " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = sub " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == "*":
-        retornar "  " + reg_dest + " = mul i64 " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = mul " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == "/":
-        retornar "  " + reg_dest + " = sdiv i64 " + lhs + ", " + rhs + "\n"
+        si es_unsigned:
+            retornar "  " + reg_dest + " = udiv " + ir_tipo + " " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = sdiv " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == "%":
-        retornar "  " + reg_dest + " = srem i64 " + lhs + ", " + rhs + "\n"
+        si es_unsigned:
+            retornar "  " + reg_dest + " = urem " + ir_tipo + " " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = srem " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == "==":
-        retornar "  " + reg_dest + " = icmp eq i64 " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = icmp eq " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == "!=":
-        retornar "  " + reg_dest + " = icmp ne i64 " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = icmp ne " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == "<":
-        retornar "  " + reg_dest + " = icmp slt i64 " + lhs + ", " + rhs + "\n"
+        si es_unsigned:
+            retornar "  " + reg_dest + " = icmp ult " + ir_tipo + " " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = icmp slt " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == "<=":
-        retornar "  " + reg_dest + " = icmp sle i64 " + lhs + ", " + rhs + "\n"
+        si es_unsigned:
+            retornar "  " + reg_dest + " = icmp ule " + ir_tipo + " " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = icmp sle " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == ">":
-        retornar "  " + reg_dest + " = icmp sgt i64 " + lhs + ", " + rhs + "\n"
+        si es_unsigned:
+            retornar "  " + reg_dest + " = icmp ugt " + ir_tipo + " " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = icmp sgt " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == ">=":
-        retornar "  " + reg_dest + " = icmp sge i64 " + lhs + ", " + rhs + "\n"
+        si es_unsigned:
+            retornar "  " + reg_dest + " = icmp uge " + ir_tipo + " " + lhs + ", " + rhs + "\n"
+        retornar "  " + reg_dest + " = icmp sge " + ir_tipo + " " + lhs + ", " + rhs + "\n"
     si op == "y" o op == "and" o op == "&&":
         retornar "  " + reg_dest + " = and i1 " + lhs + ", " + rhs + "\n"
     si op == "o" o op == "or" o op == "||":
         retornar "  " + reg_dest + " = or i1 " + lhs + ", " + rhs + "\n"
     retornar "  ; op desconocida: " + op + "\n"
+
+funcion emitir_op_binaria_i64_ir(reg_dest: texto, op: texto, lhs: texto, rhs: texto) -> texto:
+    retornar emitir_op_binaria_ancho_ir(reg_dest, op, "i64", falso, lhs, rhs)
+
+funcion emitir_op_binaria_f32_ir(reg_dest: texto, op: texto, lhs: texto, rhs: texto) -> texto:
+    si op == "+":
+        retornar "  " + reg_dest + " = fadd float " + lhs + ", " + rhs + "\n"
+    si op == "-":
+        retornar "  " + reg_dest + " = fsub float " + lhs + ", " + rhs + "\n"
+    si op == "*":
+        retornar "  " + reg_dest + " = fmul float " + lhs + ", " + rhs + "\n"
+    si op == "/":
+        retornar "  " + reg_dest + " = fdiv float " + lhs + ", " + rhs + "\n"
+    si op == "==":
+        retornar "  " + reg_dest + " = fcmp oeq float " + lhs + ", " + rhs + "\n"
+    si op == "!=":
+        retornar "  " + reg_dest + " = fcmp one float " + lhs + ", " + rhs + "\n"
+    si op == "<":
+        retornar "  " + reg_dest + " = fcmp olt float " + lhs + ", " + rhs + "\n"
+    si op == "<=":
+        retornar "  " + reg_dest + " = fcmp ole float " + lhs + ", " + rhs + "\n"
+    si op == ">":
+        retornar "  " + reg_dest + " = fcmp ogt float " + lhs + ", " + rhs + "\n"
+    si op == ">=":
+        retornar "  " + reg_dest + " = fcmp oge float " + lhs + ", " + rhs + "\n"
+    retornar "  ; f32 op desconocida: " + op + "\n"
 
 funcion emitir_op_binaria_f64_ir(reg_dest: texto, op: texto, lhs: texto, rhs: texto) -> texto:
     si op == "+":
@@ -57,13 +96,56 @@ funcion emitir_op_binaria_f64_ir(reg_dest: texto, op: texto, lhs: texto, rhs: te
     retornar "  ; fop desconocida: " + op + "\n"
 
 funcion emitir_op_unaria_ir(reg_dest: texto, op: texto, tipo_ir: texto, val: texto) -> texto:
-    si op == "-" y tipo_ir == "i64":
-        retornar "  " + reg_dest + " = sub i64 0, " + val + "\n"
-    si op == "-" y tipo_ir == "double":
-        retornar "  " + reg_dest + " = fneg double " + val + "\n"
+    si op == "-" y (tipo_ir == "i64" o tipo_ir == "i32" o tipo_ir == "i16" o tipo_ir == "i8" o tipo_ir == "i128"):
+        retornar "  " + reg_dest + " = sub " + tipo_ir + " 0, " + val + "\n"
+    si op == "-" y (tipo_ir == "double" o tipo_ir == "float"):
+        retornar "  " + reg_dest + " = fneg " + tipo_ir + " " + val + "\n"
     si op == "no" o op == "not" o op == "!":
         retornar "  " + reg_dest + " = xor i1 " + val + ", true\n"
     retornar "  ; unaria no soportada: " + op + "\n"
 
+funcion emitir_atomico_ir(reg_dest: texto, op: texto, ptr_reg: texto, val_reg: texto, orden: texto) -> texto:
+    sea ord_eff: texto = orden
+    si longitud_cadena(ord_eff) == 0:
+        ord_eff = "seq_cst"
+    si op == "add" o op == "sub" o op == "xchg":
+        retornar "  " + reg_dest + " = atomicrmw " + op + " ptr " + ptr_reg + ", i64 " + val_reg + " " + ord_eff + "\n"
+    si op == "fence":
+        retornar "  fence " + ord_eff + "\n"
+    retornar "  " + reg_dest + " = load atomic i64, ptr " + ptr_reg + " " + ord_eff + ", align 8\n"
+
+funcion emitir_vtable_call_ir(reg_dest: texto, fat_ptr: texto, slot_idx: entero, ret_ir: texto) -> texto:
+    sea p_vt: texto = reg_dest + "_vt_slot"
+    sea p_fn: texto = reg_dest + "_fn_ptr"
+    sea p_dt: texto = reg_dest + "_data_ptr"
+    sea out: texto = "  " + p_dt + " = extractvalue { ptr, ptr } " + fat_ptr + ", 0\n"
+    out = out + "  " + p_vt + " = extractvalue { ptr, ptr } " + fat_ptr + ", 1\n"
+    out = out + "  " + p_fn + " = getelementptr ptr, ptr " + p_vt + ", i64 " + entero_a_cadena(slot_idx) + "\n"
+    out = out + "  " + reg_dest + "_fn = load ptr, ptr " + p_fn + "\n"
+    out = out + "  " + reg_dest + " = call " + ret_ir + " " + reg_dest + "_fn(ptr " + p_dt + ")\n"
+    retornar out
+
 funcion emitir_cmp_cadena_ir(reg_dest: texto, s1: texto, s2: texto) -> texto:
     retornar "  " + reg_dest + " = call i1 @zen_rt_str_eq(ptr " + s1 + ", ptr " + s2 + ")\n"
+
+funcion emitir_op_checked_ir(reg_dest: texto, op: texto, ir_tipo: texto, es_unsigned: booleano, lhs: texto, rhs: texto) -> texto:
+    sea pref_s: texto = "s"
+    si es_unsigned:
+        pref_s = "u"
+    sea nom_intrin: texto = "@llvm." + pref_s + "add.with.overflow." + ir_tipo
+    si op == "-":
+        nom_intrin = "@llvm." + pref_s + "sub.with.overflow." + ir_tipo
+    sino si op == "*":
+        nom_intrin = "@llvm." + pref_s + "mul.with.overflow." + ir_tipo
+    sea agg: texto = reg_dest + "_ovf"
+    sea flag: texto = reg_dest + "_err"
+    sea out: texto = "  " + agg + " = call { " + ir_tipo + ", i1 } " + nom_intrin + "(" + ir_tipo + " " + lhs + ", " + ir_tipo + " " + rhs + ")\n"
+    out = out + "  " + reg_dest + " = extractvalue { " + ir_tipo + ", i1 } " + agg + ", 0\n"
+    out = out + "  " + flag + " = extractvalue { " + ir_tipo + ", i1 } " + agg + ", 1\n"
+    retornar out
+
+funcion emitir_check_indice_ir(reg_ok: texto, idx_reg: texto, len_reg: texto) -> texto:
+    retornar "  " + reg_ok + " = icmp ult i64 " + idx_reg + ", " + len_reg + "\n"
+
+funcion emitir_check_no_nulo_ir(reg_ok: texto, ptr_reg: texto) -> texto:
+    retornar "  " + reg_ok + " = icmp ne ptr " + ptr_reg + ", null\n"

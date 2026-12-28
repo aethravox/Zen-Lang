@@ -1,17 +1,21 @@
 Lenguaje "español"
 Registrar "ZenIRTypes"
 
-# ZenIRTypes — Mapeo canónico de tipos Zen a tipos LLVM IR.
-# Port de src_rust/LLVMZ/ir_types.rs.
+# ZenIRTypes — Mapeo exacto de tipos Zen a LLVM IR, cálculo de tamaño/alineación y optimización de nichos.
+# Port extendido de src_rust/LLVMZ/ir_types.rs.
 
 funcion tipo_zen_a_llvm(nom: texto) -> texto:
-    si nom == "entero" o nom == "int" o nom == "i64":
+    si nom == "entero" o nom == "int" o nom == "i64" o nom == "u64" o nom == "isize" o nom == "usize":
         retornar "i64"
-    si nom == "i32":
+    si nom == "i128" o nom == "u128":
+        retornar "i128"
+    si nom == "i32" o nom == "u32" o nom == "char" o nom == "caracter":
         retornar "i32"
-    si nom == "i8" o nom == "byte":
+    si nom == "i16" o nom == "u16":
+        retornar "i16"
+    si nom == "i8" o nom == "u8" o nom == "byte":
         retornar "i8"
-    si nom == "decimal" o nom == "float" o nom == "f64":
+    si nom == "decimal" o nom == "float" o nom == "f64" o nom == "flotante":
         retornar "double"
     si nom == "f32":
         retornar "float"
@@ -23,9 +27,96 @@ funcion tipo_zen_a_llvm(nom: texto) -> texto:
         retornar "ptr"
     si nom == "puntero" o nom == "ptr" o nom == "closure":
         retornar "ptr"
+    si empiezan_ref_o_caja_ir(nom):
+        retornar "ptr"
     si nom == "vacio" o nom == "void":
         retornar "void"
     retornar "i64"
+
+funcion empiezan_ref_o_caja_ir(nom: texto) -> booleano:
+    si longitud_cadena(nom) > 0 y subcadena(nom, 0, 1) == "&":
+        retornar verdadero
+    si buscar_cadena(nom, "Caja<", 0) == 0 o buscar_cadena(nom, "Box<", 0) == 0:
+        retornar verdadero
+    si buscar_cadena(nom, "Opcion<&", 0) == 0 o buscar_cadena(nom, "Option<&", 0) == 0:
+        retornar verdadero
+    retornar falso
+
+funcion tamano_tipo_bytes_ir(nom: texto) -> entero:
+    sea ir: texto = tipo_zen_a_llvm(nom)
+    si ir == "i1" o ir == "i8":
+        retornar 1
+    si ir == "i16":
+        retornar 2
+    si ir == "i32" o ir == "float":
+        retornar 4
+    si ir == "i64" o ir == "double" o ir == "ptr":
+        retornar 8
+    si ir == "i128":
+        retornar 16
+    si ir == "void":
+        retornar 0
+    retornar 8
+
+funcion alineacion_tipo_bytes_ir(nom: texto) -> entero:
+    sea sz: entero = tamano_tipo_bytes_ir(nom)
+    si sz <= 1:
+        retornar 1
+    si sz <= 2:
+        retornar 2
+    si sz <= 4:
+        retornar 4
+    si sz <= 8:
+        retornar 8
+    retornar 16
+
+funcion alinear_offset_ir(offset: entero, align: entero) -> entero:
+    si align <= 1:
+        retornar offset
+    sea rem: entero = offset % align
+    si rem == 0:
+        retornar offset
+    retornar offset + (align - rem)
+
+funcion calcular_layout_struct_ir(tipos_campos: lista, es_packed: booleano) -> texto:
+    sea offset: entero = 0
+    sea max_align: entero = 1
+    sea llvm_fields: texto = ""
+    sea i: entero = 0
+    mientras i < longitud(tipos_campos):
+        sea tc: texto = tipos_campos[i]
+        sea sz: entero = tamano_tipo_bytes_ir(tc)
+        sea al: entero = alineacion_tipo_bytes_ir(tc)
+        si es_packed:
+            al = 1
+        si al > max_align:
+            max_align = al
+        offset = alinear_offset_ir(offset, al)
+        offset = offset + sz
+        si i > 0:
+            llvm_fields = llvm_fields + ", "
+        llvm_fields = llvm_fields + tipo_zen_a_llvm(tc)
+        i = i + 1
+    sea total_sz: entero = alinear_offset_ir(offset, max_align)
+    sea prefix_pack: texto = ""
+    si es_packed:
+        prefix_pack = "<"
+    sea suffix_pack: texto = ""
+    si es_packed:
+        suffix_pack = ">"
+    retornar prefix_pack + "{ " + llvm_fields + " }" + suffix_pack + " ; size=" + entero_a_cadena(total_sz) + "B, align=" + entero_a_cadena(max_align) + "B"
+
+funcion es_nicho_nulo_ir(nom: texto) -> booleano:
+    si empiezan_ref_o_caja_ir(nom):
+        retornar verdadero
+    si nom == "texto" o nom == "string" o nom == "str" o nom == "lista" o nom == "list" o nom == "NonNull":
+        retornar verdadero
+    retornar falso
+
+funcion tamano_enum_con_nicho_ir(nom_payload: texto) -> entero:
+    si es_nicho_nulo_ir(nom_payload):
+        retornar 8
+    retornar 8 + tamano_tipo_bytes_ir(nom_payload)
 
 funcion valor_cero_llvm(ir_tipo: texto) -> texto:
     si ir_tipo == "double" o ir_tipo == "float":

@@ -15,6 +15,7 @@ importar "../LLVMZ/collections_ir.zen"
 importar "../LLVMZ/vgz_ir.zen"
 importar "../LLVMZ/llvm_so.zen"
 importar "../LLVMZ/ir_verifier.zen"
+importar "../LLVMZ/ir_types.zen"
 importar "../LLVMZ/emit_module.zen"
 importar "../LLVMZ/emit_expr.zen"
 importar "../LLVMZ/emit_call.zen"
@@ -23,6 +24,8 @@ importar "../LLVMZ/floats_ir.zen"
 importar "../LLVMZ/driver.zen"
 importar "../core/frontend/desugar.zen"
 importar "../core/tokens.zen"
+importar "../core/mir.zen"
+importar "../core/checker/expr.zen"
 importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
 importar "../tools/fs.zen"
@@ -85,6 +88,56 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         mostrar formatear_reporte_borrow(ctx_bc)
         si longitud(ctx_bc.errores) > 0:
             retornar 1
+        retornar 0
+    si cmd == "mir":
+        si n < 1:
+            mostrar "Uso: zen mir <archivo.zen>"
+            retornar 1
+        sea f_mir: texto = args[0]
+        si no existe_archivo(f_mir):
+            mostrar "Error: no existe " + f_mir
+            retornar 1
+        sea prog_m: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(leer_archivo(f_mir)))
+        mostrar formatear_mir_programa(prog_m)
+        retornar 0
+    si cmd == "rust-check":
+        si n < 1:
+            mostrar "Uso: zen rust-check <archivo.zen>"
+            retornar 1
+        sea f_rc: texto = args[0]
+        si no existe_archivo(f_rc):
+            mostrar "Error: no existe " + f_rc
+            retornar 1
+        sea src_rc: texto = leer_archivo(f_rc)
+        sea prog_rc: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(src_rc))
+        sea ctx_rc: ContextoOwnership = verificar_borrow_codigo(src_rc)
+        sea rr_rc: ReporteRAII = analizar_raii_codigo(src_rc)
+        mostrar "[ZenMIR] funciones CFG: " + entero_a_cadena(longitud(prog_rc.funciones))
+        mostrar formatear_reporte_borrow(ctx_rc)
+        mostrar formatear_reporte_raii(rr_rc)
+        si longitud(ctx_rc.errores) > 0:
+            retornar 1
+        retornar 0
+    si cmd == "layout":
+        si n < 1:
+            mostrar "Uso: zen layout <tipo1> [tipo2...] [--packed]"
+            retornar 1
+        sea es_pk: booleano = falso
+        sea tipos_lay: lista = []
+        sea li_l: entero = 0
+        mientras li_l < n:
+            sea al_item: texto = args[li_l]
+            si al_item == "--packed":
+                es_pk = verdadero
+            sino:
+                agregar_elemento(tipos_lay, al_item)
+                sea send_tag: texto = "no"
+                si es_enviable_send(al_item):
+                    send_tag = "si"
+                mostrar "  " + al_item + " -> LLVM " + tipo_zen_a_llvm(al_item) + " (" + entero_a_cadena(tamano_tipo_bytes_ir(al_item)) + "B, align " + entero_a_cadena(alineacion_tipo_bytes_ir(al_item)) + "B, Send=" + send_tag + ")"
+            li_l = li_l + 1
+        si longitud(tipos_lay) > 0:
+            mostrar "Struct layout: " + calcular_layout_struct_ir(tipos_lay, es_pk)
         retornar 0
     si cmd == "rt-strings-ir":
         mostrar emitir_rt_strings_ir()

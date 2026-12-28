@@ -10,6 +10,7 @@ estructura InfoPaqueteRegistro:
     version: texto
     git_url: texto
     git_ref: texto
+    licencia: texto
 
 funcion url_registro_defecto() -> texto:
     sea env_url: texto = obtener_env("ZEN_REGISTRY_URL")
@@ -124,11 +125,18 @@ funcion construir_url_publicacion(base_url: texto) -> texto:
 
 funcion construir_payload_publicacion(pkg: InfoPaqueteRegistro) -> texto:
     sea q: texto = codigo_a_cadena(34)
+    sea lic_eff: texto = pkg.licencia
+    si longitud_cadena(recortar_espacios(lic_eff)) == 0:
+        lic_eff = "MIT"
     sea out: texto = "{" + q + "name" + q + ":" + q + pkg.nombre + q + ","
     out = out + q + "version" + q + ":" + q + pkg.version + q + ","
     out = out + q + "git_url" + q + ":" + q + pkg.git_url + q + ","
-    out = out + q + "git_ref" + q + ":" + q + pkg.git_ref + q + "}"
+    out = out + q + "git_ref" + q + ":" + q + pkg.git_ref + q + ","
+    out = out + q + "license" + q + ":" + q + lic_eff + q + "}"
     retornar out
 
 funcion formatear_paquete_registro(pkg: InfoPaqueteRegistro) -> texto:
-    retornar pkg.nombre + " v" + pkg.version + " (" + pkg.git_url + " @ " + pkg.git_ref + ")"
+    sea lic_txt: texto = pkg.licencia
+    si longitud_cadena(lic_txt) == 0:
+        lic_txt = "MIT"
+    retornar pkg.nombre + " v" + pkg.version + " [" + lic_txt + "] (" + pkg.git_url + " @ " + pkg.git_ref + ")"

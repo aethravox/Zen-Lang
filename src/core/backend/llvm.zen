@@ -2576,6 +2576,9 @@ funcion adjuntar_archivo_error_llvm(programa: lista, idx: entero, msg: texto) ->
         retornar msg
     retornar "[" + arch + "] " + msg
 
+funcion es_funcion_entrada_llvm(nombre: texto) -> booleano:
+    retornar nombre == "principal" o nombre == "main"
+
 funcion preparar_codegen_llvm(programa: lista) -> lista:
     si longitud(programa) == 0:
         retornar error_llvm("no se puede generar LLVM desde un AST vacío")
@@ -2585,24 +2588,24 @@ funcion preparar_codegen_llvm(programa: lista) -> lista:
     sea indice_principal: entero = -1
     para i en 0..longitud(programa):
         sea nodo_funcion: NodoAST = programa[i]
-        si nodo_funcion.tipo == 16 y nodo_funcion.valor == "principal":
+        si nodo_funcion.tipo == 16 y es_funcion_entrada_llvm(nodo_funcion.valor):
             si indice_principal >= 0:
-                agregar_elemento(errores_val, NodoAST(0, "principal", -1, -1, nodo_funcion.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite funciones principales duplicadas"), -1))
+                agregar_elemento(errores_val, NodoAST(0, nodo_funcion.valor, -1, -1, nodo_funcion.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite funciones principales duplicadas (principal/main)"), -1))
             sino:
                 indice_principal = i
     si indice_principal < 0:
-        agregar_elemento(errores_val, NodoAST(0, "", -1, -1, 0, "el backend LLVM inicial requiere una función principal", -1))
+        agregar_elemento(errores_val, NodoAST(0, "", -1, -1, 0, "el backend LLVM inicial requiere una función principal (principal o main)", -1))
         retornar errores_val
 
     sea principal: NodoAST = programa[indice_principal]
     si buscar_estructura_llvm(programa, principal.detalle) >= 0:
-        agregar_elemento(errores_val, NodoAST(0, "principal", -1, -1, principal.linea, adjuntar_archivo_error_llvm(programa, indice_principal, "principal no puede retornar una estructura"), -1))
+        agregar_elemento(errores_val, NodoAST(0, principal.valor, -1, -1, principal.linea, adjuntar_archivo_error_llvm(programa, indice_principal, "principal/main no puede retornar una estructura"), -1))
     para i en 0..longitud(programa):
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 23:
             agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial todavía no resuelve imports"), -1))
         si nodo.tipo == 20 y nodo.padre == indice_principal:
-            agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite parámetros en principal"), -1))
+            agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite parámetros en principal/main"), -1))
         si nodo.tipo == 16:
             sea tipo_retorno_funcion: texto = tipo_canonico(nodo.detalle)
             si nodo.detalle != "" y tipo_retorno_funcion != "entero" y tipo_retorno_funcion != "booleano" y tipo_retorno_funcion != "flotante" y tipo_retorno_funcion != "texto" y tipo_retorno_funcion != "lista" y tipo_retorno_funcion != "vacio" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
@@ -2730,29 +2733,26 @@ funcion emitir_rango_funciones_llvm(programa: lista, ini_rango: entero, fin_rang
 funcion emitir_pie_main_llvm(programa: lista) -> texto:
     sea indice_principal: entero = buscar_funcion_llvm(programa, "principal")
     si indice_principal < 0:
+        indice_principal = buscar_funcion_llvm(programa, "main")
+    si indice_principal < 0:
         retornar ""
     sea principal: NodoAST = programa[indice_principal]
     sea partes_pie: lista = []
     agregar_elemento(partes_pie, "define i32 @main() {\nentry:\n")
-    si tipo_canonico(principal.detalle) == "vacio":
+    sea tipo_ret_main: texto = tipo_canonico(principal.detalle)
+    si tipo_ret_main == "vacio":
         agregar_elemento(partes_pie, "  call void @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
-    sino si tipo_canonico(principal.detalle) == "texto":
+        agregar_elemento(partes_pie, "  ret i32 0\n")
+    sino si tipo_ret_main == "texto" o tipo_ret_main == "lista":
         agregar_elemento(partes_pie, "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
         agregar_elemento(partes_pie, "  ret i32 0\n")
-    sino si tipo_canonico(principal.detalle) == "lista":
-        agregar_elemento(partes_pie, "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
-        agregar_elemento(partes_pie, "  ret i32 0\n")
-    sino si tipo_canonico(principal.detalle) == "flotante":
+    sino si tipo_ret_main == "flotante":
         agregar_elemento(partes_pie, "  %result = call double @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
         agregar_elemento(partes_pie, "  ret i32 0\n")
     sino:
         agregar_elemento(partes_pie, "  %result = call i64 @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
         agregar_elemento(partes_pie, "  %exit_code = trunc i64 %result to i32\n")
         agregar_elemento(partes_pie, "  ret i32 %exit_code\n")
-    si tipo_canonico(principal.detalle) == "vacio":
-        agregar_elemento(partes_pie, "  ret i32 0\n")
-    sino si tipo_canonico(principal.detalle) == "texto":
-        agregar_elemento(partes_pie, "  ret i32 0\n")
     agregar_elemento(partes_pie, "}\n")
     retornar unir_textos(partes_pie)
 

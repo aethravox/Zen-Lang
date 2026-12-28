@@ -1,8 +1,9 @@
 Lenguaje "español"
 Registrar "ZenRAII"
+importar "../mir.zen"
 
-# ZenRAII — Análisis de ciclos de vida, ownership, escapes de bucle y drops automáticos.
-# Port mejorado de src_rust/core/parser/raii.rs.
+# ZenRAII — Elaboración de Drops sobre MIR, drop flags condicionales, detección por variable,
+# escapes de bucle y fugas de memoria sin falsos positivos en literales.
 
 estructura ReporteRAII:
     allocs: entero
@@ -10,6 +11,7 @@ estructura ReporteRAII:
     movimientos: entero
     bloques_manual: entero
     posibles_fugas: entero
+    drop_flags: entero
     drops_sugeridos: lista
     avisos: lista
 
@@ -27,43 +29,130 @@ funcion extraer_ident_raii(s: texto, inicio: entero) -> texto:
         i = i + 1
     retornar subcadena(s, s0, i)
 
+funcion quitar_cadenas_raii(linea: texto) -> texto:
+    sea n: entero = longitud_cadena(linea)
+    sea partes: lista = []
+    sea i: entero = 0
+    sea en_c: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(linea, i)
+        si en_c:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_c = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_c = verdadero
+            agregar_elemento(partes, " ")
+            i = i + 1
+            continuar
+        agregar_elemento(partes, subcadena(linea, i, i + 1))
+        i = i + 1
+    retornar unir_textos(partes)
+
+funcion quitar_var_lista_raii(vivas: lista, objetivo: texto) -> lista:
+    sea nueva: lista = []
+    sea i: entero = 0
+    mientras i < longitud(vivas):
+        sea cur: texto = vivas[i]
+        si cur != objetivo:
+            agregar_elemento(nueva, cur)
+        i = i + 1
+    retornar nueva
+
+funcion contiene_var_lista_raii(items: lista, objetivo: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(items):
+        sea cur: texto = items[i]
+        si cur == objetivo:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
 funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
+    sea prog_mir: ProgramaMIR = construir_mir_codigo(src)
     sea allocs: entero = 0
     sea frees: entero = 0
     sea movimientos: entero = 0
     sea manuales: entero = 0
+    sea drop_flags: entero = 0
     sea drops: lista = []
     sea avisos: lista = []
     sea n: entero = longitud_cadena(src)
     sea pos: entero = 0
     sea linea: entero = 1
     sea vivas: lista = []
+    sea liberadas: lista = []
 
     mientras pos < n:
         sea fin_linea: entero = pos
         mientras fin_linea < n y caracter_en(src, fin_linea) != 10:
             fin_linea = fin_linea + 1
         sea tr: texto = recortar_espacios(subcadena(src, pos, fin_linea))
-        si longitud_cadena(tr) > 0 y subcadena(tr, 0, 1) != "#":
-            si tr == "manual:" o buscar_cadena(tr, "Memoria \"manual\"", 0) == 0:
+        si longitud_cadena(tr) > 0 y subcadena(tr, 0, 1) != "#" y no empieza_con(tr, "//"):
+            sea tr_s: texto = quitar_cadenas_raii(tr)
+            si tr == "manual:" o buscar_cadena(tr, "Memoria \"manual\"", 0) == 0 o tr == "inseguro:" o tr == "unsafe:":
                 manuales = manuales + 1
-            si buscar_cadena(tr, "reservar(", 0) >= 0 o buscar_cadena(tr, "alloc(", 0) >= 0:
+            si buscar_cadena(tr_s, "reservar(", 0) >= 0 o buscar_cadena(tr_s, "alloc(", 0) >= 0 o buscar_cadena(tr_s, "Caja::nueva(", 0) >= 0 o buscar_cadena(tr_s, "Box::new(", 0) >= 0:
                 allocs = allocs + 1
-                si buscar_cadena(tr, "sea ", 0) == 0:
-                    sea nom_a: texto = extraer_ident_raii(tr, 4)
+                si empieza_con(tr_s, "sea ") o empieza_con(tr_s, "let "):
+                    sea nom_a: texto = extraer_ident_raii(tr_s, 4)
+                    si nom_a == "mut":
+                        nom_a = extraer_ident_raii(tr_s, 8)
                     si longitud_cadena(nom_a) > 0:
                         agregar_elemento(vivas, nom_a)
-            si buscar_cadena(tr, "liberar ", 0) == 0 o buscar_cadena(tr, "free(", 0) >= 0:
+                        liberadas = quitar_var_lista_raii(liberadas, nom_a)
+            si empieza_con(tr_s, "liberar ") o buscar_cadena(tr_s, "free(", 0) >= 0:
                 frees = frees + 1
-            si buscar_cadena(tr, "mover(", 0) >= 0 o buscar_cadena(tr, "move(", 0) >= 0:
+                sea nom_f: texto = ""
+                si empieza_con(tr_s, "liberar "):
+                    nom_f = extraer_ident_raii(tr_s, 8)
+                sino:
+                    sea pf: entero = buscar_cadena(tr_s, "free(", 0)
+                    nom_f = extraer_ident_raii(tr_s, pf + 5)
+                si longitud_cadena(nom_f) > 0:
+                    si contiene_var_lista_raii(liberadas, nom_f):
+                        agregar_elemento(avisos, "Línea " + entero_a_cadena(linea) + ": posible doble liberación de '" + nom_f + "'")
+                    sino:
+                        agregar_elemento(liberadas, nom_f)
+                    vivas = quitar_var_lista_raii(vivas, nom_f)
+            si buscar_cadena(tr_s, "mover(", 0) >= 0 o buscar_cadena(tr_s, "move(", 0) >= 0:
                 movimientos = movimientos + 1
+                sea pm_r: entero = buscar_cadena(tr_s, "mover(", 0)
+                sea off_r: entero = 6
+                si pm_r < 0:
+                    pm_r = buscar_cadena(tr_s, "move(", 0)
+                    off_r = 5
+                sea nom_m: texto = extraer_ident_raii(tr_s, pm_r + off_r)
+                si longitud_cadena(nom_m) > 0:
+                    vivas = quitar_var_lista_raii(vivas, nom_m)
             si tr == "romper" o tr == "break" o tr == "continuar" o tr == "continue":
                 si longitud(vivas) > 0:
                     agregar_elemento(drops, "Línea " + entero_a_cadena(linea) + ": insertar drop antes de '" + tr + "'")
-            si buscar_cadena(tr, "retornar ", 0) == 0 y longitud(vivas) > 0:
+            si (empieza_con(tr_s, "retornar ") o empieza_con(tr_s, "return ")) y longitud(vivas) > 0:
                 agregar_elemento(drops, "Línea " + entero_a_cadena(linea) + ": insertar drops de ámbito antes de retornar")
         pos = fin_linea + 1
         linea = linea + 1
+
+    sea fi: entero = 0
+    mientras fi < longitud(prog_mir.funciones):
+        sea fm: FuncionMIR = prog_mir.funciones[fi]
+        sea bi: entero = 0
+        mientras bi < longitud(fm.bloques):
+            sea blk: BloqueBasicoMIR = fm.bloques[bi]
+            si empieza_con(blk.etiqueta, "bb_then_") o empieza_con(blk.etiqueta, "bb_else_"):
+                sea ii: entero = 0
+                mientras ii < longitud(blk.instrucciones):
+                    sea ins: InstruccionMIR = blk.instrucciones[ii]
+                    si ins.op == "move" y longitud_cadena(ins.origen_izq) > 0:
+                        drop_flags = drop_flags + 1
+                        agregar_elemento(drops, fm.nombre + "::" + blk.etiqueta + " -> generar __drop_flag_" + ins.origen_izq)
+                    ii = ii + 1
+            bi = bi + 1
+        fi = fi + 1
 
     sea fugas: entero = 0
     si allocs > frees + movimientos:
@@ -71,10 +160,10 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
         agregar_elemento(avisos, "Detectadas " + entero_a_cadena(fugas) + " reserva(s) sin 'liberar' ni transferencia por 'mover()'")
     si frees > allocs y allocs > 0:
         agregar_elemento(avisos, "Posible doble liberación: hay más 'liberar' (" + entero_a_cadena(frees) + ") que 'reservar' (" + entero_a_cadena(allocs) + ")")
-    retornar ReporteRAII(allocs, frees, movimientos, manuales, fugas, drops, avisos)
+    retornar ReporteRAII(allocs, frees, movimientos, manuales, fugas, drop_flags, drops, avisos)
 
 funcion formatear_reporte_raii(rr: ReporteRAII) -> texto:
-    sea out: texto = "[ZenRAII] alloc=" + entero_a_cadena(rr.allocs) + " | free=" + entero_a_cadena(rr.frees) + " | move=" + entero_a_cadena(rr.movimientos) + " | manual=" + entero_a_cadena(rr.bloques_manual) + " | fugas=" + entero_a_cadena(rr.posibles_fugas)
+    sea out: texto = "[ZenRAII/MIR] alloc=" + entero_a_cadena(rr.allocs) + " | free=" + entero_a_cadena(rr.frees) + " | move=" + entero_a_cadena(rr.movimientos) + " | drop_flags=" + entero_a_cadena(rr.drop_flags) + " | manual/unsafe=" + entero_a_cadena(rr.bloques_manual) + " | fugas=" + entero_a_cadena(rr.posibles_fugas)
     sea i: entero = 0
     mientras i < longitud(rr.avisos):
         sea av_txt: texto = rr.avisos[i]

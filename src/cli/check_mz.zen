@@ -23,6 +23,14 @@ funcion validar_make_mz_cli(ruta: texto) -> entero:
         retornar 1
     mostrar "[check-mz] OK · " + arch
     mostrar "  nombre: " + cfg.nombre + " (" + cfg.version + ")"
+    sea tipo_lic: texto = "personalizada por el autor"
+    si es_licencia_spdx_abierta_mz(cfg.licencia):
+        tipo_lic = "abierta SPDX"
+    mostrar "  licencia: " + cfg.licencia + " (" + tipo_lic + ")"
+    si longitud_cadena(cfg.autor) > 0:
+        mostrar "  autor: " + cfg.autor
+    si longitud_cadena(cfg.repositorio) > 0:
+        mostrar "  repositorio: " + cfg.repositorio
     mostrar "  entrada: " + cfg.ruta_entrada
     si longitud_cadena(cfg.plataformas_txt) > 0:
         mostrar "  plataformas: " + cfg.plataformas_txt

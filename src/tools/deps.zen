@@ -207,7 +207,7 @@ funcion parsear_dependencia_linea(linea: texto) -> DepResuelta:
     retornar parsear_dependencia_entrada(linea, verdadero)
 
 funcion buscar_archivo_manifiesto_deps(dir_base: texto) -> texto:
-    sea cands: lista = ["Make.mz", "Zen.mz", "make.mz", "zen.mz"]
+    sea cands: lista = ["Make.mz", "Zen.mz", "Main.mz", "make.mz", "zen.mz", "main.mz"]
     sea i: entero = 0
     mientras i < longitud(cands):
         sea p: texto = unir_ruta(dir_base, cands[i])

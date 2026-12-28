@@ -80,7 +80,7 @@ funcion http_post_json_registro(url: texto, payload: texto, token: texto) -> Res
 funcion resolver_paquete_registro(nombre: texto, version: texto, base_url: texto) -> ResultadoResolucionRegistro:
     sea safe: texto = sanitizar_nombre_paquete_reg(nombre)
     si longitud_cadena(safe) == 0:
-        retornar ResultadoResolucionRegistro(falso, InfoPaqueteRegistro("", "", "", ""), "Nombre de paquete inválido: " + nombre)
+        retornar ResultadoResolucionRegistro(falso, InfoPaqueteRegistro("", "", "", "", ""), "Nombre de paquete inválido: " + nombre)
     sea clean_v: texto = recortar_espacios(version)
     si empieza_con(clean_v, "v"):
         clean_v = subcadena(clean_v, 1, longitud_cadena(clean_v))
@@ -92,14 +92,14 @@ funcion resolver_paquete_registro(nombre: texto, version: texto, base_url: texto
     sea url: texto = construir_url_paquete_version(base, safe, clean_v)
     sea resp: ResultadoRegistroHTTP = http_get_registro(url, "")
     si no resp.ok:
-        retornar ResultadoResolucionRegistro(falso, InfoPaqueteRegistro(safe, clean_v, "", ""), resp.error)
+        retornar ResultadoResolucionRegistro(falso, InfoPaqueteRegistro(safe, clean_v, "", "", ""), resp.error)
     sea git_url: texto = extraer_campo_json_reg(resp.cuerpo, "git_url")
     si longitud_cadena(git_url) == 0:
         git_url = extraer_campo_json_reg(resp.cuerpo, "repo_url")
     si longitud_cadena(git_url) == 0:
         git_url = extraer_campo_json_reg(resp.cuerpo, "url")
     si longitud_cadena(git_url) == 0:
-        retornar ResultadoResolucionRegistro(falso, InfoPaqueteRegistro(safe, clean_v, "", ""), "El servidor no devolvió 'git_url' para " + safe + " v" + clean_v)
+        retornar ResultadoResolucionRegistro(falso, InfoPaqueteRegistro(safe, clean_v, "", "", ""), "El servidor no devolvió 'git_url' para " + safe + " v" + clean_v)
     sea git_ref: texto = extraer_campo_json_reg(resp.cuerpo, "git_ref")
     si longitud_cadena(git_ref) == 0:
         git_ref = extraer_campo_json_reg(resp.cuerpo, "branch")
@@ -110,7 +110,10 @@ funcion resolver_paquete_registro(nombre: texto, version: texto, base_url: texto
     sea ver_res: texto = extraer_campo_json_reg(resp.cuerpo, "version")
     si longitud_cadena(ver_res) == 0:
         ver_res = clean_v
-    retornar ResultadoResolucionRegistro(verdadero, InfoPaqueteRegistro(safe, ver_res, git_url, git_ref), "")
+    sea lic_res: texto = extraer_campo_json_reg(resp.cuerpo, "license")
+    si longitud_cadena(lic_res) == 0:
+        lic_res = "MIT"
+    retornar ResultadoResolucionRegistro(verdadero, InfoPaqueteRegistro(safe, ver_res, git_url, git_ref, lic_res), "")
 
 funcion buscar_paquetes_registro(consulta: texto, base_url: texto) -> ResultadoRegistroHTTP:
     sea base: texto = normalizar_url_registro(base_url)
