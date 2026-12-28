@@ -1,7 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use zen_lang::hz::apk::ApkBuildReport;
@@ -110,6 +111,17 @@ pub(crate) struct OpenBuffer {
     pub(crate) dirty: bool,
 }
 
+#[derive(Clone)]
+pub(crate) struct LiveCheckStatus {
+    pub(crate) file_rel: String,
+    pub(crate) ok: bool,
+    pub(crate) summary: String,
+    pub(crate) error_line: Option<usize>,
+    pub(crate) error_col: usize,
+    pub(crate) error_len: usize,
+    pub(crate) error_message: Option<String>,
+}
+
 pub(crate) enum BgEvent {
     #[allow(dead_code)]
     Log(String),
@@ -152,6 +164,13 @@ pub(crate) struct ZenIdeApp {
 
     pub(crate) bg_rx: Option<Receiver<BgEvent>>,
     pub(crate) is_building: bool,
+
+    pub(crate) live_check_enabled: bool,
+    pub(crate) live_check: Option<LiveCheckStatus>,
+    pub(crate) live_dirty_at: Option<Instant>,
+    pub(crate) live_check_gen: u64,
+    pub(crate) live_rx: Option<Receiver<(u64, LiveCheckStatus)>>,
+    pub(crate) live_dep_cache: Option<(PathBuf, HashMap<String, PathBuf>)>,
 }
 
 impl ZenIdeApp {
@@ -189,9 +208,27 @@ impl ZenIdeApp {
             last_apk_report: None,
             bg_rx: None,
             is_building: false,
+            live_check_enabled: true,
+            live_check: None,
+            live_dirty_at: None,
+            live_check_gen: 0,
+            live_rx: None,
+            live_dep_cache: None,
         };
         app.reload_project_tree();
         app
+    }
+
+    pub(crate) fn schedule_live_check_now(&mut self) {
+        if self.live_check_enabled {
+            self.live_dirty_at = Some(Instant::now() - Duration::from_secs(1));
+        }
+    }
+
+    pub(crate) fn schedule_live_check_debounced(&mut self) {
+        if self.live_check_enabled {
+            self.live_dirty_at = Some(Instant::now());
+        }
     }
 
     pub(crate) fn log(&mut self, msg: impl Into<String>) {
@@ -238,6 +275,7 @@ impl ZenIdeApp {
     pub(crate) fn open_file(&mut self, rel: &str) {
         if self.buffers.contains_key(rel) {
             self.active_tab = Some(rel.to_string());
+            self.schedule_live_check_now();
             return;
         }
         if let Some((_, full)) = self.files_in_project.iter().find(|(r, _)| r == rel) {
@@ -253,6 +291,7 @@ impl ZenIdeApp {
                         },
                     );
                     self.active_tab = Some(rel.to_string());
+                    self.schedule_live_check_now();
                 }
                 Err(e) => self.log(format!("[Error] No se pudo leer {}: {}", rel, e)),
             }

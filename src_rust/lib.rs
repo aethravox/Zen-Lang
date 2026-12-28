@@ -28,7 +28,7 @@ use crate::core::{
     builtin_fn_sigs, CheckedInfo, FnSig, Program, SourceMap, ZenType,
 };
 
-use project_loader::{index_registered_modules, load_file_recursive};
+use project_loader::{index_registered_modules, load_file_recursive_live, LiveLoadError};
 
 #[derive(Debug)]
 pub struct LoadedProject {
@@ -36,6 +36,62 @@ pub struct LoadedProject {
     pub programs: Vec<Program>,
     pub checked_map: HashMap<String, CheckedInfo>,
     pub platforms: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct LiveSyntaxDiagnostic {
+    pub file_path: String,
+    pub line: usize,
+    pub col: usize,
+    pub len: usize,
+    pub message: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LiveSyntaxReport {
+    pub ok: bool,
+    pub files_checked: usize,
+    pub functions: usize,
+    pub structs: usize,
+    pub elapsed_ms: u128,
+    pub error: Option<LiveSyntaxDiagnostic>,
+}
+
+pub fn check_zen_live_source(
+    entry_file: &Path,
+    std_root: Option<&Path>,
+    dep_roots: &HashMap<String, PathBuf>,
+    overrides: &HashMap<PathBuf, String>,
+) -> LiveSyntaxReport {
+    let t0 = std::time::Instant::now();
+    match load_project_with_overrides(entry_file, std_root, dep_roots, overrides) {
+        Ok(proj) => {
+            let functions = proj.programs.iter().map(|p| p.functions.len()).sum();
+            let structs = proj.programs.iter().map(|p| p.structs.len()).sum();
+            LiveSyntaxReport {
+                ok: true,
+                files_checked: proj.programs.len(),
+                functions,
+                structs,
+                elapsed_ms: t0.elapsed().as_millis(),
+                error: None,
+            }
+        }
+        Err(err) => LiveSyntaxReport {
+            ok: false,
+            files_checked: 0,
+            functions: 0,
+            structs: 0,
+            elapsed_ms: t0.elapsed().as_millis(),
+            error: Some(LiveSyntaxDiagnostic {
+                file_path: err.file_path,
+                line: err.line.max(1),
+                col: err.col.max(1),
+                len: err.len.max(1),
+                message: err.message,
+            }),
+        },
+    }
 }
 
 pub fn load_project(entry_file: &Path, std_root: Option<&Path>) -> Result<LoadedProject, String> {
@@ -47,12 +103,32 @@ pub fn load_project_with_deps(
     std_root: Option<&Path>,
     dep_roots: &HashMap<String, PathBuf>,
 ) -> Result<LoadedProject, String> {
+    let empty_overrides = HashMap::new();
+    load_project_with_overrides(entry_file, std_root, dep_roots, &empty_overrides)
+        .map_err(|e| e.formatted)
+}
+
+fn load_project_with_overrides(
+    entry_file: &Path,
+    std_root: Option<&Path>,
+    dep_roots: &HashMap<String, PathBuf>,
+    overrides: &HashMap<PathBuf, String>,
+) -> Result<LoadedProject, LiveLoadError> {
     let mut sm = SourceMap::new();
     let mut visited = HashSet::new();
     let mut raw_programs = Vec::new();
 
-    let entry_canon = fs::canonicalize(entry_file)
-        .map_err(|e| format!("No se pudo abrir '{}': {}", entry_file.display(), e))?;
+    let entry_canon = fs::canonicalize(entry_file).map_err(|e| {
+        let msg = format!("No se pudo abrir '{}': {}", entry_file.display(), e);
+        LiveLoadError {
+            file_path: entry_file.display().to_string(),
+            line: 1,
+            col: 1,
+            len: 1,
+            message: msg.clone(),
+            formatted: msg,
+        }
+    })?;
     let entry_dir = entry_canon.parent().unwrap_or_else(|| Path::new("."));
 
     let (ws_root, ws_members) = crate::hz::discover_workspace_roots(entry_dir);
@@ -80,13 +156,21 @@ pub fn load_project_with_deps(
     for d in effective_deps.values() {
         scan_roots.push(d.clone());
     }
-    let registered_modules = index_registered_modules(&scan_roots)?;
+    let registered_modules = index_registered_modules(&scan_roots).map_err(|msg| LiveLoadError {
+        file_path: entry_file.display().to_string(),
+        line: 1,
+        col: 1,
+        len: 1,
+        message: msg.clone(),
+        formatted: msg,
+    })?;
 
-    load_file_recursive(
+    load_file_recursive_live(
         entry_file,
         std_root,
         &effective_deps,
         &registered_modules,
+        overrides,
         &mut sm,
         &mut visited,
         &mut raw_programs,
@@ -183,7 +267,20 @@ pub fn load_project_with_deps(
             &global_structs,
             &ext_vis,
         )
-        .map_err(|d| sm.format_diagnostic(&d))?;
+        .map_err(|d| {
+            let fpath = sm
+                .get(d.span.file_id)
+                .map(|f| f.path.clone())
+                .unwrap_or_else(|| prog.path.clone());
+            LiveLoadError {
+                file_path: fpath,
+                line: d.span.line.max(1),
+                col: d.span.col.max(1),
+                len: d.span.len.max(1),
+                message: d.message.clone(),
+                formatted: sm.format_diagnostic(&d),
+            }
+        })?;
         checked_map.insert(prog.path.clone(), info);
         for p in &prog.platforms {
             if !platforms.contains(p) {

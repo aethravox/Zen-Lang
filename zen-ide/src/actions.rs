@@ -9,13 +9,120 @@ use zen_lang::hz::apk::build_android_apk_with_manifest;
 use zen_lang::hz::manifest::{emit_platform_manifest, load_or_create_app_manifest};
 use zen_lang::hz::resolve_project_dependencies;
 use zen_lang::llvmz::{compile_target, TargetPlatform};
-use zen_lang::load_project_with_deps;
 use zen_lang::vmz::execute_programs;
+use zen_lang::{check_zen_live_source, load_project_with_deps};
 
 use crate::highlight::collect_zentarget_artifacts;
-use crate::state::{find_std_root, BgEvent, RightTab, ZenIdeApp};
+use crate::state::{find_std_root, BgEvent, LiveCheckStatus, RightTab, ZenIdeApp};
 
 impl ZenIdeApp {
+    pub(crate) fn trigger_live_syntax_check(&mut self, ctx: &egui::Context) {
+        self.live_dirty_at = None;
+        if !self.live_check_enabled {
+            return;
+        }
+        let Some(active_rel) = self.active_tab.clone() else {
+            self.live_check = None;
+            return;
+        };
+        if !active_rel.ends_with(".zen") {
+            self.live_check = Some(LiveCheckStatus {
+                file_rel: active_rel,
+                ok: true,
+                summary: "Archivo de configuración (sin verificación .zen)".to_string(),
+                error_line: None,
+                error_col: 1,
+                error_len: 1,
+                error_message: None,
+            });
+            return;
+        }
+
+        let target_path = self.project_dir.join(&active_rel);
+        let std_root = find_std_root(&self.project_dir);
+        let dep_roots = match &self.live_dep_cache {
+            Some((cached_dir, cached_deps)) if *cached_dir == self.project_dir => {
+                cached_deps.clone()
+            }
+            _ => {
+                let zentarget = self.project_dir.join("zentarget");
+                let resolved = resolve_project_dependencies(&self.project_dir, &zentarget, false)
+                    .map(|pkgs| pkgs.into_iter().map(|p| (p.name, p.root_dir)).collect())
+                    .unwrap_or_default();
+                self.live_dep_cache = Some((self.project_dir.clone(), resolved.clone()));
+                resolved
+            }
+        };
+
+        let mut overrides: HashMap<PathBuf, String> = HashMap::new();
+        for buf in self.buffers.values() {
+            if let Ok(canon) = fs::canonicalize(&buf.path) {
+                overrides.insert(canon, buf.content.clone());
+            } else {
+                overrides.insert(buf.path.clone(), buf.content.clone());
+            }
+        }
+
+        self.live_check_gen = self.live_check_gen.wrapping_add(1);
+        let gen = self.live_check_gen;
+        let (tx, rx) = mpsc::channel();
+        self.live_rx = Some(rx);
+        let target_canon = fs::canonicalize(&target_path).unwrap_or_else(|_| target_path.clone());
+        let ctx_bg = ctx.clone();
+
+        thread::spawn(move || {
+            let report =
+                check_zen_live_source(&target_path, std_root.as_deref(), &dep_roots, &overrides);
+            let status = if report.ok {
+                LiveCheckStatus {
+                    file_rel: active_rel,
+                    ok: true,
+                    summary: format!(
+                        "Sintaxis OK · {} archivo(s) · {} fn · {} struct · {} ms",
+                        report.files_checked,
+                        report.functions,
+                        report.structs,
+                        report.elapsed_ms
+                    ),
+                    error_line: None,
+                    error_col: 1,
+                    error_len: 1,
+                    error_message: None,
+                }
+            } else if let Some(err) = report.error {
+                let err_canon =
+                    fs::canonicalize(&err.file_path).unwrap_or_else(|_| PathBuf::from(&err.file_path));
+                let same_file = err_canon == target_canon || err.file_path.ends_with(&active_rel);
+                let prefix = if same_file {
+                    format!("Línea {}:{}", err.line, err.col)
+                } else {
+                    format!("{}:{}:{}", err.file_path, err.line, err.col)
+                };
+                LiveCheckStatus {
+                    file_rel: active_rel,
+                    ok: false,
+                    summary: format!("{} — {}", prefix, err.message),
+                    error_line: if same_file { Some(err.line) } else { None },
+                    error_col: err.col,
+                    error_len: err.len,
+                    error_message: Some(err.message),
+                }
+            } else {
+                LiveCheckStatus {
+                    file_rel: active_rel,
+                    ok: false,
+                    summary: "Error de sintaxis desconocido".to_string(),
+                    error_line: None,
+                    error_col: 1,
+                    error_len: 1,
+                    error_message: None,
+                }
+            };
+            let _ = tx.send((gen, status));
+            ctx_bg.request_repaint();
+        });
+    }
+
     pub(crate) fn run_vmz(&mut self, ctx: &egui::Context) {
         if let Err(e) = self.save_all_dirty() {
             self.log(format!("[Error] {}", e));
@@ -332,9 +439,22 @@ impl ZenIdeApp {
                 }
             }
         }
+        if let Some(rx) = &self.live_rx {
+            let mut latest_live = None;
+            while let Ok((gen, status)) = rx.try_recv() {
+                if gen == self.live_check_gen {
+                    latest_live = Some(status);
+                }
+            }
+            if let Some(status) = latest_live {
+                self.live_check = Some(status);
+                self.live_rx = None;
+            }
+        }
         if finished {
             self.bg_rx = None;
             self.is_building = false;
+            self.live_dep_cache = None;
             self.reload_project_tree();
         }
     }

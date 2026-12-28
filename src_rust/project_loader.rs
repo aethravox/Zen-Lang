@@ -161,6 +161,74 @@ pub fn embedded_std_module(_spec: &str) -> Option<(&'static str, &'static str)> 
     None
 }
 
+pub(crate) struct LiveLoadError {
+    pub(crate) file_path: String,
+    pub(crate) line: usize,
+    pub(crate) col: usize,
+    pub(crate) len: usize,
+    pub(crate) message: String,
+    pub(crate) formatted: String,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn load_file_recursive_live(
+    file_path: &Path,
+    std_root: Option<&Path>,
+    dep_roots: &HashMap<String, PathBuf>,
+    registered_modules: &HashMap<String, PathBuf>,
+    overrides: &HashMap<PathBuf, String>,
+    sm: &mut SourceMap,
+    visited: &mut HashSet<String>,
+    out_programs: &mut Vec<Program>,
+) -> Result<(), LiveLoadError> {
+    let canonical = fs::canonicalize(file_path).map_err(|e| {
+        let msg = format!("No se pudo abrir '{}': {}", file_path.display(), e);
+        LiveLoadError {
+            file_path: file_path.display().to_string(),
+            line: 1,
+            col: 1,
+            len: 1,
+            message: msg.clone(),
+            formatted: msg,
+        }
+    })?;
+    let visit_key = format!("file::{}", canonical.display());
+    if !visited.insert(visit_key) {
+        return Ok(());
+    }
+
+    let content = if let Some(mem_src) = overrides.get(&canonical).or_else(|| overrides.get(file_path)) {
+        mem_src.clone()
+    } else {
+        fs::read_to_string(&canonical).map_err(|e| {
+            let msg = format!("Error leyendo '{}': {}", canonical.display(), e);
+            LiveLoadError {
+                file_path: file_path.display().to_string(),
+                line: 1,
+                col: 1,
+                len: 1,
+                message: msg.clone(),
+                formatted: msg,
+            }
+        })?
+    };
+    let display_path = file_path.display().to_string();
+    let parent_dir = canonical.parent().unwrap_or_else(|| Path::new("."));
+
+    load_source_recursive_live(
+        display_path,
+        content,
+        parent_dir,
+        std_root,
+        dep_roots,
+        registered_modules,
+        overrides,
+        sm,
+        visited,
+        out_programs,
+    )
+}
+
 pub(crate) fn load_file_recursive(
     file_path: &Path,
     std_root: Option<&Path>,
@@ -170,45 +238,62 @@ pub(crate) fn load_file_recursive(
     visited: &mut HashSet<String>,
     out_programs: &mut Vec<Program>,
 ) -> Result<(), String> {
-    let canonical = fs::canonicalize(file_path)
-        .map_err(|e| format!("No se pudo abrir '{}': {}", file_path.display(), e))?;
-    let visit_key = format!("file::{}", canonical.display());
-    if !visited.insert(visit_key) {
-        return Ok(());
-    }
-
-    let content = fs::read_to_string(&canonical)
-        .map_err(|e| format!("Error leyendo '{}': {}", canonical.display(), e))?;
-    let display_path = file_path.display().to_string();
-    let parent_dir = canonical.parent().unwrap_or_else(|| Path::new("."));
-
-    load_source_recursive(
-        display_path,
-        content,
-        parent_dir,
+    let empty_overrides = HashMap::new();
+    load_file_recursive_live(
+        file_path,
         std_root,
         dep_roots,
         registered_modules,
+        &empty_overrides,
         sm,
         visited,
         out_programs,
     )
+    .map_err(|e| e.formatted)
 }
 
-fn load_source_recursive(
+#[allow(clippy::too_many_arguments)]
+fn load_source_recursive_live(
     display_path: String,
     content: String,
     parent_dir: &Path,
     std_root: Option<&Path>,
     dep_roots: &HashMap<String, PathBuf>,
     registered_modules: &HashMap<String, PathBuf>,
+    overrides: &HashMap<PathBuf, String>,
     sm: &mut SourceMap,
     visited: &mut HashSet<String>,
     out_programs: &mut Vec<Program>,
-) -> Result<(), String> {
+) -> Result<(), LiveLoadError> {
     let fid = sm.add_file(display_path.clone(), content.clone());
-    let (tokens, _) = lex(fid, &content).map_err(|d| sm.format_diagnostic(&d))?;
-    let prog = parse(fid, display_path, tokens).map_err(|d| sm.format_diagnostic(&d))?;
+    let (tokens, _) = lex(fid, &content).map_err(|d| {
+        let fpath = sm
+            .get(d.span.file_id)
+            .map(|f| f.path.clone())
+            .unwrap_or_else(|| display_path.clone());
+        LiveLoadError {
+            file_path: fpath,
+            line: d.span.line.max(1),
+            col: d.span.col.max(1),
+            len: d.span.len.max(1),
+            message: d.message.clone(),
+            formatted: sm.format_diagnostic(&d),
+        }
+    })?;
+    let prog = parse(fid, display_path.clone(), tokens).map_err(|d| {
+        let fpath = sm
+            .get(d.span.file_id)
+            .map(|f| f.path.clone())
+            .unwrap_or_else(|| display_path.clone());
+        LiveLoadError {
+            file_path: fpath,
+            line: d.span.line.max(1),
+            col: d.span.col.max(1),
+            len: d.span.len.max(1),
+            message: d.message.clone(),
+            formatted: sm.format_diagnostic(&d),
+        }
+    })?;
 
     for imp in &prog.imports {
         match resolve_import(
@@ -219,11 +304,12 @@ fn load_source_recursive(
             registered_modules,
         ) {
             Some(ResolvedImport::File(target_file)) => {
-                load_file_recursive(
+                load_file_recursive_live(
                     &target_file,
                     std_root,
                     dep_roots,
                     registered_modules,
+                    overrides,
                     sm,
                     visited,
                     out_programs,
@@ -236,13 +322,14 @@ fn load_source_recursive(
             }) => {
                 let visit_key = format!("std::{}", key);
                 if visited.insert(visit_key) {
-                    load_source_recursive(
+                    load_source_recursive_live(
                         emb_path,
                         source.to_string(),
                         parent_dir,
                         std_root,
                         dep_roots,
                         registered_modules,
+                        overrides,
                         sm,
                         visited,
                         out_programs,
@@ -250,10 +337,22 @@ fn load_source_recursive(
                 }
             }
             None => {
-                return Err(format!(
-                    "No se encontró el módulo o archivo importado '{}' (desde {}:{})",
-                    imp.module_or_path, prog.path, imp.span.line
-                ));
+                let msg = format!(
+                    "No se encontró el módulo o archivo importado '{}'",
+                    imp.module_or_path
+                );
+                let formatted = format!(
+                    "{} (desde {}:{})",
+                    msg, prog.path, imp.span.line
+                );
+                return Err(LiveLoadError {
+                    file_path: prog.path.clone(),
+                    line: imp.span.line.max(1),
+                    col: imp.span.col.max(1),
+                    len: imp.span.len.max(1),
+                    message: msg,
+                    formatted,
+                });
             }
         }
     }
