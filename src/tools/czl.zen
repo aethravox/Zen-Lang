@@ -2,10 +2,11 @@ Lenguaje "español"
 Registrar "ZenCZL"
 importar "ZenFS"
 
-# ZenCZL — Módulo reutilizable de análisis de líneas y tokens ES/EN integrado en src/tools/.
+# ZenCZL — Contador de líneas multilenguaje (Zen ES/EN, Rust, C, C++, Go, HTML, CSS, JS, TS, Python, Shell, etc.)
 
 estructura ReporteCzl:
     ruta: texto
+    lenguaje: texto
     lineas_totales: entero
     lineas_codigo: entero
     lineas_comentario: entero
@@ -14,6 +15,21 @@ estructura ReporteCzl:
     tokens_en: entero
     cambios_idioma: entero
     funciones: entero
+
+estructura SpecLangCzl:
+    lenguaje: texto
+    cmt_linea1: texto
+    cmt_linea2: texto
+    blk_ini: texto
+    blk_fin: texto
+    blk_anidado: booleano
+    comilla_simple_str: booleano
+    backtick_multi: booleano
+    triple_py: booleano
+    tipo_fn: entero
+
+# tipo_fn: 0 = ninguno, 1 = Zen, 2 = fn (Rust/Zig), 3 = func (Go/Swift), 4 = fun (Kotlin),
+#          5 = function (JS/TS/PHP/Lua/Shell), 6 = def (Python/Ruby), 7 = estilo C (C/C++/Java/C#/Dart)
 
 funcion czl_es_digito(c: entero) -> booleano:
     retornar c >= 48 y c <= 57
@@ -27,6 +43,122 @@ funcion czl_es_cont_ident(c: entero) -> booleano:
 funcion czl_es_espacio(c: entero) -> booleano:
     retornar c == 32 o c == 9
 
+funcion czl_a_minuscula(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea partes: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c >= 65 y c <= 90:
+            agregar_elemento(partes, codigo_a_cadena(c + 32))
+        sino:
+            agregar_elemento(partes, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(partes)
+
+funcion czl_extraer_ext(ruta: texto) -> texto:
+    sea n: entero = longitud_cadena(ruta)
+    sea i: entero = n - 1
+    mientras i >= 0:
+        sea c: entero = caracter_en(ruta, i)
+        si c == 47 o c == 92:
+            retornar ""
+        si c == 46:
+            si i + 1 >= n:
+                retornar ""
+            retornar czl_a_minuscula(subcadena(ruta, i + 1, n))
+        i = i - 1
+    retornar ""
+
+funcion czl_empieza_en_pos(src: texto, pos: entero, lim: entero, pref: texto) -> booleano:
+    sea np: entero = longitud_cadena(pref)
+    si np == 0 o pos + np > lim:
+        retornar falso
+    retornar subcadena(src, pos, pos + np) == pref
+
+funcion czl_pad_der(s: texto, ancho: entero) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: texto = s
+    mientras n < ancho:
+        out = out + " "
+        n = n + 1
+    retornar out
+
+funcion czl_pad_izq(s: texto, ancho: entero) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea pad: texto = ""
+    mientras n < ancho:
+        pad = pad + " "
+        n = n + 1
+    retornar pad + s
+
+funcion czl_especificar_lenguaje(ruta: texto) -> SpecLangCzl:
+    sea ext: texto = czl_extraer_ext(ruta)
+    si ext == "zen":
+        retornar SpecLangCzl("Zen", "#", "//", "/*", "*/", verdadero, verdadero, falso, falso, 1)
+    si ext == "rs":
+        retornar SpecLangCzl("Rust", "//", "", "/*", "*/", verdadero, falso, falso, falso, 2)
+    si ext == "c" o ext == "h":
+        retornar SpecLangCzl("C", "//", "", "/*", "*/", falso, verdadero, falso, falso, 7)
+    si ext == "cpp" o ext == "cc" o ext == "cxx" o ext == "hpp" o ext == "hh" o ext == "hxx":
+        retornar SpecLangCzl("C++", "//", "", "/*", "*/", falso, verdadero, falso, falso, 7)
+    si ext == "go":
+        retornar SpecLangCzl("Go", "//", "", "/*", "*/", falso, verdadero, verdadero, falso, 3)
+    si ext == "html" o ext == "htm":
+        retornar SpecLangCzl("HTML", "", "", "<!--", "-->", falso, verdadero, falso, falso, 0)
+    si ext == "xml":
+        retornar SpecLangCzl("XML", "", "", "<!--", "-->", falso, verdadero, falso, falso, 0)
+    si ext == "svg":
+        retornar SpecLangCzl("SVG", "", "", "<!--", "-->", falso, verdadero, falso, falso, 0)
+    si ext == "css":
+        retornar SpecLangCzl("CSS", "", "", "/*", "*/", falso, verdadero, falso, falso, 0)
+    si ext == "scss" o ext == "sass" o ext == "less":
+        retornar SpecLangCzl("SCSS", "//", "", "/*", "*/", falso, verdadero, falso, falso, 0)
+    si ext == "js" o ext == "mjs" o ext == "cjs" o ext == "jsx":
+        retornar SpecLangCzl("JavaScript", "//", "", "/*", "*/", falso, verdadero, verdadero, falso, 5)
+    si ext == "ts" o ext == "mts" o ext == "cts" o ext == "tsx":
+        retornar SpecLangCzl("TypeScript", "//", "", "/*", "*/", falso, verdadero, verdadero, falso, 5)
+    si ext == "py" o ext == "pyw":
+        retornar SpecLangCzl("Python", "#", "", "", "", falso, verdadero, falso, verdadero, 6)
+    si ext == "sh" o ext == "bash" o ext == "zsh":
+        retornar SpecLangCzl("Shell", "#", "", "", "", falso, verdadero, falso, falso, 5)
+    si ext == "java":
+        retornar SpecLangCzl("Java", "//", "", "/*", "*/", falso, verdadero, falso, falso, 7)
+    si ext == "kt" o ext == "kts":
+        retornar SpecLangCzl("Kotlin", "//", "", "/*", "*/", verdadero, verdadero, falso, falso, 4)
+    si ext == "swift":
+        retornar SpecLangCzl("Swift", "//", "", "/*", "*/", verdadero, falso, falso, falso, 3)
+    si ext == "zig":
+        retornar SpecLangCzl("Zig", "//", "", "", "", falso, verdadero, falso, falso, 2)
+    si ext == "cs":
+        retornar SpecLangCzl("C#", "//", "", "/*", "*/", falso, verdadero, falso, falso, 7)
+    si ext == "dart":
+        retornar SpecLangCzl("Dart", "//", "", "/*", "*/", falso, verdadero, falso, falso, 7)
+    si ext == "sql":
+        retornar SpecLangCzl("SQL", "--", "", "/*", "*/", falso, verdadero, falso, falso, 0)
+    si ext == "lua":
+        retornar SpecLangCzl("Lua", "--", "", "--[[", "]]", falso, verdadero, falso, falso, 5)
+    si ext == "rb":
+        retornar SpecLangCzl("Ruby", "#", "", "=begin", "=end", falso, verdadero, falso, falso, 6)
+    si ext == "php":
+        retornar SpecLangCzl("PHP", "//", "#", "/*", "*/", falso, verdadero, falso, falso, 5)
+    si ext == "toml":
+        retornar SpecLangCzl("TOML", "#", "", "", "", falso, verdadero, falso, falso, 0)
+    si ext == "yaml" o ext == "yml":
+        retornar SpecLangCzl("YAML", "#", "", "", "", falso, verdadero, falso, falso, 0)
+    si ext == "json":
+        retornar SpecLangCzl("JSON", "", "", "", "", falso, falso, falso, falso, 0)
+    si ext == "jsonc":
+        retornar SpecLangCzl("JSONC", "//", "", "/*", "*/", falso, falso, falso, falso, 0)
+    si ext == "md" o ext == "markdown":
+        retornar SpecLangCzl("Markdown", "", "", "<!--", "-->", falso, falso, falso, falso, 0)
+    si ext == "mz" o ext == "zm":
+        retornar SpecLangCzl("Make.mz", "#", "//", "", "", falso, verdadero, falso, falso, 0)
+    retornar SpecLangCzl("", "", "", "", "", falso, verdadero, falso, falso, 0)
+
+funcion czl_es_control_c(pal: texto) -> booleano:
+    retornar pal == "if" o pal == "for" o pal == "while" o pal == "switch" o pal == "catch" o pal == "sizeof" o pal == "alignof" o pal == "typeof" o pal == "decltype" o pal == "return" o pal == "else" o pal == "do"
+
 funcion czl_normalizar_idioma(valor: texto) -> entero:
     si valor == "español" o valor == "Español" o valor == "espanol" o valor == "es" o valor == "spanish":
         retornar 0
@@ -34,15 +166,33 @@ funcion czl_normalizar_idioma(valor: texto) -> entero:
         retornar 1
     retornar -1
 
-funcion czl_es_fn(palabra: texto, idioma: entero) -> booleano:
-    si idioma == 0:
-        retornar palabra == "funcion" o palabra == "función"
-    retornar palabra == "fn" o palabra == "function" o palabra == "def"
+funcion czl_es_fn(palabra: texto, idioma: entero, tipo_fn: entero) -> booleano:
+    si tipo_fn == 1:
+        si idioma == 0:
+            retornar palabra == "funcion" o palabra == "función"
+        retornar palabra == "fn" o palabra == "function" o palabra == "def"
+    si tipo_fn == 2:
+        retornar palabra == "fn"
+    si tipo_fn == 3:
+        retornar palabra == "func"
+    si tipo_fn == 4:
+        retornar palabra == "fun"
+    si tipo_fn == 5:
+        retornar palabra == "function"
+    si tipo_fn == 6:
+        retornar palabra == "def"
+    retornar falso
 
 funcion analizar_archivo_czl(ruta: texto, contenido: texto) -> ReporteCzl:
+    sea spec: SpecLangCzl = czl_especificar_lenguaje(ruta)
+    sea nom_lang: texto = spec.lenguaje
+    si longitud_cadena(nom_lang) == 0:
+        spec = SpecLangCzl("Texto", "#", "//", "/*", "*/", falso, verdadero, falso, falso, 0)
+        nom_lang = "Texto"
+
     sea n: entero = longitud_cadena(contenido)
     si n == 0:
-        retornar ReporteCzl(ruta, 0, 0, 0, 0, 0, 0, 0, 0)
+        retornar ReporteCzl(ruta, nom_lang, 0, 0, 0, 0, 0, 0, 0, 0)
 
     sea totales: entero = 0
     sea codigo: entero = 0
@@ -54,8 +204,19 @@ funcion analizar_archivo_czl(ruta: texto, contenido: texto) -> ReporteCzl:
     sea funciones: entero = 0
     sea idioma: entero = 0
     sea prof_blk: entero = 0
+    sea en_backtick: booleano = falso
+    sea triple_delim: texto = ""
+    sea brace_depth: entero = 0
+    sea paren_depth: entero = 0
+    sea vio_top_paren: booleano = falso
+    sea c_bloqueado: booleano = falso
+    sea ultimo_ident: texto = ""
     sea inicio: entero = 0
     sea continuando: booleano = verdadero
+    sea len_bs: entero = longitud_cadena(spec.blk_ini)
+    sea len_be: entero = longitud_cadena(spec.blk_fin)
+    sea len_l1: entero = longitud_cadena(spec.cmt_linea1)
+    sea len_l2: entero = longitud_cadena(spec.cmt_linea2)
 
     mientras continuando:
         sea limite: entero = inicio
@@ -78,10 +239,10 @@ funcion analizar_archivo_czl(ruta: texto, contenido: texto) -> ReporteCzl:
         si ti >= tf:
             si prof_blk > 0:
                 comentarios = comentarios + 1
+            sino si en_backtick o longitud_cadena(triple_delim) > 0:
+                codigo = codigo + 1
             sino:
                 blancas = blancas + 1
-        sino si prof_blk == 0 y (caracter_en(contenido, ti) == 35 o (caracter_en(contenido, ti) == 47 y ti + 1 < tf y caracter_en(contenido, ti + 1) == 47)):
-            comentarios = comentarios + 1
         sino:
             sea pos: entero = ti
             sea vio_cod: booleano = falso
@@ -89,33 +250,77 @@ funcion analizar_archivo_czl(ruta: texto, contenido: texto) -> ReporteCzl:
             sea es_lang: booleano = falso
             sea idx_tok: entero = 0
             sea val_dir: texto = ""
+            sea es_preproc: booleano = (caracter_en(contenido, ti) == 35 y spec.cmt_linea1 != "#" y spec.cmt_linea2 != "#")
+
             mientras pos < tf:
-                si prof_blk > 0:
-                    vio_com = verdadero
-                    sea cb: entero = caracter_en(contenido, pos)
-                    si pos + 1 < tf y cb == 47 y caracter_en(contenido, pos + 1) == 42:
-                        prof_blk = prof_blk + 1
-                        pos = pos + 2
-                    sino si pos + 1 < tf y cb == 42 y caracter_en(contenido, pos + 1) == 47:
-                        prof_blk = prof_blk - 1
+                si longitud_cadena(triple_delim) > 0:
+                    vio_cod = verdadero
+                    si czl_empieza_en_pos(contenido, pos, tf, triple_delim):
+                        triple_delim = ""
+                        pos = pos + 3
+                    sino si caracter_en(contenido, pos) == 92 y pos + 1 < tf:
                         pos = pos + 2
                     sino:
                         pos = pos + 1
                     continuar
+
+                si en_backtick:
+                    vio_cod = verdadero
+                    si caracter_en(contenido, pos) == 92 y pos + 1 < tf:
+                        pos = pos + 2
+                    sino si caracter_en(contenido, pos) == 96:
+                        en_backtick = falso
+                        pos = pos + 1
+                    sino:
+                        pos = pos + 1
+                    continuar
+
+                si prof_blk > 0:
+                    vio_com = verdadero
+                    si spec.blk_anidado y len_bs > 0 y czl_empieza_en_pos(contenido, pos, tf, spec.blk_ini):
+                        prof_blk = prof_blk + 1
+                        pos = pos + len_bs
+                    sino si len_be > 0 y czl_empieza_en_pos(contenido, pos, tf, spec.blk_fin):
+                        prof_blk = prof_blk - 1
+                        pos = pos + len_be
+                    sino:
+                        pos = pos + 1
+                    continuar
+
                 sea ch: entero = caracter_en(contenido, pos)
                 si czl_es_espacio(ch):
                     pos = pos + 1
                     continuar
-                si ch == 47 y pos + 1 < tf y caracter_en(contenido, pos + 1) == 42:
+
+                si len_bs > 0 y czl_empieza_en_pos(contenido, pos, tf, spec.blk_ini):
                     prof_blk = prof_blk + 1
                     vio_com = verdadero
-                    pos = pos + 2
+                    pos = pos + len_bs
                     continuar
-                si ch == 35 o (ch == 47 y pos + 1 < tf y caracter_en(contenido, pos + 1) == 47):
+
+                si (len_l1 > 0 y czl_empieza_en_pos(contenido, pos, tf, spec.cmt_linea1)) o (len_l2 > 0 y czl_empieza_en_pos(contenido, pos, tf, spec.cmt_linea2)):
                     vio_com = verdadero
                     romper
-                si ch == 34 o ch == 39:
-                    sea q: entero = ch
+
+                si spec.triple_py:
+                    si czl_empieza_en_pos(contenido, pos, tf, "\"\"\""):
+                        vio_cod = verdadero
+                        triple_delim = "\"\"\""
+                        pos = pos + 3
+                        continuar
+                    si czl_empieza_en_pos(contenido, pos, tf, "'''"):
+                        vio_cod = verdadero
+                        triple_delim = "'''"
+                        pos = pos + 3
+                        continuar
+
+                si spec.backtick_multi y ch == 96:
+                    vio_cod = verdadero
+                    en_backtick = verdadero
+                    pos = pos + 1
+                    continuar
+
+                si ch == 34:
                     pos = pos + 1
                     sea si0: entero = pos
                     mientras pos < tf:
@@ -123,37 +328,96 @@ funcion analizar_archivo_czl(ruta: texto, contenido: texto) -> ReporteCzl:
                         si cs == 92 y pos + 1 < tf:
                             pos = pos + 2
                             continuar
-                        si cs == q:
+                        si cs == 34:
                             romper
                         pos = pos + 1
                     si idx_tok == 1 y es_lang:
                         val_dir = subcadena(contenido, si0, pos)
-                    si pos < tf y caracter_en(contenido, pos) == q:
+                    si pos < tf y caracter_en(contenido, pos) == 34:
                         pos = pos + 1
                     vio_cod = verdadero
                     idx_tok = idx_tok + 1
                     continuar
+
+                si ch == 39:
+                    vio_cod = verdadero
+                    idx_tok = idx_tok + 1
+                    si spec.comilla_simple_str:
+                        pos = pos + 1
+                        sea si1: entero = pos
+                        mientras pos < tf:
+                            sea cs1: entero = caracter_en(contenido, pos)
+                            si cs1 == 92 y pos + 1 < tf:
+                                pos = pos + 2
+                                continuar
+                            si cs1 == 39:
+                                romper
+                            pos = pos + 1
+                        si idx_tok == 2 y es_lang:
+                            val_dir = subcadena(contenido, si1, pos)
+                        si pos < tf y caracter_en(contenido, pos) == 39:
+                            pos = pos + 1
+                    sino:
+                        si pos + 2 < tf y caracter_en(contenido, pos + 1) != 92 y caracter_en(contenido, pos + 2) == 39:
+                            pos = pos + 3
+                        sino si pos + 3 < tf y caracter_en(contenido, pos + 1) == 92 y caracter_en(contenido, pos + 3) == 39:
+                            pos = pos + 4
+                        sino:
+                            pos = pos + 1
+                    continuar
+
                 si czl_es_inicio_ident(ch):
                     sea id0: entero = pos
                     mientras pos < tf y czl_es_cont_ident(caracter_en(contenido, pos)):
                         pos = pos + 1
                     sea pal: texto = subcadena(contenido, id0, pos)
-                    si idioma == 0:
-                        tokens_es = tokens_es + 1
-                    sino:
-                        tokens_en = tokens_en + 1
-                    si idx_tok == 0 y (pal == "Lenguaje" o pal == "lenguaje" o pal == "Language" o pal == "language"):
-                        es_lang = verdadero
-                    si czl_es_fn(pal, idioma):
+                    si spec.tipo_fn == 1:
+                        si idioma == 0:
+                            tokens_es = tokens_es + 1
+                        sino:
+                            tokens_en = tokens_en + 1
+                        si idx_tok == 0 y (pal == "Lenguaje" o pal == "lenguaje" o pal == "Language" o pal == "language"):
+                            es_lang = verdadero
+                    si spec.tipo_fn == 7:
+                        si paren_depth == 0 y (pal == "typedef" o czl_es_control_c(pal)):
+                            c_bloqueado = verdadero
+                        ultimo_ident = pal
+                    sino si czl_es_fn(pal, idioma, spec.tipo_fn):
                         funciones = funciones + 1
                     vio_cod = verdadero
                     idx_tok = idx_tok + 1
                     continuar
+
+                si spec.tipo_fn == 7 y no es_preproc:
+                    si ch == 40:
+                        si brace_depth == 0 y paren_depth == 0 y no c_bloqueado y longitud_cadena(ultimo_ident) > 0:
+                            vio_top_paren = verdadero
+                        paren_depth = paren_depth + 1
+                    sino si ch == 41:
+                        si paren_depth > 0:
+                            paren_depth = paren_depth - 1
+                    sino si ch == 59 o ch == 61:
+                        si brace_depth == 0 y paren_depth == 0:
+                            vio_top_paren = falso
+                            c_bloqueado = falso
+                    sino si ch == 123:
+                        si brace_depth == 0 y paren_depth == 0 y vio_top_paren y no c_bloqueado:
+                            funciones = funciones + 1
+                        vio_top_paren = falso
+                        c_bloqueado = falso
+                        brace_depth = brace_depth + 1
+                    sino si ch == 125:
+                        si brace_depth > 0:
+                            brace_depth = brace_depth - 1
+                        si brace_depth == 0:
+                            vio_top_paren = falso
+                            c_bloqueado = falso
+
                 vio_cod = verdadero
                 idx_tok = idx_tok + 1
                 pos = pos + 1
 
-            si es_lang y longitud_cadena(val_dir) > 0:
+            si spec.tipo_fn == 1 y es_lang y longitud_cadena(val_dir) > 0:
                 sea nuevo: entero = czl_normalizar_idioma(val_dir)
                 si nuevo != -1:
                     si nuevo != idioma:
@@ -165,49 +429,74 @@ funcion analizar_archivo_czl(ruta: texto, contenido: texto) -> ReporteCzl:
                 comentarios = comentarios + 1
         inicio = sig
 
-    retornar ReporteCzl(ruta, totales, codigo, comentarios, blancas, tokens_es, tokens_en, cambios, funciones)
+    retornar ReporteCzl(ruta, nom_lang, totales, codigo, comentarios, blancas, tokens_es, tokens_en, cambios, funciones)
 
 funcion imprimir_reporte_czl(r: ReporteCzl) -> entero:
-    mostrar r.ruta + " | total: " + entero_a_cadena(r.lineas_totales) + " | código: " + entero_a_cadena(r.lineas_codigo) + " | comentarios: " + entero_a_cadena(r.lineas_comentario) + " | blancas: " + entero_a_cadena(r.lineas_blancas) + " | funciones: " + entero_a_cadena(r.funciones) + " | ES:" + entero_a_cadena(r.tokens_es) + " / EN:" + entero_a_cadena(r.tokens_en) + " (cambios: " + entero_a_cadena(r.cambios_idioma) + ")"
+    si r.lenguaje == "Zen":
+        mostrar "[" + r.lenguaje + "] " + r.ruta + " | total: " + entero_a_cadena(r.lineas_totales) + " | código: " + entero_a_cadena(r.lineas_codigo) + " | comentarios: " + entero_a_cadena(r.lineas_comentario) + " | blancas: " + entero_a_cadena(r.lineas_blancas) + " | funciones: " + entero_a_cadena(r.funciones) + " | ES:" + entero_a_cadena(r.tokens_es) + " / EN:" + entero_a_cadena(r.tokens_en) + " (cambios: " + entero_a_cadena(r.cambios_idioma) + ")"
+    sino:
+        mostrar "[" + r.lenguaje + "] " + r.ruta + " | total: " + entero_a_cadena(r.lineas_totales) + " | código: " + entero_a_cadena(r.lineas_codigo) + " | comentarios: " + entero_a_cadena(r.lineas_comentario) + " | blancas: " + entero_a_cadena(r.lineas_blancas) + " | funciones: " + entero_a_cadena(r.funciones)
     retornar 0
 
-funcion recolectar_zen_dir_czl(ruta: texto) -> lista:
+funcion czl_es_carpeta_omitida(nombre: texto) -> booleano:
+    si es_carpeta_omitida_fs(nombre):
+        retornar verdadero
+    retornar nombre == "__pycache__" o nombre == "dist"
+
+funcion recolectar_fuentes_dir_czl(ruta: texto, solo_zen: booleano) -> lista:
     sea salida: lista = []
     sea nombres: lista = listar_dir(ruta)
     sea n: entero = longitud(nombres)
     sea i: entero = 0
     mientras i < n:
         sea nombre: texto = nombres[i]
-        si no es_carpeta_omitida_fs(nombre):
+        si no czl_es_carpeta_omitida(nombre):
             sea subruta: texto = unir_ruta(ruta, nombre)
             si es_directorio(subruta):
-                sea sub: lista = recolectar_zen_dir_czl(subruta)
+                sea sub: lista = recolectar_fuentes_dir_czl(subruta, solo_zen)
                 sea m: entero = longitud(sub)
                 sea j: entero = 0
                 mientras j < m:
                     sea item: texto = sub[j]
                     agregar_elemento(salida, item)
                     j = j + 1
-            sino si terminar_con_zen(nombre):
-                agregar_elemento(salida, subruta)
+            sino:
+                si solo_zen:
+                    si terminar_con_zen(nombre):
+                        agregar_elemento(salida, subruta)
+                sino:
+                    sea sp: SpecLangCzl = czl_especificar_lenguaje(nombre)
+                    si longitud_cadena(sp.lenguaje) > 0:
+                        agregar_elemento(salida, subruta)
         i = i + 1
     retornar salida
 
-funcion ejecutar_czl_ruta(ruta: texto) -> entero:
+funcion czl_contiene_texto(items: lista, objetivo: texto) -> booleano:
+    sea n: entero = longitud(items)
+    sea i: entero = 0
+    mientras i < n:
+        sea item: texto = items[i]
+        si item == objetivo:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion ejecutar_czl_opciones(ruta: texto, solo_resumen: booleano, solo_zen: booleano) -> entero:
     si no existe_archivo(ruta):
         mostrar "[ZenCZL] No existe: " + ruta
         retornar 1
 
+    sea ordenados: lista = []
     si no es_directorio(ruta):
-        sea rep: ReporteCzl = analizar_archivo_czl(ruta, leer_archivo(ruta))
-        imprimir_reporte_czl(rep)
-        retornar 0
+        agregar_elemento(ordenados, ruta)
+    sino:
+        sea encontrados: lista = recolectar_fuentes_dir_czl(ruta, solo_zen)
+        ordenados = ordenar_textos_asc_fs(encontrados)
 
-    sea encontrados: lista = recolectar_zen_dir_czl(ruta)
-    sea ordenados: lista = ordenar_textos_asc_fs(encontrados)
     sea total_archivos: entero = longitud(ordenados)
+    sea reportes: lista = []
+    sea langs: lista = []
     sea i: entero = 0
-    sea archivos: entero = 0
     sea st: entero = 0
     sea sc: entero = 0
     sea sm: entero = 0
@@ -219,8 +508,11 @@ funcion ejecutar_czl_ruta(ruta: texto) -> entero:
     mientras i < total_archivos:
         sea arch: texto = ordenados[i]
         sea r: ReporteCzl = analizar_archivo_czl(arch, leer_archivo(arch))
-        imprimir_reporte_czl(r)
-        archivos = archivos + 1
+        si no solo_resumen:
+            imprimir_reporte_czl(r)
+        agregar_elemento(reportes, r)
+        si no czl_contiene_texto(langs, r.lenguaje):
+            agregar_elemento(langs, r.lenguaje)
         st = st + r.lineas_totales
         sc = sc + r.lineas_codigo
         sm = sm + r.lineas_comentario
@@ -230,5 +522,41 @@ funcion ejecutar_czl_ruta(ruta: texto) -> entero:
         sen = sen + r.tokens_en
         i = i + 1
 
-    mostrar "TOTAL (" + entero_a_cadena(archivos) + " archivos): " + entero_a_cadena(st) + " líneas (" + entero_a_cadena(sc) + " código, " + entero_a_cadena(sm) + " comentarios, " + entero_a_cadena(sb) + " blancas) | " + entero_a_cadena(sf) + " funciones | ES:" + entero_a_cadena(ses) + " / EN:" + entero_a_cadena(sen)
+    sea n_langs: entero = longitud(langs)
+    si n_langs > 0:
+        sea langs_ord: lista = ordenar_textos_asc_fs(langs)
+        mostrar ""
+        mostrar czl_pad_der("Lenguaje", 14) + " " + czl_pad_izq("Archivos", 8) + " " + czl_pad_izq("Líneas", 9) + " " + czl_pad_izq("Código", 9) + " " + czl_pad_izq("Coment.", 9) + " " + czl_pad_izq("Blancas", 9) + " " + czl_pad_izq("Funciones", 9)
+        mostrar "-----------------------------------------------------------------------------"
+        sea li: entero = 0
+        mientras li < longitud(langs_ord):
+            sea lnom: texto = langs_ord[li]
+            sea la: entero = 0
+            sea lt: entero = 0
+            sea lc: entero = 0
+            sea lm: entero = 0
+            sea lb: entero = 0
+            sea lf: entero = 0
+            sea ri: entero = 0
+            mientras ri < longitud(reportes):
+                sea rep_i: ReporteCzl = reportes[ri]
+                si rep_i.lenguaje == lnom:
+                    la = la + 1
+                    lt = lt + rep_i.lineas_totales
+                    lc = lc + rep_i.lineas_codigo
+                    lm = lm + rep_i.lineas_comentario
+                    lb = lb + rep_i.lineas_blancas
+                    lf = lf + rep_i.funciones
+                ri = ri + 1
+            mostrar czl_pad_der(lnom, 14) + " " + czl_pad_izq(entero_a_cadena(la), 8) + " " + czl_pad_izq(entero_a_cadena(lt), 9) + " " + czl_pad_izq(entero_a_cadena(lc), 9) + " " + czl_pad_izq(entero_a_cadena(lm), 9) + " " + czl_pad_izq(entero_a_cadena(lb), 9) + " " + czl_pad_izq(entero_a_cadena(lf), 9)
+            li = li + 1
+        mostrar "-----------------------------------------------------------------------------"
+
+    sea suf_zen: texto = ""
+    si ses > 0 o sen > 0:
+        suf_zen = " | tokens Zen ES:" + entero_a_cadena(ses) + " / EN:" + entero_a_cadena(sen)
+    mostrar "TOTAL (" + entero_a_cadena(longitud(reportes)) + " archivos): " + entero_a_cadena(st) + " líneas (" + entero_a_cadena(sc) + " código, " + entero_a_cadena(sm) + " comentarios, " + entero_a_cadena(sb) + " blancas) | " + entero_a_cadena(sf) + " funciones" + suf_zen
     retornar 0
+
+funcion ejecutar_czl_ruta(ruta: texto) -> entero:
+    retornar ejecutar_czl_opciones(ruta, falso, falso)

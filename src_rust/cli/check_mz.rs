@@ -7,7 +7,9 @@ use zen_lang::core::color::{
     stdout_color,
 };
 use zen_lang::core::WorkspaceProgress;
-use zen_lang::hz::{expand_workspace_members, find_manifest, parse_make_zen, run_czl};
+use zen_lang::hz::{
+    expand_workspace_members, find_manifest, parse_make_zen, run_czl_with_options,
+};
 use zen_lang::{load_project_with_deps, LoadedProject};
 use zen_lang::sz::ZenShader;
 
@@ -16,32 +18,95 @@ use super::flags::{find_std_root, resolve_entry_deps, resolve_zentarget_root};
 
 pub(crate) fn cmd_czl(args: &[String]) -> Result<(), String> {
     let color = stdout_color();
-    let paths: Vec<PathBuf> = if args.is_empty() {
-        vec![PathBuf::from(".")]
-    } else {
-        args.iter().map(PathBuf::from).collect()
-    };
+    let mut summary_only = false;
+    let mut zen_only = false;
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for a in args {
+        match a.as_str() {
+            "-s" | "--resumen" | "--summary" => summary_only = true,
+            "--solo-zen" | "--zen" => zen_only = true,
+            _ => paths.push(PathBuf::from(a)),
+        }
+    }
+    if paths.is_empty() {
+        paths.push(PathBuf::from("."));
+    }
 
-    let summary = run_czl(&paths)?;
+    let summary = run_czl_with_options(&paths, zen_only)?;
     println!(
         "{}",
-        cyan_bold("=== HZ · CZL (Contador de Líneas de Zen) ===", color)
+        cyan_bold("=== HZ · CZL (Contador de Líneas Multilenguaje) ===", color)
     );
-    for f in &summary.files {
-        println!(
-            "{} | total: {} | código: {} | comentarios: {} | funciones: {} | ES:{} / EN:{} (cambios: {})",
-            bold(&f.path, color),
-            f.total_lines,
-            f.code_lines,
-            f.comment_lines,
-            f.functions,
-            f.spanish_tokens,
-            f.english_tokens,
-            f.language_switches
-        );
+    if !summary_only {
+        for f in &summary.files {
+            if f.language == "Zen" {
+                println!(
+                    "[{}] {} | total: {} | código: {} | comentarios: {} | blancas: {} | funciones: {} | ES:{} / EN:{} (cambios: {})",
+                    dim(&f.language, color),
+                    bold(&f.path, color),
+                    f.total_lines,
+                    f.code_lines,
+                    f.comment_lines,
+                    f.blank_lines,
+                    f.functions,
+                    f.spanish_tokens,
+                    f.english_tokens,
+                    f.language_switches
+                );
+            } else {
+                println!(
+                    "[{}] {} | total: {} | código: {} | comentarios: {} | blancas: {} | funciones: {}",
+                    dim(&f.language, color),
+                    bold(&f.path, color),
+                    f.total_lines,
+                    f.code_lines,
+                    f.comment_lines,
+                    f.blank_lines,
+                    f.functions
+                );
+            }
+        }
     }
+
+    if !summary.by_language.is_empty() {
+        println!();
+        println!(
+            "{} {} {} {} {} {} {}",
+            bold(&format!("{:<14}", "Lenguaje"), color),
+            bold(&format!("{:>8}", "Archivos"), color),
+            bold(&format!("{:>9}", "Líneas"), color),
+            bold(&format!("{:>9}", "Código"), color),
+            bold(&format!("{:>9}", "Coment."), color),
+            bold(&format!("{:>9}", "Blancas"), color),
+            bold(&format!("{:>9}", "Funciones"), color)
+        );
+        println!("-----------------------------------------------------------------------------");
+        for lang in &summary.by_language {
+            println!(
+                "{:<14} {:>8} {:>9} {:>9} {:>9} {:>9} {:>9}",
+                lang.language,
+                lang.files,
+                lang.total_lines,
+                lang.code_lines,
+                lang.comment_lines,
+                lang.blank_lines,
+                lang.functions
+            );
+        }
+        println!("-----------------------------------------------------------------------------");
+    }
+
+    let zen_tokens_suffix = if summary.total_spanish_tokens > 0 || summary.total_english_tokens > 0 {
+        format!(
+            " | tokens Zen ES:{} / EN:{}",
+            summary.total_spanish_tokens, summary.total_english_tokens
+        )
+    } else {
+        String::new()
+    };
+
     println!(
-        "{} ({} archivos): {} líneas ({} código, {} comentarios, {} blancas) | {} funciones | tokens ES:{} / EN:{}",
+        "{} ({} archivos): {} líneas ({} código, {} comentarios, {} blancas) | {} funciones{}",
         green_bold("TOTAL", color),
         summary.files.len(),
         summary.total_lines,
@@ -49,8 +114,7 @@ pub(crate) fn cmd_czl(args: &[String]) -> Result<(), String> {
         summary.total_comments,
         summary.total_blank,
         summary.total_functions,
-        summary.total_spanish_tokens,
-        summary.total_english_tokens
+        zen_tokens_suffix
     );
     Ok(())
 }

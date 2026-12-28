@@ -46,7 +46,7 @@ Uso:\n\
   zen publicar [--url <url>]               Publica el proyecto actual en el registro (repo GitHub)\n\
   zen buscar <consulta> [--url <url>]      Busca paquetes publicados en el registro de Zen\n\
   zen registro [<url>]                     Muestra o configura la URL del servidor de registro\n\
-  zen czl [ruta]                           HZ: Contador de Líneas de Zen (ES/EN)\n\
+  zen czl [ruta] [--resumen]               HZ: Contador de Líneas multilenguaje\n\
   zen mz [Make.mz]                         HZ: Make Zen automático\n\
   zen shader [wgsl|glsl]                   SZ: Transpila shader de Zen a WGSL o GLSL\n\
   zen limpiar                              Elimina la carpeta zentarget/\n\
