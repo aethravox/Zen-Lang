@@ -9,7 +9,7 @@ use zen_lang::hz::{
     add_dependency_to_manifest, find_manifest, parse_make_zen, resolve_project_dependencies,
     scaffold_new_project,
 };
-use zen_lang::llvmz::{compile_target, TargetPlatform};
+use zen_lang::llvmz::{compile_target_with_profile, TargetPlatform};
 use zen_lang::load_project_with_deps;
 
 use super::flags::{find_std_root, parse_url_flag, resolve_entry_deps};
@@ -73,7 +73,16 @@ pub(crate) fn cmd_add(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+const ZEN_ALLOWED_INSTALL_TOOLS: &[&str] = &["mazen"];
+
+fn is_zen_allowed_install_tool(name: &str) -> bool {
+    ZEN_ALLOWED_INSTALL_TOOLS
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(name))
+}
+
 pub(crate) fn cmd_install(args: &[String]) -> Result<(), String> {
+    let mazen_mode = std::env::var("ZEN_MAZEN").ok().as_deref() == Some("1");
     let refresh = args.iter().any(|a| a == "--refresh" || a == "--actualizar");
     let local_only = args.iter().any(|a| a == "--local");
     let explicit_url = parse_url_flag(args);
@@ -98,6 +107,12 @@ pub(crate) fn cmd_install(args: &[String]) -> Result<(), String> {
         .unwrap_or(false);
 
     if positional.is_empty() || is_local_dir {
+        if !mazen_mode {
+            return Err(
+                "`zen install` solo instala targets (`target-*`) y herramientas oficiales de Zen (ej. `zen install mazen`).\nPara instalar dependencias de Make.mz usa: `mazen install`"
+                    .to_string(),
+            );
+        }
         let project_dir = positional
             .first()
             .map(PathBuf::from)
@@ -140,6 +155,15 @@ pub(crate) fn cmd_install(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
+    if !mazen_mode && !is_zen_allowed_install_tool(first) {
+        return Err(format!(
+            "`zen install` solo instala targets (`target-*`) y herramientas oficiales de Zen ({}).\nPara instalar '{}' usa: `mazen install {}`",
+            ZEN_ALLOWED_INSTALL_TOOLS.join(", "),
+            first,
+            first
+        ));
+    }
+
     let ver_arg = positional.get(1).map(|s| s.as_str());
     let installed = install_global_package(first, ver_arg, explicit_url.as_deref(), refresh)?;
     let status = if installed.cached {
@@ -176,7 +200,7 @@ pub(crate) fn cmd_install(args: &[String]) -> Result<(), String> {
                     .any(|f| f.name == "principal" || f.name == "main");
                 if has_main {
                     let host_target = TargetPlatform::host_default();
-                    match compile_target(
+                    match compile_target_with_profile(
                         &proj.programs,
                         &proj.checked_map,
                         &entry_file,
@@ -184,6 +208,7 @@ pub(crate) fn cmd_install(args: &[String]) -> Result<(), String> {
                         host_target,
                         None,
                         false,
+                        true,
                     ) {
                         Ok(build_res) => {
                             if let Ok(bin_dir) = global_bin_dir() {

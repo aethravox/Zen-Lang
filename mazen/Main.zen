@@ -2,7 +2,7 @@ Lenguaje "español"
 Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
 
 # MaZen (mazen) escrito en Zen — Herramienta externa (fuera de src/).
-# No contiene el compilador ni libLLVM: lee Make.mz y delega todo en `zen`.
+# No contiene el compilador ni libLLVM: resuelve `zen`, pasa ZEN_MAZEN=1 e incluye `mazen system` sin sudo.
 
 funcion escapar_arg_sh(s: texto) -> texto:
     sea n: entero = longitud_cadena(s)
@@ -22,16 +22,178 @@ funcion escapar_arg_sh(s: texto) -> texto:
         out = out + subcadena(s, ini, n)
     retornar out + sq
 
+funcion termina_en_mz(s: texto, suf: texto) -> booleano:
+    sea ns: entero = longitud_cadena(s)
+    sea nf: entero = longitud_cadena(suf)
+    si nf > ns:
+        retornar falso
+    retornar subcadena(s, ns - nf, ns) == suf
+
+funcion unir_ruta_mz(base: texto, hijo: texto) -> texto:
+    sea nb: entero = longitud_cadena(base)
+    si nb == 0 o base == ".":
+        retornar hijo
+    si caracter_en(base, nb - 1) == 47:
+        retornar base + hijo
+    retornar base + "/" + hijo
+
+funcion dir_padre_mz(ruta: texto) -> texto:
+    sea n: entero = longitud_cadena(ruta)
+    sea i: entero = n - 1
+    mientras i >= 0:
+        sea c: entero = caracter_en(ruta, i)
+        si c == 47 o c == 92:
+            si i == 0:
+                retornar "/"
+            retornar subcadena(ruta, 0, i)
+        i = i - 1
+    retornar ""
+
+funcion default_zen_bin_dir_mz() -> texto:
+    sea zh: texto = obtener_env("ZEN_HOME")
+    si longitud_cadena(zh) > 0:
+        retornar unir_ruta_mz(zh, "bin")
+    sea home: texto = obtener_env("HOME")
+    si longitud_cadena(home) > 0:
+        retornar unir_ruta_mz(unir_ruta_mz(home, ".zen"), "bin")
+    sea prof: texto = obtener_env("USERPROFILE")
+    si longitud_cadena(prof) > 0:
+        retornar unir_ruta_mz(unir_ruta_mz(prof, ".zen"), "bin")
+    retornar ""
+
+funcion buscar_zen_bin_mz() -> texto:
+    sea explicit: texto = obtener_env("ZEN_BIN")
+    si longitud_cadena(explicit) > 0:
+        retornar explicit
+
+    sea self_arg: texto = obtener_arg(0)
+    sea self_dir: texto = dir_padre_mz(self_arg)
+    si longitud_cadena(self_dir) > 0:
+        sea sib: texto = unir_ruta_mz(self_dir, "zen")
+        si existe_archivo(sib) y no es_directorio(sib):
+            retornar sib
+
+    sea zh: texto = obtener_env("ZEN_HOME")
+    si longitud_cadena(zh) > 0:
+        sea c_zh: texto = unir_ruta_mz(unir_ruta_mz(zh, "bin"), "zen")
+        si existe_archivo(c_zh) y no es_directorio(c_zh):
+            retornar c_zh
+
+    sea home: texto = obtener_env("HOME")
+    si longitud_cadena(home) > 0:
+        sea c_z: texto = unir_ruta_mz(unir_ruta_mz(unir_ruta_mz(home, ".zen"), "bin"), "zen")
+        si existe_archivo(c_z) y no es_directorio(c_z):
+            retornar c_z
+        sea c_l: texto = unir_ruta_mz(unir_ruta_mz(unir_ruta_mz(home, ".local"), "bin"), "zen")
+        si existe_archivo(c_l) y no es_directorio(c_l):
+            retornar c_l
+
+    sea c_sys: texto = "/usr/local/bin/zen"
+    si existe_archivo(c_sys) y no es_directorio(c_sys):
+        retornar c_sys
+
+    sea pref: texto = obtener_env("PREFIX")
+    si longitud_cadena(pref) > 0:
+        sea c_pr: texto = unir_ruta_mz(unir_ruta_mz(pref, "bin"), "zen")
+        si existe_archivo(c_pr) y no es_directorio(c_pr):
+            retornar c_pr
+
+    retornar "zen"
+
+funcion cmd_system_mz(total: entero) -> entero:
+    sea user_mode: booleano = falso
+    sea global_mode: booleano = falso
+    sea remove_mode: booleano = falso
+    sea custom_dir: texto = ""
+
+    sea i: entero = 2
+    mientras i < total:
+        sea arg: texto = obtener_arg(i)
+        si arg == "--user" o arg == "--usuario":
+            user_mode = verdadero
+        sino si arg == "--global" o arg == "--system" o arg == "--sistema":
+            global_mode = verdadero
+        sino si arg == "--remove" o arg == "--uninstall" o arg == "--desinstalar":
+            remove_mode = verdadero
+        sino si arg == "--dir" y i + 1 < total:
+            custom_dir = obtener_arg(i + 1)
+            i = i + 1
+        sino:
+            mostrar "error: Opción desconocida '" + arg + "' en `mazen system`. Usa: mazen system [--user] [--global] [--dir <ruta>] [--remove]"
+            retornar 1
+        i = i + 1
+
+    sea target_dir: texto = ""
+    si longitud_cadena(custom_dir) > 0:
+        target_dir = custom_dir
+    sino si user_mode:
+        sea home_u: texto = obtener_env("HOME")
+        si longitud_cadena(home_u) > 0:
+            target_dir = unir_ruta_mz(unir_ruta_mz(home_u, ".local"), "bin")
+        sino:
+            target_dir = default_zen_bin_dir_mz()
+    sino si global_mode:
+        sea pref_g: texto = obtener_env("PREFIX")
+        si longitud_cadena(pref_g) > 0 y es_directorio(unir_ruta_mz(pref_g, "bin")):
+            target_dir = unir_ruta_mz(pref_g, "bin")
+        sino:
+            target_dir = "/usr/local/bin"
+    sino:
+        target_dir = default_zen_bin_dir_mz()
+
+    si longitud_cadena(target_dir) == 0:
+        mostrar "error: No se encontró ZEN_HOME ni $HOME para instalar en ~/.zen/bin."
+        retornar 1
+
+    sea dest: texto = unir_ruta_mz(target_dir, "mazen")
+    si remove_mode:
+        si existe_archivo(dest):
+            sea rc_rm: entero = borrar_archivo(dest)
+            si rc_rm != 0:
+                mostrar "error: No se pudo eliminar " + dest + " (prueba con: sudo mazen system --global --remove)"
+                retornar 1
+            mostrar "[mazen system] Binario eliminado de " + dest
+        sino:
+            mostrar "[mazen system] No había binario en " + dest
+        retornar 0
+
+    sea src_arg: texto = obtener_arg(0)
+    si src_arg == dest:
+        mostrar "[mazen system] `mazen` ya está instalado en " + dest
+        retornar 0
+
+    sea cmd_sh: texto = ""
+    sea q_dest: texto = escapar_arg_sh(dest)
+    sea q_dir: texto = escapar_arg_sh(target_dir)
+    si existe_archivo(src_arg) y no es_directorio(src_arg):
+        sea q_src: texto = escapar_arg_sh(src_arg)
+        cmd_sh = "mkdir -p " + q_dir + " && if [ " + q_src + " -ef " + q_dest + " ] 2>/dev/null; then true; else cp -f " + q_src + " " + q_dest + " && chmod 755 " + q_dest + "; fi"
+    sino:
+        cmd_sh = "SRC_BIN=$(command -v " + escapar_arg_sh(src_arg) + " 2>/dev/null) && [ -n \"$SRC_BIN\" ] && mkdir -p " + q_dir + " && if [ \"$SRC_BIN\" -ef " + q_dest + " ] 2>/dev/null; then true; else cp -f \"$SRC_BIN\" " + q_dest + " && chmod 755 " + q_dest + "; fi"
+
+    sea rc_cp: entero = ejecutar_comando(cmd_sh)
+    si rc_cp != 0:
+        mostrar "error: No se pudo instalar en " + dest + ". Usa `mazen system` (sin sudo, en ~/.zen/bin) o `sudo mazen system --global`."
+        retornar 1
+
+    mostrar "[mazen system] Instalado en " + dest + " (sin sudo · wrapper ligero -> `zen`)."
+    si no global_mode:
+        mostrar "  -> Asegúrate de incluir " + target_dir + " en tu PATH para ejecutar `mazen` desde cualquier carpeta."
+    retornar 0
+
 funcion mostrar_ayuda_mazen() -> entero:
     mostrar "MaZen (en Zen) — Gestor de proyectos estilo Cargo"
-    mostrar "(Herramienta externa que llama a `zen`)"
+    mostrar "(Herramienta externa que delega en `zen` con ZEN_MAZEN=1)"
     mostrar "Uso:"
     mostrar "  mazen build [--release] [--target <lista>] [-j <N>]"
     mostrar "  mazen run [--release] [-- <args...>]"
     mostrar "  mazen check [ruta]"
     mostrar "  mazen apk [Main.zen] [--keystore <ruta>]"
-    mostrar "  mazen czl [ruta]"
+    mostrar "  mazen czl [ruta] [-f] [-e dir]"
     mostrar "  mazen new <carpeta> | add | install | uninstall | list | clean"
+    mostrar "  mazen target <list|install|remove> <X>"
+    mostrar "  mazen system [--user|--global|--remove]  Instala `mazen` en ~/.zen/bin (sin sudo)"
+    mostrar "  mazen login | logout | registry | publish | search"
     mostrar "  mazen version | --help"
     retornar 0
 
@@ -40,7 +202,7 @@ funcion es_comando_valido(cmd: texto) -> booleano:
         retornar verdadero
     si cmd == "check" o cmd == "revisar" o cmd == "verificar" o cmd == "comprobar":
         retornar verdadero
-    si cmd == "apk" o cmd == "vm" o cmd == "czl" o cmd == "contar" o cmd == "shader" o cmd == "sz" o cmd == "mz" o cmd == "make" o cmd == "llvm-zen" o cmd == "backend-zen":
+    si cmd == "apk" o cmd == "vm" o cmd == "czl" o cmd == "contar" o cmd == "shader" o cmd == "sz" o cmd == "mz" o cmd == "make" o cmd == "check-mz" o cmd == "manifest" o cmd == "manifest-emit" o cmd == "llvm-zen" o cmd == "backend-zen":
         retornar verdadero
     si cmd == "new" o cmd == "nuevo" o cmd == "add" o cmd == "agregar":
         retornar verdadero
@@ -50,7 +212,7 @@ funcion es_comando_valido(cmd: texto) -> booleano:
         retornar verdadero
     si cmd == "target" o cmd == "targets" o cmd == "plataforma":
         retornar verdadero
-    si cmd == "login" o cmd == "logout" o cmd == "registry" o cmd == "registro" o cmd == "publish" o cmd == "publicar" o cmd == "search" o cmd == "buscar":
+    si cmd == "login" o cmd == "iniciar-sesion" o cmd == "logout" o cmd == "cerrar-sesion" o cmd == "registry" o cmd == "registro" o cmd == "publish" o cmd == "publicar" o cmd == "search" o cmd == "buscar":
         retornar verdadero
     retornar falso
 
@@ -65,17 +227,30 @@ funcion principal() -> entero:
         mostrar_ayuda_mazen()
         retornar 0
 
+    si cmd == "system" o cmd == "sistema":
+        retornar cmd_system_mz(total)
+
+    sea zen_bin: texto = buscar_zen_bin_mz()
+
     si cmd == "version" o cmd == "--version" o cmd == "-V":
-        mostrar "MaZen (en Zen) 0.1.0 -> delega en `zen`"
-        retornar ejecutar_comando("zen --version")
+        mostrar "MaZen (en Zen) 0.1.0 -> delega en `" + zen_bin + "`"
+        retornar ejecutar_comando(escapar_arg_sh(zen_bin) + " --version")
+
+    si termina_en_mz(cmd, ".mz"):
+        sea inv_mz: texto = "ZEN_MAZEN=1 " + escapar_arg_sh(zen_bin) + " mz"
+        sea j: entero = 1
+        mientras j < total:
+            inv_mz = inv_mz + " " + escapar_arg_sh(obtener_arg(j))
+            j = j + 1
+        retornar ejecutar_comando(inv_mz)
 
     si no es_comando_valido(cmd):
         mostrar "Subcomando desconocido: " + cmd
         mostrar_ayuda_mazen()
         retornar 1
 
-    # Nota: `apk` y demás comandos de compilación viven dentro de `zen`
-    sea invocacion: texto = "zen"
+    # Delegar en `zen` activando ZEN_MAZEN=1
+    sea invocacion: texto = "ZEN_MAZEN=1 " + escapar_arg_sh(zen_bin)
     sea i: entero = 1
     mientras i < total:
         invocacion = invocacion + " " + escapar_arg_sh(obtener_arg(i))

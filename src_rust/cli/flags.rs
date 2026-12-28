@@ -36,7 +36,7 @@ Uso:\n\
   zen vm <Main.zen>                        Ejecuta al instante en la Máquina Virtual VMZ\n\
   zen nuevo <carpeta>                      Crea un proyecto Zen con Main.zen, Make.mz y Manifest.zm\n\
   zen agregar <nombre> <ruta|git|version>  Declara dependencia en Make.mz y la instala en zentarget/\n\
-  zen install [<paquete> [ver] | target-X] Instala deps de Make.mz, un módulo global o un target\n\
+  zen install <mazen | target-X>           Instala herramienta oficial (`mazen`) o target de plataforma\n\
   zen uninstall <paquete | target-X>       Desinstala un módulo global o plataforma de ~/.zen/\n\
   zen list                                 Lista targets, módulos y binarios instalados\n\
   zen target <list|install|remove> [X]     Gestiona módulos de plataformas (android, windows, etc.)\n\

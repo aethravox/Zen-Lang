@@ -64,9 +64,21 @@ funcion cli_pkg_add(nombre: texto, destino_o_ver: texto, rama: texto, base_url: 
         i = i + 1
     retornar 0
 
+funcion es_herramienta_oficial_zen_pkg(nombre: texto) -> booleano:
+    sea norm: texto = a_minusculas_ascii_fs(recortar_espacios(nombre))
+    retornar norm == "mazen"
+
 funcion cli_pkg_install(paquete: texto, version: texto, forzar: booleano, base_url: texto) -> entero:
+    sea mazen_mode: booleano = (obtener_env("ZEN_MAZEN") == "1")
     sea p_nom: texto = recortar_espacios(paquete)
     si longitud_cadena(p_nom) > 0:
+        si empieza_con(p_nom, "target-") o empieza_con(p_nom, "target_"):
+            mostrar "[zen target] Para instalar toolchains de plataforma usa: `zen target install " + p_nom + "`"
+            retornar 0
+        si no mazen_mode y no es_herramienta_oficial_zen_pkg(p_nom):
+            mostrar texto_rojo("[zen install]") + " `zen install` solo instala targets (`target-*`) y herramientas oficiales de Zen (mazen)."
+            mostrar "  Para instalar '" + p_nom + "' usa: `mazen install " + p_nom + "`"
+            retornar 1
         sea ver: texto = recortar_espacios(version)
         si longitud_cadena(ver) == 0:
             ver = "latest"
@@ -79,6 +91,10 @@ funcion cli_pkg_install(paquete: texto, version: texto, forzar: booleano, base_u
             est_tag = "CACHEADO"
         mostrar "[zen install] [" + est_tag + "] " + r_glob.paquete + " v" + r_glob.version + " -> " + r_glob.ruta_modulo
         retornar 0
+    si no mazen_mode:
+        mostrar texto_rojo("[zen install]") + " `zen install` no instala dependencias de Make.mz ni proyectos locales."
+        mostrar "  Usa: `mazen install` (o `zen install mazen` para instalar MaZen)."
+        retornar 1
     sea info: InfoManifiestoDeps = leer_manifiesto_deps_zen(".")
     si longitud_cadena(info.ruta_archivo) == 0:
         mostrar texto_amarillo("[zen install]") + " No se encontró Make.mz en el directorio actual."

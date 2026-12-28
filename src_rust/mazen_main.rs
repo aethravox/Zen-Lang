@@ -36,7 +36,8 @@ Uso:\n\
   mazen apk [Main.zen] [--keystore <ruta>] Compila y firma APK Android\n\
   mazen vm <Main.zen>                      Ejecuta en la VM integrada\n\
   mazen shader [wgsl|glsl]                 Transpila shader a WGSL/GLSL\n\
-  mazen system [--user] [--remove]         Instala `mazen` globalmente\n\
+  mazen system [--user|--global|--remove]  Instala `mazen` en ~/.zen/bin (sin sudo)\n\
+  mazen target <list|install|remove> <X>   Gestiona toolchains de plataformas\n\
   mazen login | logout | registry | publish | search\n\
 \n\
 Opciones:\n\
@@ -67,15 +68,46 @@ fn find_zen_bin() -> String {
         }
     }
 
-    // 2. Ubicaciones estándar en Unix / Termux
+    // 2. Ubicaciones estándar en ~/.zen/bin, ~/.local/bin y sistema
     #[cfg(unix)]
     {
-        let mut dirs = vec![PathBuf::from("/usr/local/bin")];
-        if let Ok(home) = env::var("HOME") {
-            dirs.push(PathBuf::from(home).join(".local").join("bin"));
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Ok(zh) = env::var("ZEN_HOME") {
+            let trimmed = zh.trim();
+            if !trimmed.is_empty() {
+                dirs.push(PathBuf::from(trimmed).join("bin"));
+            }
         }
+        if let Ok(home) = env::var("HOME") {
+            dirs.push(PathBuf::from(&home).join(".zen").join("bin"));
+            dirs.push(PathBuf::from(&home).join(".local").join("bin"));
+        }
+        dirs.push(PathBuf::from("/usr/local/bin"));
         if let Ok(prefix) = env::var("PREFIX") {
             dirs.push(PathBuf::from(prefix).join("bin"));
+        }
+        for d in dirs {
+            let cand = d.join(bin_name);
+            if cand.is_file() {
+                return cand.to_string_lossy().into_owned();
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Ok(zh) = env::var("ZEN_HOME") {
+            let trimmed = zh.trim();
+            if !trimmed.is_empty() {
+                dirs.push(PathBuf::from(trimmed).join("bin"));
+            }
+        }
+        if let Ok(profile) = env::var("USERPROFILE") {
+            dirs.push(PathBuf::from(&profile).join(".zen").join("bin"));
+        }
+        if let Ok(local) = env::var("LOCALAPPDATA") {
+            dirs.push(PathBuf::from(local).join("Zen").join("bin"));
         }
         for d in dirs {
             let cand = d.join(bin_name);
@@ -89,8 +121,36 @@ fn find_zen_bin() -> String {
     bin_name.to_string()
 }
 
+fn default_zen_bin_dir() -> Result<PathBuf, String> {
+    if let Ok(zh) = env::var("ZEN_HOME") {
+        let t = zh.trim();
+        if !t.is_empty() {
+            return Ok(PathBuf::from(t).join("bin"));
+        }
+    }
+    if let Ok(home) = env::var("HOME") {
+        let t = home.trim();
+        if !t.is_empty() {
+            return Ok(PathBuf::from(t).join(".zen").join("bin"));
+        }
+    }
+    if let Ok(profile) = env::var("USERPROFILE") {
+        let t = profile.trim();
+        if !t.is_empty() {
+            return Ok(PathBuf::from(t).join(".zen").join("bin"));
+        }
+    }
+    if cfg!(windows) {
+        if let Ok(local) = env::var("LOCALAPPDATA") {
+            return Ok(PathBuf::from(local).join("Zen").join("bin"));
+        }
+    }
+    Err("No se encontró ZEN_HOME ni $HOME para instalar en ~/.zen/bin.".to_string())
+}
+
 fn cmd_system(args: &[String]) -> Result<(), String> {
     let mut user_mode = false;
+    let mut global_mode = false;
     let mut remove_mode = false;
     let mut custom_dir: Option<PathBuf> = None;
 
@@ -98,6 +158,7 @@ fn cmd_system(args: &[String]) -> Result<(), String> {
     while i < args.len() {
         match args[i].as_str() {
             "--user" | "--usuario" => user_mode = true,
+            "--global" | "--system" | "--sistema" => global_mode = true,
             "--remove" | "--uninstall" | "--desinstalar" => remove_mode = true,
             "--dir" if i + 1 < args.len() => {
                 custom_dir = Some(PathBuf::from(&args[i + 1]));
@@ -105,7 +166,7 @@ fn cmd_system(args: &[String]) -> Result<(), String> {
             }
             other => {
                 return Err(format!(
-                    "Opción desconocida '{}' en `mazen system`. Usa: mazen system [--user] [--dir <ruta>] [--remove]",
+                    "Opción desconocida '{}' en `mazen system`. Usa: mazen system [--user] [--global] [--dir <ruta>] [--remove]",
                     other
                 ));
             }
@@ -119,26 +180,28 @@ fn cmd_system(args: &[String]) -> Result<(), String> {
     } else if user_mode {
         if let Ok(home) = env::var("HOME") {
             PathBuf::from(home).join(".local").join("bin")
-        } else if let Ok(profile) = env::var("USERPROFILE") {
-            PathBuf::from(profile).join(".zen").join("bin")
         } else {
-            return Err("No se encontró $HOME para instalar en modo usuario.".to_string());
+            default_zen_bin_dir()?
         }
-    } else if cfg!(windows) {
-        let base = env::var("LOCALAPPDATA")
-            .or_else(|_| env::var("USERPROFILE"))
-            .map(PathBuf::from)
-            .map_err(|_| "No se encontró %LOCALAPPDATA% ni %USERPROFILE%.".to_string())?;
-        base.join("Zen").join("bin")
-    } else if let Ok(termux_prefix) = env::var("PREFIX") {
-        let p = PathBuf::from(termux_prefix).join("bin");
-        if p.is_dir() {
-            p
+    } else if global_mode {
+        if cfg!(windows) {
+            let base = env::var("LOCALAPPDATA")
+                .or_else(|_| env::var("USERPROFILE"))
+                .map(PathBuf::from)
+                .map_err(|_| "No se encontró %LOCALAPPDATA% ni %USERPROFILE%.".to_string())?;
+            base.join("Zen").join("bin")
+        } else if let Ok(termux_prefix) = env::var("PREFIX") {
+            let p = PathBuf::from(termux_prefix).join("bin");
+            if p.is_dir() {
+                p
+            } else {
+                PathBuf::from("/usr/local/bin")
+            }
         } else {
             PathBuf::from("/usr/local/bin")
         }
     } else {
-        PathBuf::from("/usr/local/bin")
+        default_zen_bin_dir()?
     };
 
     let dest = target_dir.join(bin_name);
@@ -147,7 +210,7 @@ fn cmd_system(args: &[String]) -> Result<(), String> {
             fs::remove_file(&dest).map_err(|e| {
                 if e.kind() == io::ErrorKind::PermissionDenied {
                     format!(
-                        "Permiso denegado al eliminar {}. Prueba con: sudo mazen system --remove",
+                        "Permiso denegado al eliminar {}. Prueba con: sudo mazen system --global --remove",
                         dest.display()
                     )
                 } else {
@@ -177,7 +240,7 @@ fn cmd_system(args: &[String]) -> Result<(), String> {
     fs::create_dir_all(&target_dir).map_err(|e| {
         if e.kind() == io::ErrorKind::PermissionDenied {
             format!(
-                "Permiso denegado creando {}. Usa `sudo {} system` o `{} system --user`.",
+                "Permiso denegado creando {}. Usa `{} system` (sin sudo, en ~/.zen/bin) o `sudo {} system --global`.",
                 target_dir.display(),
                 current_exe.display(),
                 current_exe.display()
@@ -191,7 +254,7 @@ fn cmd_system(args: &[String]) -> Result<(), String> {
     fs::copy(&current_exe, &tmp).map_err(|e| {
         if e.kind() == io::ErrorKind::PermissionDenied {
             format!(
-                "Permiso denegado escribiendo en {}. Usa `sudo {} system` o `{} system --user`.",
+                "Permiso denegado escribiendo en {}. Usa `{} system` (sin sudo, en ~/.zen/bin) o `sudo {} system --global`.",
                 dest.display(),
                 current_exe.display(),
                 current_exe.display()
@@ -213,9 +276,15 @@ fn cmd_system(args: &[String]) -> Result<(), String> {
     })?;
 
     println!(
-        "[mazen system] Instalado en {} (wrapper ligero -> `zen`).",
+        "[mazen system] Instalado en {} (sin sudo · wrapper ligero -> `zen`).",
         dest.display()
     );
+    if !global_mode {
+        println!(
+            "  -> Asegúrate de incluir {} en tu PATH para ejecutar `mazen` desde cualquier carpeta.",
+            target_dir.display()
+        );
+    }
     Ok(())
 }
 
