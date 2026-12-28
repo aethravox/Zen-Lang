@@ -1,0 +1,134 @@
+Lenguaje "español"
+Registrar "ZenCLITranslate"
+
+importar "../tools/fs.zen"
+importar "../tools/loader.zen"
+importar "../core/color.zen"
+importar "../core/translate.zen"
+
+# ZenCLITranslate — Comando `traduct | traducir | translate` con soporte bilingüe
+# de 6 alias de idioma (es, español, spanish, en, ingles, english) y carpetas/archivos.
+
+funcion normalizar_idioma_tr_cli(raw: texto) -> texto:
+    sea low: texto = a_minusculas_ascii_fs(recortar_espacios(raw))
+    si low == "es" o low == "español" o low == "Español" o low == "espanol" o low == "spanish":
+        retornar "es"
+    si low == "en" o low == "ingles" o low == "inglés" o low == "Inglés" o low == "english":
+        retornar "en"
+    retornar ""
+
+funcion mostrar_uso_translate_cli() -> entero:
+    mostrar "Uso: zen traduct|traducir <idioma> <archivo.zen | carpeta> [salida | -w | --out <ruta>]"
+    mostrar "Idiomas (6 formas):"
+    mostrar "  Español : es | español | spanish"
+    mostrar "  Inglés  : en | ingles | english"
+    mostrar "Opciones:"
+    mostrar "  -w, --in-place       Sobrescribe el archivo o archivos .zen en su lugar"
+    mostrar "  -o, --out <ruta>     Archivo o carpeta de salida"
+    mostrar "  --stdout             Imprime la traducción por consola"
+    retornar 0
+
+funcion traducir_un_archivo_cli(ent: texto, sal: texto, destino_en: booleano, en_lugar: booleano, a_stdout: booleano) -> entero:
+    si no existe_archivo(ent) o es_directorio(ent):
+        mostrar texto_rojo("error:") + " No existe el archivo: " + ent
+        retornar 1
+    sea src: texto = leer_archivo(ent)
+    sea out_tr: texto = traducir_codigo_zen(src, destino_en)
+    si a_stdout y no en_lugar y longitud_cadena(sal) == 0:
+        mostrar out_tr
+        retornar 0
+    sea dest_ruta: texto = sal
+    si en_lugar:
+        dest_ruta = ent
+    si longitud_cadena(dest_ruta) == 0:
+        mostrar out_tr
+        retornar 0
+    sea padre: texto = directorio_padre(dest_ruta)
+    si longitud_cadena(padre) > 0 y padre != ".":
+        asegurar_dir_recursivo_fs(padre)
+    escribir_archivo(dest_ruta, out_tr)
+    si dest_ruta == ent:
+        mostrar texto_verde("  Traducido") + " " + ent + " (in-place)"
+    sino:
+        mostrar texto_verde("  Traducido") + " " + ent + " -> " + dest_ruta
+    retornar 0
+
+funcion ruta_relativa_tr_cli(base: texto, archivo: texto) -> texto:
+    sea nb: entero = longitud_cadena(base)
+    si nb == 0 o base == ".":
+        retornar archivo
+    si empieza_con(archivo, base + "/"):
+        retornar subcadena(archivo, nb + 1, longitud_cadena(archivo))
+    retornar nombre_archivo_ruta(archivo)
+
+funcion ejecutar_translate_cmd_cli(args: lista) -> entero:
+    sea n: entero = longitud(args)
+    si n == 0:
+        mostrar_uso_translate_cli()
+        retornar 2
+
+    sea lang_code: texto = ""
+    sea ruta_in: texto = ""
+    sea ruta_out: texto = ""
+    sea en_lugar: booleano = falso
+    sea a_stdout: booleano = falso
+
+    sea i: entero = 0
+    mientras i < n:
+        sea a: texto = args[i]
+        si a == "-h" o a == "--help" o a == "--ayuda":
+            retornar mostrar_uso_translate_cli()
+        sino si a == "-w" o a == "--in-place" o a == "--sobrescribir":
+            en_lugar = verdadero
+        sino si a == "--stdout":
+            a_stdout = verdadero
+        sino si (a == "-o" o a == "--out" o a == "--salida") y i + 1 < n:
+            ruta_out = args[i + 1]
+            i = i + 1
+        sino si no empieza_con(a, "-"):
+            sea cand_lang: texto = normalizar_idioma_tr_cli(a)
+            si longitud_cadena(lang_code) == 0 y longitud_cadena(cand_lang) > 0:
+                lang_code = cand_lang
+            sino si longitud_cadena(ruta_in) == 0:
+                ruta_in = a
+            sino si longitud_cadena(ruta_out) == 0:
+                ruta_out = a
+        i = i + 1
+
+    si longitud_cadena(lang_code) == 0 o longitud_cadena(ruta_in) == 0:
+        mostrar texto_rojo("error:") + " Especifica idioma (es|español|spanish|en|ingles|english) y archivo o carpeta."
+        mostrar_uso_translate_cli()
+        retornar 2
+
+    sea destino_en: booleano = (lang_code == "en")
+    si no existe_archivo(ruta_in):
+        mostrar texto_rojo("error:") + " No existe la ruta: " + ruta_in
+        retornar 1
+
+    si es_directorio(ruta_in):
+        sea archivos: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta_in))
+        sea total: entero = longitud(archivos)
+        si total == 0:
+            mostrar texto_amarillo("aviso:") + " No se encontraron archivos .zen en " + ruta_in
+            retornar 0
+        si no en_lugar y longitud_cadena(ruta_out) == 0:
+            mostrar texto_rojo("error:") + " Para carpetas indica `-w` (--in-place) o `--out <carpeta_salida>`."
+            retornar 2
+        sea fi: entero = 0
+        sea errs: entero = 0
+        mientras fi < total:
+            sea arch: texto = archivos[fi]
+            sea dest_f: texto = arch
+            si no en_lugar:
+                sea rel: texto = ruta_relativa_tr_cli(normalizar_ruta_fs(ruta_in), normalizar_ruta_fs(arch))
+                dest_f = unir_ruta(ruta_out, rel)
+            sea rc_f: entero = traducir_un_archivo_cli(arch, dest_f, destino_en, en_lugar, falso)
+            si rc_f != 0:
+                errs = errs + 1
+            fi = fi + 1
+        si errs > 0:
+            retornar 1
+        mostrar texto_verde("  Terminado") + " · " + entero_a_cadena(total) + " archivo(s) traducido(s)"
+        retornar 0
+
+    retornar traducir_un_archivo_cli(ruta_in, ruta_out, destino_en, en_lugar, a_stdout o longitud_cadena(ruta_out) == 0)

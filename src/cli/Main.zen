@@ -104,6 +104,7 @@ importar "ZenCLIDispatchIR"
 importar "ZenCLIDispatchPkg"
 importar "ZenCLITest"
 importar "ZenCLIFmt"
+importar "ZenCLITranslate"
 importar "ZenIDEMain"
 importar "ZenIDEState"
 importar "ZenIDEActions"
@@ -136,7 +137,7 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen studio|ide [dir] [archivo] [out.ppm] [-i]  Renderiza o abre bucle interactivo VGZ"
     mostrar "  zen apk [Main.zen] [--keystore ruta]           Empaqueta APK Android (src/tools/apk.zen)"
     mostrar "  zen czl [ruta] [-f] [-e dir]                   Contador de Líneas multilenguaje"
-    mostrar "  zen translate|traducir <es|en> <in> [out]      Traduce fuente Zen ES <-> EN"
+    mostrar "  zen traduct|traducir <es|español|spanish|en|ingles|english> <in> [out|-w]  Traduce ES <-> EN"
     mostrar "  zen target|targets [alias]                     Lista o resuelve targets LLVMZ"
     mostrar "  zen add|install|uninstall|list|search|login|logout|publish  Paquetes (HZ/Registry)"
     mostrar "  zen raii-check | borrow-check | desugar <f>    Análisis estático y desugaring"
@@ -284,25 +285,8 @@ funcion principal() -> entero:
             ci = ci + 1
         retornar ejecutar_czl_opciones(ruta_czl, ver_arch_czl, solo_zen_czl, excl_czl)
 
-    si cmd == "translate" o cmd == "traducir":
-        si total < 4:
-            mostrar "Uso: zen translate <es|en> <entrada.zen> [salida.zen]"
-            retornar 2
-        sea dest_lang: texto = obtener_arg(2)
-        sea ent_tr: texto = obtener_arg(3)
-        si no existe_archivo(ent_tr):
-            mostrar error_cargo("no existe el archivo: " + ent_tr)
-            retornar 1
-        sea src_tr: texto = leer_archivo(ent_tr)
-        sea a_en: booleano = dest_lang == "en" o dest_lang == "english" o dest_lang == "ingles" o dest_lang == "inglés"
-        sea out_tr: texto = traducir_codigo_zen(src_tr, a_en)
-        si total >= 5:
-            sea sal_tr: texto = obtener_arg(4)
-            escribir_archivo(sal_tr, out_tr)
-            mostrar estado_cargo("Traducido", ent_tr + " -> " + sal_tr)
-        sino:
-            mostrar out_tr
-        retornar 0
+    si cmd == "traduct" o cmd == "traducir" o cmd == "translate":
+        retornar ejecutar_translate_cmd_cli(sub_args)
 
     si cmd == "target" o cmd == "targets" o cmd == "plataforma":
         si total >= 3:
@@ -327,9 +311,9 @@ funcion principal() -> entero:
         sea st_out: texto = "zentarget/zen_studio.ppm"
         sea st_inter: booleano = falso
         sea st_pos: entero = 0
-        sea si: entero = 0
-        mientras si < longitud(sub_args):
-            sea sa: texto = sub_args[si]
+        sea idx_st: entero = 0
+        mientras idx_st < longitud(sub_args):
+            sea sa: texto = sub_args[idx_st]
             si sa == "-i" o sa == "--interactivo" o sa == "--interactive":
                 st_inter = verdadero
             sino si no empieza_con(sa, "-"):
@@ -340,7 +324,7 @@ funcion principal() -> entero:
                 sino si st_pos == 2:
                     st_out = sa
                 st_pos = st_pos + 1
-            si = si + 1
+            idx_st = idx_st + 1
         si st_inter:
             retornar ejecutar_zen_studio_interactivo(st_dir, st_arch, st_out)
         retornar ejecutar_zen_studio(st_dir, st_arch, st_out)

@@ -181,6 +181,73 @@ funcion cmd_system_mz(total: entero) -> entero:
         mostrar "  -> Asegúrate de incluir " + target_dir + " en tu PATH para ejecutar `mazen` desde cualquier carpeta."
     retornar 0
 
+funcion a_minusculas_mz(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c >= 65 y c <= 90:
+            out = out + codigo_a_cadena(c + 32)
+        sino:
+            out = out + subcadena(s, i, i + 1)
+        i = i + 1
+    retornar out
+
+funcion normalizar_idioma_traduct_mz(s: texto) -> texto:
+    sea low: texto = a_minusculas_mz(s)
+    si low == "es" o low == "español" o low == "Español" o low == "espanol" o low == "spanish":
+        retornar "español"
+    si low == "en" o low == "ingles" o low == "inglés" o low == "Inglés" o low == "english":
+        retornar "english"
+    retornar ""
+
+funcion cmd_traduct_mz(zen_bin: texto, total: entero) -> entero:
+    sea lang_norm: texto = ""
+    sea pos_args: lista = []
+    sea flags_args: lista = []
+    sea i: entero = 2
+    mientras i < total:
+        sea a: texto = obtener_arg(i)
+        si a == "-h" o a == "--help" o a == "--ayuda":
+            mostrar "Uso: mazen traduct|traducir <idioma> <archivo_o_carpeta> [salida | -w | --out <ruta>]"
+            mostrar "Idiomas (6 formas): es | español | spanish  |  en | ingles | english"
+            retornar 0
+        sino si a == "-o" o a == "--out" o a == "--salida":
+            si i + 1 < total:
+                agregar_elemento(flags_args, "--out")
+                agregar_elemento(flags_args, obtener_arg(i + 1))
+                i = i + 1
+            sino:
+                mostrar "error: Falta ruta después de " + a
+                retornar 2
+        sino si a == "-w" o a == "--in-place" o a == "--sobrescribir":
+            agregar_elemento(flags_args, "-w")
+        sino:
+            sea cand: texto = normalizar_idioma_traduct_mz(a)
+            si longitud_cadena(lang_norm) == 0 y longitud_cadena(cand) > 0:
+                lang_norm = cand
+            sino:
+                agregar_elemento(pos_args, a)
+        i = i + 1
+
+    si longitud_cadena(lang_norm) == 0 o longitud(pos_args) == 0:
+        mostrar "error: Uso: mazen traduct|traducir <es|español|spanish|en|ingles|english> <archivo_o_carpeta> [salida | -w]"
+        retornar 2
+
+    sea inv: texto = "ZEN_MAZEN=1 " + escapar_arg_sh(zen_bin) + " traducir " + escapar_arg_sh(lang_norm)
+    sea ruta_in: texto = pos_args[0]
+    inv = inv + " " + escapar_arg_sh(ruta_in)
+    si longitud(pos_args) >= 2:
+        sea ruta_sal: texto = pos_args[1]
+        inv = inv + " --out " + escapar_arg_sh(ruta_sal)
+    sea fi: entero = 0
+    mientras fi < longitud(flags_args):
+        sea fl: texto = flags_args[fi]
+        inv = inv + " " + escapar_arg_sh(fl)
+        fi = fi + 1
+    retornar ejecutar_comando(inv)
+
 funcion mostrar_ayuda_mazen() -> entero:
     mostrar "MaZen (en Zen) — Gestor de proyectos estilo Cargo"
     mostrar "(Herramienta externa que delega en `zen` con ZEN_MAZEN=1)"
@@ -188,6 +255,7 @@ funcion mostrar_ayuda_mazen() -> entero:
     mostrar "  mazen build [--release] [--target <lista>] [-j <N>]"
     mostrar "  mazen run [--release] [-- <args...>]"
     mostrar "  mazen check [ruta]"
+    mostrar "  mazen traduct|traducir <es|español|spanish|en|ingles|english> <ruta> [salida|-w]"
     mostrar "  mazen apk [Main.zen] [--keystore <ruta>]"
     mostrar "  mazen czl [ruta] [-f] [-e dir]"
     mostrar "  mazen new <carpeta> | add | install | uninstall | list | clean"
@@ -201,6 +269,8 @@ funcion es_comando_valido(cmd: texto) -> booleano:
     si cmd == "build" o cmd == "compilar" o cmd == "run" o cmd == "ejecutar":
         retornar verdadero
     si cmd == "check" o cmd == "revisar" o cmd == "verificar" o cmd == "comprobar":
+        retornar verdadero
+    si cmd == "traduct" o cmd == "traducir" o cmd == "translate":
         retornar verdadero
     si cmd == "apk" o cmd == "vm" o cmd == "czl" o cmd == "contar" o cmd == "shader" o cmd == "sz" o cmd == "mz" o cmd == "make" o cmd == "check-mz" o cmd == "manifest" o cmd == "manifest-emit" o cmd == "llvm-zen" o cmd == "backend-zen":
         retornar verdadero
@@ -231,6 +301,9 @@ funcion principal() -> entero:
         retornar cmd_system_mz(total)
 
     sea zen_bin: texto = buscar_zen_bin_mz()
+
+    si cmd == "traduct" o cmd == "traducir" o cmd == "translate":
+        retornar cmd_traduct_mz(zen_bin, total)
 
     si cmd == "version" o cmd == "--version" o cmd == "-V":
         mostrar "MaZen (en Zen) 0.1.0 -> delega en `" + zen_bin + "`"

@@ -1,0 +1,472 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "ZConvStr"
+
+# ZConvStr — Estructuras base, utilidades de cadenas, bloques y raw strings para ZConv.
+
+estructura ResultadoZConv:
+    codigo_zen: texto
+    lineas_rs: entero
+    lineas_zen: entero
+    funciones: entero
+    estructuras: entero
+    enums: entero
+    impls: entero
+    todos: entero
+
+estructura ResArchivoZConv:
+    ok: booleano
+    ruta_in: texto
+    ruta_out: texto
+    rep: ResultadoZConv
+
+estructura ContextoZConv:
+    modo_es: booleano
+    indent: entero
+    pila_bloques: lista
+    impl_target: texto
+    salida: lista
+    funciones: entero
+    estructuras: entero
+    enums: entero
+    impls: entero
+    todos: entero
+
+# Tipos de bloque en pila_bloques:
+# 0 = bloque normal (fn/if/while/for/loop/manual)
+# 1 = struct
+# 2 = enum
+# 3 = impl
+# 4 = trait
+# 5 = match
+
+funcion zc_es_espacio(c: entero) -> booleano:
+    retornar c == 32 o c == 9 o c == 13
+
+funcion zc_es_digito(c: entero) -> booleano:
+    retornar c >= 48 y c <= 57
+
+funcion zc_es_inicio_ident(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95 o c >= 128
+
+funcion zc_es_cont_ident(c: entero) -> booleano:
+    retornar zc_es_inicio_ident(c) o zc_es_digito(c)
+
+funcion zc_empieza_con(s: texto, pref: texto) -> booleano:
+    sea ns: entero = longitud_cadena(s)
+    sea np: entero = longitud_cadena(pref)
+    si np > ns:
+        retornar falso
+    retornar subcadena(s, 0, np) == pref
+
+funcion zc_termina_en(s: texto, suf: texto) -> booleano:
+    sea ns: entero = longitud_cadena(s)
+    sea nf: entero = longitud_cadena(suf)
+    si nf > ns:
+        retornar falso
+    retornar subcadena(s, ns - nf, ns) == suf
+
+funcion zc_recortar(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    mientras ini < n y zc_es_espacio(caracter_en(s, ini)):
+        ini = ini + 1
+    sea idx_fin: entero = n
+    mientras idx_fin > ini y zc_es_espacio(caracter_en(s, idx_fin - 1)):
+        idx_fin = idx_fin - 1
+    retornar subcadena(s, ini, idx_fin)
+
+funcion zc_buscar(s: texto, aguja: texto, desde: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea na: entero = longitud_cadena(aguja)
+    si na == 0:
+        retornar desde
+    si desde < 0:
+        desde = 0
+    sea i: entero = desde
+    mientras i + na <= ns:
+        si subcadena(s, i, i + na) == aguja:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion zc_buscar_char(s: texto, ch: entero, desde: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = desde
+    si i < 0:
+        i = 0
+    mientras i < ns:
+        si caracter_en(s, i) == ch:
+            retornar i
+        i = i + 1
+    retornar -1
+
+# Detecta inicio de raw string en Rust (`r"..."`, `r#"..."#`, etc.) y devuelve el índice de cierre (o -1).
+funcion zc_fin_raw_str(s: texto, pos_r: entero) -> entero:
+    sea n: entero = longitud_cadena(s)
+    si pos_r < 0 o pos_r + 1 >= n:
+        retornar -1
+    si caracter_en(s, pos_r) != 114:
+        retornar -1
+    si pos_r > 0 y zc_es_cont_ident(caracter_en(s, pos_r - 1)):
+        retornar -1
+    sea j: entero = pos_r + 1
+    sea hashes: entero = 0
+    mientras j < n y caracter_en(s, j) == 35:
+        hashes = hashes + 1
+        j = j + 1
+    si j >= n o caracter_en(s, j) != 34:
+        retornar -1
+    sea k: entero = j + 1
+    mientras k < n:
+        si caracter_en(s, k) == 34:
+            sea ok_h: booleano = verdadero
+            sea hi: entero = 0
+            mientras hi < hashes:
+                si k + 1 + hi >= n o caracter_en(s, k + 1 + hi) != 35:
+                    ok_h = falso
+                    romper
+                hi = hi + 1
+            si ok_h:
+                retornar k + hashes
+        k = k + 1
+    retornar n - 1
+
+funcion zc_buscar_char_top(s: texto, objetivo: entero, desde: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = desde
+    sea par: entero = 0
+    sea cor: entero = 0
+    sea ang: entero = 0
+    sea en_str: booleano = falso
+    mientras i < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        sea raw_end: entero = zc_fin_raw_str(s, i)
+        si raw_end >= 0:
+            i = raw_end + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        si par == 0 y cor == 0 y ang == 0 y c == objetivo:
+            retornar i
+        si c == 40:
+            par = par + 1
+        sino si c == 41 y par > 0:
+            par = par - 1
+        sino si c == 91:
+            cor = cor + 1
+        sino si c == 93 y cor > 0:
+            cor = cor - 1
+        sino si c == 60:
+            ang = ang + 1
+        sino si c == 62 y ang > 0:
+            si i == 0 o caracter_en(s, i - 1) != 45:
+                ang = ang - 1
+        i = i + 1
+    retornar -1
+
+funcion zc_buscar_igual_top(s: texto) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = 0
+    sea par: entero = 0
+    sea cor: entero = 0
+    sea llav: entero = 0
+    sea en_str: booleano = falso
+    mientras i < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        sea raw_end: entero = zc_fin_raw_str(s, i)
+        si raw_end >= 0:
+            i = raw_end + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        si c == 40:
+            par = par + 1
+        sino si c == 41 y par > 0:
+            par = par - 1
+        sino si c == 91:
+            cor = cor + 1
+        sino si c == 93 y cor > 0:
+            cor = cor - 1
+        sino si c == 123:
+            llav = llav + 1
+        sino si c == 125 y llav > 0:
+            llav = llav - 1
+        sino si par == 0 y cor == 0 y llav == 0 y c == 61:
+            sea prev: entero = 0
+            sea sig: entero = 0
+            si i > 0:
+                prev = caracter_en(s, i - 1)
+            si i + 1 < ns:
+                sig = caracter_en(s, i + 1)
+            si prev != 61 y prev != 33 y prev != 60 y prev != 62 y sig != 61 y sig != 62:
+                retornar i
+        i = i + 1
+    retornar -1
+
+funcion zc_buscar_flecha_top(s: texto, desde: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = desde
+    sea par: entero = 0
+    sea cor: entero = 0
+    sea en_str: booleano = falso
+    mientras i + 1 < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        si c == 40:
+            par = par + 1
+        sino si c == 41 y par > 0:
+            par = par - 1
+        sino si c == 91:
+            cor = cor + 1
+        sino si c == 93 y cor > 0:
+            cor = cor - 1
+        sino si par == 0 y cor == 0 y c == 45 y caracter_en(s, i + 1) == 62:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion zc_buscar_cierre_paren(s: texto, pos_abre: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = pos_abre
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+        sino si c == 40:
+            prof = prof + 1
+        sino si c == 41:
+            prof = prof - 1
+            si prof == 0:
+                retornar i
+        i = i + 1
+    retornar -1
+
+funcion zc_separar_top(s: texto, sep: entero) -> lista:
+    sea partes: lista = []
+    sea ns: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea par: entero = 0
+    sea cor: entero = 0
+    sea ang: entero = 0
+    sea llav: entero = 0
+    sea en_str: booleano = falso
+    mientras i < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        sea raw_end: entero = zc_fin_raw_str(s, i)
+        si raw_end >= 0:
+            i = raw_end + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        si c == 40:
+            par = par + 1
+        sino si c == 41 y par > 0:
+            par = par - 1
+        sino si c == 91:
+            cor = cor + 1
+        sino si c == 93 y cor > 0:
+            cor = cor - 1
+        sino si c == 123:
+            llav = llav + 1
+        sino si c == 125 y llav > 0:
+            llav = llav - 1
+        sino si c == 60:
+            ang = ang + 1
+        sino si c == 62 y ang > 0:
+            si i == 0 o caracter_en(s, i - 1) != 45:
+                ang = ang - 1
+        sino si par == 0 y cor == 0 y ang == 0 y llav == 0 y c == sep:
+            agregar_elemento(partes, zc_recortar(subcadena(s, ini, i)))
+            ini = i + 1
+        i = i + 1
+    si ini <= ns:
+        sea ult: texto = zc_recortar(subcadena(s, ini, ns))
+        si longitud_cadena(ult) > 0:
+            agregar_elemento(partes, ult)
+    retornar partes
+
+funcion zc_quitar_prefijo(s: texto, pref: texto) -> texto:
+    si zc_empieza_con(s, pref):
+        retornar zc_recortar(subcadena(s, longitud_cadena(pref), longitud_cadena(s)))
+    retornar s
+
+funcion zc_quitar_sufijo(s: texto, suf: texto) -> texto:
+    si zc_termina_en(s, suf):
+        retornar zc_recortar(subcadena(s, 0, longitud_cadena(s) - longitud_cadena(suf)))
+    retornar s
+
+funcion zc_quitar_visibilidad(s: texto) -> texto:
+    sea t: texto = zc_recortar(s)
+    si zc_empieza_con(t, "pub("):
+        sea pc: entero = zc_buscar_cierre_paren(t, 3)
+        si pc > 0:
+            retornar zc_recortar(subcadena(t, pc + 1, longitud_cadena(t)))
+    si zc_empieza_con(t, "pub "):
+        retornar zc_recortar(subcadena(t, 4, longitud_cadena(t)))
+    retornar t
+
+funcion zc_espacios(n: entero) -> texto:
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        out = out + "    "
+        i = i + 1
+    retornar out
+
+funcion zc_emitir(ctx: ContextoZConv, linea: texto) -> entero:
+    si longitud_cadena(zc_recortar(linea)) == 0:
+        agregar_elemento(ctx.salida, "")
+    sino:
+        agregar_elemento(ctx.salida, zc_espacios(ctx.indent) + linea)
+    retornar longitud(ctx.salida)
+
+funcion zc_emitir_raw(ctx: ContextoZConv, linea: texto) -> entero:
+    agregar_elemento(ctx.salida, linea)
+    retornar longitud(ctx.salida)
+
+funcion zc_tipo_bloque_actual(ctx: ContextoZConv) -> entero:
+    sea n: entero = longitud(ctx.pila_bloques)
+    si n == 0:
+        retornar 0
+    sea val: entero = ctx.pila_bloques[n - 1]
+    retornar val
+
+funcion zc_push_bloque(ctx: ContextoZConv, tipo: entero) -> entero:
+    agregar_elemento(ctx.pila_bloques, tipo)
+    ctx.indent = ctx.indent + 1
+    retornar ctx.indent
+
+funcion zc_pop_bloque(ctx: ContextoZConv) -> entero:
+    sea n: entero = longitud(ctx.pila_bloques)
+    sea nueva_pila: lista = []
+    sea i: entero = 0
+    mientras i < n - 1:
+        sea b: entero = ctx.pila_bloques[i]
+        agregar_elemento(nueva_pila, b)
+        i = i + 1
+    ctx.pila_bloques = nueva_pila
+    si ctx.indent > 0:
+        ctx.indent = ctx.indent - 1
+    si longitud(ctx.pila_bloques) == 0:
+        ctx.impl_target = ""
+    retornar ctx.indent
+
+funcion zc_leer_ident(s: texto, pos: entero) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = pos
+    mientras i < n y zc_es_cont_ident(caracter_en(s, i)):
+        i = i + 1
+    retornar subcadena(s, pos, i)
+
+funcion zc_limpiar_lifetimes_gen(gen: texto) -> texto:
+    sea t: texto = zc_recortar(gen)
+    si longitud_cadena(t) < 2:
+        retornar t
+    si caracter_en(t, 0) != 60 o caracter_en(t, longitud_cadena(t) - 1) != 62:
+        retornar t
+    sea interior: texto = subcadena(t, 1, longitud_cadena(t) - 1)
+    sea partes: lista = zc_separar_top(interior, 44)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(partes):
+        sea p: texto = zc_recortar(partes[i])
+        si longitud_cadena(p) > 0 y caracter_en(p, 0) != 39:
+            agregar_elemento(out, p)
+        i = i + 1
+    si longitud(out) == 0:
+        retornar ""
+    sea res: texto = "<"
+    i = 0
+    mientras i < longitud(out):
+        si i > 0:
+            res = res + ", "
+        sea elem: texto = out[i]
+        res = res + elem
+        i = i + 1
+    retornar res + ">"
+
+funcion zc_quitar_lifetime_pref(t: texto) -> texto:
+    sea s: texto = zc_recortar(t)
+    si longitud_cadena(s) > 1 y caracter_en(s, 0) == 39:
+        sea sp: entero = zc_buscar_char(s, 32, 0)
+        si sp > 0:
+            retornar zc_recortar(subcadena(s, sp + 1, longitud_cadena(s)))
+    retornar s
+
+funcion zc_unir_lineas(lineas: lista) -> texto:
+    sea n: entero = longitud(lineas)
+    sea partes: lista = []
+    sea i: entero = 0
+    sea nl: texto = codigo_a_cadena(10)
+    mientras i < n:
+        sea l: texto = lineas[i]
+        si i > 0:
+            agregar_elemento(partes, nl)
+        agregar_elemento(partes, l)
+        i = i + 1
+    retornar unir_textos(partes)
+
+funcion zc_contar_lineas(s: texto) -> entero:
+    sea n: entero = longitud_cadena(s)
+    si n == 0:
+        retornar 0
+    sea count: entero = 1
+    sea i: entero = 0
+    mientras i < n:
+        si caracter_en(s, i) == 10:
+            count = count + 1
+        i = i + 1
+    retornar count
