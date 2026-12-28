@@ -19,6 +19,7 @@ funcion ejecutar_zen_studio(dir_proy: texto, archivo_opcional: texto, ruta_ppm: 
         est.archivo_activo = archivo_opcional
     si longitud_cadena(est.archivo_activo) > 0:
         abrir_archivo_ide(est, est.archivo_activo)
+        accion_verificar_buffer_activo_ide(est)
     accion_check_ide(est)
     sea out_img: texto = ruta_ppm
     si longitud_cadena(out_img) == 0:
@@ -27,5 +28,6 @@ funcion ejecutar_zen_studio(dir_proy: texto, archivo_opcional: texto, ruta_ppm: 
     sea fb: Framebuffer = renderizar_zen_studio_vgz(est, out_img)
     mostrar "[Zen Studio VGZ] Proyecto: " + est.dir_proyecto + " (" + entero_a_cadena(n_arch) + " archivo(s))"
     mostrar "  - Activo: " + est.archivo_activo + " | Check: " + est.estado_check
+    mostrar "  - Vivo:   " + est.sintaxis_viva.mensaje
     mostrar "  - Frame:  " + out_img + " (" + entero_a_cadena(fb.ancho) + "x" + entero_a_cadena(fb.alto) + ")"
     retornar 0

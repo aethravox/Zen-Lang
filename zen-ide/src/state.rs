@@ -119,6 +119,7 @@ pub(crate) struct LiveCheckStatus {
     pub(crate) error_line: Option<usize>,
     pub(crate) error_col: usize,
     pub(crate) error_len: usize,
+    #[allow(dead_code)]
     pub(crate) error_message: Option<String>,
 }
 

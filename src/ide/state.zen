@@ -31,6 +31,13 @@ estructura BufferArchivoIDE:
     contenido: texto
     modificado: booleano
 
+estructura EstadoSintaxisVivaIDE:
+    ok: booleano
+    linea_error: entero
+    columna_error: entero
+    mensaje: texto
+    nodos: entero
+
 estructura EstadoZenIDE:
     dir_proyecto: texto
     std_root: texto
@@ -44,6 +51,7 @@ estructura EstadoZenIDE:
     ir_preview: texto
     apk_resumen: texto
     estado_check: texto
+    sintaxis_viva: EstadoSintaxisVivaIDE
     tema: TemaIDE
 
 funcion tema_oscuro_defecto_ide() -> TemaIDE:
@@ -99,4 +107,5 @@ funcion crear_estado_ide(dir_proy: texto) -> EstadoZenIDE:
     agregar_elemento(logs, "[IDE] Zen Studio v0.1 (VGZ nativo) iniciado.")
     agregar_elemento(logs, "[IDE] Proyecto: " + d)
     sea tg: TargetSelectionsIDE = TargetSelectionsIDE(verdadero, falso, falso, falso, falso)
-    retornar EstadoZenIDE(d, sr, "Main.zen", "", [], [], 0, tg, logs, "", "", "Pendiente", tema_oscuro_defecto_ide())
+    sea sv: EstadoSintaxisVivaIDE = EstadoSintaxisVivaIDE(verdadero, 0, 0, "Pendiente", 0)
+    retornar EstadoZenIDE(d, sr, "Main.zen", "", [], [], 0, tg, logs, "", "", "Pendiente", sv, tema_oscuro_defecto_ide())

@@ -62,6 +62,46 @@ funcion contenido_activo_ide(est: EstadoZenIDE) -> texto:
         i = i + 1
     retornar ""
 
+funcion verificar_sintaxis_en_vivo_ide(contenido: texto) -> EstadoSintaxisVivaIDE:
+    si longitud_cadena(recortar_espacios(contenido)) == 0:
+        retornar EstadoSintaxisVivaIDE(verdadero, 0, 0, "Buffer vacío", 0)
+    sea pre: texto = preprocesar_fuente_zen(contenido)
+    sea toks: lista = tokenizar(pre)
+    sea prog: lista = parsear_sentencias(toks)
+    sea n_nodos: entero = longitud(prog)
+    si n_nodos > 0:
+        sea primero: NodoAST = prog[0]
+        si primero.tipo == 0:
+            sea ln_p: entero = primero.linea
+            si ln_p <= 0:
+                ln_p = 1
+            sea col_p: entero = primero.izquierda
+            si col_p <= 0:
+                col_p = 1
+            retornar EstadoSintaxisVivaIDE(falso, ln_p, col_p, primero.detalle, 0)
+    sea errs: lista = analizar_semantica(prog)
+    si longitud(errs) > 0:
+        sea err0: NodoAST = errs[0]
+        sea ln_e: entero = err0.linea
+        si ln_e <= 0:
+            ln_e = 1
+        sea col_e: entero = err0.izquierda
+        si col_e <= 0:
+            col_e = 1
+        retornar EstadoSintaxisVivaIDE(falso, ln_e, col_e, err0.detalle, n_nodos)
+    retornar EstadoSintaxisVivaIDE(verdadero, 0, 0, "Sintaxis OK · " + entero_a_cadena(n_nodos) + " nodo(s)", n_nodos)
+
+funcion accion_verificar_buffer_activo_ide(est: EstadoZenIDE) -> EstadoSintaxisVivaIDE:
+    sea src: texto = contenido_activo_ide(est)
+    sea rep: EstadoSintaxisVivaIDE = verificar_sintaxis_en_vivo_ide(src)
+    est.sintaxis_viva = rep
+    si rep.ok:
+        est.estado_check = "OK · " + entero_a_cadena(rep.nodos) + " nodos"
+    sino:
+        est.estado_check = "ERR L" + entero_a_cadena(rep.linea_error)
+        log_ide(est, "[En vivo L" + entero_a_cadena(rep.linea_error) + ":" + entero_a_cadena(rep.columna_error) + "] " + rep.mensaje)
+    retornar rep
+
 funcion accion_check_ide(est: EstadoZenIDE) -> booleano:
     sea ruta: texto = unir_ruta(est.dir_proyecto, est.archivo_entrada)
     si no existe_archivo(ruta):
@@ -69,15 +109,27 @@ funcion accion_check_ide(est: EstadoZenIDE) -> booleano:
         log_ide(est, "[Check] No existe entrada: " + ruta)
         retornar falso
     sea prog: lista = cargar_programa_combinado_zen(ruta)
-    si longitud(prog) > 0 y prog[0].tipo == 0:
-        est.estado_check = "Error parse"
-        log_ide(est, "[Check Error] " + prog[0].detalle)
-        retornar falso
+    si longitud(prog) > 0:
+        sea p0: NodoAST = prog[0]
+        si p0.tipo == 0:
+            sea ln0: entero = p0.linea
+            si ln0 <= 0:
+                ln0 = 1
+            est.sintaxis_viva = EstadoSintaxisVivaIDE(falso, ln0, 1, p0.detalle, 0)
+            est.estado_check = "Error parse"
+            log_ide(est, "[Check Error] " + p0.detalle)
+            retornar falso
     sea errs: lista = analizar_semantica(prog)
     si longitud(errs) > 0:
+        sea e0: NodoAST = errs[0]
+        sea ln_e0: entero = e0.linea
+        si ln_e0 <= 0:
+            ln_e0 = 1
+        est.sintaxis_viva = EstadoSintaxisVivaIDE(falso, ln_e0, 1, e0.detalle, longitud(prog))
         est.estado_check = "Errores: " + entero_a_cadena(longitud(errs))
         log_ide(est, "[Semántica] " + entero_a_cadena(longitud(errs)) + " error(es).")
         retornar falso
+    est.sintaxis_viva = EstadoSintaxisVivaIDE(verdadero, 0, 0, "OK · " + entero_a_cadena(longitud(prog)) + " nodos", longitud(prog))
     est.estado_check = "OK · " + entero_a_cadena(longitud(prog)) + " nodos"
     log_ide(est, "[Check OK] " + entero_a_cadena(longitud(prog)) + " nodo(s) verificados.")
     retornar verdadero

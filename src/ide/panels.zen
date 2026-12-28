@@ -51,12 +51,35 @@ funcion ui_editor_centro_vgz(fb: Framebuffer, est: EstadoZenIDE, src: texto, x0:
     fb = rellenar_rect_fb(fb, x0, y0, w, h, est.tema.fondo_editor_r, est.tema.fondo_editor_g, est.tema.fondo_editor_b)
     fb = rellenar_rect_fb(fb, x0, y0, w, 18, 20, 27, 38)
     fb = dibujar_texto_fb(fb, x0 + 8, y0 + 5, "TAB: " + est.archivo_activo, 1, 226, 232, 240)
+    sea badge_txt: texto = "OK"
+    sea br: entero = 52
+    sea bg: entero = 211
+    sea bb: entero = 153
+    si no est.sintaxis_viva.ok:
+        badge_txt = "ERR L" + entero_a_cadena(est.sintaxis_viva.linea_error)
+        br = 248
+        bg = 113
+        bb = 113
+    sea badge_x: entero = x0 + w - (longitud_cadena(badge_txt) * 6 + 10)
+    si badge_x > x0 + 110:
+        fb = dibujar_texto_fb(fb, badge_x, y0 + 5, badge_txt, 1, br, bg, bb)
     sea lineas: lista = separar_lineas_ide(src, 14)
     sea cy: entero = y0 + 24
     sea li: entero = 0
     mientras li < longitud(lineas) y cy < (y0 + h - 12):
-        sea num_txt: texto = entero_a_cadena(li + 1)
-        fb = dibujar_texto_fb(fb, x0 + 6, cy, num_txt, 1, 100, 116, 139)
+        sea num_linea: entero = li + 1
+        sea es_err_linea: booleano = (no est.sintaxis_viva.ok) y (est.sintaxis_viva.linea_error == num_linea)
+        si es_err_linea:
+            fb = rellenar_rect_fb(fb, x0 + 2, cy - 2, w - 4, 11, 60, 18, 26)
+        sea num_txt: texto = entero_a_cadena(num_linea)
+        sea nr: entero = 100
+        sea ng: entero = 116
+        sea nb: entero = 139
+        si es_err_linea:
+            nr = 248
+            ng = 113
+            nb = 113
+        fb = dibujar_texto_fb(fb, x0 + 6, cy, num_txt, 1, nr, ng, nb)
         sea toks: lista = resaltar_linea_zen(lineas[li])
         sea cx: entero = x0 + 26
         sea ti: entero = 0

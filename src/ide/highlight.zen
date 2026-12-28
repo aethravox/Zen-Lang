@@ -52,10 +52,11 @@ funcion resaltar_linea_zen(linea: texto) -> lista:
     sea i: entero = 0
     mientras i < n:
         sea ch: entero = caracter_en(linea, i)
-        si ch == 35:
+        si ch == 35 o (ch == 47 y i + 1 < n y caracter_en(linea, i + 1) == 47):
             agregar_elemento(toks, token_por_categoria_ide(subcadena(linea, i, n), "comment"))
             retornar toks
-        si ch == 34:
+        si ch == 34 o ch == 39:
+            sea q_ini: entero = ch
             sea ini_s: entero = i
             i = i + 1
             sea esc: booleano = falso
@@ -66,8 +67,7 @@ funcion resaltar_linea_zen(linea: texto) -> lista:
                     esc = falso
                 sino si cs == 92:
                     esc = verdadero
-                sino si cs == 34:
-                    i = i
+                sino si cs == q_ini:
                     romper
             agregar_elemento(toks, token_por_categoria_ide(subcadena(linea, ini_s, i), "str"))
             continuar
@@ -88,7 +88,7 @@ funcion resaltar_linea_zen(linea: texto) -> lista:
         sea ini_sp: entero = i
         mientras i < n:
             sea c2: entero = caracter_en(linea, i)
-            si c2 == 35 o c2 == 34 o es_digito_ide(c2) o es_letra_ident_ide(c2):
+            si c2 == 35 o c2 == 34 o c2 == 39 o (c2 == 47 y i + 1 < n y caracter_en(linea, i + 1) == 47) o es_digito_ide(c2) o es_letra_ident_ide(c2):
                 romper
             i = i + 1
         agregar_elemento(toks, token_por_categoria_ide(subcadena(linea, ini_sp, i), "id"))

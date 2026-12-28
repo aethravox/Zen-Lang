@@ -62,7 +62,15 @@ pub(crate) fn highlight_zen_code(
     for (line_idx, line) in code.split('\n').enumerate() {
         let line_1 = line_idx + 1;
         if line_idx > 0 {
-            push_seg(&mut job, "\n", col_default, line_1, 1);
+            job.append(
+                "\n",
+                0.0,
+                egui::TextFormat {
+                    font_id: font.clone(),
+                    color: col_default,
+                    ..Default::default()
+                },
+            );
         }
         let bytes = line.as_bytes();
         let mut i = 0;
