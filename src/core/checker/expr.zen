@@ -111,16 +111,16 @@ funcion extraer_args_genericos_expr(t: texto) -> lista:
     sea ini: entero = 0
     sea i: entero = 0
     mientras i <= n:
-        sea fin: booleano = (i == n)
-        si no fin:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
             sea c: entero = caracter_en(cuerpo, i)
             si c == 60:
                 prof = prof + 1
             sino si c == 62 y prof > 0:
                 prof = prof - 1
             sino si c == 44 y prof == 0:
-                fin = verdadero
-        si fin:
+                es_fin = verdadero
+        si es_fin:
             sea seg: texto = recortar_espacios(subcadena(cuerpo, ini, i))
             si longitud_cadena(seg) > 0:
                 agregar_elemento(args, seg)
@@ -330,23 +330,23 @@ funcion inferir_tipo_unaria(op: texto, operando: texto) -> texto:
     retornar lo
 
 funcion es_cast_valido_expr(origen: texto, destino: texto) -> booleano:
-    sea o: texto = normalizar_alias_exacto_expr(origen)
+    sea ori: texto = normalizar_alias_exacto_expr(origen)
     sea d: texto = normalizar_alias_exacto_expr(destino)
-    si o == "desconocido" o o == "any" o d == "desconocido" o d == "any":
+    si ori == "desconocido" o ori == "any" o d == "desconocido" o d == "any":
         retornar verdadero
-    si o == d:
+    si ori == d:
         retornar verdadero
-    si es_tipo_numerico(o) y es_tipo_numerico(d):
+    si es_tipo_numerico(ori) y es_tipo_numerico(d):
         retornar verdadero
-    si (es_tipo_numerico(o) o o == "booleano") y d == "texto":
+    si (es_tipo_numerico(ori) o ori == "booleano") y d == "texto":
         retornar verdadero
-    si o == "texto" y (es_tipo_numerico(d) o d == "booleano"):
+    si ori == "texto" y (es_tipo_numerico(d) o d == "booleano"):
         retornar verdadero
-    si es_tipo_entero_exacto(o) y d == "booleano":
+    si es_tipo_entero_exacto(ori) y d == "booleano":
         retornar verdadero
-    si o == "booleano" y es_tipo_entero_exacto(d):
+    si ori == "booleano" y es_tipo_entero_exacto(d):
         retornar verdadero
-    si (o == "puntero" y es_tipo_entero_exacto(d)) o (es_tipo_entero_exacto(o) y d == "puntero"):
+    si (ori == "puntero" y es_tipo_entero_exacto(d)) o (es_tipo_entero_exacto(ori) y d == "puntero"):
         retornar verdadero
     retornar falso
 

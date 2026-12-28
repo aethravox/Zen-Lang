@@ -3,8 +3,9 @@ Registrar "Zen3DZ"
 
 importar "math_core.zen"
 
-# Zen3DZ — Núcleo 3D de Zen: grafo de escena, vectores, matrices, cuaterniones y Aabb
-# (base compartida de forja3d/src/math.rs para FZ y VGZ).
+# Zen3DZ — Núcleo 3D de Zen: grafo de escena jerárquico, cámara, luces, materiales PBR,
+# matrices de proyección/vista, vectores, matrices, cuaterniones y Aabb.
+# Port combinado desde forja3d/src/math.rs y arxi/src/scene/{camera,light,material,transform}.rs.
 
 estructura Scene3D:
     nombre: texto
@@ -12,6 +13,67 @@ estructura Scene3D:
     pos_x: lista
     pos_y: lista
     pos_z: lista
+
+estructura Camera3D:
+    eye: Vec3
+    target: Vec3
+    up: Vec3
+    fov_y_rad: decimal
+    aspect: decimal
+    near: decimal
+    far: decimal
+
+estructura OrbitController3D:
+    focus: Vec3
+    yaw: decimal
+    pitch: decimal
+    distance: decimal
+    target_yaw: decimal
+    target_pitch: decimal
+    target_distance: decimal
+    auto_orbit_speed: decimal
+    user_interacted: booleano
+
+estructura DirectionalLight3D:
+    direction: Vec3
+    color: Vec3
+    intensity: decimal
+
+estructura PointLight3D:
+    position: Vec3
+    color: Vec3
+    intensity: decimal
+    radius: decimal
+
+estructura LightRig3D:
+    nombre: texto
+    sky_zenith: Vec3
+    sky_horizon: Vec3
+    sun: DirectionalLight3D
+    core_color: Vec3
+    exposure: decimal
+    bloom_strength: decimal
+
+estructura PbrMaterial3D:
+    albedo: Vec3
+    metallic: decimal
+    roughness: decimal
+    emissive: Vec3
+    rim_strength: decimal
+    normal_strength: decimal
+
+estructura Transform3D:
+    position: Vec3
+    rotation: Quat
+    scale: Vec3
+
+estructura SceneGraph3D:
+    nombres: lista
+    padres: lista
+    locales: lista
+    mundos: lista
+
+# --- Helpers base compatibles ---
 
 funcion crear_vec3(vx: decimal, vy: decimal, vz: decimal) -> Vec3:
     retornar Vec3(vx, vy, vz)
@@ -51,3 +113,178 @@ funcion cantidad_nodos_escena(escena: Scene3D) -> entero:
 
 funcion resumen_escena(escena: Scene3D) -> texto:
     retornar "[3DZ] Escena '" + escena.nombre + "' (" + entero_a_cadena(longitud(escena.etiquetas)) + " nodo(s))"
+
+# --- Matrices de vista y proyección (column-major, OpenGL/Vulkan NDC) ---
+
+funcion mat4_translation_3dz(dx: decimal, dy: decimal, dz: decimal) -> Mat4:
+    retornar Mat4(Quat(1.0, 0.0, 0.0, 0.0), Quat(0.0, 1.0, 0.0, 0.0), Quat(0.0, 0.0, 1.0, 0.0), Quat(dx, dy, dz, 1.0))
+
+funcion mat4_look_at_3dz(eye: Vec3, target: Vec3, up: Vec3) -> Mat4:
+    sea fwd: Vec3 = vec3_normalized(vec3_sub(target, eye))
+    sea side: Vec3 = vec3_normalized(vec3_cross(fwd, up))
+    sea u_vec: Vec3 = vec3_cross(side, fwd)
+    sea c0: Quat = Quat(side.x, u_vec.x, -fwd.x, 0.0)
+    sea c1: Quat = Quat(side.y, u_vec.y, -fwd.y, 0.0)
+    sea c2: Quat = Quat(side.z, u_vec.z, -fwd.z, 0.0)
+    sea c3: Quat = Quat(-vec3_dot(side, eye), -vec3_dot(u_vec, eye), vec3_dot(fwd, eye), 1.0)
+    retornar Mat4(c0, c1, c2, c3)
+
+funcion mat4_perspective_3dz(fov_y_rad: decimal, aspect: decimal, z_near: decimal, z_far: decimal) -> Mat4:
+    sea half_f: decimal = fov_y_rad * 0.5
+    sea cs: decimal = z3d_cos(half_f)
+    si z3d_abs(cs) < 1.0e-5:
+        cs = 1.0e-5
+    sea tan_h: decimal = z3d_sin(half_f) / cs
+    si z3d_abs(tan_h) < 1.0e-5:
+        tan_h = 1.0e-5
+    sea f: decimal = 1.0 / tan_h
+    sea asp: decimal = z3d_max(aspect, 0.01)
+    sea denom: decimal = z3d_max(z_far - z_near, 1.0e-5)
+    sea c0: Quat = Quat(f / asp, 0.0, 0.0, 0.0)
+    sea c1: Quat = Quat(0.0, f, 0.0, 0.0)
+    sea c2: Quat = Quat(0.0, 0.0, -(z_far + z_near) / denom, -1.0)
+    sea c3: Quat = Quat(0.0, 0.0, -(2.0 * z_far * z_near) / denom, 0.0)
+    retornar Mat4(c0, c1, c2, c3)
+
+funcion mat4_orthographic_3dz(left: decimal, right: decimal, bottom: decimal, top: decimal, z_near: decimal, z_far: decimal) -> Mat4:
+    sea rl: decimal = z3d_max(right - left, 1.0e-5)
+    sea tb: decimal = z3d_max(top - bottom, 1.0e-5)
+    sea fn: decimal = z3d_max(z_far - z_near, 1.0e-5)
+    sea c0: Quat = Quat(2.0 / rl, 0.0, 0.0, 0.0)
+    sea c1: Quat = Quat(0.0, 2.0 / tb, 0.0, 0.0)
+    sea c2: Quat = Quat(0.0, 0.0, -2.0 / fn, 0.0)
+    sea c3: Quat = Quat(-(right + left) / rl, -(top + bottom) / tb, -(z_far + z_near) / fn, 1.0)
+    retornar Mat4(c0, c1, c2, c3)
+
+# --- Cámara y controlador orbital con inercia (port de arxi/src/scene/camera.rs) ---
+
+funcion camara_vista_3dz(cam: Camera3D) -> Mat4:
+    retornar mat4_look_at_3dz(cam.eye, cam.target, cam.up)
+
+funcion camara_proyeccion_3dz(cam: Camera3D) -> Mat4:
+    retornar mat4_perspective_3dz(cam.fov_y_rad, z3d_max(cam.aspect, 0.01), cam.near, cam.far)
+
+funcion camara_view_proj_3dz(cam: Camera3D) -> Mat4:
+    retornar mat4_mul(camara_proyeccion_3dz(cam), camara_vista_3dz(cam))
+
+funcion nuevo_orbit_3dz(focus: Vec3, yaw: decimal, pitch: decimal, distance: decimal) -> OrbitController3D:
+    retornar OrbitController3D(focus, yaw, pitch, distance, yaw, pitch, distance, 0.14, falso)
+
+funcion orbit_girar_3dz(orb: OrbitController3D, dx: decimal, dy: decimal) -> OrbitController3D:
+    sea ny: decimal = orb.target_yaw - dx * 0.0065
+    sea np: decimal = z3d_clamp(orb.target_pitch + dy * 0.0055, 0.06, 1.32)
+    retornar OrbitController3D(orb.focus, orb.yaw, orb.pitch, orb.distance, ny, np, orb.target_distance, orb.auto_orbit_speed, verdadero)
+
+funcion orbit_zoom_3dz(orb: OrbitController3D, delta: decimal) -> OrbitController3D:
+    sea nd: decimal = z3d_clamp(orb.target_distance + delta * 0.006, 4.2, 26.0)
+    retornar OrbitController3D(orb.focus, orb.yaw, orb.pitch, orb.distance, orb.target_yaw, orb.target_pitch, nd, orb.auto_orbit_speed, orb.user_interacted)
+
+funcion orbit_actualizar_3dz(orb: OrbitController3D, dt: decimal, pausado: booleano) -> OrbitController3D:
+    sea ty: decimal = orb.target_yaw
+    si (no pausado) y (no orb.user_interacted):
+        ty = ty + dt * orb.auto_orbit_speed
+    sea k: decimal = z3d_max(dt * 7.0, 0.0)
+    sea frac: decimal = 1.0 - 1.0 / (1.0 + k)
+    sea ny: decimal = orb.yaw + (ty - orb.yaw) * frac
+    sea np: decimal = orb.pitch + (orb.target_pitch - orb.pitch) * frac
+    sea nd: decimal = orb.distance + (orb.target_distance - orb.distance) * frac
+    retornar OrbitController3D(orb.focus, ny, np, nd, ty, orb.target_pitch, orb.target_distance, orb.auto_orbit_speed, orb.user_interacted)
+
+funcion orbit_a_camara_3dz(orb: OrbitController3D, aspect: decimal) -> Camera3D:
+    sea cp: decimal = z3d_cos(orb.pitch)
+    sea sp: decimal = z3d_sin(orb.pitch)
+    sea eye: Vec3 = Vec3(orb.focus.x + orb.distance * cp * z3d_sin(orb.yaw), orb.focus.y + orb.distance * sp, orb.focus.z + orb.distance * cp * z3d_cos(orb.yaw))
+    retornar Camera3D(eye, orb.focus, Vec3(0.0, 1.0, 0.0), z3d_deg_to_rad(44.0), aspect, 0.15, 160.0)
+
+# --- Luces y sombras texel-snapped (port de arxi/src/scene/light.rs) ---
+
+funcion luz_dir_shadow_vp_3dz(luz: DirectionalLight3D, center: Vec3, half_extent: decimal, shadow_res: entero) -> Mat4:
+    sea dir: Vec3 = vec3_normalized(luz.direction)
+    sea eye: Vec3 = vec3_add(center, vec3_scale_s(dir, 26.0))
+    sea view: Mat4 = mat4_look_at_3dz(eye, center, Vec3(0.0, 1.0, 0.0))
+    sea proj: Mat4 = mat4_orthographic_3dz(-half_extent, half_extent, -half_extent, half_extent, 2.0, 62.0)
+    sea vp: Mat4 = mat4_mul(proj, view)
+    sea res_eff: entero = shadow_res
+    si res_eff < 1:
+        res_eff = 1
+    sea half_tex: decimal = (res_eff * 1.0) * 0.5
+    sea orig: Vec3 = mat4_transform_point(vp, vec3_zero())
+    sea sx: decimal = orig.x * half_tex
+    sea sy: decimal = orig.y * half_tex
+    sea rx: decimal = z3d_floor(sx + 0.5) * 1.0
+    sea ry: decimal = z3d_floor(sy + 0.5) * 1.0
+    sea dx: decimal = (rx - sx) / half_tex
+    sea dy: decimal = (ry - sy) / half_tex
+    retornar mat4_mul(mat4_translation_3dz(dx, dy, 0.0), vp)
+
+funcion light_rig_obsidian_dusk_3dz() -> LightRig3D:
+    sea sun: DirectionalLight3D = DirectionalLight3D(Vec3(0.62, 0.56, 0.54), Vec3(1.0, 0.80, 0.56), 3.15)
+    retornar LightRig3D("obsidian_dusk", Vec3(0.045, 0.075, 0.145), Vec3(0.24, 0.30, 0.42), sun, Vec3(1.0, 0.68, 0.32), 1.05, 0.46)
+
+funcion light_rig_arctic_studio_3dz() -> LightRig3D:
+    sea sun: DirectionalLight3D = DirectionalLight3D(Vec3(-0.52, 0.72, 0.46), Vec3(1.0, 0.97, 0.92), 2.95)
+    retornar LightRig3D("arctic_studio", Vec3(0.22, 0.36, 0.58), Vec3(0.74, 0.82, 0.90), sun, Vec3(0.36, 0.78, 1.0), 0.95, 0.36)
+
+funcion light_rig_solar_forge_3dz() -> LightRig3D:
+    sea sun: DirectionalLight3D = DirectionalLight3D(Vec3(0.38, 0.44, -0.81), Vec3(1.0, 0.52, 0.26), 3.35)
+    retornar LightRig3D("solar_forge", Vec3(0.08, 0.035, 0.045), Vec3(0.42, 0.17, 0.11), sun, Vec3(1.0, 0.38, 0.16), 1.08, 0.55)
+
+# --- Materiales PBR (port de arxi/src/scene/material.rs) ---
+
+funcion mat_pbr_titanium_3dz() -> PbrMaterial3D:
+    retornar PbrMaterial3D(Vec3(0.76, 0.79, 0.84), 0.94, 0.22, vec3_zero(), 0.65, 0.35)
+
+funcion mat_pbr_gold_3dz() -> PbrMaterial3D:
+    retornar PbrMaterial3D(Vec3(0.92, 0.74, 0.44), 0.98, 0.16, vec3_zero(), 0.55, 0.25)
+
+funcion mat_pbr_obsidian_3dz() -> PbrMaterial3D:
+    retornar PbrMaterial3D(Vec3(0.16, 0.19, 0.25), 0.58, 0.34, Vec3(1.0, 0.68, 0.32), 0.35, 0.40)
+
+funcion mat_pbr_emisivo_3dz(color: Vec3, boost: decimal) -> PbrMaterial3D:
+    retornar PbrMaterial3D(color, 0.20, 0.25, vec3_scale_s(color, boost), 0.90, 0.0)
+
+# --- Grafo de escena jerárquico con propagación padre -> hijo (port de arxi/src/scene/transform.rs) ---
+
+funcion transform_identidad_3dz() -> Transform3D:
+    retornar Transform3D(vec3_zero(), quat_identity(), vec3_one())
+
+funcion transform_posicion_3dz(pos: Vec3) -> Transform3D:
+    retornar Transform3D(pos, quat_identity(), vec3_one())
+
+funcion transform_a_mat4_3dz(tr: Transform3D) -> Mat4:
+    retornar mat4_from_trs_quat(tr.position, tr.rotation, tr.scale)
+
+funcion nuevo_scene_graph_3dz() -> SceneGraph3D:
+    retornar SceneGraph3D([], [], [], [])
+
+funcion sg3d_agregar_nodo(sg: SceneGraph3D, nombre: texto, padre_idx: entero, local: Transform3D) -> SceneGraph3D:
+    sea ns: lista = sg.nombres
+    sea ps: lista = sg.padres
+    sea ls: lista = sg.locales
+    sea ws: lista = sg.mundos
+    agregar_elemento(ns, nombre)
+    agregar_elemento(ps, padre_idx)
+    agregar_elemento(ls, local)
+    agregar_elemento(ws, mat4_identity())
+    retornar SceneGraph3D(ns, ps, ls, ws)
+
+funcion sg3d_actualizar_mundos(sg: SceneGraph3D) -> SceneGraph3D:
+    sea ws: lista = sg.mundos
+    sea i: entero = 0
+    sea n: entero = longitud(sg.locales)
+    mientras i < n:
+        sea tr: Transform3D = sg.locales[i]
+        sea m_loc: Mat4 = transform_a_mat4_3dz(tr)
+        sea p_idx: entero = sg.padres[i]
+        si p_idx >= 0 y p_idx < i:
+            sea m_pad: Mat4 = ws[p_idx]
+            ws[i] = mat4_mul(m_pad, m_loc)
+        sino:
+            ws[i] = m_loc
+        i = i + 1
+    retornar SceneGraph3D(sg.nombres, sg.padres, sg.locales, ws)
+
+funcion sg3d_matriz_mundo(sg: SceneGraph3D, idx: entero) -> Mat4:
+    si idx >= 0 y idx < longitud(sg.mundos):
+        retornar sg.mundos[idx]
+    retornar mat4_identity()

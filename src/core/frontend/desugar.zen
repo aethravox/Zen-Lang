@@ -482,16 +482,16 @@ funcion extraer_nombres_params_gen_ds(gen_par_raw: texto) -> lista:
     sea ini: entero = 0
     sea i: entero = 0
     mientras i <= n:
-        sea fin: booleano = (i == n)
-        si no fin:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
             sea c: entero = caracter_en(gen_par_raw, i)
             si c == 60:
                 prof = prof + 1
             sino si c == 62 y prof > 0:
                 prof = prof - 1
             sino si c == 44 y prof == 0:
-                fin = verdadero
-        si fin:
+                es_fin = verdadero
+        si es_fin:
             sea item: texto = recortar_espacios(subcadena(gen_par_raw, ini, i))
             sea p_dp: entero = buscar_cadena(item, ":", 0)
             si p_dp > 0:
@@ -1033,8 +1033,8 @@ funcion dividir_args_macro_ds(seg: texto) -> lista:
     sea en_com: booleano = falso
     sea i: entero = 0
     mientras i <= n:
-        sea fin: booleano = (i == n)
-        si no fin:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
             sea c: entero = caracter_en(t, i)
             si c == 34:
                 en_com = no en_com
@@ -1048,8 +1048,8 @@ funcion dividir_args_macro_ds(seg: texto) -> lista:
                 sino si c == 93 y d_brk > 0:
                     d_brk = d_brk - 1
                 sino si c == 44 y d_par == 0 y d_brk == 0:
-                    fin = verdadero
-        si fin:
+                    es_fin = verdadero
+        si es_fin:
             sea item: texto = recortar_espacios(subcadena(t, ini, i))
             si longitud_cadena(item) > 0:
                 agregar_elemento(out, item)

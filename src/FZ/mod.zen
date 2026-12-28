@@ -13,6 +13,7 @@ importar "joints.zen"
 importar "character.zen"
 importar "sph_fluid.zen"
 importar "softbody.zen"
+importar "mesh_query.zen"
 
 # ZenFZ — Motor de físicas 2D/3D (reemplazo modular basado en forja3d-physics):
 # Mantiene API 2D clásica e integra PhysicsWorld3D con BroadphaseGrid, BVH, Manifolds y Raycasts.
@@ -249,18 +250,182 @@ funcion physics_world_step(world: PhysicsWorld3D, dt_in: decimal, substeps_in: e
     retornar longitud(world.events)
 
 funcion physics_world_raycast(world: PhysicsWorld3D, orig: Vec3, dir_in: Vec3, max_dist: decimal) -> RaycastHit3D:
-    sea dir: Vec3 = vec3_normalized(dir_in)
-    sea best: RaycastHit3D = RaycastHit3D(falso, -1, max_dist, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    retornar physics_world_raycast_ex(world, orig, dir_in, max_dist, -1)
+
+estructura SweepHit3D:
+    hit: booleano
+    body_idx: entero
+    distance: decimal
+    point: Vec3
+    normal: Vec3
+
+funcion physics_world_raycast_ex(world: PhysicsWorld3D, orig: Vec3, dir_in: Vec3, max_dist: decimal, ignore_body: entero) -> RaycastHit3D:
+    sea d_len: decimal = vec3_length(dir_in)
+    sea miss: RaycastHit3D = RaycastHit3D(falso, -1, max_dist, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    si d_len <= 1.0e-6 o max_dist < 0.0:
+        retornar miss
+    sea dir: Vec3 = vec3_scale_s(dir_in, 1.0 / d_len)
+    sea best: RaycastHit3D = miss
     sea bi: entero = 0
     mientras bi < longitud(world.bodies):
+        si bi == ignore_body:
+            bi = bi + 1
+            continuar
         sea bd: RigidBody3D = world.bodies[bi]
         sea ctr: Vec3 = body_world_center(bd)
+        sea sk: entero = bd.collider.shape_kind
+        sea ex: Vec3 = bd.collider.extents
         sea gh: RayHitGeom3D = RayHitGeom3D(falso, 0.0, vec3_zero())
-        si bd.collider.shape_kind == 0:
-            gh = fz_ray_sphere(orig, dir, ctr, bd.collider.extents.x, best.distance)
+        si sk == 0:
+            gh = fz_ray_sphere(orig, dir, ctr, ex.x, best.distance)
+        sino si sk == 2:
+            sea up: Vec3 = quat_rotate_vec3(bd.orientation, Vec3(0.0, ex.y, 0.0))
+            sea cap_ends: lista = [vec3_sub(ctr, up), ctr, vec3_add(ctr, up)]
+            sea ki: entero = 0
+            mientras ki < 3:
+                sea e_pt: Vec3 = cap_ends[ki]
+                sea hc: RayHitGeom3D = fz_ray_sphere(orig, dir, e_pt, ex.x, best.distance)
+                si hc.hit y (no gh.hit o hc.dist < gh.dist):
+                    gh = hc
+                ki = ki + 1
         sino:
-            gh = fz_ray_box(orig, dir, ctr, bd.collider.extents, best.distance)
+            sea loc_o: Vec3 = quat_inv_rotate(bd.orientation, vec3_sub(orig, ctr))
+            sea loc_d: Vec3 = quat_inv_rotate(bd.orientation, dir)
+            sea h_loc: RayHitGeom3D = fz_ray_box(loc_o, loc_d, vec3_zero(), ex, best.distance)
+            si h_loc.hit:
+                gh = RayHitGeom3D(verdadero, h_loc.dist, vec3_normalized(quat_rotate_vec3(bd.orientation, h_loc.normal)))
         si gh.hit y gh.dist < best.distance:
             best = RaycastHit3D(verdadero, bi, gh.dist, vec3_add(orig, vec3_scale_s(dir, gh.dist)), gh.normal)
         bi = bi + 1
     retornar best
+
+funcion physics_world_sphere_cast(world: PhysicsWorld3D, orig: Vec3, rad_in: decimal, dir_in: Vec3, max_dist: decimal, ignore_body: entero) -> SweepHit3D:
+    sea r: decimal = z3d_max(rad_in, 0.01)
+    sea d_len: decimal = vec3_length(dir_in)
+    sea miss: SweepHit3D = SweepHit3D(falso, -1, max_dist, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    si d_len <= 1.0e-6 o max_dist < 0.0:
+        retornar miss
+    sea dir: Vec3 = vec3_scale_s(dir_in, 1.0 / d_len)
+    sea best: SweepHit3D = miss
+
+    si world.has_ground:
+        si orig.y - r <= world.ground_y:
+            best = SweepHit3D(verdadero, -1, 0.0, Vec3(orig.x, world.ground_y, orig.z), Vec3(0.0, 1.0, 0.0))
+        sino si dir.y < -1.0e-6:
+            sea tg: decimal = (world.ground_y + r - orig.y) / dir.y
+            si tg >= 0.0 y tg <= max_dist:
+                best = SweepHit3D(verdadero, -1, tg, Vec3(orig.x + dir.x * tg, world.ground_y, orig.z + dir.z * tg), Vec3(0.0, 1.0, 0.0))
+
+    sea end_p: Vec3 = vec3_add(orig, vec3_scale_s(dir, max_dist))
+    sea pad: decimal = r + 0.05
+    sea sw_min: Vec3 = Vec3(z3d_min(orig.x, end_p.x) - pad, z3d_min(orig.y, end_p.y) - pad, z3d_min(orig.z, end_p.z) - pad)
+    sea sw_max: Vec3 = Vec3(z3d_max(orig.x, end_p.x) + pad, z3d_max(orig.y, end_p.y) + pad, z3d_max(orig.z, end_p.z) + pad)
+    sea sweep_aabb: Aabb = Aabb(sw_min, sw_max)
+
+    sea bi: entero = 0
+    mientras bi < longitud(world.bodies):
+        si bi == ignore_body:
+            bi = bi + 1
+            continuar
+        sea bd: RigidBody3D = world.bodies[bi]
+        si no aabb_overlaps(sweep_aabb, body_world_aabb(bd)):
+            bi = bi + 1
+            continuar
+        sea ctr: Vec3 = body_world_center(bd)
+        sea sk: entero = bd.collider.shape_kind
+        sea ex: Vec3 = bd.collider.extents
+        sea gh: RayHitGeom3D = RayHitGeom3D(falso, 0.0, vec3_zero())
+        si sk == 0:
+            gh = fz_ray_sphere(orig, dir, ctr, r + ex.x, best.distance)
+        sino si sk == 2:
+            sea up_c: Vec3 = quat_rotate_vec3(bd.orientation, Vec3(0.0, ex.y, 0.0))
+            sea step_h: decimal = z3d_max(ex.x * 0.65, 0.05)
+            sea divs: entero = 4
+            si ex.y > 0.0:
+                sea est: entero = z3d_floor((2.0 * ex.y) / step_h) + 1
+                si est < 2:
+                    divs = 2
+                sino si est > 8:
+                    divs = 8
+                sino:
+                    divs = est
+            sea k: entero = 0
+            mientras k <= divs:
+                sea frac: decimal = ((k * 1.0) / (divs * 1.0)) * 2.0 - 1.0
+                sea end_c: Vec3 = vec3_add(ctr, vec3_scale_s(up_c, frac))
+                sea hc: RayHitGeom3D = fz_ray_sphere(orig, dir, end_c, r + ex.x, best.distance)
+                si hc.hit y (no gh.hit o hc.dist < gh.dist):
+                    gh = hc
+                k = k + 1
+        sino:
+            sea loc_o: Vec3 = quat_inv_rotate(bd.orientation, vec3_sub(orig, ctr))
+            sea loc_d: Vec3 = quat_inv_rotate(bd.orientation, dir)
+            sea expanded: Vec3 = Vec3(ex.x + r, ex.y + r, ex.z + r)
+            sea hb: RayHitGeom3D = fz_ray_box(loc_o, loc_d, vec3_zero(), expanded, best.distance)
+            si hb.hit:
+                gh = RayHitGeom3D(verdadero, hb.dist, vec3_normalized(quat_rotate_vec3(bd.orientation, hb.normal)))
+        si gh.hit y gh.dist < best.distance:
+            sea sc: Vec3 = vec3_add(orig, vec3_scale_s(dir, gh.dist))
+            sea pt: Vec3 = vec3_sub(sc, vec3_scale_s(gh.normal, r))
+            best = SweepHit3D(verdadero, bi, gh.dist, pt, gh.normal)
+        bi = bi + 1
+    retornar best
+
+funcion physics_world_ccd_step(world: PhysicsWorld3D, dt_in: decimal, substeps_in: entero) -> entero:
+    sea dt_check: decimal = dt_in
+    si dt_check <= 0.0:
+        retornar 0
+    sea nb: entero = longitud(world.bodies)
+    sea bi: entero = 0
+    mientras bi < nb:
+        sea bd: RigidBody3D = world.bodies[bi]
+        si bd.body_kind == 1 y no bd.sleeping:
+            sea disp: Vec3 = vec3_scale_s(bd.velocity, dt_check)
+            sea speed_dist: decimal = vec3_length(disp)
+            sea rad: decimal = z3d_max(body_bounding_radius(bd) * 0.5, 0.05)
+            si speed_dist > rad:
+                sea sw: SweepHit3D = physics_world_sphere_cast(world, body_world_center(bd), rad, disp, speed_dist, bi)
+                si sw.hit y sw.distance < speed_dist:
+                    sea safe_dist: decimal = z3d_max(sw.distance - 0.005, 0.0)
+                    sea scale_v: decimal = safe_dist / speed_dist
+                    bd.position = vec3_add(bd.position, vec3_scale_s(disp, scale_v))
+                    sea vn: decimal = vec3_dot(bd.velocity, sw.normal)
+                    si vn < 0.0:
+                        bd.velocity = vec3_sub(bd.velocity, vec3_scale_s(sw.normal, (1.0 + bd.restitution) * vn))
+                    world.bodies[bi] = bd
+        bi = bi + 1
+    retornar physics_world_step(world, dt_in, substeps_in)
+
+funcion physics_world_sensor_overlaps(world: PhysicsWorld3D, sensor_idx: entero) -> lista:
+    sea hits: lista = []
+    si sensor_idx < 0 o sensor_idx >= longitud(world.bodies):
+        retornar hits
+    sea sb: RigidBody3D = world.bodies[sensor_idx]
+    sea saabb: Aabb = body_world_aabb(sb)
+    sea bi: entero = 0
+    mientras bi < longitud(world.bodies):
+        si bi != sensor_idx:
+            sea other: RigidBody3D = world.bodies[bi]
+            si aabb_overlaps(saabb, body_world_aabb(other)):
+                sea scratch: lista = []
+                fz_collide_pair_contacts(sb, other, sensor_idx, bi, scratch)
+                si longitud(scratch) > 0:
+                    agregar_elemento(hits, bi)
+        bi = bi + 1
+    retornar hits
+
+funcion physics_world_overlap_sphere(world: PhysicsWorld3D, center: Vec3, rad_in: decimal) -> lista:
+    sea hits: lista = []
+    sea r: decimal = z3d_max(rad_in, 0.001)
+    sea qaabb: Aabb = Aabb(Vec3(center.x - r, center.y - r, center.z - r), Vec3(center.x + r, center.y + r, center.z + r))
+    sea bi: entero = 0
+    mientras bi < longitud(world.bodies):
+        sea bd: RigidBody3D = world.bodies[bi]
+        si aabb_overlaps(qaabb, body_world_aabb(bd)):
+            sea ctr: Vec3 = body_world_center(bd)
+            sea diff: Vec3 = vec3_sub(ctr, center)
+            sea rsum: decimal = r + body_bounding_radius(bd)
+            si vec3_dot(diff, diff) <= rsum * rsum:
+                agregar_elemento(hits, bi)
+        bi = bi + 1
+    retornar hits

@@ -12,7 +12,13 @@ estructura ReporteIR:
     ok: booleano
 
 funcion verificar_modulo_ir(ir: texto) -> ReporteIR:
-    sea tiene_t: booleano = buscar_cadena(ir, "target triple", 0) >= 0
+    sea primer_def: entero = buscar_cadena(ir, "define ", 0)
+    sea primer_triple: entero = buscar_cadena(ir, "target triple", 0)
+    sea segundo_triple: entero = -1
+    si primer_triple >= 0:
+        segundo_triple = buscar_cadena(ir, "target triple", primer_triple + 13)
+    sea triple_en_tope: booleano = primer_triple >= 0 y (primer_def < 0 o primer_triple < primer_def)
+    sea tiene_t: booleano = triple_en_tope y segundo_triple < 0
     sea tiene_m: booleano = buscar_cadena(ir, "@main(", 0) >= 0
     sea balance: entero = 0
     sea defs: entero = 0

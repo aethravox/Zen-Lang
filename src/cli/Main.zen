@@ -140,10 +140,10 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen czl [ruta] [-f] [-e dir]                   Contador de Líneas multilenguaje"
     mostrar "  zen traduct|traducir <es|español|spanish|en|ingles|english> <in> [out|-w]  Traduce ES <-> EN"
     mostrar "  zen target|targets [alias]                     Lista o resuelve targets LLVMZ"
-    mostrar "  zen raii-check | raii-ir | borrow-check | rust-check | mir | layout | desugar"
-    mostrar "  zen lsp-check | lsp-symbols | lsp-stdio | build-plan | audit-build | target-ir"
-    mostrar "  zen smart-ptrs-ir | async-ir | rt-emit | vgz-demo | shader | manifest-emit | apk-build"
-    mostrar "  zen apk-plan | ir-verify | doctor | system | version  (Proyectos: usa `mazen`)"
+    mostrar "  zen raii-check | raii-ir | borrow-check | rust-check | mir | mir-ir | layout | desugar"
+    mostrar "  zen lsp-check | lsp-symbols | lsp-hover | lsp-def | lsp-complete | lsp-fmt | lsp-actions | lsp-stdio"
+    mostrar "  zen smart-ptrs-ir | async-ir | epoll-ir | sync-ir | reactor-ir | arith-ir | rt-emit | target-ir"
+    mostrar "  zen build-plan | audit-build | vgz-demo | shader | manifest-emit | apk-build | apk-plan | ir-verify"
     retornar 0
 
 funcion es_modo_mazen_cli() -> booleano:

@@ -2,13 +2,27 @@ Lenguaje "español"
 Registrar "ZenRZ"
 importar "../tools/fs.zen"
 
-# ZenRZ — Red de Zen: descriptores TCP/UDP, respuestas HTTP, cliente HTTP real
-# y syscalls Linux x86_64 de sockets no_std (socket/connect/close).
+# ZenRZ — Red de Zen: descriptores TCP/UDP, URL/HTTP/1.1 puro en Zen,
+# empaquetado IPv4 y suite completa de syscalls Linux x86_64 no_std para sockets.
 
 estructura Endpoint:
     host: texto
     puerto: entero
     protocolo: texto
+
+estructura UrlRZ:
+    valida: booleano
+    esquema: texto
+    host: texto
+    puerto: entero
+    ruta: texto
+
+estructura RespuestaHttpRZ:
+    ok: booleano
+    estado: entero
+    razon: texto
+    headers: texto
+    cuerpo: texto
 
 funcion endpoint_tcp(host: texto, puerto: entero) -> Endpoint:
     retornar Endpoint(host, puerto, "TCP")
@@ -22,14 +36,129 @@ funcion endpoint_valido(ep: Endpoint) -> booleano:
 funcion formatear_endpoint(ep: Endpoint) -> texto:
     retornar ep.protocolo + "://" + ep.host + ":" + entero_a_cadena(ep.puerto)
 
-funcion construir_respuesta_http(estado: entero, tipo_mime: texto, cuerpo: texto) -> texto:
-    sea razon: texto = "OK"
+funcion estado_http_texto_rz(estado: entero) -> texto:
+    si estado == 200:
+        retornar "OK"
+    si estado == 201:
+        retornar "Created"
+    si estado == 204:
+        retornar "No Content"
+    si estado == 301:
+        retornar "Moved Permanently"
+    si estado == 302:
+        retornar "Found"
+    si estado == 400:
+        retornar "Bad Request"
+    si estado == 401:
+        retornar "Unauthorized"
+    si estado == 403:
+        retornar "Forbidden"
     si estado == 404:
-        razon = "Not Found"
+        retornar "Not Found"
     si estado == 500:
-        razon = "Internal Server Error"
+        retornar "Internal Server Error"
+    si estado == 502:
+        retornar "Bad Gateway"
+    si estado == 503:
+        retornar "Service Unavailable"
+    retornar "OK"
+
+funcion construir_respuesta_http(estado: entero, tipo_mime: texto, cuerpo: texto) -> texto:
+    sea razon: texto = estado_http_texto_rz(estado)
     sea clen: texto = entero_a_cadena(longitud_cadena(cuerpo))
     retornar "HTTP/1.1 " + entero_a_cadena(estado) + " " + razon + "\r\nContent-Type: " + tipo_mime + "\r\nContent-Length: " + clen + "\r\nConnection: close\r\n\r\n" + cuerpo
+
+funcion construir_peticion_http_rz(metodo: texto, host: texto, ruta: texto, cuerpo: texto) -> texto:
+    sea ruta_eff: texto = ruta
+    si longitud_cadena(ruta_eff) == 0:
+        ruta_eff = "/"
+    sea req: texto = metodo + " " + ruta_eff + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: ZenRZ/0.1\r\nConnection: close\r\n"
+    si longitud_cadena(cuerpo) > 0:
+        req = req + "Content-Length: " + entero_a_cadena(longitud_cadena(cuerpo)) + "\r\n"
+    retornar req + "\r\n" + cuerpo
+
+funcion parsear_url_rz(url: texto) -> UrlRZ:
+    sea sep: entero = buscar_cadena(url, "://", 0)
+    si sep <= 0:
+        retornar UrlRZ(falso, "", "", 0, "/")
+    sea esquema: texto = subcadena(url, 0, sep)
+    sea resto: texto = subcadena(url, sep + 3, longitud_cadena(url))
+    sea slash: entero = buscar_cadena(resto, "/", 0)
+    sea autoridad: texto = resto
+    sea ruta: texto = "/"
+    si slash >= 0:
+        autoridad = subcadena(resto, 0, slash)
+        ruta = subcadena(resto, slash, longitud_cadena(resto))
+    si longitud_cadena(autoridad) == 0:
+        retornar UrlRZ(falso, esquema, "", 0, ruta)
+    sea puerto_def: entero = 80
+    si esquema == "https" o esquema == "wss":
+        puerto_def = 443
+    sea dp: entero = buscar_cadena(autoridad, ":", 0)
+    sea host: texto = autoridad
+    sea puerto: entero = puerto_def
+    si dp > 0:
+        host = subcadena(autoridad, 0, dp)
+        sea p_txt: texto = subcadena(autoridad, dp + 1, longitud_cadena(autoridad))
+        sea p_val: entero = convertir_entero(p_txt)
+        si p_val > 0 y p_val <= 65535:
+            puerto = p_val
+        sino:
+            retornar UrlRZ(falso, esquema, host, 0, ruta)
+    retornar UrlRZ(verdadero, esquema, host, puerto, ruta)
+
+funcion parsear_respuesta_http_rz(raw: texto) -> RespuestaHttpRZ:
+    sea fin_hdr: entero = buscar_cadena(raw, "\r\n\r\n", 0)
+    sea sep_len: entero = 4
+    si fin_hdr < 0:
+        fin_hdr = buscar_cadena(raw, "\n\n", 0)
+        sep_len = 2
+    si fin_hdr < 0:
+        retornar RespuestaHttpRZ(falso, 0, "", "", raw)
+    sea hdr_bloque: texto = subcadena(raw, 0, fin_hdr)
+    sea cuerpo: texto = subcadena(raw, fin_hdr + sep_len, longitud_cadena(raw))
+    sea fin_st: entero = buscar_cadena(hdr_bloque, "\r\n", 0)
+    si fin_st < 0:
+        fin_st = buscar_cadena(hdr_bloque, "\n", 0)
+    sea linea_st: texto = hdr_bloque
+    sea headers: texto = ""
+    si fin_st >= 0:
+        linea_st = subcadena(hdr_bloque, 0, fin_st)
+        headers = subcadena(hdr_bloque, fin_st + 1, longitud_cadena(hdr_bloque))
+    sea sp1: entero = buscar_cadena(linea_st, " ", 0)
+    si sp1 < 0:
+        retornar RespuestaHttpRZ(falso, 0, "", headers, cuerpo)
+    sea sp2: entero = buscar_cadena(linea_st, " ", sp1 + 1)
+    sea cod_txt: texto = ""
+    sea razon: texto = ""
+    si sp2 > sp1:
+        cod_txt = subcadena(linea_st, sp1 + 1, sp2)
+        razon = subcadena(linea_st, sp2 + 1, longitud_cadena(linea_st))
+    sino:
+        cod_txt = subcadena(linea_st, sp1 + 1, longitud_cadena(linea_st))
+    sea estado: entero = convertir_entero(cod_txt)
+    retornar RespuestaHttpRZ(estado >= 100 y estado <= 599, estado, razon, headers, cuerpo)
+
+funcion empacar_ipv4_entero_rz(ip_txt: texto) -> entero:
+    sea n: entero = longitud_cadena(ip_txt)
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea octetos: lista = []
+    mientras i <= n:
+        si i == n o caracter_en(ip_txt, i) == 46:
+            si i == ini:
+                retornar -1
+            sea tok: texto = subcadena(ip_txt, ini, i)
+            sea val: entero = convertir_entero(tok)
+            si val < 0 o val > 255:
+                retornar -1
+            agregar_elemento(octetos, val)
+            ini = i + 1
+        i = i + 1
+    si longitud(octetos) != 4:
+        retornar -1
+    # Orden de red big-endian en los 32 bits bajos
+    retornar octetos[0] + octetos[1] * 256 + octetos[2] * 65536 + octetos[3] * 16777216
 
 funcion http_get_rz(url: texto) -> texto:
     sea tmp: texto = "/tmp/zen_rz_http_body.tmp"
@@ -49,11 +178,35 @@ funcion probar_tcp_rz(ep: Endpoint) -> booleano:
 
 funcion emitir_sockets_linux_x64_ir() -> texto:
     sea p: lista = []
-    agregar_elemento(p, "; Zen RZ Linux x86_64 raw syscalls (socket=41, connect=42, bind=49, listen=50, accept=43)\n")
+    agregar_elemento(p, "; Zen RZ Linux x86_64 raw syscalls (close=3, socket=41, connect=42, accept=43, sendto=44, recvfrom=45, shutdown=48, bind=49, listen=50, setsockopt=54)\n")
     agregar_elemento(p, "define i64 @zen_rz_sys_socket(i64 %domain, i64 %type, i64 %proto) {\n")
     agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}\"(i64 41, i64 %domain, i64 %type, i64 %proto)\n")
     agregar_elemento(p, "  ret i64 %r\n}\n")
     agregar_elemento(p, "define i64 @zen_rz_sys_connect(i64 %fd, ptr %addr, i64 %addrlen) {\n")
     agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}\"(i64 42, i64 %fd, ptr %addr, i64 %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_bind(i64 %fd, ptr %addr, i64 %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}\"(i64 49, i64 %fd, ptr %addr, i64 %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_listen(i64 %fd, i64 %backlog) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},~{rcx},~{r11},~{memory}\"(i64 50, i64 %fd, i64 %backlog)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_accept(i64 %fd, ptr %addr, ptr %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory}\"(i64 43, i64 %fd, ptr %addr, ptr %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_sendto(i64 %fd, ptr %buf, i64 %len, i64 %flags, ptr %addr, i64 %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory}\"(i64 44, i64 %fd, ptr %buf, i64 %len, i64 %flags, ptr %addr, i64 %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_recvfrom(i64 %fd, ptr %buf, i64 %len, i64 %flags, ptr %addr, ptr %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory}\"(i64 45, i64 %fd, ptr %buf, i64 %len, i64 %flags, ptr %addr, ptr %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_shutdown(i64 %fd, i64 %how) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},~{rcx},~{r11},~{memory}\"(i64 48, i64 %fd, i64 %how)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_setsockopt(i64 %fd, i64 %level, i64 %optname, ptr %optval, i64 %optlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},~{rcx},~{r11},~{memory}\"(i64 54, i64 %fd, i64 %level, i64 %optname, ptr %optval, i64 %optlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_close(i64 %fd) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},~{rcx},~{r11},~{memory}\"(i64 3, i64 %fd)\n")
     agregar_elemento(p, "  ret i64 %r\n}\n")
     retornar unir_textos(p)

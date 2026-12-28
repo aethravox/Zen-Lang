@@ -1,0 +1,10 @@
+# Zen.lock — Archivo generado automáticamente por HZ (no editar a mano)
+paquete = "zen_tools"
+version = "0.1.0"
+
+[[dependencia]]
+nombre = "zen_core"
+origen = "ruta"
+fuente = "../core"
+hash = "7d0fb0b3f36715a5"
+

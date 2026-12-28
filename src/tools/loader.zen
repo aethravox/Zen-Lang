@@ -199,10 +199,10 @@ funcion es_solo_subidas_ldr(ruta: texto) -> booleano:
     sea i: entero = 0
     mientras i <= n:
         sea sep: entero = buscar_cadena(r, "/", i)
-        sea fin: entero = sep
-        si fin < 0:
-            fin = n
-        sea seg: texto = subcadena(r, i, fin)
+        sea pos_fin: entero = sep
+        si pos_fin < 0:
+            pos_fin = n
+        sea seg: texto = subcadena(r, i, pos_fin)
         si seg != "..":
             retornar falso
         si sep < 0:
@@ -219,10 +219,10 @@ funcion contar_subidas_ldr(ruta: texto) -> entero:
     sea i: entero = 0
     mientras i <= n:
         sea sep: entero = buscar_cadena(r, "/", i)
-        sea fin: entero = sep
-        si fin < 0:
-            fin = n
-        sea seg: texto = subcadena(r, i, fin)
+        sea pos_fin: entero = sep
+        si pos_fin < 0:
+            pos_fin = n
+        sea seg: texto = subcadena(r, i, pos_fin)
         si seg == "..":
             count = count + 1
         sino:

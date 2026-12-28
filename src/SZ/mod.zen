@@ -1,7 +1,8 @@
 Lenguaje "español"
 Registrar "ZenSZ"
 
-# ZenSZ — Transpilador de shaders de Zen a WGSL y GLSL 450 (port de src_rust/SZ/mod.rs).
+# ZenSZ — Transpilador y biblioteca de shaders multi-target de Zen (WGSL / GLSL 110..430 / GLES 100..310).
+# Port real desde arxi/src/shaders/ y arxi/src/resources/shader_preprocessor.rs.
 
 estructura ZenShader:
     nombre: texto
@@ -10,6 +11,15 @@ estructura ZenShader:
     color_g: decimal
     color_b: decimal
     color_a: decimal
+
+estructura ParShaderSZ:
+    vertex: texto
+    fragment: texto
+
+estructura ResultadoPreprocSZ:
+    ok: booleano
+    codigo: texto
+    error: texto
 
 funcion shader_pbr_defecto(nombre: texto) -> ZenShader:
     retornar ZenShader(nombre, "vec4<f32>(in_pos, 1.0)", 0.16, 0.72, 0.56, 1.0)
@@ -57,3 +67,328 @@ funcion shader_a_glsl(sh: ZenShader) -> texto:
     out = out + "    out_color = vec4(" + r + ", " + g + ", " + b + ", " + a + ");" + nl
     out = out + "}" + nl
     retornar out
+
+# --- Targets GLSL / GLES (port de arxi/src/shaders/mod.rs) ---
+
+funcion directiva_version_sz(target: texto) -> texto:
+    si target == "gl110" o target == "DesktopGl110":
+        retornar "#version 110\n"
+    si target == "gles100" o target == "Gles100":
+        retornar "#version 100\nprecision mediump float;\n"
+    si target == "gl430" o target == "DesktopGl430":
+        retornar "#version 430 core\n"
+    si target == "gles300" o target == "Gles300":
+        retornar "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+    si target == "gles310" o target == "Gles310":
+        retornar "#version 310 es\nprecision highp float;\nprecision highp int;\n"
+    retornar "#version 330 core\n"
+
+funcion es_legacy_glsl110_sz(target: texto) -> booleano:
+    retornar target == "gl110" o target == "DesktopGl110" o target == "gles100" o target == "Gles100"
+
+funcion soporta_compute_sz(target: texto) -> booleano:
+    retornar target == "gl430" o target == "DesktopGl430" o target == "gles310" o target == "Gles310"
+
+funcion target_recomendado_sz(es_es: booleano, con_compute: booleano) -> texto:
+    si es_es y con_compute:
+        retornar "gles310"
+    si es_es:
+        retornar "gles300"
+    si con_compute:
+        retornar "gl430"
+    retornar "gl330"
+
+funcion componer_etapa_sz(target: texto, defines: lista, cuerpo: texto) -> texto:
+    sea p: lista = []
+    agregar_elemento(p, directiva_version_sz(target))
+    sea i: entero = 0
+    mientras i < longitud(defines):
+        agregar_elemento(p, "#define " + defines[i] + "\n")
+        i = i + 1
+    agregar_elemento(p, cuerpo)
+    retornar unir_textos(p)
+
+funcion componer_programa_sz(target: texto, defines: lista, vertex_cuerpo: texto, fragment_cuerpo: texto) -> ParShaderSZ:
+    retornar ParShaderSZ(componer_etapa_sz(target, defines, vertex_cuerpo), componer_etapa_sz(target, defines, fragment_cuerpo))
+
+# --- Preprocesador GLSL/WGSL (#ifdef, #ifndef, #else, #endif, #include con detección de ciclos) ---
+
+funcion recortar_esp_sz(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n y (caracter_en(s, i) == 32 o caracter_en(s, i) == 9 o caracter_en(s, i) == 13):
+        i = i + 1
+    sea j: entero = n
+    mientras j > i y (caracter_en(s, j - 1) == 32 o caracter_en(s, j - 1) == 9 o caracter_en(s, j - 1) == 13):
+        j = j - 1
+    retornar subcadena(s, i, j)
+
+funcion recortar_nombre_inc_sz(raw: texto) -> texto:
+    sea s: texto = recortar_esp_sz(raw)
+    sea n: entero = longitud_cadena(s)
+    si n >= 2:
+        sea c0: entero = caracter_en(s, 0)
+        sea c1: entero = caracter_en(s, n - 1)
+        si (c0 == 34 y c1 == 34) o (c0 == 60 y c1 == 62):
+            retornar subcadena(s, 1, n - 1)
+    retornar s
+
+funcion contiene_texto_sz(arr: lista, objetivo: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(arr):
+        si arr[i] == objetivo:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion buscar_indice_texto_sz(arr: lista, objetivo: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(arr):
+        si arr[i] == objetivo:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion dividir_lineas_sz(src: texto) -> lista:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        si caracter_en(src, i) == 10:
+            agregar_elemento(out, subcadena(src, ini, i))
+            ini = i + 1
+        i = i + 1
+    si ini < n:
+        agregar_elemento(out, subcadena(src, ini, n))
+    retornar out
+
+funcion cond_activa_sz(padres: lista, ramas: lista) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(ramas):
+        si no ramas[i]:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion preproc_recursivo_sz(fuente: texto, defines: lista, inc_nombres: lista, inc_fuentes: lista, pila_inc: lista, salida: lista, prof: entero) -> texto:
+    si prof > 16:
+        retornar "profundidad de #include excedida (>16)"
+    sea lineas: lista = dividir_lineas_sz(fuente)
+    sea cond_padres: lista = []
+    sea cond_ramas: lista = []
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = lineas[i]
+        sea tr: texto = recortar_esp_sz(ln)
+        si longitud_cadena(tr) >= 7 y subcadena(tr, 0, 7) == "#ifdef ":
+            sea clave: texto = recortar_esp_sz(subcadena(tr, 7, longitud_cadena(tr)))
+            sea p_act: booleano = cond_activa_sz(cond_padres, cond_ramas)
+            agregar_elemento(cond_padres, p_act)
+            agregar_elemento(cond_ramas, p_act y contiene_texto_sz(defines, clave))
+            i = i + 1
+            continuar
+        si longitud_cadena(tr) >= 8 y subcadena(tr, 0, 8) == "#ifndef ":
+            sea clave_n: texto = recortar_esp_sz(subcadena(tr, 8, longitud_cadena(tr)))
+            sea p_act_n: booleano = cond_activa_sz(cond_padres, cond_ramas)
+            agregar_elemento(cond_padres, p_act_n)
+            agregar_elemento(cond_ramas, p_act_n y (no contiene_texto_sz(defines, clave_n)))
+            i = i + 1
+            continuar
+        si tr == "#else":
+            sea top: entero = longitud(cond_ramas) - 1
+            si top >= 0 y cond_padres[top]:
+                cond_ramas[top] = no cond_ramas[top]
+            i = i + 1
+            continuar
+        si tr == "#endif":
+            si longitud(cond_ramas) > 0:
+                sacar_elemento(cond_padres)
+                sacar_elemento(cond_ramas)
+            i = i + 1
+            continuar
+        si no cond_activa_sz(cond_padres, cond_ramas):
+            i = i + 1
+            continuar
+        si longitud_cadena(tr) >= 9 y subcadena(tr, 0, 9) == "#include ":
+            sea inc_nom: texto = recortar_nombre_inc_sz(subcadena(tr, 9, longitud_cadena(tr)))
+            si contiene_texto_sz(pila_inc, inc_nom):
+                retornar "ciclo de #include detectado: " + inc_nom
+            sea idx_inc: entero = buscar_indice_texto_sz(inc_nombres, inc_nom)
+            si idx_inc < 0:
+                retornar "archivo #include no encontrado: " + inc_nom
+            agregar_elemento(pila_inc, inc_nom)
+            sea err_inc: texto = preproc_recursivo_sz(inc_fuentes[idx_inc], defines, inc_nombres, inc_fuentes, pila_inc, salida, prof + 1)
+            sacar_elemento(pila_inc)
+            si longitud_cadena(err_inc) > 0:
+                retornar err_inc
+            i = i + 1
+            continuar
+        agregar_elemento(salida, ln + "\n")
+        si longitud_cadena(tr) >= 9 y subcadena(tr, 0, 9) == "#version ":
+            sea di: entero = 0
+            mientras di < longitud(defines):
+                agregar_elemento(salida, "#define " + defines[di] + "\n")
+                di = di + 1
+        i = i + 1
+    si longitud(cond_ramas) > 0:
+        retornar "bloque #ifdef/#ifndef sin cerrar (#endif faltante)"
+    retornar ""
+
+funcion preprocesar_shader_sz(fuente: texto, defines: lista, inc_nombres: lista, inc_fuentes: lista) -> ResultadoPreprocSZ:
+    sea pila: lista = []
+    sea salida: lista = []
+    sea err: texto = preproc_recursivo_sz(fuente, defines, inc_nombres, inc_fuentes, pila, salida, 0)
+    si longitud_cadena(err) > 0:
+        retornar ResultadoPreprocSZ(falso, "", err)
+    retornar ResultadoPreprocSZ(verdadero, unir_textos(salida), "")
+
+# --- Shaders PBR + 48-bone skinning + 8 luces + PCF shadow (port de arxi/src/shaders/pbr_glsl.rs) ---
+
+funcion cuerpo_pbr_vs_sz() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "layout(location = 0) in vec3 aPos;\n")
+    agregar_elemento(p, "layout(location = 1) in vec3 aNormal;\n")
+    agregar_elemento(p, "layout(location = 2) in vec2 aUv;\n")
+    agregar_elemento(p, "layout(location = 3) in vec3 aTangent;\n")
+    agregar_elemento(p, "layout(location = 4) in uvec4 aBoneIds;\n")
+    agregar_elemento(p, "layout(location = 5) in vec4 aBoneWeights;\n")
+    agregar_elemento(p, "layout(location = 6) in vec4 aColor;\n\n")
+    agregar_elemento(p, "uniform mat4 uViewProj;\nuniform mat4 uModel;\nuniform mat4 uLightSpace;\n")
+    agregar_elemento(p, "uniform int uUseSkinning;\nuniform mat4 uBones[48];\n\n")
+    agregar_elemento(p, "out vec3 vWorldPos;\nout vec3 vNormal;\nout vec2 vUv;\n")
+    agregar_elemento(p, "out vec3 vTangent;\nout vec4 vColor;\nout vec4 vLightPos;\n\n")
+    agregar_elemento(p, "void main() {\n")
+    agregar_elemento(p, "    vec4 localPos = vec4(aPos, 1.0);\n    vec3 localNrm = aNormal;\n    vec3 localTan = aTangent;\n")
+    agregar_elemento(p, "#ifdef ARX_ENABLE_SKINNING\n")
+    agregar_elemento(p, "    if (uUseSkinning != 0) {\n")
+    agregar_elemento(p, "        mat4 skinMat = uBones[min(aBoneIds.x, 47u)] * aBoneWeights.x + uBones[min(aBoneIds.y, 47u)] * aBoneWeights.y + uBones[min(aBoneIds.z, 47u)] * aBoneWeights.z + uBones[min(aBoneIds.w, 47u)] * aBoneWeights.w;\n")
+    agregar_elemento(p, "        localPos = skinMat * localPos;\n        mat3 skinRot = mat3(skinMat);\n")
+    agregar_elemento(p, "        localNrm = skinRot * localNrm;\n        localTan = skinRot * localTan;\n    }\n")
+    agregar_elemento(p, "#endif\n")
+    agregar_elemento(p, "    vec4 world = uModel * localPos;\n    vWorldPos = world.xyz;\n")
+    agregar_elemento(p, "    mat3 normalMat = transpose(inverse(mat3(uModel)));\n")
+    agregar_elemento(p, "    vNormal = normalize(normalMat * localNrm);\n    vTangent = normalize(normalMat * localTan);\n")
+    agregar_elemento(p, "    vUv = aUv;\n    vColor = aColor;\n    vLightPos = uLightSpace * world;\n")
+    agregar_elemento(p, "    gl_Position = uViewProj * world;\n}\n")
+    retornar unir_textos(p)
+
+funcion cuerpo_pbr_fs_sz() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "in vec3 vWorldPos;\nin vec3 vNormal;\nin vec2 vUv;\nin vec3 vTangent;\nin vec4 vColor;\nin vec4 vLightPos;\n\n")
+    agregar_elemento(p, "uniform sampler2D uAlbedoTex;\nuniform sampler2D uNormalTex;\nuniform sampler2D uShadowMap;\n")
+    agregar_elemento(p, "uniform int uHasAlbedoTex;\nuniform int uHasNormalTex;\nuniform int uHasShadowMap;\n")
+    agregar_elemento(p, "uniform vec4 uBaseColor;\nuniform vec4 uEmissiveColor;\nuniform vec4 uMaterialParams;\nuniform vec3 uCameraPos;\n")
+    agregar_elemento(p, "uniform vec3 uDirLightDir;\nuniform vec3 uDirLightColor;\nuniform vec3 uAmbientSky;\nuniform vec3 uAmbientGround;\n")
+    agregar_elemento(p, "uniform int uPointLightCount;\nuniform vec4 uPointLightPosRange[8];\nuniform vec4 uPointLightColor[8];\n")
+    agregar_elemento(p, "out vec4 FragColor;\nconst float PI = 3.14159265359;\n\n")
+    agregar_elemento(p, "float distribution_ggx(vec3 n, vec3 h, float r) { float a = r * r; float a2 = a * a; float nh = max(dot(n, h), 0.0); float d = nh * nh * (a2 - 1.0) + 1.0; return a2 / max(PI * d * d, 0.0001); }\n")
+    agregar_elemento(p, "float geometry_schlick(float nv, float k) { return nv / max(nv * (1.0 - k) + k, 0.0001); }\n")
+    agregar_elemento(p, "float geometry_smith(vec3 n, vec3 v, vec3 l, float r) { float r1 = r + 1.0; float k = (r1 * r1) * 0.125; return geometry_schlick(max(dot(n, v), 0.0), k) * geometry_schlick(max(dot(n, l), 0.0), k); }\n")
+    agregar_elemento(p, "vec3 fresnel_schlick(float ct, vec3 f0) { return f0 + (1.0 - f0) * pow(clamp(1.0 - ct, 0.0, 1.0), 5.0); }\n")
+    agregar_elemento(p, "float sample_shadow_pcf(vec4 lp, vec3 n, vec3 l) {\n")
+    agregar_elemento(p, "    if (uHasShadowMap == 0) return 1.0;\n")
+    agregar_elemento(p, "    vec3 proj = (lp.xyz / max(lp.w, 0.0001)) * 0.5 + 0.5;\n")
+    agregar_elemento(p, "    if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0) return 1.0;\n")
+    agregar_elemento(p, "    float bias = max(0.0012 * (1.0 - dot(n, l)), 0.0004);\n")
+    agregar_elemento(p, "    vec2 texel = 1.0 / vec2(textureSize(uShadowMap, 0)); float vis = 0.0;\n")
+    agregar_elemento(p, "    for (int x = -1; x <= 1; ++x) for (int y = -1; y <= 1; ++y) vis += (proj.z - bias <= texture(uShadowMap, proj.xy + vec2(x, y) * texel).r) ? 1.0 : 0.0;\n")
+    agregar_elemento(p, "    return vis / 9.0;\n}\n")
+    agregar_elemento(p, "vec3 eval_light(vec3 n, vec3 v, vec3 l, vec3 rad, vec3 albedo, float met, float rough, vec3 f0) {\n")
+    agregar_elemento(p, "    float nl = max(dot(n, l), 0.0); if (nl <= 0.0) return vec3(0.0);\n")
+    agregar_elemento(p, "    vec3 h = normalize(v + l); vec3 f = fresnel_schlick(max(dot(h, v), 0.0), f0);\n")
+    agregar_elemento(p, "    vec3 spec = (distribution_ggx(n, h, rough) * geometry_smith(n, v, l, rough) * f) / max(4.0 * max(dot(n, v), 0.0) * nl, 0.001);\n")
+    agregar_elemento(p, "    return (((vec3(1.0) - f) * (1.0 - met)) * albedo / PI + spec) * rad * nl;\n}\n")
+    agregar_elemento(p, "void main() {\n")
+    agregar_elemento(p, "    vec4 base = uBaseColor * vColor * ((uHasAlbedoTex != 0) ? texture(uAlbedoTex, vUv) : vec4(1.0));\n")
+    agregar_elemento(p, "    if (base.a < uMaterialParams.w) discard;\n")
+    agregar_elemento(p, "    vec3 n = normalize(vNormal);\n")
+    agregar_elemento(p, "    if (uHasNormalTex != 0 && length(vTangent) > 0.001) { vec3 t = normalize(vTangent - n * dot(n, vTangent)); vec3 b = cross(n, t); n = normalize(mat3(t, b, n) * (texture(uNormalTex, vUv).xyz * 2.0 - 1.0)); }\n")
+    agregar_elemento(p, "    vec3 v = normalize(uCameraPos - vWorldPos);\n")
+    agregar_elemento(p, "    float met = clamp(uMaterialParams.x, 0.0, 1.0); float rough = clamp(uMaterialParams.y, 0.045, 1.0); float ao = clamp(uMaterialParams.z, 0.0, 1.0);\n")
+    agregar_elemento(p, "    vec3 f0 = mix(vec3(0.04), base.rgb, met);\n")
+    agregar_elemento(p, "    vec3 dir_l = normalize(-uDirLightDir);\n")
+    agregar_elemento(p, "    vec3 lo = eval_light(n, v, dir_l, uDirLightColor * sample_shadow_pcf(vLightPos, n, dir_l), base.rgb, met, rough, f0);\n")
+    agregar_elemento(p, "    int count = clamp(uPointLightCount, 0, 8);\n")
+    agregar_elemento(p, "    for (int i = 0; i < count; ++i) { vec3 d = uPointLightPosRange[i].xyz - vWorldPos; float dist = length(d); float rng = max(uPointLightPosRange[i].w, 0.01); if (dist < rng) { float att = clamp(1.0 - (dist / rng), 0.0, 1.0); att *= att; lo += eval_light(n, v, d / max(dist, 0.0001), uPointLightColor[i].rgb * att, base.rgb, met, rough, f0); } }\n")
+    agregar_elemento(p, "    vec3 ambient = mix(uAmbientGround, uAmbientSky, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)) * base.rgb * ao;\n")
+    agregar_elemento(p, "    FragColor = vec4(ambient + lo + uEmissiveColor.rgb, base.a);\n}\n")
+    retornar unir_textos(p)
+
+funcion shader_forja_pbr_sz(target: texto, con_skinning: booleano) -> ParShaderSZ:
+    sea defs: lista = []
+    si con_skinning:
+        agregar_elemento(defs, "ARX_ENABLE_SKINNING")
+    retornar componer_programa_sz(target, defs, cuerpo_pbr_vs_sz(), cuerpo_pbr_fs_sz())
+
+# --- Sky dome & Debug lines (port de arxi/src/shaders/sky_glsl.rs) ---
+
+funcion shader_sky_dome_sz(target: texto) -> ParShaderSZ:
+    sea vs: texto = "out vec3 vRayDir;\nuniform mat4 uInvViewProj;\nvoid main() { float x = float((gl_VertexID & 1) << 2) - 1.0; float y = float((gl_VertexID & 2) << 1) - 1.0; vec4 far_pt = uInvViewProj * vec4(x, y, 1.0, 1.0); vec4 near_pt = uInvViewProj * vec4(x, y, -1.0, 1.0); vRayDir = normalize((far_pt.xyz / max(far_pt.w, 0.0001)) - (near_pt.xyz / max(near_pt.w, 0.0001))); gl_Position = vec4(x, y, 0.9999, 1.0); }\n"
+    sea fs: texto = "in vec3 vRayDir;\nuniform vec3 uSkyZenith;\nuniform vec3 uSkyHorizon;\nuniform vec3 uSkyGround;\nuniform vec3 uSunDir;\nuniform vec3 uSunColor;\nuniform float uSunSharpness;\nout vec4 FragColor;\nvoid main() { vec3 dir = normalize(vRayDir); float up = dir.y; vec3 sky = (up >= 0.0) ? mix(uSkyHorizon, uSkyZenith, pow(clamp(up, 0.0, 1.0), 0.55)) : mix(uSkyHorizon, uSkyGround, clamp(-up * 2.5, 0.0, 1.0)); float sd = max(dot(dir, normalize(uSunDir)), 0.0); float halo = pow(sd, 8.0) * 0.35; float disk = smoothstep(0.9985, 0.9996, pow(sd, max(uSunSharpness, 1.0))); FragColor = vec4(sky + uSunColor * (halo + disk * 3.5), 1.0); }\n"
+    retornar componer_programa_sz(target, [], vs, fs)
+
+funcion shader_debug_line_sz(target: texto) -> ParShaderSZ:
+    sea vs: texto = "layout(location = 0) in vec3 aPos;\nlayout(location = 1) in vec4 aColor;\nuniform mat4 uViewProj;\nout vec4 vColor;\nvoid main() { vColor = aColor; gl_Position = uViewProj * vec4(aPos, 1.0); }\n"
+    sea fs: texto = "in vec4 vColor;\nout vec4 FragColor;\nvoid main() { FragColor = vColor; }\n"
+    retornar componer_programa_sz(target, [], vs, fs)
+
+# --- Post-proceso: Bloom, Blur 9-tap, ACES Tonemap + FXAA (port de arxi/src/shaders/post_glsl.rs) ---
+
+funcion cuerpo_fullscreen_vs_sz() -> texto:
+    retornar "out vec2 vUv;\nvoid main() { float x = float((gl_VertexID & 1) << 2) - 1.0; float y = float((gl_VertexID & 2) << 1) - 1.0; vUv = vec2(x, y) * 0.5 + 0.5; gl_Position = vec4(x, y, 0.0, 1.0); }\n"
+
+funcion shader_bloom_extract_sz(target: texto) -> ParShaderSZ:
+    sea fs: texto = "in vec2 vUv;\nuniform sampler2D uHdrTex;\nuniform float uThreshold;\nuniform float uKnee;\nout vec4 FragColor;\nvoid main() { vec3 c = texture(uHdrTex, vUv).rgb; float br = max(c.r, max(c.g, c.b)); float soft = clamp(br - uThreshold + uKnee, 0.0, 2.0 * uKnee); soft = (soft * soft) / max(4.0 * uKnee, 0.0001); float w = max(soft, br - uThreshold) / max(br, 0.0001); FragColor = vec4(c * max(w, 0.0), 1.0); }\n"
+    retornar componer_programa_sz(target, [], cuerpo_fullscreen_vs_sz(), fs)
+
+funcion shader_blur_9tap_sz(target: texto) -> ParShaderSZ:
+    sea fs: texto = "in vec2 vUv;\nuniform sampler2D uSrcTex;\nuniform vec2 uTexelStep;\nout vec4 FragColor;\nvoid main() { const float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216); vec3 acc = texture(uSrcTex, vUv).rgb * w[0]; for (int i = 1; i < 5; ++i) { vec2 off = uTexelStep * float(i); acc += (texture(uSrcTex, vUv + off).rgb + texture(uSrcTex, vUv - off).rgb) * w[i]; } FragColor = vec4(acc, 1.0); }\n"
+    retornar componer_programa_sz(target, [], cuerpo_fullscreen_vs_sz(), fs)
+
+funcion shader_tonemap_fxaa_sz(target: texto) -> ParShaderSZ:
+    sea p: lista = []
+    agregar_elemento(p, "in vec2 vUv;\nuniform sampler2D uSceneTex;\nuniform sampler2D uBloomTex;\nuniform vec2 uInvResolution;\n")
+    agregar_elemento(p, "uniform float uExposure;\nuniform float uBloomIntensity;\nuniform float uVignette;\nuniform int uEnableFxaa;\nout vec4 FragColor;\n")
+    agregar_elemento(p, "float luma_rec709(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }\n")
+    agregar_elemento(p, "vec3 tonemap_aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }\n")
+    agregar_elemento(p, "vec3 sample_fxaa(sampler2D tex, vec2 uv, vec2 px) {\n")
+    agregar_elemento(p, "    vec3 m = texture(tex, uv).rgb; if (uEnableFxaa == 0) return m;\n")
+    agregar_elemento(p, "    vec3 nw = texture(tex, uv + vec2(-px.x, -px.y)).rgb; vec3 ne = texture(tex, uv + vec2(px.x, -px.y)).rgb;\n")
+    agregar_elemento(p, "    vec3 sw = texture(tex, uv + vec2(-px.x, px.y)).rgb; vec3 se = texture(tex, uv + vec2(px.x, px.y)).rgb;\n")
+    agregar_elemento(p, "    float lnw = luma_rec709(nw); float lne = luma_rec709(ne); float lsw = luma_rec709(sw); float lse = luma_rec709(se); float lm = luma_rec709(m);\n")
+    agregar_elemento(p, "    float lmin = min(lm, min(min(lnw, lne), min(lsw, lse))); float lmax = max(lm, max(max(lnw, lne), max(lsw, lse)));\n")
+    agregar_elemento(p, "    if ((lmax - lmin) < max(0.0312, lmax * 0.125)) return m;\n")
+    agregar_elemento(p, "    vec2 dir = vec2(-((lnw + lne) - (lsw + lse)), (lnw + lsw) - (lne + lse));\n")
+    agregar_elemento(p, "    float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + max((lnw + lne + lsw + lse) * 0.03125, 0.0078125));\n")
+    agregar_elemento(p, "    dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * px;\n")
+    agregar_elemento(p, "    vec3 a = 0.5 * (texture(tex, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(tex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);\n")
+    agregar_elemento(p, "    vec3 b = a * 0.5 + 0.25 * (texture(tex, uv - dir * 0.5).rgb + texture(tex, uv + dir * 0.5).rgb);\n")
+    agregar_elemento(p, "    float lb = luma_rec709(b); return (lb < lmin || lb > lmax) ? a : b;\n}\n")
+    agregar_elemento(p, "void main() { vec3 hdr = sample_fxaa(uSceneTex, vUv, uInvResolution) + texture(uBloomTex, vUv).rgb * uBloomIntensity; vec3 mapped = tonemap_aces(hdr * uExposure); vec2 c = vUv - 0.5; mapped *= clamp(1.0 - dot(c, c) * uVignette, 0.0, 1.0); FragColor = vec4(pow(mapped, vec3(1.0 / 2.2)), 1.0); }\n")
+    retornar componer_programa_sz(target, [], cuerpo_fullscreen_vs_sz(), unir_textos(p))
+
+# --- UI2D SDF / TTF (port de arxi/src/shaders/ui2d_glsl.rs) ---
+
+funcion shader_ui2d_sz(target: texto) -> ParShaderSZ:
+    si es_legacy_glsl110_sz(target):
+        sea vs1: texto = "attribute vec2 aPos;\nattribute vec2 aUv;\nattribute vec4 aColor;\nattribute vec4 aParams;\nuniform vec2 uViewportSize;\nvarying vec2 vUv;\nvarying vec4 vColor;\nvarying vec4 vParams;\nvoid main() { vec2 ndc = (aPos / max(uViewportSize, vec2(1.0))) * 2.0 - 1.0; gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0); vUv = aUv; vColor = aColor; vParams = aParams; }\n"
+        sea fs1: texto = "varying vec2 vUv;\nvarying vec4 vColor;\nvarying vec4 vParams;\nuniform sampler2D uAtlasTex;\nuniform float uSdfEdge;\nuniform float uSdfSmooth;\nfloat rounded_box_sdf_110(vec2 p, vec2 hs, float r) { vec2 q = abs(p) - hs + vec2(r); return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r; }\nvoid main() { int mode = int(vParams.x + 0.5); vec4 col; if (mode == 0) col = vColor; else if (mode == 1) col = texture2D(uAtlasTex, vUv) * vColor; else if (mode == 2) { float d = texture2D(uAtlasTex, vUv).r; float w = max(uSdfSmooth, 0.06); col = vec4(vColor.rgb, vColor.a * smoothstep(uSdfEdge - w, uSdfEdge + w, d)); } else if (mode == 4) col = vec4(vColor.rgb, vColor.a * texture2D(uAtlasTex, vUv).r); else { vec2 hs = max(vParams.zw, vec2(1.0)); float r = clamp(vParams.y, 0.0, min(hs.x, hs.y)); col = vec4(vColor.rgb, vColor.a * (1.0 - smoothstep(-0.85, 0.85, rounded_box_sdf_110((vUv - 0.5) * 2.0 * hs, hs, r)))); } if (col.a <= 0.002) discard; gl_FragColor = col; }\n"
+        retornar componer_programa_sz(target, [], vs1, fs1)
+    sea vs: texto = "layout(location = 0) in vec2 aPos;\nlayout(location = 1) in vec2 aUv;\nlayout(location = 2) in vec4 aColor;\nlayout(location = 3) in vec4 aParams;\nuniform vec2 uViewportSize;\nout vec2 vUv;\nout vec4 vColor;\nout vec4 vParams;\nvoid main() { vec2 ndc = (aPos / max(uViewportSize, vec2(1.0))) * 2.0 - 1.0; gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0); vUv = aUv; vColor = aColor; vParams = aParams; }\n"
+    sea fs: texto = "in vec2 vUv;\nin vec4 vColor;\nin vec4 vParams;\nuniform sampler2D uAtlasTex;\nuniform float uSdfEdge;\nuniform float uSdfSmooth;\nout vec4 FragColor;\nfloat rounded_box_sdf(vec2 p, vec2 hs, float r) { vec2 q = abs(p) - hs + vec2(r); return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r; }\nvoid main() { int mode = int(vParams.x + 0.5); if (mode == 0) FragColor = vColor; else if (mode == 1) FragColor = texture(uAtlasTex, vUv) * vColor; else if (mode == 2) { float d = texture(uAtlasTex, vUv).r; float w = max(fwidth(d), uSdfSmooth); FragColor = vec4(vColor.rgb, vColor.a * smoothstep(uSdfEdge - w, uSdfEdge + w, d)); } else if (mode == 4) FragColor = vec4(vColor.rgb, vColor.a * texture(uAtlasTex, vUv).r); else { vec2 hs = max(vParams.zw, vec2(1.0)); float r = clamp(vParams.y, 0.0, min(hs.x, hs.y)); float d = rounded_box_sdf((vUv - 0.5) * 2.0 * hs, hs, r); float aa = max(fwidth(d), 0.75); FragColor = vec4(vColor.rgb, vColor.a * (1.0 - smoothstep(-aa, aa, d))); } if (FragColor.a <= 0.002) discard; }\n"
+    retornar componer_programa_sz(target, [], vs, fs)
+
+# --- Compute shaders GLSL 430 / GLES 310 (port de arxi/src/shaders/compute_glsl.rs) ---
+
+funcion shader_compute_particulas_sz(target: texto) -> texto:
+    sea body: texto = "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\nstruct Particle { vec4 pos_life; vec4 vel_size; vec4 color; };\nlayout(std430, binding = 0) buffer ParticleBuffer { Particle particles[]; };\nuniform vec3 uGravity;\nuniform float uDt;\nuniform float uDrag;\nuniform float uFloorY;\nuniform float uBounce;\nuniform uint uCount;\nvoid main() { uint idx = gl_GlobalInvocationID.x; if (idx >= uCount) return; Particle p = particles[idx]; if (p.pos_life.w <= 0.0) return; float dt = clamp(uDt, 0.0, 0.1); p.vel_size.xyz = (p.vel_size.xyz + uGravity * dt) * pow(uDrag, dt * 60.0); p.pos_life.xyz += p.vel_size.xyz * dt; if (p.pos_life.y < uFloorY) { p.pos_life.y = uFloorY; p.vel_size.y = abs(p.vel_size.y) * uBounce; } p.pos_life.w = max(p.pos_life.w - dt, 0.0); p.color.a = clamp(p.pos_life.w, 0.0, 1.0); particles[idx] = p; }\n"
+    retornar componer_etapa_sz(target, [], body)
+
+funcion shader_compute_tela_verlet_sz(target: texto) -> texto:
+    sea body: texto = "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\nstruct ClothNode { vec4 pos_inv_mass; vec4 prev_pos_pad; };\nlayout(std430, binding = 0) buffer ClothNodes { ClothNode nodes[]; };\nuniform vec3 uGravity;\nuniform vec3 uWind;\nuniform float uDamping;\nuniform float uDt;\nuniform uint uNodeCount;\nvoid main() { uint idx = gl_GlobalInvocationID.x; if (idx >= uNodeCount) return; ClothNode n = nodes[idx]; float im = n.pos_inv_mass.w; if (im <= 0.0) return; float dt = clamp(uDt, 0.0, 0.05); vec3 cur = n.pos_inv_mass.xyz; vec3 vel = (cur - n.prev_pos_pad.xyz) * uDamping; n.prev_pos_pad.xyz = cur; n.pos_inv_mass.xyz = cur + vel + (uGravity + uWind * im) * (dt * dt); nodes[idx] = n; }\n"
+    retornar componer_etapa_sz(target, [], body)
+
+funcion shader_compute_frustum_cull_sz(target: texto) -> texto:
+    sea body: texto = "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\nlayout(std430, binding = 0) readonly buffer BoundsIn { vec4 bounds[]; };\nlayout(std430, binding = 1) writeonly buffer VisibilityOut { uint visible[]; };\nuniform vec4 uPlanes[6];\nuniform uint uItemCount;\nvoid main() { uint idx = gl_GlobalInvocationID.x; if (idx >= uItemCount) return; vec4 sp = bounds[idx]; uint ok = 1u; for (int i = 0; i < 6; ++i) { if (dot(uPlanes[i].xyz, sp.xyz) + uPlanes[i].w < -sp.w) { ok = 0u; break; } } visible[idx] = ok; }\n"
+    retornar componer_etapa_sz(target, [], body)

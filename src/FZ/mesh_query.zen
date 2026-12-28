@@ -1,0 +1,347 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "ZenFZMeshQuery"
+
+importar "../3DZ/math_core.zen"
+importar "geom.zen"
+importar "bvh.zen"
+importar "body.zen"
+
+# ZenFZMeshQuery — Raycast, sphere-cast BVH, penetración interior y contactos malla-malla
+# portado desde forja3d-physics/src/physics_mesh_query.rs y physics_mesh_contacts.rs.
+
+estructura MeshHit3D:
+    hit: booleano
+    tri_idx: entero
+    distance: decimal
+    point: Vec3
+    normal: Vec3
+
+estructura MeshPenetration3D:
+    hit: booleano
+    point: Vec3
+    normal: Vec3
+    penetration: decimal
+
+funcion fz_aabb_contains_point_tol(box: Aabb, pt: Vec3, tol: decimal) -> booleano:
+    si no aabb_is_valid(box):
+        retornar falso
+    si pt.x < box.min.x - tol o pt.x > box.max.x + tol:
+        retornar falso
+    si pt.y < box.min.y - tol o pt.y > box.max.y + tol:
+        retornar falso
+    si pt.z < box.min.z - tol o pt.z > box.max.z + tol:
+        retornar falso
+    retornar verdadero
+
+funcion fz_filter_tris_in_aabb_bvh(tris: lista, bvh: MeshBvh, qbounds: Aabb) -> lista:
+    sea out: lista = []
+    si longitud(tris) == 0:
+        retornar out
+    si longitud(bvh.nodes) > 0:
+        sea idxs: lista = mesh_bvh_query_aabb(bvh, qbounds)
+        sea i: entero = 0
+        mientras i < longitud(idxs):
+            sea ti: entero = idxs[i]
+            si ti >= 0 y ti < longitud(tris):
+                agregar_elemento(out, tris[ti])
+            i = i + 1
+        retornar out
+    sea j: entero = 0
+    mientras j < longitud(tris):
+        sea tri: Triangle3D = tris[j]
+        si aabb_overlaps(bvh_tri_aabb(tri), qbounds):
+            agregar_elemento(out, tri)
+        j = j + 1
+    retornar out
+
+funcion fz_world_aabb_to_local(waabb: Aabb, pos: Vec3, ori: Quat, pad: decimal) -> Aabb:
+    sea out: Aabb = aabb_empty()
+    sea xs: lista = [waabb.min.x, waabb.max.x]
+    sea ys: lista = [waabb.min.y, waabb.max.y]
+    sea zs: lista = [waabb.min.z, waabb.max.z]
+    sea ix: entero = 0
+    mientras ix < 2:
+        sea iy: entero = 0
+        mientras iy < 2:
+            sea iz: entero = 0
+            mientras iz < 2:
+                sea corner: Vec3 = Vec3(xs[ix], ys[iy], zs[iz])
+                sea loc: Vec3 = quat_inv_rotate(ori, vec3_sub(corner, pos))
+                out = aabb_include_point(out, loc)
+                iz = iz + 1
+            iy = iy + 1
+        ix = ix + 1
+    si no aabb_is_valid(out):
+        retornar out
+    retornar Aabb(Vec3(out.min.x - pad, out.min.y - pad, out.min.z - pad), Vec3(out.max.x + pad, out.max.y + pad, out.max.z + pad))
+
+funcion fz_is_point_inside_closed_mesh(tris: lista, all_aabb: Aabb, pt: Vec3) -> booleano:
+    si longitud(tris) < 4 o no fz_aabb_contains_point_tol(all_aabb, pt, 1.0e-4):
+        retornar falso
+    sea min_signed_d: decimal = 1.0e30
+    sea ti: entero = 0
+    mientras ti < longitud(tris):
+        sea tri: Triangle3D = tris[ti]
+        sea tn_raw: Vec3 = vec3_cross(vec3_sub(tri.vb, tri.va), vec3_sub(tri.vc, tri.va))
+        si vec3_dot(tn_raw, tn_raw) > 1.0e-10:
+            sea tn: Vec3 = vec3_normalized(tn_raw)
+            sea closest: Vec3 = fz_closest_point_triangle(pt, tri.va, tri.vb, tri.vc)
+            sea sd: decimal = vec3_dot(vec3_sub(pt, closest), tn)
+            si sd < min_signed_d:
+                min_signed_d = sd
+        ti = ti + 1
+    si min_signed_d >= 0.0:
+        retornar falso
+
+    sea dirs: lista = [Vec3(1.0, 0.0, 0.0), Vec3(-1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0), Vec3(0.0, -1.0, 0.0), Vec3(0.0, 0.0, 1.0), Vec3(0.0, 0.0, -1.0)]
+    sea best_t: lista = [1.0e30, 1.0e30, 1.0e30, 1.0e30, 1.0e30, 1.0e30]
+    sea best_out: lista = [falso, falso, falso, falso, falso, falso]
+    sea tj: entero = 0
+    mientras tj < longitud(tris):
+        sea tr: Triangle3D = tris[tj]
+        sea di: entero = 0
+        mientras di < 6:
+            sea d: Vec3 = dirs[di]
+            sea rh: RayHitGeom3D = fz_ray_triangle(pt, d, tr.va, tr.vb, tr.vc, 1.0e6)
+            si rh.hit y rh.dist > 1.0e-5 y rh.dist < best_t[di]:
+                best_t[di] = rh.dist
+                best_out[di] = vec3_dot(d, rh.normal) > 0.0
+            di = di + 1
+        tj = tj + 1
+    sea hit_cnt: entero = 0
+    sea out_cnt: entero = 0
+    sea k: entero = 0
+    mientras k < 6:
+        si best_t[k] < 1.0e29:
+            hit_cnt = hit_cnt + 1
+        si best_out[k]:
+            out_cnt = out_cnt + 1
+        k = k + 1
+    retornar hit_cnt == 6 y out_cnt >= 5
+
+funcion fz_closest_interior_escape(tris: lista, pt: Vec3) -> MeshPenetration3D:
+    sea best: MeshPenetration3D = MeshPenetration3D(falso, vec3_zero(), Vec3(0.0, 1.0, 0.0), 1.0e30)
+    sea i: entero = 0
+    mientras i < longitud(tris):
+        sea tri: Triangle3D = tris[i]
+        sea tn_raw: Vec3 = vec3_cross(vec3_sub(tri.vb, tri.va), vec3_sub(tri.vc, tri.va))
+        si vec3_dot(tn_raw, tn_raw) > 1.0e-10:
+            sea tn: Vec3 = vec3_normalized(tn_raw)
+            sea closest: Vec3 = fz_closest_point_triangle(pt, tri.va, tri.vb, tri.vc)
+            sea sd: decimal = vec3_dot(vec3_sub(pt, closest), tn)
+            si sd < 0.0:
+                sea esc: decimal = -sd
+                si no best.hit o esc < best.penetration:
+                    best = MeshPenetration3D(verdadero, closest, tn, esc)
+        i = i + 1
+    retornar best
+
+funcion fz_mesh_point_penetration(local_tris: lista, all_tris: lista, all_aabb: Aabb, p_loc: Vec3, max_depth: decimal, double_sided: booleano) -> MeshPenetration3D:
+    sea miss: MeshPenetration3D = MeshPenetration3D(falso, vec3_zero(), Vec3(0.0, 1.0, 0.0), 0.0)
+    sea tol_box: decimal = 1.0e-4
+    sea eff_depth: decimal = max_depth
+    si double_sided:
+        tol_box = 0.04
+        eff_depth = z3d_min(max_depth, 0.08)
+    si no fz_aabb_contains_point_tol(all_aabb, p_loc, tol_box):
+        retornar miss
+    sea best_pos_dist: decimal = 1.0e30
+    sea best_neg: MeshPenetration3D = MeshPenetration3D(falso, vec3_zero(), Vec3(0.0, 1.0, 0.0), 1.0e30)
+    sea best_shell: MeshPenetration3D = MeshPenetration3D(falso, vec3_zero(), Vec3(0.0, 1.0, 0.0), 0.0)
+    sea eff_sq: decimal = eff_depth * eff_depth
+
+    sea i: entero = 0
+    mientras i < longitud(local_tris):
+        sea tri: Triangle3D = local_tris[i]
+        sea tb: Aabb = bvh_tri_aabb(tri)
+        si p_loc.x + eff_depth < tb.min.x o p_loc.x - eff_depth > tb.max.x:
+            i = i + 1
+            continuar
+        si p_loc.y + eff_depth < tb.min.y o p_loc.y - eff_depth > tb.max.y:
+            i = i + 1
+            continuar
+        si p_loc.z + eff_depth < tb.min.z o p_loc.z - eff_depth > tb.max.z:
+            i = i + 1
+            continuar
+        sea tn_raw: Vec3 = vec3_cross(vec3_sub(tri.vb, tri.va), vec3_sub(tri.vc, tri.va))
+        si vec3_dot(tn_raw, tn_raw) <= 1.0e-10:
+            i = i + 1
+            continuar
+        sea tn: Vec3 = vec3_normalized(tn_raw)
+        sea closest: Vec3 = fz_closest_point_triangle(p_loc, tri.va, tri.vb, tri.vc)
+        sea diff: Vec3 = vec3_sub(p_loc, closest)
+        sea dist_sq: decimal = vec3_dot(diff, diff)
+        si dist_sq > eff_sq:
+            i = i + 1
+            continuar
+        sea dist: decimal = z3d_sqrt(dist_sq)
+        sea sd: decimal = vec3_dot(diff, tn)
+        si double_sided:
+            sea n_sh: Vec3 = tn
+            si dist > 1.0e-5:
+                n_sh = vec3_scale_s(diff, 1.0 / dist)
+            sino si sd < 0.0:
+                n_sh = vec3_scale_s(tn, -1.0)
+            sea pen_sh: decimal = z3d_max(eff_depth - dist, 0.001)
+            si no best_shell.hit o pen_sh > best_shell.penetration:
+                best_shell = MeshPenetration3D(verdadero, closest, n_sh, pen_sh)
+        sino si sd >= -1.0e-4:
+            si dist < best_pos_dist:
+                best_pos_dist = dist
+        sino si dist <= (-sd) + 1.0e-4:
+            si no best_neg.hit o dist < best_neg.penetration:
+                best_neg = MeshPenetration3D(verdadero, closest, tn, dist)
+        i = i + 1
+
+    si double_sided:
+        retornar best_shell
+    si best_neg.hit y best_neg.penetration <= best_pos_dist + 1.0e-4:
+        retornar MeshPenetration3D(verdadero, best_neg.point, best_neg.normal, z3d_max(best_neg.penetration, 0.001))
+    si fz_is_point_inside_closed_mesh(all_tris, all_aabb, p_loc):
+        sea esc: MeshPenetration3D = fz_closest_interior_escape(all_tris, p_loc)
+        si esc.hit:
+            retornar MeshPenetration3D(verdadero, esc.point, esc.normal, z3d_max(esc.penetration, 0.001))
+    retornar miss
+
+funcion fz_mesh_push_contact_dedup(tmp: lista, pt: Vec3, nw: Vec3, pen: decimal) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(tmp):
+        sea c: Contact3D = tmp[i]
+        sea d: Vec3 = vec3_sub(c.point, pt)
+        si vec3_dot(d, d) < 1.0e-4 y vec3_dot(c.normal, nw) > 0.9:
+            si pen > c.penetration:
+                tmp[i] = Contact3D(-1, 0, pt, nw, pen)
+            retornar 0
+        i = i + 1
+    agregar_elemento(tmp, Contact3D(-1, 0, pt, nw, pen))
+    retornar 1
+
+funcion fz_mesh_raycast_bvh(tris: lista, bvh: MeshBvh, orig: Vec3, dir_in: Vec3, max_dist: decimal) -> MeshHit3D:
+    sea miss: MeshHit3D = MeshHit3D(falso, -1, max_dist, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    sea d_len: decimal = vec3_length(dir_in)
+    si d_len <= 1.0e-6 o max_dist < 0.0 o longitud(tris) == 0:
+        retornar miss
+    sea dir: Vec3 = vec3_scale_s(dir_in, 1.0 / d_len)
+    sea cand_idxs: lista = []
+    si longitud(bvh.nodes) > 0:
+        cand_idxs = mesh_bvh_query_ray(bvh, orig, dir, max_dist)
+    sino:
+        sea k: entero = 0
+        mientras k < longitud(tris):
+            agregar_elemento(cand_idxs, k)
+            k = k + 1
+    sea best: MeshHit3D = miss
+    sea i: entero = 0
+    mientras i < longitud(cand_idxs):
+        sea ti: entero = cand_idxs[i]
+        si ti >= 0 y ti < longitud(tris):
+            sea tri: Triangle3D = tris[ti]
+            sea rh: RayHitGeom3D = fz_ray_triangle(orig, dir, tri.va, tri.vb, tri.vc, best.distance)
+            si rh.hit y rh.dist < best.distance:
+                best = MeshHit3D(verdadero, ti, rh.dist, vec3_add(orig, vec3_scale_s(dir, rh.dist)), rh.normal)
+        i = i + 1
+    retornar best
+
+funcion fz_mesh_sphere_cast_bvh(tris: lista, bvh: MeshBvh, orig: Vec3, rad_in: decimal, dir_in: Vec3, max_dist: decimal) -> MeshHit3D:
+    sea r: decimal = z3d_max(rad_in, 0.005)
+    sea miss: MeshHit3D = MeshHit3D(falso, -1, max_dist, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    sea d_len: decimal = vec3_length(dir_in)
+    si d_len <= 1.0e-6 o max_dist < 0.0 o longitud(tris) == 0:
+        retornar miss
+    sea dir: Vec3 = vec3_scale_s(dir_in, 1.0 / d_len)
+    sea end_p: Vec3 = vec3_add(orig, vec3_scale_s(dir, max_dist))
+    sea pad: decimal = r + 0.05
+    sea sw_box: Aabb = Aabb(Vec3(z3d_min(orig.x, end_p.x) - pad, z3d_min(orig.y, end_p.y) - pad, z3d_min(orig.z, end_p.z) - pad), Vec3(z3d_max(orig.x, end_p.x) + pad, z3d_max(orig.y, end_p.y) + pad, z3d_max(orig.z, end_p.z) + pad))
+    sea near_tris: lista = fz_filter_tris_in_aabb_bvh(tris, bvh, sw_box)
+    si longitud(near_tris) == 0:
+        retornar miss
+    sea steps: entero = 16
+    sea step_len: decimal = max_dist / (steps * 1.0)
+    sea si_k: entero = 0
+    mientras si_k <= steps:
+        sea t_cur: decimal = step_len * (si_k * 1.0)
+        sea p_cur: Vec3 = vec3_add(orig, vec3_scale_s(dir, t_cur))
+        sea best_d: decimal = r
+        sea hit_any: booleano = falso
+        sea hit_pt: Vec3 = vec3_zero()
+        sea hit_n: Vec3 = Vec3(0.0, 1.0, 0.0)
+        sea hit_ti: entero = -1
+        sea ti: entero = 0
+        mientras ti < longitud(near_tris):
+            sea tri: Triangle3D = near_tris[ti]
+            sea cp: Vec3 = fz_closest_point_triangle(p_cur, tri.va, tri.vb, tri.vc)
+            sea diff: Vec3 = vec3_sub(p_cur, cp)
+            sea d2: decimal = vec3_dot(diff, diff)
+            si d2 <= best_d * best_d:
+                sea d_val: decimal = z3d_sqrt(d2)
+                best_d = d_val
+                hit_any = verdadero
+                hit_pt = cp
+                hit_ti = ti
+                si d_val > 1.0e-5:
+                    hit_n = vec3_scale_s(diff, 1.0 / d_val)
+                sino:
+                    hit_n = vec3_normalized(vec3_cross(vec3_sub(tri.vb, tri.va), vec3_sub(tri.vc, tri.va)))
+            ti = ti + 1
+        si hit_any:
+            retornar MeshHit3D(verdadero, hit_ti, t_cur, hit_pt, hit_n)
+        si_k = si_k + 1
+    retornar miss
+
+funcion fz_collect_mesh_vs_mesh_contacts(pos_a: Vec3, ori_a: Quat, tris_a: lista, bvh_a: MeshBvh, aabb_a: Aabb, open_a: booleano, pos_b: Vec3, ori_b: Quat, tris_b: lista, bvh_b: MeshBvh, aabb_b: Aabb, open_b: booleano, out: lista) -> entero:
+    sea b_in_a: Aabb = fz_world_aabb_to_local(aabb_b, pos_a, ori_a, 0.12)
+    sea a_in_b: Aabb = fz_world_aabb_to_local(aabb_a, pos_b, ori_b, 0.12)
+    sea near_a: lista = fz_filter_tris_in_aabb_bvh(tris_a, bvh_a, b_in_a)
+    sea near_b: lista = fz_filter_tris_in_aabb_bvh(tris_b, bvh_b, a_in_b)
+    si longitud(near_a) == 0 o longitud(near_b) == 0:
+        retornar 0
+    sea max_depth_a: decimal = z3d_clamp(z3d_min(aabb_a.max.x - aabb_a.min.x, z3d_min(aabb_a.max.y - aabb_a.min.y, aabb_a.max.z - aabb_a.min.z)) * 0.45, 0.12, 1.5)
+    sea max_depth_b: decimal = z3d_clamp(z3d_min(aabb_b.max.x - aabb_b.min.x, z3d_min(aabb_b.max.y - aabb_b.min.y, aabb_b.max.z - aabb_b.min.z)) * 0.45, 0.12, 1.5)
+    sea tmp: lista = []
+
+    sea stride_b: entero = longitud(near_b) / 160
+    si stride_b < 1:
+        stride_b = 1
+    sea ib: entero = 0
+    mientras ib < longitud(near_b):
+        sea tb: Triangle3D = near_b[ib]
+        sea samples_b: lista = [tb.va, tb.vb, tb.vc, vec3_scale_s(vec3_add(vec3_add(tb.va, tb.vb), tb.vc), 0.333333)]
+        sea sb: entero = 0
+        mientras sb < longitud(samples_b):
+            sea pw_b: Vec3 = vec3_add(pos_b, quat_rotate_vec3(ori_b, samples_b[sb]))
+            sea p_in_a: Vec3 = quat_inv_rotate(ori_a, vec3_sub(pw_b, pos_a))
+            sea pen_a: MeshPenetration3D = fz_mesh_point_penetration(near_a, tris_a, aabb_a, p_in_a, max_depth_a, open_a)
+            si pen_a.hit:
+                sea pw_hit: Vec3 = vec3_add(pos_a, quat_rotate_vec3(ori_a, pen_a.point))
+                sea nw_hit: Vec3 = vec3_normalized(quat_rotate_vec3(ori_a, pen_a.normal))
+                fz_mesh_push_contact_dedup(tmp, pw_hit, nw_hit, pen_a.penetration)
+            sb = sb + 1
+        ib = ib + stride_b
+
+    sea stride_a: entero = longitud(near_a) / 160
+    si stride_a < 1:
+        stride_a = 1
+    sea ia: entero = 0
+    mientras ia < longitud(near_a):
+        sea ta: Triangle3D = near_a[ia]
+        sea samples_a: lista = [ta.va, ta.vb, ta.vc, vec3_scale_s(vec3_add(vec3_add(ta.va, ta.vb), ta.vc), 0.333333)]
+        sea sa: entero = 0
+        mientras sa < longitud(samples_a):
+            sea pw_a: Vec3 = vec3_add(pos_a, quat_rotate_vec3(ori_a, samples_a[sa]))
+            sea p_in_b: Vec3 = quat_inv_rotate(ori_b, vec3_sub(pw_a, pos_b))
+            sea pen_b: MeshPenetration3D = fz_mesh_point_penetration(near_b, tris_b, aabb_b, p_in_b, max_depth_b, open_b)
+            si pen_b.hit:
+                sea pw_hit_b: Vec3 = vec3_add(pos_b, quat_rotate_vec3(ori_b, pen_b.point))
+                sea nw_hit_b: Vec3 = vec3_scale_s(vec3_normalized(quat_rotate_vec3(ori_b, pen_b.normal)), -1.0)
+                fz_mesh_push_contact_dedup(tmp, pw_hit_b, nw_hit_b, pen_b.penetration)
+            sa = sa + 1
+        ia = ia + stride_a
+
+    sea added: entero = 0
+    sea k: entero = 0
+    mientras k < longitud(tmp) y k < 6:
+        agregar_elemento(out, tmp[k])
+        added = added + 1
+        k = k + 1
+    retornar added

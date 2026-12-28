@@ -407,15 +407,43 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
         retornar 1
 
     sea rt_ir: texto = emitir_runtime_nostd_linux_x64_ir()
-    sea rt_tag: texto = "nostd-v1"
+    sea rt_tag: texto = "nostd-v2-mt-reactor"
     sea usa_smart_ptrs: booleano = buscar_cadena(ir_code_eff, "@zen_rc_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_arc_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_mutex_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_refcell_", 0) >= 0
     si usa_smart_ptrs:
         rt_ir = rt_ir + "\n" + emitir_smart_ptrs_ir()
         rt_tag = rt_tag + "+smart"
+    sea usa_reactor: booleano = buscar_cadena(ir_code_eff, "@zen_bcast_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_thread_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_poll_with_epoll", 0) >= 0
     sea usa_async: booleano = buscar_cadena(ir_code_eff, "@zen_async_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_futex_", 0) >= 0
+    sea usa_epoll: booleano = buscar_cadena(ir_code_eff, "@zen_rt_epoll_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_nanosleep", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_poll_with_epoll", 0) >= 0
+    sea usa_thread: booleano = buscar_cadena(ir_code_eff, "@zen_rt_thread_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_sched_yield", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_thread_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_poll_with_epoll", 0) >= 0
+    sea usa_chan: booleano = buscar_cadena(ir_code_eff, "@zen_chan_", 0) >= 0
+    sea usa_sync: booleano = buscar_cadena(ir_code_eff, "@zen_rwlock_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_oncelock_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_barrier_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_oneshot_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_condvar_", 0) >= 0
+    sea necesita_futex: booleano = usa_async o (usa_sync y buscar_cadena(ir_code_eff, "@zen_condvar_", 0) >= 0) o buscar_cadena(ir_code_eff, "@zen_thread_unpark", 0) >= 0
+    si necesita_futex:
+        rt_ir = rt_ir + "\n" + emitir_futex_linux_x64_ir()
+        rt_tag = rt_tag + "+futex"
     si usa_async:
-        rt_ir = rt_ir + "\n" + emitir_futex_linux_x64_ir() + "\n" + emitir_async_executor_ir()
+        rt_ir = rt_ir + "\n" + emitir_async_executor_ir()
         rt_tag = rt_tag + "+async"
+    si usa_epoll:
+        rt_ir = rt_ir + "\n" + emitir_epoll_linux_x64_ir()
+        rt_tag = rt_tag + "+epoll"
+    si usa_thread:
+        rt_ir = rt_ir + "\n" + emitir_thread_linux_x64_ir()
+        rt_tag = rt_tag + "+thread"
+    si usa_chan:
+        rt_ir = rt_ir + "\n" + emitir_channel_mpsc_ir()
+        rt_tag = rt_tag + "+chan"
+    si usa_sync:
+        rt_ir = rt_ir + "\n" + emitir_sync_primitives_ir()
+        rt_tag = rt_tag + "+sync"
+    si usa_reactor:
+        rt_ir = rt_ir + "\n" + emitir_thread_pool_and_reactor_ir()
+        rt_tag = rt_tag + "+reactor"
+    sea usa_arith: booleano = buscar_cadena(ir_code_eff, "@zen_uadd_checked_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_usub_checked_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_umul_checked_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_wrapping_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_saturating_", 0) >= 0
+    si usa_arith:
+        rt_ir = rt_ir + "\n" + emitir_checked_arith_helpers_ir()
+        rt_tag = rt_tag + "+arith"
     sea rt_ll: texto = unir_ruta(ir_dir, "0_zen_nostd_rt.ll")
     sea rt_obj: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.o")
     sea rt_hash: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.hash")
@@ -484,6 +512,24 @@ funcion emitir_runtime_target_llvmz(spec: texto) -> texto:
         retornar emitir_runtime_nostd_windows_x64_ir()
     retornar emitir_runtime_portable_ir(info.nombre)
 
+funcion limpiar_cabecera_modulo_ir_llvmz(ir: texto) -> texto:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(ir)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(ir, i) == 10:
+            sea ln: texto = subcadena(ir, ini, i)
+            sea trim: texto = recortar_espacios(ln)
+            sea es_hdr: booleano = empieza_con(trim, "target triple =") o empieza_con(trim, "target datalayout =") o empieza_con(trim, "source_filename =")
+            si no es_hdr:
+                agregar_elemento(out, ln)
+                si i < n:
+                    agregar_elemento(out, "\n")
+            ini = i + 1
+        i = i + 1
+    retornar unir_textos(out)
+
 funcion compilar_proyecto_target_ir(entrada: texto, target_spec: texto, salida_ll: texto) -> entero:
     sea info: InfoTarget = resolver_target_zen(target_spec)
     si no info.valido:
@@ -493,8 +539,9 @@ funcion compilar_proyecto_target_ir(entrada: texto, target_spec: texto, salida_l
     sea rc: entero = compilar_proyecto_ir(entrada, tmp_user, [])
     si rc != 0:
         retornar rc
-    sea user_ir: texto = leer_archivo(tmp_user)
+    sea user_ir_raw: texto = leer_archivo(tmp_user)
     borrar_archivo(tmp_user)
+    sea user_ir: texto = limpiar_cabecera_modulo_ir_llvmz(user_ir_raw)
     sea rt_ir: texto = emitir_runtime_target_llvmz(info.nombre)
     sea combinado: texto = rt_ir + "\n; === Zen User IR (" + info.triple + ") ===\n" + user_ir
     sea rep: ReporteIR = verificar_modulo_ir(combinado)

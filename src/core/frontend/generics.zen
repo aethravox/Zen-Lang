@@ -152,8 +152,8 @@ funcion dividir_csv_top_gen(seg: texto, sep_code: entero) -> lista:
     sea ini: entero = 0
     sea i: entero = 0
     mientras i <= n:
-        sea fin: booleano = (i == n)
-        si no fin:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
             sea c: entero = caracter_en(seg, i)
             si c == 60:
                 prof_ang = prof_ang + 1
@@ -164,8 +164,8 @@ funcion dividir_csv_top_gen(seg: texto, sep_code: entero) -> lista:
             sino si c == 41 y prof_par > 0:
                 prof_par = prof_par - 1
             sino si c == sep_code y prof_ang == 0 y prof_par == 0:
-                fin = verdadero
-        si fin:
+                es_fin = verdadero
+        si es_fin:
             sea item: texto = recortar_espacios(subcadena(seg, ini, i))
             si longitud_cadena(item) > 0:
                 agregar_elemento(out, item)
