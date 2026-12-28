@@ -177,7 +177,7 @@ funcion vec3_length(v: Vec3) -> decimal:
 
 funcion vec3_normalized(v: Vec3) -> Vec3:
     sea ln: decimal = vec3_length(v)
-    si ln > 0.000001:
+    si ln > 1.0e-6:
         retornar Vec3(v.x / ln, v.y / ln, v.z / ln)
     retornar Vec3(0.0, 1.0, 0.0)
 
@@ -191,7 +191,7 @@ funcion quat_identity() -> Quat:
 
 funcion quat_normalize(q: Quat) -> Quat:
     sea ln: decimal = z3d_sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
-    si ln > 0.000001:
+    si ln > 1.0e-6:
         retornar Quat(q.x / ln, q.y / ln, q.z / ln, q.w / ln)
     retornar quat_identity()
 
@@ -276,7 +276,7 @@ funcion mat4_mul(ma: Mat4, mb: Mat4) -> Mat4:
 # --- Cajas envolventes 3D (Aabb) ---
 
 funcion aabb_empty() -> Aabb:
-    retornar Aabb(Vec3(1000000000000000019884624838656.0, 1000000000000000019884624838656.0, 1000000000000000019884624838656.0), Vec3(-1000000000000000019884624838656.0, -1000000000000000019884624838656.0, -1000000000000000019884624838656.0))
+    retornar Aabb(Vec3(1.0e30, 1.0e30, 1.0e30), Vec3(-1.0e30, -1.0e30, -1.0e30))
 
 funcion aabb_new(vmin: Vec3, vmax: Vec3) -> Aabb:
     retornar Aabb(vmin, vmax)

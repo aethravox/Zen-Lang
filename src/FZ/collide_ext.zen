@@ -16,7 +16,7 @@ funcion fz_push_contact_dedup(out: lista, ia: entero, ib: entero, pt: Vec3, nrm:
     mientras i < longitud(out):
         sea c: Contact3D = out[i]
         sea dp: Vec3 = vec3_sub(c.point, pt)
-        si vec3_dot(dp, dp) < 0.0001:
+        si vec3_dot(dp, dp) < 1e-4:
             si pen > c.penetration:
                 out[i] = Contact3D(ia, ib, pt, nrm, pen)
             retornar 0
@@ -32,7 +32,7 @@ funcion fz_collide_spheres(pa: Vec3, ra: decimal, pb: Vec3, rb: decimal, ia: ent
         retornar falso
     sea dist: decimal = z3d_sqrt(d_sq)
     sea nrm: Vec3 = Vec3(0.0, 1.0, 0.0)
-    si dist > 0.000001:
+    si dist > 1e-6:
         nrm = vec3_scale_s(dv, 1.0 / dist)
     sea pen: decimal = rsum - dist
     sea pt: Vec3 = vec3_add(pa, vec3_scale_s(nrm, ra - pen * 0.5))
@@ -52,7 +52,7 @@ funcion fz_collide_sphere_obb(ps: Vec3, rad: decimal, pb: Vec3, qb: Quat, hb: Ve
     sea dist: decimal = z3d_sqrt(d_sq)
     sea n_loc: Vec3 = Vec3(0.0, 1.0, 0.0)
     sea pen: decimal = 0.0
-    si dist > 0.000001:
+    si dist > 1e-6:
         n_loc = vec3_scale_s(diff, 1.0 / dist)
         pen = rad - dist
     sino:
@@ -102,7 +102,7 @@ funcion fz_collide_obbs(pa: Vec3, qa: Quat, ha: Vec3, pb: Vec3, qb: Quat, hb: Ve
     sea list_b: lista = [ax_b0, ax_b1, ax_b2]
 
     sea tv: Vec3 = vec3_sub(pb, pa)
-    sea min_pen: decimal = 1000000000000000019884624838656.0
+    sea min_pen: decimal = 1.0e30
     sea best_axis: Vec3 = Vec3(0.0, 1.0, 0.0)
 
     sea i: entero = 0
@@ -131,7 +131,7 @@ funcion fz_collide_obbs(pa: Vec3, qa: Quat, ha: Vec3, pb: Vec3, qb: Quat, hb: Ve
             sea u_b: Vec3 = list_b[ej]
             sea raw: Vec3 = vec3_cross(u_a, u_b)
             sea l_sq: decimal = vec3_dot(raw, raw)
-            si l_sq >= 0.000001:
+            si l_sq >= 1.0e-6:
                 sea ax_c: Vec3 = vec3_scale_s(raw, 1.0 / z3d_sqrt(l_sq))
                 sea ra_c: decimal = fz_obb_support(list_a, ha, ax_c)
                 sea rb_c: decimal = fz_obb_support(list_b, hb, ax_c)
@@ -175,7 +175,7 @@ funcion fz_collide_obbs(pa: Vec3, qa: Quat, ha: Vec3, pb: Vec3, qb: Quat, hb: Ve
                 si z3d_abs(cl.x) <= ha.x + tol y z3d_abs(cl.y) <= ha.y + tol y z3d_abs(cl.z) <= ha.z + tol:
                     sea pen_n: decimal = face_a - vec3_dot(cw, best_axis)
                     si pen_n > 0.0:
-                        sea dp_v: decimal = z3d_max(z3d_min(pen_n, min_pen), 0.00001)
+                        sea dp_v: decimal = z3d_max(z3d_min(pen_n, min_pen), 1.0e-5)
                         added = added + fz_push_contact_dedup(out, ia, ib, cw, best_axis, dp_v)
                 sz_i = sz_i + 1
             sy_i = sy_i + 1
@@ -201,7 +201,7 @@ funcion fz_collide_obbs(pa: Vec3, qa: Quat, ha: Vec3, pb: Vec3, qb: Quat, hb: Ve
                 si z3d_abs(cl_a.x) <= hb.x + tol y z3d_abs(cl_a.y) <= hb.y + tol y z3d_abs(cl_a.z) <= hb.z + tol:
                     sea pen_na: decimal = vec3_dot(cw_a, best_axis) - face_b
                     si pen_na > 0.0:
-                        sea dp_va: decimal = z3d_max(z3d_min(pen_na, min_pen), 0.00001)
+                        sea dp_va: decimal = z3d_max(z3d_min(pen_na, min_pen), 1.0e-5)
                         added = added + fz_push_contact_dedup(out, ia, ib, cw_a, best_axis, dp_va)
                 sz_i = sz_i + 1
             sy_i = sy_i + 1
@@ -279,7 +279,7 @@ funcion fz_collide_sphere_mesh_bvh(sph_pos: Vec3, sph_rad: decimal, mesh_tris: l
         si d_sq < sph_rad * sph_rad:
             sea dist: decimal = z3d_sqrt(d_sq)
             sea nrm: Vec3 = vec3_normalized(vec3_cross(vec3_sub(tri.vb, tri.va), vec3_sub(tri.vc, tri.va)))
-            si dist > 0.000001:
+            si dist > 1e-6:
                 nrm = vec3_scale_s(dv, 1.0 / dist)
             fz_push_contact_dedup(out, mesh_idx, sph_idx, cp, nrm, sph_rad - dist)
         i = i + 1

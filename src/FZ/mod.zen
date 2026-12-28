@@ -92,7 +92,7 @@ funcion fz_detectar_contacto_par(ba: RigidBody3D, bb: RigidBody3D, ia: entero, i
         si dist_sq < rsum * rsum:
             sea dist: decimal = z3d_sqrt(dist_sq)
             sea nrm: Vec3 = Vec3(0.0, 1.0, 0.0)
-            si dist > 0.000001:
+            si dist > 1.0e-6:
                 nrm = vec3_scale_s(delta, 1.0 / dist)
             sea pen: decimal = rsum - dist
             sea pt: Vec3 = vec3_add(ca, vec3_scale_s(nrm, ra - pen * 0.5))

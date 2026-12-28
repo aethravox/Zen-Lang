@@ -98,14 +98,14 @@ funcion fz_solve_distance_springs(bodies: lista, joints: lista, dt: decimal) -> 
         si no j.broken y j.joint_kind == 1 y j.body_a >= 0 y j.body_b >= 0 y j.body_a < nb y j.body_b < nb y j.body_a != j.body_b:
             sea ba: RigidBody3D = bodies[j.body_a]
             sea bb: RigidBody3D = bodies[j.body_b]
-            si ba.inv_mass + bb.inv_mass > 0.00000001:
+            si ba.inv_mass + bb.inv_mass > 1e-8:
                 sea ra: Vec3 = quat_rotate_vec3(ba.orientation, j.anchor_a)
                 sea rb: Vec3 = quat_rotate_vec3(bb.orientation, j.anchor_b)
                 sea wa: Vec3 = vec3_add(ba.position, ra)
                 sea wb: Vec3 = vec3_add(bb.position, rb)
                 sea diff: Vec3 = vec3_sub(wb, wa)
                 sea dist: decimal = vec3_length(diff)
-                si dist > 0.000001:
+                si dist > 1e-6:
                     sea dir: Vec3 = vec3_scale_s(diff, 1.0 / dist)
                     sea va: Vec3 = fz_point_velocity(ba, wa)
                     sea vb: Vec3 = fz_point_velocity(bb, wb)
@@ -131,7 +131,7 @@ funcion fz_stabilize_joints_positions(bodies: lista, joints: lista) -> entero:
                 sea ba: RigidBody3D = bodies[j.body_a]
                 sea bb: RigidBody3D = bodies[j.body_b]
                 sea inv_sum: decimal = ba.inv_mass + bb.inv_mass
-                si inv_sum > 0.00000001:
+                si inv_sum > 1e-8:
                     sea ra: Vec3 = quat_rotate_vec3(ba.orientation, j.anchor_a)
                     sea rb: Vec3 = quat_rotate_vec3(bb.orientation, j.anchor_b)
                     sea pos_err: Vec3 = vec3_sub(vec3_add(bb.position, rb), vec3_add(ba.position, ra))
@@ -151,7 +151,7 @@ funcion fz_stabilize_joints_positions(bodies: lista, joints: lista) -> entero:
     retornar 0
 
 funcion fz_solve_joints(bodies: lista, joints: lista, dt: decimal) -> entero:
-    si longitud(joints) == 0 o dt <= 0.000001:
+    si longitud(joints) == 0 o dt <= 1e-6:
         retornar 0
     sea nb: entero = longitud(bodies)
     sea inv_dt: decimal = 1.0 / dt
@@ -175,7 +175,7 @@ funcion fz_solve_joints(bodies: lista, joints: lista, dt: decimal) -> entero:
                 sea bb: RigidBody3D = bodies[j.body_b]
                 sea inv_ma: decimal = ba.inv_mass
                 sea inv_mb: decimal = bb.inv_mass
-                si inv_ma + inv_mb > 0.00000001:
+                si inv_ma + inv_mb > 1e-8:
                     sea ra: Vec3 = quat_rotate_vec3(ba.orientation, j.anchor_a)
                     sea rb: Vec3 = quat_rotate_vec3(bb.orientation, j.anchor_b)
                     sea wa: Vec3 = vec3_add(ba.position, ra)
@@ -195,7 +195,7 @@ funcion fz_solve_joints(bodies: lista, joints: lista, dt: decimal) -> entero:
                         sea rbx: Vec3 = vec3_cross(rb, axis)
                         sea ang_term: decimal = i_a * vec3_dot(rax, rax) + i_b * vec3_dot(rbx, rbx)
                         sea eff_m: decimal = inv_ma + inv_mb + ang_term
-                        si eff_m > 0.00000001:
+                        si eff_m > 1e-8:
                             sea bias: decimal = 0.14 * inv_dt * vec3_dot(pos_err, axis)
                             sea jv: decimal = -(rel_v + bias) / eff_m
                             sea imp: Vec3 = vec3_scale_s(axis, jv)
@@ -215,7 +215,7 @@ funcion fz_solve_joints(bodies: lista, joints: lista, dt: decimal) -> entero:
                         sea r_err: Vec3 = Vec3(qerr.x * 2.0, qerr.y * 2.0, qerr.z * 2.0)
                         sea rel_w: Vec3 = vec3_sub(bb2.angular_velocity, ba2.angular_velocity)
                         sea eff_ang: decimal = i_a + i_b
-                        si eff_ang > 0.00000001:
+                        si eff_ang > 1e-8:
                             sea imp_f: Vec3 = vec3_scale_s(vec3_add(rel_w, vec3_scale_s(r_err, -0.14 * inv_dt)), -1.0 / eff_ang)
                             sea cur_ang: Vec3 = acc_ang[ji]
                             acc_ang[ji] = vec3_add(cur_ang, imp_f)
@@ -228,7 +228,7 @@ funcion fz_solve_joints(bodies: lista, joints: lista, dt: decimal) -> entero:
                         sea align_err: Vec3 = vec3_cross(ax_bw, ax_aw)
                         sea rel_wh: Vec3 = vec3_sub(bb3.angular_velocity, ba3.angular_velocity)
                         sea eff_h: decimal = i_a + i_b
-                        si eff_h > 0.00000001:
+                        si eff_h > 1e-8:
                             sea imp_h: Vec3 = vec3_scale_s(vec3_add(rel_wh, vec3_scale_s(align_err, -0.14 * inv_dt)), -1.0 / eff_h)
                             sea spin_proj: decimal = vec3_dot(imp_h, ax_aw)
                             sea perp_imp: Vec3 = vec3_sub(imp_h, vec3_scale_s(ax_aw, spin_proj))

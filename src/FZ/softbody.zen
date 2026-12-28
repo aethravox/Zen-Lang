@@ -63,7 +63,7 @@ funcion softbody_new() -> SoftBody3D:
 funcion softbody_add_particle(sb: SoftBody3D, pos: Vec3, mass: decimal) -> entero:
     sea idx: entero = longitud(sb.particles)
     sea inv_m: decimal = 0.0
-    si mass > 0.000001:
+    si mass > 1e-6:
         inv_m = 1.0 / mass
     agregar_elemento(sb.particles, SoftParticle(pos, pos, vec3_zero(), Vec3(0.0, 1.0, 0.0), inv_m))
     retornar idx
@@ -191,10 +191,10 @@ funcion softbody_step(sb: SoftBody3D, dt_in: decimal) -> entero:
                 sea pa: SoftParticle = sb.particles[c.a]
                 sea pb: SoftParticle = sb.particles[c.b]
                 sea w_sum: decimal = pa.inv_mass + pb.inv_mass
-                si w_sum > 0.00000001:
+                si w_sum > 1e-8:
                     sea delta: Vec3 = vec3_sub(pb.pos, pa.pos)
                     sea cur_len: decimal = vec3_length(delta)
-                    si cur_len >= 0.000001:
+                    si cur_len >= 1e-6:
                         si c.tear_ratio > 0.0 y cur_len > c.rest_len * c.tear_ratio:
                             c.alive = falso
                             sb.torn_count = sb.torn_count + 1
@@ -235,7 +235,7 @@ funcion softbody_step(sb: SoftBody3D, dt_in: decimal) -> entero:
                     sea d_s: decimal = vec3_length(dv_s)
                     si d_s < spc.radius:
                         sea n_s: Vec3 = Vec3(0.0, 1.0, 0.0)
-                        si d_s > 0.000001:
+                        si d_s > 1e-6:
                             n_s = vec3_scale_s(dv_s, 1.0 / d_s)
                         pc.pos = vec3_add(spc.center, vec3_scale_s(n_s, spc.radius))
                     spi = spi + 1

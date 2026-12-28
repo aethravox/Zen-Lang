@@ -118,7 +118,7 @@ funcion fz_char_depenetrate(ch: CharacterController3D, bodies: lista, has_ground
 
 funcion character_move_and_slide(ch: CharacterController3D, bodies: lista, has_ground: booleano, ground_y: decimal, wish_x: decimal, wish_z: decimal, jump: booleano, dt_in: decimal) -> CharacterMoveReport:
     sea dt: decimal = z3d_clamp(dt_in, 0.0, 0.1)
-    si dt <= 0.000001:
+    si dt <= 1e-6:
         retornar CharacterMoveReport(ch.grounded, falso, falso, falso, falso, ch.ground_normal)
 
     sea min_floor_ny: decimal = z3d_cos(z3d_deg_to_rad(z3d_clamp(ch.max_slope_deg, 5.0, 80.0)))
@@ -205,7 +205,7 @@ funcion character_move_and_slide(ch: CharacterController3D, bodies: lista, has_g
                 sea vn: decimal = ch.velocity.x * wc.normal.x + ch.velocity.z * wc.normal.z
                 si vn < 0.0:
                     sea hn_sq: decimal = wc.normal.x * wc.normal.x + wc.normal.z * wc.normal.z
-                    si hn_sq > 0.00001:
+                    si hn_sq > 1e-5:
                         sea svx: decimal = ch.velocity.x - (vn / hn_sq) * wc.normal.x
                         sea svz: decimal = ch.velocity.z - (vn / hn_sq) * wc.normal.z
                         ch.velocity = Vec3(svx, ch.velocity.y, svz)
