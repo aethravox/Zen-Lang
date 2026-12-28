@@ -1,0 +1,113 @@
+Lenguaje "español"
+Registrar "ZenTargetObj"
+
+importar "platform.zen"
+importar "linker.zen"
+importar "../tools/fs.zen"
+importar "../core/color.zen"
+
+# ZenTargetObj — Compilación de IR a objeto (.o) por triple y enlace real por target.
+# Reemplaza el triple fijo x86_64 cuando se compila hacia Windows/Android/macOS/WASM/ARM64.
+
+funcion probar_binario_target(cand: texto) -> booleano:
+    si longitud_cadena(cand) == 0:
+        retornar falso
+    sea rc: entero = ejecutar_comando(escapar_sh_simple(cand) + " --version >/dev/null 2>&1")
+    retornar rc == 0
+
+funcion buscar_llc_target_host() -> texto:
+    sea home: texto = obtener_env("HOME")
+    si longitud_cadena(home) > 0:
+        sea c23: texto = unir_ruta(home, ".zen/llvm/bin/llc-23")
+        si existe_archivo(c23) y probar_binario_target(c23):
+            retornar c23
+        sea cl: texto = unir_ruta(home, ".zen/llvm/bin/llc")
+        si existe_archivo(cl) y probar_binario_target(cl):
+            retornar cl
+    si probar_binario_target("llc-23"):
+        retornar "llc-23"
+    si probar_binario_target("llc"):
+        retornar "llc"
+    retornar ""
+
+funcion buscar_linker_target_host(target_nom: texto) -> texto:
+    sea preferido: texto = elegir_linker_target(target_nom)
+    sea home: texto = obtener_env("HOME")
+    si longitud_cadena(home) > 0:
+        sea h_pref: texto = unir_ruta(home, ".zen/llvm/bin/" + preferido)
+        si existe_archivo(h_pref) y probar_binario_target(h_pref):
+            retornar h_pref
+        sea h_lld23: texto = unir_ruta(home, ".zen/llvm/bin/ld.lld-23")
+        si preferido == "ld" y existe_archivo(h_lld23) y probar_binario_target(h_lld23):
+            retornar h_lld23
+    si probar_binario_target(preferido):
+        retornar preferido
+    si preferido == "ld":
+        si probar_binario_target("ld.lld-23"):
+            retornar "ld.lld-23"
+        si probar_binario_target("ld.lld"):
+            retornar "ld.lld"
+    si preferido == "lld-link" y probar_binario_target("lld"):
+        retornar "lld-link"
+    retornar ""
+
+funcion compilar_ir_a_objeto_target(ir_code: texto, ir_path: texto, obj_path: texto, triple: texto, es_release: booleano) -> entero:
+    sea opt_tag: texto = "O2"
+    sea flags: entero = 0
+    si es_release:
+        opt_tag = "O3"
+        flags = 1
+
+    si escribir_archivo(ir_path, ir_code) != 1:
+        mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo escribir IR: " + ir_path
+        retornar 1
+
+    sea rc_nat: entero = llvm_compilar_ir_objeto(ir_code, obj_path, triple, flags)
+    si rc_nat == 0 y existe_archivo(obj_path):
+        retornar 0
+
+    sea llc_bin: texto = buscar_llc_target_host()
+    si longitud_cadena(llc_bin) > 0:
+        sea cmd_llc: texto = escapar_sh_simple(llc_bin) + " -mtriple=" + escapar_sh_simple(triple) + " -filetype=obj -" + opt_tag + " " + escapar_sh_simple(ir_path) + " -o " + escapar_sh_simple(obj_path)
+        sea rc_llc: entero = ejecutar_comando(cmd_llc)
+        si rc_llc == 0 y existe_archivo(obj_path):
+            retornar 0
+
+    mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo emitir objeto para " + triple + " (verifica libLLVM.so o llc)"
+    retornar 1
+
+funcion ejecutar_enlace_target(spec: texto, obj_ruta: texto, out_dir: texto, base_nom: texto, libs_externas: lista) -> entero:
+    sea info: InfoTarget = resolver_target_zen(spec)
+    si no info.valido:
+        mostrar texto_rojo("[ZenLinker] Target inválido:") + " " + spec
+        retornar 1
+    sea linker_bin: texto = buscar_linker_target_host(info.nombre)
+    sea out_bin: texto = unir_ruta(out_dir, nombre_salida_target(base_nom, info.nombre))
+    sea plan: PlanEnlace = construir_plan_enlace(info.nombre, obj_ruta, base_nom, libs_externas)
+    si longitud_cadena(linker_bin) == 0:
+        mostrar texto_amarillo("[ZenLinker] Aviso:") + " falta enlazador '" + plan.linker + "' en el sistema para " + info.nombre
+        mostrar "  Objeto listo en: " + obj_ruta
+        mostrar "  Comando sugerido: " + plan.comando
+        retornar 2
+
+    sea cmd_final: texto = ""
+    si info.nombre == "windows-x86_64":
+        cmd_final = escapar_sh_simple(linker_bin) + " /entry:mainCRTStartup /subsystem:console " + escapar_sh_simple(obj_ruta) + " kernel32.lib /out:" + escapar_sh_simple(out_bin)
+    sino si info.nombre == "wasm32":
+        cmd_final = escapar_sh_simple(linker_bin) + " --no-entry --export-all --allow-undefined " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
+    sino si info.android_abi != "":
+        cmd_final = escapar_sh_simple(linker_bin) + " -shared --gc-sections " + escapar_sh_simple(obj_ruta) + " -llog -landroid -lc -o " + escapar_sh_simple(out_bin)
+    sino si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
+        sea arch_m: texto = "arm64"
+        si info.nombre == "macos-x86_64":
+            arch_m = "x86_64"
+        cmd_final = escapar_sh_simple(linker_bin) + " -arch " + arch_m + " -platform_version macos 12.0.0 14.0.0 " + escapar_sh_simple(obj_ruta) + " -lSystem -o " + escapar_sh_simple(out_bin)
+    sino:
+        cmd_final = escapar_sh_simple(linker_bin) + " --gc-sections " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
+
+    sea rc_ld: entero = ejecutar_comando(cmd_final)
+    si rc_ld != 0:
+        mostrar texto_rojo("[ZenLinker] Falló enlace para " + info.nombre) + " (rc=" + entero_a_cadena(rc_ld) + ")"
+        retornar 1
+    mostrar texto_verde("  Enlazado") + " " + texto_cian(out_bin) + " (" + plan.descripcion + ")"
+    retornar 0

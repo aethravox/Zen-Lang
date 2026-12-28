@@ -1,0 +1,107 @@
+Lenguaje "español"
+Registrar "ZenCLITest"
+
+importar "../VMZ/mod.zen"
+importar "../LLVMZ/mod.zen"
+importar "../tools/fs.zen"
+importar "../tools/loader.zen"
+importar "../core/color.zen"
+
+# ZenCLITest — Ejecutor de pruebas unitarias e integración (`zen test`), equivalente a `cargo test`.
+
+funcion es_archivo_prueba_zen(ruta: texto, dir_base: texto) -> booleano:
+    si no terminar_con_zen(ruta):
+        retornar falso
+    sea nom: texto = nombre_archivo_ruta(ruta)
+    si termina_en(nom, "_test.zen") o termina_en(nom, ".test.zen") o empieza_con(nom, "test_") o empieza_con(nom, "prueba_"):
+        retornar verdadero
+    si empieza_con(ruta, "tests/") o buscar_cadena(ruta, "/tests/", 0) >= 0:
+        retornar verdadero
+    si dir_base == "tests" o termina_en(dir_base, "/tests"):
+        retornar verdadero
+    retornar falso
+
+funcion recolectar_pruebas_zen(ruta: texto, filtro: texto) -> lista:
+    sea out: lista = []
+    si no existe_archivo(ruta):
+        retornar out
+    si no es_directorio(ruta):
+        si longitud_cadena(filtro) == 0 o buscar_cadena(ruta, filtro, 0) >= 0:
+            agregar_elemento(out, ruta)
+        retornar out
+    sea todos: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta))
+    sea n: entero = longitud(todos)
+    sea i: entero = 0
+    mientras i < n:
+        sea arch: texto = todos[i]
+        si es_archivo_prueba_zen(arch, ruta):
+            si longitud_cadena(filtro) == 0 o buscar_cadena(arch, filtro, 0) >= 0:
+                agregar_elemento(out, arch)
+        i = i + 1
+    retornar out
+
+funcion ejecutar_test_cmd_cli(args: lista) -> entero:
+    sea ruta: texto = "."
+    sea filtro: texto = ""
+    sea usar_llvm: booleano = falso
+    sea hay_ruta: booleano = falso
+    sea n: entero = longitud(args)
+    sea i: entero = 0
+    mientras i < n:
+        sea a: texto = args[i]
+        si a == "--llvm" o a == "--nativo" o a == "--native":
+            usar_llvm = verdadero
+        sino si (a == "--filtro" o a == "--filter" o a == "-k") y i + 1 < n:
+            i = i + 1
+            filtro = args[i]
+        sino si no empieza_con(a, "-"):
+            si no hay_ruta:
+                ruta = a
+                hay_ruta = verdadero
+            sino si longitud_cadena(filtro) == 0:
+                filtro = a
+        i = i + 1
+
+    si ruta == "." y no existe_archivo("tests") y es_directorio("src"):
+        ruta = "."
+    sea pruebas: lista = recolectar_pruebas_zen(ruta, filtro)
+    sea total: entero = longitud(pruebas)
+    si total == 0:
+        mostrar texto_amarillo("[zen test]") + " No se encontraron pruebas (*_test.zen, test_*.zen o tests/*.zen) en " + ruta
+        retornar 0
+
+    sea t_ini: entero = tiempo_ms()
+    sea modo: texto = "VMZ"
+    si usar_llvm:
+        modo = "LLVMZ"
+    mostrar texto_cian("Ejecutando ") + entero_a_cadena(total) + " prueba(s) en modo " + modo + "..."
+
+    sea pasadas: entero = 0
+    sea falladas: entero = 0
+    sea pi: entero = 0
+    sea empty_args: lista = []
+    mientras pi < total:
+        sea arch: texto = pruebas[pi]
+        sea tp_ini: entero = tiempo_ms()
+        sea rc: entero = 0
+        si usar_llvm:
+            rc = compilar_binario_llvmz(arch, falso, verdadero, "")
+        sino:
+            rc = revisar_archivo_vm(arch)
+            si rc == 0:
+                rc = ejecutar_archivo_vm(arch, empty_args)
+        sea dt_p: entero = tiempo_ms() - tp_ini
+        si rc == 0:
+            mostrar "  test " + arch + " ... " + texto_verde("ok") + " (" + formatear_duracion_ms(dt_p) + ")"
+            pasadas = pasadas + 1
+        sino:
+            mostrar "  test " + arch + " ... " + texto_rojo("FALLO") + " (rc=" + entero_a_cadena(rc) + ", " + formatear_duracion_ms(dt_p) + ")"
+            falladas = falladas + 1
+        pi = pi + 1
+
+    sea dt_tot: entero = tiempo_ms() - t_ini
+    si falladas == 0:
+        mostrar "Resultado de pruebas: " + texto_verde("ok") + ". " + entero_a_cadena(pasadas) + " pasadas; 0 falladas en " + formatear_duracion_ms(dt_tot)
+        retornar 0
+    mostrar "Resultado de pruebas: " + texto_rojo("FALLO") + ". " + entero_a_cadena(pasadas) + " pasadas; " + entero_a_cadena(falladas) + " falladas en " + formatear_duracion_ms(dt_tot)
+    retornar 1

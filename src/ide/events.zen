@@ -1,0 +1,174 @@
+Lenguaje "español"
+Registrar "ZenIDEEvents"
+
+importar "../tools/fs.zen"
+importar "state.zen"
+importar "actions.zen"
+
+# ZenIDEEvents — Despachador de eventos de edición, navegación, compilación y live-check.
+
+estructura EventoIDE:
+    tipo: texto
+    arg_texto: texto
+    arg_num: entero
+
+funcion dividir_todas_lineas_ev(src: texto) -> lista:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
+            es_fin = (caracter_en(src, i) == 10)
+        si es_fin:
+            agregar_elemento(out, subcadena(src, ini, i))
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion unir_lineas_ev(lineas: lista) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea lin: texto = lineas[i]
+        si i > 0:
+            out = out + nl
+        out = out + lin
+        i = i + 1
+    retornar out
+
+funcion actualizar_buffer_activo_ev(est: EstadoZenIDE, nuevo_src: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(est.buffers):
+        sea b: BufferArchivoIDE = est.buffers[i]
+        si b.ruta_rel == est.archivo_activo:
+            est.buffers[i] = BufferArchivoIDE(b.ruta_rel, nuevo_src, verdadero)
+            accion_verificar_buffer_activo_ide(est)
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion guardar_buffers_sucios_ide(est: EstadoZenIDE) -> entero:
+    sea guardados: entero = 0
+    sea i: entero = 0
+    mientras i < longitud(est.buffers):
+        sea b: BufferArchivoIDE = est.buffers[i]
+        si b.modificado:
+            sea dest: texto = unir_ruta(est.dir_proyecto, b.ruta_rel)
+            si escribir_archivo(dest, b.contenido) == 1:
+                est.buffers[i] = BufferArchivoIDE(b.ruta_rel, b.contenido, falso)
+                guardados = guardados + 1
+            sino:
+                log_ide(est, "[IDE Error] No se pudo guardar: " + dest)
+        i = i + 1
+    log_ide(est, "[IDE] " + entero_a_cadena(guardados) + " archivo(s) guardado(s).")
+    retornar guardados
+
+funcion despachar_evento_ide(est: EstadoZenIDE, ev: EventoIDE) -> entero:
+    si ev.tipo == "salir":
+        est.activo_loop = falso
+        retornar 0
+
+    si ev.tipo == "abrir":
+        abrir_archivo_ide(est, ev.arg_texto)
+        est.linea_cursor = 1
+        est.scroll_y = 0
+        accion_verificar_buffer_activo_ide(est)
+        retornar 0
+
+    si ev.tipo == "editar_linea":
+        sea ls: lista = dividir_todas_lineas_ev(contenido_activo_ide(est))
+        sea idx: entero = ev.arg_num - 1
+        si idx < 0:
+            idx = 0
+        mientras longitud(ls) <= idx:
+            agregar_elemento(ls, "")
+        ls[idx] = ev.arg_texto
+        est.linea_cursor = idx + 1
+        actualizar_buffer_activo_ev(est, unir_lineas_ev(ls))
+        retornar 0
+
+    si ev.tipo == "agregar_linea":
+        sea ls_a: lista = dividir_todas_lineas_ev(contenido_activo_ide(est))
+        agregar_elemento(ls_a, ev.arg_texto)
+        est.linea_cursor = longitud(ls_a)
+        actualizar_buffer_activo_ev(est, unir_lineas_ev(ls_a))
+        retornar 0
+
+    si ev.tipo == "borrar_linea":
+        sea ls_d: lista = dividir_todas_lineas_ev(contenido_activo_ide(est))
+        sea idx_d: entero = ev.arg_num - 1
+        si idx_d >= 0 y idx_d < longitud(ls_d):
+            sea nuevas: lista = []
+            sea k: entero = 0
+            mientras k < longitud(ls_d):
+                si k != idx_d:
+                    sea ln_k: texto = ls_d[k]
+                    agregar_elemento(nuevas, ln_k)
+                k = k + 1
+            actualizar_buffer_activo_ev(est, unir_lineas_ev(nuevas))
+        retornar 0
+
+    si ev.tipo == "guardar":
+        guardar_buffers_sucios_ide(est)
+        retornar 0
+
+    si ev.tipo == "check":
+        accion_verificar_buffer_activo_ide(est)
+        accion_check_ide(est)
+        retornar 0
+
+    si ev.tipo == "ir":
+        sea tgt_ir: texto = ev.arg_texto
+        si longitud_cadena(tgt_ir) == 0:
+            tgt_ir = "linux-x86_64"
+        accion_ir_ide(est, tgt_ir, "zentarget/studio_out.ll")
+        retornar 0
+
+    si ev.tipo == "apk":
+        accion_apk_ide(est, "zen_app", "com.zen.app", "arm64-v8a", "zentarget/apk")
+        retornar 0
+
+    si ev.tipo == "tab":
+        si ev.arg_num >= 0 y ev.arg_num <= 2:
+            est.tab_derecha = ev.arg_num
+        retornar 0
+
+    si ev.tipo == "target":
+        si ev.arg_texto == "linux":
+            est.targets.linux = no est.targets.linux
+        sino si ev.arg_texto == "windows" o ev.arg_texto == "win":
+            est.targets.windows = no est.targets.windows
+        sino si ev.arg_texto == "android":
+            est.targets.android = no est.targets.android
+        sino si ev.arg_texto == "macos" o ev.arg_texto == "mac":
+            est.targets.macos = no est.targets.macos
+        sino si ev.arg_texto == "wasm":
+            est.targets.wasm = no est.targets.wasm
+        retornar 0
+
+    si ev.tipo == "cursor_arriba":
+        si est.linea_cursor > 1:
+            est.linea_cursor = est.linea_cursor - 1
+        si est.linea_cursor - 1 < est.scroll_y:
+            est.scroll_y = est.linea_cursor - 1
+        retornar 0
+
+    si ev.tipo == "cursor_abajo":
+        est.linea_cursor = est.linea_cursor + 1
+        si est.linea_cursor - est.scroll_y > 14:
+            est.scroll_y = est.scroll_y + 1
+        retornar 0
+
+    si ev.tipo == "scroll_arriba":
+        si est.scroll_y > 0:
+            est.scroll_y = est.scroll_y - 1
+        retornar 0
+
+    si ev.tipo == "scroll_abajo":
+        est.scroll_y = est.scroll_y + 1
+        retornar 0
+
+    retornar 1

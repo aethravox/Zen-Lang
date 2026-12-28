@@ -6,6 +6,7 @@ importar "ZenLoader"
 importar "ZenManifest"
 importar "ZenProyecto"
 importar "ZenCZL"
+importar "ZenCZLSpecs"
 importar "ZenAPK"
 importar "ZenVM"
 importar "ZenLLVMZ"
@@ -22,13 +23,20 @@ importar "ZenWorkspace"
 importar "ZenVMCollections"
 importar "ZenPlatform"
 importar "ZenVGZIR"
+importar "ZenVGZTextIR"
+importar "ZenRTPanicsF64IR"
+importar "ZenRTFmodIR"
 importar "ZenDeps"
 importar "ZenRegistry"
 importar "ZenRTWindows"
-importar "ZenRTPortable"
-importar "ZenVMClosures"
 importar "ZenRTWindowsIO"
+importar "ZenRTWindowsProc"
+importar "ZenRTPortable"
+importar "ZenRTPortableAndroid"
+importar "ZenRTNostd"
+importar "ZenVMClosures"
 importar "ZenLinker"
+importar "ZenTargetObj"
 importar "ZenClosuresIR"
 importar "ZenCollectionsIR"
 importar "ZenLLVMSo"
@@ -49,9 +57,11 @@ importar "ZenGenerics"
 importar "ZenDestructure"
 importar "ZenRAII"
 importar "ZenRTStringsIR"
+importar "ZenRTStringsOpsIR"
 importar "ZenRTListsIR"
 importar "ZenRTMapsIR"
 importar "ZenDriver"
+importar "ZenDriverMulti"
 importar "ZenAPKBuilder"
 importar "ZenCheckMZ"
 importar "ZenTokens"
@@ -60,6 +70,8 @@ importar "ZenCheckerCollections"
 importar "ZenCheckerExpr"
 importar "ZenLoopsClosure"
 importar "ZenRTLinux"
+importar "ZenRTLinuxSys"
+importar "ZenRTLinuxFS"
 importar "ZenEmitModule"
 importar "ZenEmitExpr"
 importar "ZenEmitCall"
@@ -88,7 +100,18 @@ importar "ZenAPKJks"
 importar "ZenCLIBuild"
 importar "ZenCLIRegistryCmds"
 importar "ZenCLISystemTranslate"
+importar "ZenCLIDispatchIR"
+importar "ZenCLIDispatchPkg"
+importar "ZenCLITest"
+importar "ZenCLIFmt"
 importar "ZenIDEMain"
+importar "ZenIDEState"
+importar "ZenIDEActions"
+importar "ZenIDEHighlight"
+importar "ZenIDEPanels"
+importar "ZenIDEUi"
+importar "ZenIDEEvents"
+importar "ZenIDELoop"
 importar "ZenBorrow"
 importar "ZenParserClosure"
 importar "ZenParserDeclsEnums"
@@ -98,62 +121,40 @@ importar "ZenParserMatchStmt"
 importar "ZenParserSubstVars"
 
 # CLI principal de Zen escrito en Zen (src/cli/Main.zen).
-# Agrupa el compilador (src/core/), la VM (src/VMZ/), el backend (src/LLVMZ/)
-# y las herramientas integradas dentro de Zen (src/tools/: apk, czl, loader, manifest, proyecto).
-# Las herramientas externas como `mazen` viven fuera de src/ y llaman a `zen`.
+# Agrupa el compilador (src/core/), la VM (src/VMZ/), el backend (src/LLVMZ/),
+# las herramientas integradas (src/tools/) y Zen Studio IDE (src/ide/).
 
 funcion zen_ayuda() -> entero:
     mostrar "Zen Lang (versión modular escrita en Zen) — CLI"
     mostrar "Uso:"
-    mostrar "  zen build|compilar [entrada.zen] [--release]   Verifica, genera IR y compila binario nativo"
+    mostrar "  zen build|compilar [entrada] [-r|--release] [--target t|all] [-j N] [--bootstrap]"
+    mostrar "  zen check|revisar [archivo.zen | carpeta]      Sintaxis + semántica + borrow + RAII"
+    mostrar "  zen test|probar [ruta] [--llvm] [--filtro k]   Ejecuta suite de pruebas (*_test.zen, tests/)"
+    mostrar "  zen fmt|formatear [ruta] [--check]             Formatea código fuente .zen"
     mostrar "  zen llvm <entrada.zen> [salida.ll] [mod...]    Genera LLVM IR (autodescubre módulos)"
-    mostrar "  zen vm <entrada.zen> [-- args...]              Ejecuta el proyecto en ZenVM (src/VMZ/)"
-    mostrar "  zen run|ejecutar <entrada.zen> [-- args...]    Ejecuta en ZenVM (o con --compilar)"
-    mostrar "  zen check|revisar [archivo.zen | carpeta]      Revisa sintaxis y semántica modular"
+    mostrar "  zen vm|run|ejecutar <entrada.zen> [-- args...] Ejecuta en ZenVM (o binario con --compilar)"
+    mostrar "  zen studio|ide [dir] [archivo] [out.ppm] [-i]  Renderiza o abre bucle interactivo VGZ"
     mostrar "  zen apk [Main.zen] [--keystore ruta]           Empaqueta APK Android (src/tools/apk.zen)"
-    mostrar "  zen czl [ruta] [-f] [-e dir]                   Contador de Líneas multilenguaje (src/tools/czl.zen)"
-    mostrar "  zen manifest [Make.mz]                         Muestra configuración de Make.mz"
-    mostrar "  zen manifest-emit <plataforma> [Manifest.zm]   Emite manifiesto (android/windows/macos/linux/wasm)"
-    mostrar "  zen shader|sz [wgsl|glsl] [nombre]             Genera shader PBR base (ZenSZ)"
+    mostrar "  zen czl [ruta] [-f] [-e dir]                   Contador de Líneas multilenguaje"
     mostrar "  zen translate|traducir <es|en> <in> [out]      Traduce fuente Zen ES <-> EN"
-    mostrar "  zen vgz-demo [salida.ppm]                      Renderiza demo PPM con fuente 5x7"
-    mostrar "  zen vgz-ir                                     Emite helpers LLVM IR de VGZ"
     mostrar "  zen target|targets [alias]                     Lista o resuelve targets LLVMZ"
-    mostrar "  zen lock-demo                                  Genera vista previa de Zen.lock"
-    mostrar "  zen registry|registro [url|search <q>]         Consulta registro oficial de paquetes"
-    mostrar "  zen rt-emit <linux|windows|android|macos|wasm> Emite runtime LLVM IR multiplataforma"
-    mostrar "  zen rt-win-io                                  Emite helpers LLVM IR E/S Windows Kernel32"
-    mostrar "  zen closures-ir | collections-ir               Emite IR de closures o listas/mapas"
-    mostrar "  zen linker-cmd <target> <obj> [nombre]         Muestra comando de enlace multiplataforma"
-    mostrar "  zen llvm-so                                    Detecta libLLVM y símbolos C-API"
-    mostrar "  zen apk-plan [app] [pkg] [abi]                 Planifica estructura ZIP/DEX/AXML/v2"
-    mostrar "  zen system                                     Información del entorno y builtins"
-    mostrar "  zen add|install|uninstall|list|search|login|logout|publish  Gestión de paquetes (HZ/Registry)"
-    mostrar "  zen llvm-zen | enlazar-ir                      Alias de generación/enlace LLVM IR"
-    mostrar "  zen desugar <archivo.zen>                      Desazucara enum/match/type a Zen núcleo"
-    mostrar "  zen raii-check <archivo.zen>                   Analiza alloc/free, drops y posibles fugas"
-    mostrar "  zen borrow-check <archivo.zen>                 Verifica ownership, movimientos y préstamos"
-    mostrar "  zen rt-strings-ir | rt-lists-ir | rt-maps-ir   Emite runtimes IR de cadenas, listas y mapas"
-    mostrar "  zen build-plan [entrada] [target] [flags...]   Planifica compilación (-j, --release, --bootstrap)"
-    mostrar "  zen apk-build [app] [pkg] [abi] [dir]          Genera artefactos Android en disco"
-    mostrar "  zen check-mz | mz [Make.mz]                    Valida archivo Make.mz"
-    mostrar "  zen studio | ide [dir] [archivo] [out.ppm]     Renderiza Zen Studio sobre VGZ"
-    mostrar "  zen rt-linux-ir                                Emite runtime no_std Linux x86_64 syscalls"
-    mostrar "  zen target-ir <in.zen> [target] [out.ll]       Compila proyecto + runtime completo para target"
-    mostrar "  zen ir-emit-demo [modulo] [target]             Genera módulo LLVM IR demo (emit_module/expr/call)"
-    mostrar "  zen token-check <palabra>                      Clasifica palabra clave ES/EN (ZenTokens)"
-    mostrar "  zen ir-verify <archivo.ll>                     Verifica estructura de módulo LLVM IR"
-    mostrar "  zen panics-ir | floats-ir                      Emite handlers de pánico o f64 en IR"
-    mostrar "  zen audit-build <entrada.zen> [target]         Audita plan de build + RAII"
-    mostrar "  zen pkg-install-plan <nom> <ver> <git_url>     Muestra plan de caché, clon y Zen.lock"
-    mostrar "  zen doctor                                     Comprueba herramientas del entorno"
-    mostrar "  zen new|nuevo <carpeta>                        Crea estructura base de proyecto Zen"
-    mostrar "  zen clean|limpiar [ruta]                       Elimina zentarget o carpeta indicada"
-    mostrar "  zen version                                    Muestra estado de módulos"
+    mostrar "  zen add|install|uninstall|list|search|login|logout|publish  Paquetes (HZ/Registry)"
+    mostrar "  zen raii-check | borrow-check | desugar <f>    Análisis estático y desugaring"
+    mostrar "  zen build-plan | audit-build | target-ir       Planificación y auditoría multi-target"
+    mostrar "  zen rt-emit | vgz-demo | shader | manifest-emit | apk-build | apk-plan | ir-verify"
+    mostrar "  zen doctor | system | new <dir> | clean [dir] | version"
     retornar 0
 
 funcion es_modo_mazen_cli() -> booleano:
     retornar obtener_env("ZEN_MAZEN") == "1"
+
+funcion recolectar_subargs_cli(inicio: entero, total: entero) -> lista:
+    sea out: lista = []
+    sea i: entero = inicio
+    mientras i < total:
+        agregar_elemento(out, obtener_arg(i))
+        i = i + 1
+    retornar out
 
 funcion resolver_entrada_cli(posible: texto) -> texto:
     si longitud_cadena(posible) > 0:
@@ -190,13 +191,19 @@ funcion resolver_entrada_cli(posible: texto) -> texto:
         retornar "main.zen"
     retornar "Main.zen"
 
+funcion revisar_archivo_completo_cli(ruta: texto) -> entero:
+    sea rc_vm: entero = revisar_archivo_vm(ruta)
+    si rc_vm != 0:
+        retornar rc_vm
+    retornar verificar_seguridad_archivo_cli(ruta, falso)
+
 funcion revisar_ruta_cli(ruta: texto) -> entero:
     si no existe_archivo(ruta):
         mostrar texto_rojo("[ZenCLI] No existe la ruta:") + " " + ruta
         retornar 1
     si no es_directorio(ruta):
         mostrar texto_verde(" Verificando") + " " + ruta
-        retornar revisar_archivo_vm(ruta)
+        retornar revisar_archivo_completo_cli(ruta)
     si es_modo_mazen_cli():
         sea mz_ruta: texto = unir_ruta(ruta, "Make.mz")
         si existe_archivo(mz_ruta):
@@ -205,11 +212,11 @@ funcion revisar_ruta_cli(ruta: texto) -> entero:
             si existe_archivo(ent_mz):
                 mostrar texto_cian("=== HZ · Check: " + cfg_chk.nombre + " v" + cfg_chk.version + " (" + mz_ruta + ") ===")
                 mostrar texto_verde(" Verificando") + " " + cfg_chk.nombre + " v" + cfg_chk.version + " " + texto_tenue("(" + ent_mz + ")")
-                retornar revisar_archivo_vm(ent_mz)
+                retornar revisar_archivo_completo_cli(ent_mz)
     sea main_ruta: texto = unir_ruta(ruta, "Main.zen")
     si existe_archivo(main_ruta):
         mostrar texto_verde(" Verificando") + " " + main_ruta
-        retornar revisar_archivo_vm(main_ruta)
+        retornar revisar_archivo_completo_cli(main_ruta)
     sea archivos: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta))
     sea n: entero = longitud(archivos)
     si n == 0:
@@ -221,14 +228,14 @@ funcion revisar_ruta_cli(ruta: texto) -> entero:
     mientras i < n:
         sea arch: texto = archivos[i]
         mostrar texto_verde(" Verificando") + " " + arch
-        sea rc: entero = revisar_archivo_vm(arch)
+        sea rc: entero = revisar_archivo_completo_cli(arch)
         si rc != 0:
             errores = errores + 1
         i = i + 1
     sea dt_dir: entero = tiempo_ms() - t_dir_ini
     si errores > 0:
         retornar 2
-    mostrar texto_verde("   Terminado") + " `check` · " + entero_a_cadena(n) + " objetivo(s) en " + formatear_duracion_ms(dt_dir)
+    mostrar texto_verde("   Terminado") + " `check` · " + entero_a_cadena(n) + " objetivo(s) + Borrow/RAII en " + formatear_duracion_ms(dt_dir)
     retornar 0
 
 funcion principal() -> entero:
@@ -247,6 +254,13 @@ funcion principal() -> entero:
         info_vm()
         info_llvm()
         retornar 0
+
+    sea sub_args: lista = recolectar_subargs_cli(2, total)
+
+    si cmd == "test" o cmd == "probar" o cmd == "pruebas":
+        retornar ejecutar_test_cmd_cli(sub_args)
+    si cmd == "fmt" o cmd == "formatear":
+        retornar ejecutar_fmt_cmd_cli(sub_args)
 
     si cmd == "czl" o cmd == "contar":
         sea ruta_czl: texto = "."
@@ -307,194 +321,30 @@ funcion principal() -> entero:
             ti = ti + 1
         retornar 0
 
-    si cmd == "vgz-ir":
-        mostrar emitir_vgz_helpers_ir()
-        retornar 0
-
-    si cmd == "registry" o cmd == "registro":
-        sea reg_url: texto = url_registro_defecto()
-        si total >= 3:
-            sea r_sub: texto = obtener_arg(2)
-            si (r_sub == "search" o r_sub == "buscar") y total >= 4:
-                mostrar estado_cargo("Buscar", construir_url_busqueda(reg_url, obtener_arg(3)))
-                retornar 0
-        mostrar estado_cargo("Registro", reg_url)
-        mostrar "  Grupos de targets: linux, android, windows, macos, wasm"
-        retornar 0
-
-    si cmd == "rt-emit":
-        sea spec_rt: texto = "linux-x86_64"
-        si total >= 3:
-            spec_rt = obtener_arg(2)
-        sea norm_rt: texto = normalizar_alias_target(spec_rt)
-        si norm_rt == "linux-x86_64":
-            mostrar emitir_runtime_linux_completo_ir()
-        sino si norm_rt == "windows-x86_64":
-            mostrar emitir_runtime_nostd_windows_x64_ir()
-        sino:
-            mostrar emitir_runtime_portable_ir(norm_rt)
-        retornar 0
-
-    si cmd == "lock-demo":
-        sea ds: lista = []
-        agregar_elemento(ds, parsear_dependencia_linea("dep zen_core ruta \"../src/core\""))
-        agregar_elemento(ds, parsear_dependencia_linea("dep zen_http git \"https://github.com/aethravox/zen-http.git\""))
-        mostrar generar_zen_lock_texto("zen_demo", "0.1.0", ds)
-        retornar 0
-
-    si cmd == "vgz-demo":
-        sea fb_d: Framebuffer = crear_framebuffer(48, 16)
-        fb_d = limpiar_framebuffer(fb_d, 15, 23, 42)
-        fb_d = rellenar_rect_fb(fb_d, 2, 2, 44, 12, 16, 185, 129)
-        fb_d = dibujar_texto_fb(fb_d, 6, 4, "ZEN OK", 1, 15, 23, 42)
-        sea ppm_d: texto = exportar_ppm_p3(fb_d)
-        si total >= 3:
-            sea sal_ppm: texto = obtener_arg(2)
-            escribir_archivo(sal_ppm, ppm_d)
-            mostrar estado_cargo("VGZ", sal_ppm + " (" + entero_a_cadena(longitud_cadena(ppm_d)) + " bytes)")
-        sino:
-            mostrar ppm_d
-        retornar 0
-
-    si cmd == "shader" o cmd == "sz":
-        sea formato_sh: texto = "wgsl"
-        sea nombre_sh: texto = "zen_pbr"
-        si total >= 3:
-            formato_sh = obtener_arg(2)
-        si total >= 4:
-            nombre_sh = obtener_arg(3)
-        sea sh: ZenShader = shader_pbr_defecto(nombre_sh)
-        si formato_sh == "glsl" o formato_sh == "glsl450":
-            mostrar shader_a_glsl(sh)
-        sino:
-            mostrar shader_a_wgsl(sh)
-        retornar 0
-
-    si cmd == "manifest-emit":
-        sea plat_m: texto = "android"
-        sea ruta_m: texto = "Manifest.zm"
-        si total >= 3:
-            plat_m = obtener_arg(2)
-        si total >= 4:
-            ruta_m = obtener_arg(3)
-        sea cfg_m: ConfigManifestZm = parsear_manifest_zm(ruta_m, "zen_app")
-        sea perms_m: lista = leer_permisos_manifest_zm(ruta_m)
-        si plat_m == "windows":
-            mostrar emitir_windows_manifest(cfg_m)
-        sino si plat_m == "macos":
-            mostrar emitir_macos_plist(cfg_m)
-        sino si plat_m == "linux":
-            mostrar emitir_linux_desktop(cfg_m)
-        sino si plat_m == "wasm" o plat_m == "wasm32":
-            mostrar emitir_wasm_webmanifest(cfg_m)
-        sino:
-            mostrar emitir_android_manifest_xml(cfg_m, perms_m)
-        retornar 0
-
-    si cmd == "desugar":
-        si total < 3:
-            mostrar "Uso: zen desugar <archivo.zen>"
-            retornar 1
-        sea f_ds: texto = obtener_arg(2)
-        si no existe_archivo(f_ds):
-            mostrar "Error: no existe " + f_ds
-            retornar 1
-        mostrar preprocesar_fuente_zen(leer_archivo(f_ds))
-        retornar 0
-    si cmd == "raii-check":
-        si total < 3:
-            mostrar "Uso: zen raii-check <archivo.zen>"
-            retornar 1
-        sea f_ri: texto = obtener_arg(2)
-        si no existe_archivo(f_ri):
-            mostrar "Error: no existe " + f_ri
-            retornar 1
-        sea rep_ri: ReporteRAII = analizar_raii_codigo(leer_archivo(f_ri))
-        mostrar formatear_reporte_raii(rep_ri)
-        retornar 0
-    si cmd == "borrow-check" o cmd == "ownership":
-        si total < 3:
-            mostrar "Uso: zen borrow-check <archivo.zen>"
-            retornar 1
-        sea f_bc: texto = obtener_arg(2)
-        si no existe_archivo(f_bc):
-            mostrar "Error: no existe " + f_bc
-            retornar 1
-        sea ctx_bc: ContextoOwnership = verificar_borrow_codigo(leer_archivo(f_bc))
-        mostrar formatear_reporte_borrow(ctx_bc)
-        si longitud(ctx_bc.errores) > 0:
-            retornar 1
-        retornar 0
-    si cmd == "rt-strings-ir":
-        mostrar emitir_rt_strings_ir()
-        retornar 0
-    si cmd == "rt-lists-ir":
-        mostrar emitir_rt_lists_ir()
-        retornar 0
-    si cmd == "rt-maps-ir":
-        mostrar emitir_rt_maps_ir()
-        retornar 0
-    si cmd == "build-plan":
-        sea args_bp: lista = []
-        sea bi_p: entero = 2
-        mientras bi_p < total:
-            sea tok_bp: texto = obtener_arg(bi_p)
-            si tok_bp != "--":
-                agregar_elemento(args_bp, tok_bp)
-            bi_p = bi_p + 1
-        sea fl_bp: FlagsCLI = parsear_flags_cli(args_bp, 0)
-        sea ent_bp: texto = "Main.zen"
-        sea tgt_bp: texto = fl_bp.target
-        sea jobs_bp: entero = fl_bp.jobs
-        sea rel_bp: booleano = fl_bp.release
-        sea boot_bp: booleano = fl_bp.bootstrap
-        si longitud(fl_bp.posicionales) > 0:
-            ent_bp = fl_bp.posicionales[0]
-        si longitud_cadena(tgt_bp) == 0 y longitud(fl_bp.posicionales) > 1:
-            tgt_bp = fl_bp.posicionales[1]
-        si jobs_bp == 1 y longitud(fl_bp.posicionales) > 2:
-            sea j_arg_bp: texto = fl_bp.posicionales[2]
-            sea j_try: entero = convertir_entero(j_arg_bp)
-            si j_try >= 1:
-                jobs_bp = j_try
-        sea pi_bp: entero = 0
-        mientras pi_bp < longitud(fl_bp.posicionales):
-            sea pt_bp: texto = fl_bp.posicionales[pi_bp]
-            si pt_bp == "release":
-                rel_bp = verdadero
-            si pt_bp == "bootstrap":
-                boot_bp = verdadero
-            pi_bp = pi_bp + 1
-        si longitud_cadena(tgt_bp) == 0:
-            tgt_bp = "linux-x86_64"
-        sea pc_bp: PlanCompilacion = construir_plan_compilacion(ent_bp, tgt_bp, jobs_bp, rel_bp, boot_bp)
-        mostrar formatear_plan_compilacion(pc_bp)
-        retornar 0
-    si cmd == "apk-build":
-        sea ab_nom: texto = "zen_app"
-        sea ab_pkg: texto = "com.zen.app"
-        sea ab_abi: texto = "arm64-v8a"
-        sea ab_dir: texto = "zentarget/apk"
-        si total >= 3:
-            ab_nom = obtener_arg(2)
-        si total >= 4:
-            ab_pkg = obtener_arg(3)
-        si total >= 5:
-            ab_abi = obtener_arg(4)
-        si total >= 6:
-            ab_dir = obtener_arg(5)
-        retornar construir_artefactos_apk(ab_nom, ab_pkg, ab_abi, ab_dir)
     si cmd == "studio" o cmd == "ide":
         sea st_dir: texto = "."
         sea st_arch: texto = ""
         sea st_out: texto = "zentarget/zen_studio.ppm"
-        si total >= 3:
-            st_dir = obtener_arg(2)
-        si total >= 4:
-            st_arch = obtener_arg(3)
-        si total >= 5:
-            st_out = obtener_arg(4)
+        sea st_inter: booleano = falso
+        sea st_pos: entero = 0
+        sea si: entero = 0
+        mientras si < longitud(sub_args):
+            sea sa: texto = sub_args[si]
+            si sa == "-i" o sa == "--interactivo" o sa == "--interactive":
+                st_inter = verdadero
+            sino si no empieza_con(sa, "-"):
+                si st_pos == 0:
+                    st_dir = sa
+                sino si st_pos == 1:
+                    st_arch = sa
+                sino si st_pos == 2:
+                    st_out = sa
+                st_pos = st_pos + 1
+            si = si + 1
+        si st_inter:
+            retornar ejecutar_zen_studio_interactivo(st_dir, st_arch, st_out)
         retornar ejecutar_zen_studio(st_dir, st_arch, st_out)
+
     si cmd == "check-mz" o cmd == "mz":
         si no es_modo_mazen_cli():
             mostrar texto_rojo("error:") + " Los archivos .mz son gestionados exclusivamente por 'mazen'. Usa: mazen build / mazen run / mazen check"
@@ -503,208 +353,6 @@ funcion principal() -> entero:
         si total >= 3:
             mf_cm = obtener_arg(2)
         retornar validar_make_mz_cli(mf_cm)
-    si cmd == "target-ir":
-        sea ent_ti: texto = "Main.zen"
-        sea tgt_ti: texto = "linux-x86_64"
-        sea out_ti: texto = ""
-        si total >= 3:
-            ent_ti = obtener_arg(2)
-        si total >= 4:
-            tgt_ti = obtener_arg(3)
-        si total >= 5:
-            out_ti = obtener_arg(4)
-        retornar compilar_proyecto_target_ir(ent_ti, tgt_ti, out_ti)
-    si cmd == "rt-linux-ir":
-        mostrar emitir_runtime_linux_completo_ir()
-        retornar 0
-    si cmd == "ir-emit-demo":
-        sea nom_m: texto = "demo_zen"
-        sea tgt_m: texto = "linux-x86_64"
-        si total >= 3:
-            nom_m = obtener_arg(2)
-        si total >= 4:
-            tgt_m = obtener_arg(3)
-        sea out_ir: texto = emitir_cabecera_modulo_ir(nom_m, tgt_m)
-        out_ir = out_ir + "define i64 @suma_doble(i64 %a, i64 %b) {\n"
-        out_ir = out_ir + emitir_op_binaria_i64_ir("%s", "+", "%a", "%b")
-        out_ir = out_ir + emitir_op_binaria_i64_ir("%r", "*", "%s", "2")
-        out_ir = out_ir + "  ret i64 %r\n}\n"
-        out_ir = out_ir + "define i32 @main() {\n"
-        out_ir = out_ir + emitir_llamada_ir("%res", "i64", "suma_doble", "i64 20, i64 1")
-        out_ir = out_ir + emitir_coercion_ir("%rc", "%res", "i64", "i32")
-        out_ir = out_ir + "  ret i32 %rc\n}\n"
-        mostrar out_ir
-        retornar 0
-    si cmd == "token-check":
-        si total < 3:
-            mostrar "Uso: zen token-check <palabra>"
-            retornar 1
-        sea w_tc: texto = obtener_arg(2)
-        mostrar w_tc + " -> " + clasificar_palabra_clave(w_tc)
-        retornar 0
-    si cmd == "ir-verify":
-        si total < 3:
-            mostrar "Uso: zen ir-verify <archivo.ll>"
-            retornar 1
-        sea f_iv: texto = obtener_arg(2)
-        si no existe_archivo(f_iv):
-            mostrar "Error: no existe " + f_iv
-            retornar 1
-        sea rep_iv: ReporteIR = verificar_modulo_ir(leer_archivo(f_iv))
-        mostrar formatear_reporte_ir(rep_iv)
-        retornar 0
-    si cmd == "panics-ir":
-        mostrar emitir_panics_ir()
-        retornar 0
-    si cmd == "floats-ir":
-        mostrar emitir_floats_ir()
-        retornar 0
-    si cmd == "audit-build":
-        sea ent_ab: texto = "Main.zen"
-        sea tgt_ab: texto = "linux-x86_64"
-        si total >= 3:
-            ent_ab = obtener_arg(2)
-        si total >= 4:
-            tgt_ab = obtener_arg(3)
-        retornar ejecutar_auditoria_build(ent_ab, tgt_ab, 2, verdadero, falso)
-    si cmd == "pkg-install-plan":
-        sea pn_ip: texto = "http"
-        sea pv_ip: texto = "1.0.0"
-        sea pg_ip: texto = "https://github.com/aethravox/zen-http"
-        si total >= 3:
-            pn_ip = obtener_arg(2)
-        si total >= 4:
-            pv_ip = obtener_arg(3)
-        si total >= 5:
-            pg_ip = obtener_arg(4)
-        retornar cli_plan_instalacion(pn_ip, pv_ip, pg_ip)
-    si cmd == "rt-win-io":
-        mostrar emitir_windows_io_ir()
-        retornar 0
-    si cmd == "closures-ir":
-        mostrar emitir_closures_ir()
-        retornar 0
-    si cmd == "collections-ir":
-        mostrar emitir_collections_ir()
-        retornar 0
-    si cmd == "llvm-so":
-        mostrar resumen_libllvm()
-        retornar 0
-    si cmd == "system":
-        retornar cli_system_info()
-    si cmd == "linker-cmd":
-        sea t_lk: texto = "linux-x86_64"
-        sea o_lk: texto = "app.o"
-        sea b_lk: texto = "app_zen"
-        si total >= 3:
-            t_lk = obtener_arg(2)
-        si total >= 4:
-            o_lk = obtener_arg(3)
-        si total >= 5:
-            b_lk = obtener_arg(4)
-        retornar cli_linker_cmd(t_lk, o_lk, b_lk)
-    si cmd == "apk-plan":
-        sea ap_nom: texto = "zen_app"
-        sea ap_pkg: texto = "com.zen.app"
-        sea ap_abi: texto = "arm64-v8a"
-        si total >= 3:
-            ap_nom = obtener_arg(2)
-        si total >= 4:
-            ap_pkg = obtener_arg(3)
-        si total >= 5:
-            ap_abi = obtener_arg(4)
-        sea pl_a: PlanPaqueteApk = construir_plan_apk(ap_nom, ap_pkg, ap_abi)
-        mostrar formatear_plan_apk(pl_a)
-        sea dx_a: CabeceraDex = generar_cabecera_dex(ap_pkg, 26)
-        mostrar formatear_resumen_dex(dx_a)
-        retornar 0
-    si cmd == "list" o cmd == "listar":
-        retornar cli_pkg_list()
-    si cmd == "add" o cmd == "agregar":
-        sea n_add: texto = ""
-        sea v_add: texto = ""
-        sea r_add: texto = ""
-        si total >= 3:
-            n_add = obtener_arg(2)
-        si total >= 4:
-            v_add = obtener_arg(3)
-        sea ia: entero = 4
-        mientras ia + 1 < total:
-            sea fa: texto = obtener_arg(ia)
-            si fa == "--rama" o fa == "--branch" o fa == "--tag":
-                r_add = obtener_arg(ia + 1)
-                ia = ia + 2
-            sino:
-                ia = ia + 1
-        retornar cli_pkg_add(n_add, v_add, r_add, url_registro_defecto())
-    si cmd == "install" o cmd == "instalar":
-        sea p_ins: texto = ""
-        sea v_ins: texto = ""
-        sea f_ins: booleano = falso
-        sea ii: entero = 2
-        mientras ii < total:
-            sea fi: texto = obtener_arg(ii)
-            si fi == "--refresh" o fi == "--actualizar" o fi == "-f":
-                f_ins = verdadero
-            sino si longitud_cadena(p_ins) == 0:
-                p_ins = fi
-            sino si longitud_cadena(v_ins) == 0:
-                v_ins = fi
-            ii = ii + 1
-        retornar cli_pkg_install(p_ins, v_ins, f_ins, url_registro_defecto())
-    si cmd == "uninstall" o cmd == "desinstalar":
-        sea n_un: texto = ""
-        si total >= 3:
-            n_un = obtener_arg(2)
-        retornar cli_pkg_uninstall(n_un)
-    si cmd == "search" o cmd == "buscar":
-        sea q_s: texto = ""
-        si total >= 3:
-            q_s = obtener_arg(2)
-        retornar cli_pkg_search(q_s, url_registro_defecto())
-    si cmd == "login":
-        retornar cli_pkg_login(url_registro_defecto())
-    si cmd == "logout":
-        retornar cli_pkg_logout()
-    si cmd == "publish" o cmd == "publicar":
-        sea pn: texto = ""
-        sea pv: texto = "0.1.0"
-        sea pg: texto = ""
-        si total >= 3:
-            pn = obtener_arg(2)
-        si total >= 4:
-            pv = obtener_arg(3)
-        si total >= 5:
-            pg = obtener_arg(4)
-        retornar cli_pkg_publish(pn, pv, pg, url_registro_defecto())
-    si cmd == "llvm-zen":
-        sea ent_lz: texto = "Main.zen"
-        si total >= 3:
-            ent_lz = obtener_arg(2)
-        sea mods_lz: lista = []
-        retornar compilar_proyecto_ir(ent_lz, "out.ll", mods_lz)
-    si cmd == "enlazar-ir":
-        sea tgt_ei: texto = "linux-x86_64"
-        sea obj_ei: texto = "out.o"
-        si total >= 3:
-            tgt_ei = obtener_arg(2)
-        si total >= 4:
-            obj_ei = obtener_arg(3)
-        retornar cli_linker_cmd(tgt_ei, obj_ei, "app_zen")
-    si cmd == "doctor" o cmd == "diagnostico":
-        mostrar estado_cargo("Entorno", "Zen Lang modular (src/cli/Main.zen)")
-        mostrar "  Módulos activos: ZenFS, ZenLoader, ZenManifest, ZenProyecto, ZenCZL, ZenAPK, ZenVM, ZenLLVMZ, ZenColor, ZenSZ, Zen3DZ, ZenFZ, ZenRZ, ZenVGZ, ZenTranslate, ZenDiagnostics, ZenWorkspace, ZenVMCollections, ZenPlatform, ZenVGZIR, ZenDeps, ZenRegistry, ZenRTWindows, ZenRTPortable, ZenVMClosures, ZenRTWindowsIO, ZenLinker, ZenClosuresIR, ZenCollectionsIR, ZenLLVMSo, ZenAPKCrypto, ZenAPKDexAxml, ZenAPKZip, ZenAPKKeystore, ZenRegistryClient, ZenASTExt, ZenBuiltinsCatalog, ZenVMExecExt, ZenIRTypes, ZenCLIFlags, ZenCLIPkg, ZenCLISystem, ZenDesugar, ZenGenerics, ZenDestructure, ZenRAII, ZenRTStringsIR, ZenRTListsIR, ZenRTMapsIR, ZenDriver, ZenAPKBuilder, ZenCheckMZ, ZenTokens, ZenAST, ZenCheckerCollections, ZenCheckerExpr, ZenLoopsClosure, ZenRTLinux, ZenEmitModule, ZenEmitExpr, ZenEmitCall, ZenListHints, ZenLexerScan, ZenParserAssign, ZenParserCalls, ZenParserDeclsFns, ZenParserDeclsImpl, ZenParserExprOps, ZenParserMatchExpr, ZenParserPrimary, ZenParserStmts, ZenParserSubst, ZenCheckerBuiltins, ZenEmitStmt, ZenListExprHints, ZenIRVerifier, ZenPanicsIR, ZenFloatsIR, ZenVMBuiltinsDispatch, ZenVMExecFrame, ZenMZParse, ZenRegistryInstall, ZenAPKJks, ZenCLIBuild, ZenCLIRegistryCmds, ZenCLISystemTranslate"
-        sea lld_bin: texto = buscar_enlazador_nativo_llvmz()
-        si longitud_cadena(lld_bin) > 0:
-            mostrar estado_cargo("Linker", lld_bin)
-        sino:
-            mostrar aviso_cargo("ld.lld no encontrado en PATH")
-        sea llc_bin: texto = buscar_llc_fallback_llvmz()
-        si longitud_cadena(llc_bin) > 0:
-            mostrar estado_cargo("LLC", llc_bin)
-        sino:
-            mostrar aviso_cargo("llc no encontrado en PATH")
-        retornar 0
 
     si cmd == "manifest":
         si no es_modo_mazen_cli():
@@ -715,6 +363,21 @@ funcion principal() -> entero:
             mf_ruta = obtener_arg(2)
         sea cfg: ConfigMakeMz = parsear_make_mz(mf_ruta)
         mostrar "[Make.mz] " + cfg.nombre + " v" + cfg.version + " | entrada: " + cfg.entrada + " | plataformas: " + cfg.plataformas
+        retornar 0
+
+    si cmd == "doctor" o cmd == "diagnostico":
+        mostrar estado_cargo("Entorno", "Zen Lang modular (src/cli/Main.zen)")
+        mostrar "  Herramientas integradas: build (multi-target/--bootstrap), check (AST+Borrow+RAII), test, fmt, studio VGZ, apk, czl"
+        sea lld_bin: texto = buscar_enlazador_nativo_llvmz()
+        si longitud_cadena(lld_bin) > 0:
+            mostrar estado_cargo("Linker", lld_bin)
+        sino:
+            mostrar aviso_cargo("ld.lld no encontrado en PATH")
+        sea llc_bin: texto = buscar_llc_fallback_llvmz()
+        si longitud_cadena(llc_bin) > 0:
+            mostrar estado_cargo("LLC", llc_bin)
+        sino:
+            mostrar aviso_cargo("llc no encontrado en PATH")
         retornar 0
 
     si cmd == "check" o cmd == "revisar" o cmd == "verificar" o cmd == "comprobar":
@@ -790,37 +453,36 @@ funcion principal() -> entero:
             vi = vi + 1
         entrada_vm = resolver_entrada_cli(entrada_vm)
         si usar_compilar:
-            retornar compilar_binario_llvmz(entrada_vm, falso, verdadero, "")
+            retornar ejecutar_build_completo_cli(entrada_vm, "", 0, falso, falso, verdadero, "")
         retornar ejecutar_archivo_vm(entrada_vm, args_vm)
 
     si cmd == "build" o cmd == "compilar":
+        sea fl_b: FlagsCLI = parsear_flags_cli(sub_args, 0)
         sea entrada_b: texto = ""
-        sea es_rel: booleano = falso
         sea extra: texto = ""
-        sea bi: entero = 2
-        mientras bi < total:
-            sea ab: texto = obtener_arg(bi)
-            si ab == "--release" o ab == "-r":
-                es_rel = verdadero
-            sino si longitud_cadena(entrada_b) == 0 y no empieza_con(ab, "-"):
-                entrada_b = ab
+        sea pi_b: entero = 0
+        mientras pi_b < longitud(fl_b.posicionales):
+            sea arg_p: texto = fl_b.posicionales[pi_b]
+            si longitud_cadena(entrada_b) == 0:
+                entrada_b = arg_p
             sino:
                 si longitud_cadena(extra) > 0:
                     extra = extra + " "
-                extra = extra + escapar_sh_simple(ab)
-            bi = bi + 1
+                extra = extra + escapar_sh_simple(arg_p)
+            pi_b = pi_b + 1
         entrada_b = resolver_entrada_cli(entrada_b)
-        retornar compilar_binario_llvmz(entrada_b, es_rel, falso, extra)
+        retornar ejecutar_build_completo_cli(entrada_b, fl_b.target, fl_b.jobs, fl_b.release, fl_b.bootstrap, falso, extra)
+
+    sea rc_ir_cmd: entero = despachar_comando_ir_cli(cmd, sub_args)
+    si rc_ir_cmd >= 0:
+        retornar rc_ir_cmd
+
+    sea rc_pkg_cmd: entero = despachar_comando_pkg_cli(cmd, sub_args)
+    si rc_pkg_cmd >= 0:
+        retornar rc_pkg_cmd
 
     si termina_en(cmd, ".zen") y existe_archivo(cmd):
-        sea args_dir: lista = []
-        sea di: entero = 2
-        mientras di < total:
-            sea ad: texto = obtener_arg(di)
-            si ad != "--":
-                agregar_elemento(args_dir, ad)
-            di = di + 1
-        retornar ejecutar_archivo_vm(cmd, args_dir)
+        retornar ejecutar_archivo_vm(cmd, sub_args)
 
     mostrar texto_rojo("error:") + " subcomando desconocido: " + cmd
     zen_ayuda()

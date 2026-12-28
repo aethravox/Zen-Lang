@@ -1,15 +1,65 @@
 Lenguaje "español"
 Registrar "ZenCLIBuild"
 
+importar "../LLVMZ/mod.zen"
 importar "../LLVMZ/driver.zen"
+importar "../LLVMZ/driver_multi.zen"
 importar "../LLVMZ/ir_verifier.zen"
 importar "../core/progress.zen"
 importar "../core/frontend/raii.zen"
+importar "../core/frontend/borrow.zen"
 importar "../tools/fs.zen"
 importar "../tools/mz_parse.zen"
 
-# ZenCLIBuild — Orquestador de build/bootstrap/auditoría para el CLI `zen`.
-# Port de src_rust/cli/build.rs.
+# ZenCLIBuild — Orquestador de build multi-target, --bootstrap y auditoría RAII/Borrow para `zen`.
+# Port extendido de src_rust/cli/build.rs.
+
+funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) -> entero:
+    si no existe_archivo(ruta) o es_directorio(ruta):
+        retornar 0
+    sea src: texto = leer_archivo(ruta)
+    sea ctx_b: ContextoOwnership = verificar_borrow_codigo(src)
+    si longitud(ctx_b.errores) > 0:
+        mostrar formatear_reporte_borrow(ctx_b)
+        retornar 2
+    sea rr: ReporteRAII = analizar_raii_codigo(src)
+    si rr.posibles_fugas > 0 o longitud(rr.avisos) > 0:
+        mostrar texto_amarillo("[ZenRAII]") + " " + ruta + ": " + entero_a_cadena(rr.posibles_fugas) + " posible(s) fuga(s)"
+        sea i: entero = 0
+        mientras i < longitud(rr.avisos):
+            sea av: texto = rr.avisos[i]
+            mostrar "  aviso: " + av
+            i = i + 1
+        si estricto_raii:
+            retornar 2
+    retornar 0
+
+funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
+    si no existe_archivo(entrada):
+        mostrar texto_rojo("[ZenBuild] Error:") + " no existe la entrada: " + entrada
+        retornar 1
+
+    sea rc_seg: entero = verificar_seguridad_archivo_cli(entrada, falso)
+    si rc_seg != 0:
+        retornar rc_seg
+
+    sea j_eff: entero = jobs
+    si j_eff < 1:
+        j_eff = detectar_nucleos_host_zen()
+
+    sea tgt: texto = recortar_espacios(target_spec)
+    si longitud_cadena(tgt) > 0:
+        si buscar_cadena(tgt, ",", 0) >= 0 o buscar_cadena(tgt, ";", 0) >= 0 o tgt == "all" o tgt == "todos":
+            retornar compilar_targets_multi_llvmz(entrada, tgt, j_eff, es_release, es_bootstrap)
+        sea pc_t: PlanCompilacion = construir_plan_compilacion(entrada, tgt, j_eff, es_release, es_bootstrap)
+        sea dest_t: texto = unir_ruta("zentarget", pc_t.target)
+        retornar ejecutar_plan_compilacion_llvmz(pc_t, dest_t, ejecutar_despues, extra_args)
+
+    si es_bootstrap:
+        sea pc_b: PlanCompilacion = construir_plan_compilacion(entrada, "linux-x86_64", j_eff, es_release, verdadero)
+        retornar ejecutar_plan_compilacion_llvmz(pc_b, "zentarget/linux-x86_64", ejecutar_despues, extra_args)
+
+    retornar compilar_binario_llvmz(entrada, es_release, ejecutar_despues, extra_args)
 
 funcion ejecutar_auditoria_build(ruta_in: texto, target_spec: texto, jobs: entero, release: booleano, bootstrap: booleano) -> entero:
     sea arch_entrada: texto = ruta_in
@@ -36,10 +86,15 @@ funcion ejecutar_auditoria_build(ruta_in: texto, target_spec: texto, jobs: enter
     prog = establecer_estado_progreso(prog, "Verificando memoria RAII y Ownership...")
     prog = dibujar_progreso_build(prog)
     si existe_archivo(arch_entrada):
-        sea rr: ReporteRAII = analizar_raii_codigo(leer_archivo(arch_entrada))
+        sea src_a: texto = leer_archivo(arch_entrada)
+        sea rr: ReporteRAII = analizar_raii_codigo(src_a)
+        sea cb: ContextoOwnership = verificar_borrow_codigo(src_a)
         prog = completar_archivo_progreso(prog, 0, falso)
         prog = finalizar_progreso_build(prog, pc.target)
         mostrar formatear_reporte_raii(rr)
+        mostrar formatear_reporte_borrow(cb)
+        si longitud(cb.errores) > 0:
+            retornar 1
         retornar 0
     prog = completar_archivo_progreso(prog, 0, falso)
     prog = finalizar_progreso_build(prog, pc.target)

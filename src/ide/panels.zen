@@ -63,14 +63,17 @@ funcion ui_editor_centro_vgz(fb: Framebuffer, est: EstadoZenIDE, src: texto, x0:
     sea badge_x: entero = x0 + w - (longitud_cadena(badge_txt) * 6 + 10)
     si badge_x > x0 + 110:
         fb = dibujar_texto_fb(fb, badge_x, y0 + 5, badge_txt, 1, br, bg, bb)
-    sea lineas: lista = separar_lineas_ide(src, 14)
+    sea todas: lista = separar_lineas_ide(src, est.scroll_y + 14)
     sea cy: entero = y0 + 24
-    sea li: entero = 0
-    mientras li < longitud(lineas) y cy < (y0 + h - 12):
+    sea li: entero = est.scroll_y
+    mientras li < longitud(todas) y cy < (y0 + h - 12):
         sea num_linea: entero = li + 1
         sea es_err_linea: booleano = (no est.sintaxis_viva.ok) y (est.sintaxis_viva.linea_error == num_linea)
+        sea es_cursor_linea: booleano = (est.linea_cursor == num_linea)
         si es_err_linea:
             fb = rellenar_rect_fb(fb, x0 + 2, cy - 2, w - 4, 11, 60, 18, 26)
+        sino si es_cursor_linea:
+            fb = rellenar_rect_fb(fb, x0 + 2, cy - 2, w - 4, 11, 20, 30, 46)
         sea num_txt: texto = entero_a_cadena(num_linea)
         sea nr: entero = 100
         sea ng: entero = 116
@@ -79,8 +82,12 @@ funcion ui_editor_centro_vgz(fb: Framebuffer, est: EstadoZenIDE, src: texto, x0:
             nr = 248
             ng = 113
             nb = 113
+        sino si es_cursor_linea:
+            nr = 52
+            ng = 211
+            nb = 153
         fb = dibujar_texto_fb(fb, x0 + 6, cy, num_txt, 1, nr, ng, nb)
-        sea toks: lista = resaltar_linea_zen(lineas[li])
+        sea toks: lista = resaltar_linea_zen(todas[li])
         sea cx: entero = x0 + 26
         sea ti: entero = 0
         mientras ti < longitud(toks) y cx < (x0 + w - 8):

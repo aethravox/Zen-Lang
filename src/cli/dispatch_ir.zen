@@ -1,0 +1,203 @@
+Lenguaje "español"
+Registrar "ZenCLIDispatchIR"
+
+importar "../LLVMZ/mod.zen"
+importar "../LLVMZ/platform.zen"
+importar "../LLVMZ/rt_linux.zen"
+importar "../LLVMZ/rt_windows.zen"
+importar "../LLVMZ/rt_windows_io.zen"
+importar "../LLVMZ/rt_portable.zen"
+importar "../LLVMZ/rt_strings_ir.zen"
+importar "../LLVMZ/rt_lists_ir.zen"
+importar "../LLVMZ/rt_maps_ir.zen"
+importar "../LLVMZ/closures_ir.zen"
+importar "../LLVMZ/collections_ir.zen"
+importar "../LLVMZ/vgz_ir.zen"
+importar "../LLVMZ/llvm_so.zen"
+importar "../LLVMZ/ir_verifier.zen"
+importar "../LLVMZ/emit_module.zen"
+importar "../LLVMZ/emit_expr.zen"
+importar "../LLVMZ/emit_call.zen"
+importar "../LLVMZ/panics_ir.zen"
+importar "../LLVMZ/floats_ir.zen"
+importar "../LLVMZ/driver.zen"
+importar "../core/frontend/desugar.zen"
+importar "../core/frontend/tokens.zen"
+importar "../core/frontend/raii.zen"
+importar "../core/frontend/borrow.zen"
+importar "../tools/fs.zen"
+importar "flags.zen"
+importar "system_cmd.zen"
+importar "build_cmd.zen"
+
+# ZenCLIDispatchIR — Despacho modular de subcomandos IR, análisis estático y diagnósticos.
+
+funcion arg_o_defecto_cli(args: lista, idx: entero, def_val: texto) -> texto:
+    si idx >= 0 y idx < longitud(args):
+        retornar args[idx]
+    retornar def_val
+
+funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
+    sea n: entero = longitud(args)
+    si cmd == "vgz-ir":
+        mostrar emitir_vgz_helpers_ir()
+        retornar 0
+    si cmd == "rt-emit":
+        sea spec_rt: texto = arg_o_defecto_cli(args, 0, "linux-x86_64")
+        sea norm_rt: texto = normalizar_alias_target(spec_rt)
+        si norm_rt == "linux-x86_64":
+            mostrar emitir_runtime_linux_completo_ir()
+        sino si norm_rt == "windows-x86_64":
+            mostrar emitir_runtime_nostd_windows_x64_ir()
+        sino:
+            mostrar emitir_runtime_portable_ir(norm_rt)
+        retornar 0
+    si cmd == "desugar":
+        si n < 1:
+            mostrar "Uso: zen desugar <archivo.zen>"
+            retornar 1
+        sea f_ds: texto = args[0]
+        si no existe_archivo(f_ds):
+            mostrar "Error: no existe " + f_ds
+            retornar 1
+        mostrar preprocesar_fuente_zen(leer_archivo(f_ds))
+        retornar 0
+    si cmd == "raii-check":
+        si n < 1:
+            mostrar "Uso: zen raii-check <archivo.zen>"
+            retornar 1
+        sea f_ri: texto = args[0]
+        si no existe_archivo(f_ri):
+            mostrar "Error: no existe " + f_ri
+            retornar 1
+        sea rep_ri: ReporteRAII = analizar_raii_codigo(leer_archivo(f_ri))
+        mostrar formatear_reporte_raii(rep_ri)
+        retornar 0
+    si cmd == "borrow-check" o cmd == "ownership":
+        si n < 1:
+            mostrar "Uso: zen borrow-check <archivo.zen>"
+            retornar 1
+        sea f_bc: texto = args[0]
+        si no existe_archivo(f_bc):
+            mostrar "Error: no existe " + f_bc
+            retornar 1
+        sea ctx_bc: ContextoOwnership = verificar_borrow_codigo(leer_archivo(f_bc))
+        mostrar formatear_reporte_borrow(ctx_bc)
+        si longitud(ctx_bc.errores) > 0:
+            retornar 1
+        retornar 0
+    si cmd == "rt-strings-ir":
+        mostrar emitir_rt_strings_ir()
+        retornar 0
+    si cmd == "rt-lists-ir":
+        mostrar emitir_rt_lists_ir()
+        retornar 0
+    si cmd == "rt-maps-ir":
+        mostrar emitir_rt_maps_ir()
+        retornar 0
+    si cmd == "rt-linux-ir":
+        mostrar emitir_runtime_linux_completo_ir()
+        retornar 0
+    si cmd == "rt-win-io":
+        mostrar emitir_windows_io_ir()
+        retornar 0
+    si cmd == "closures-ir":
+        mostrar emitir_closures_ir()
+        retornar 0
+    si cmd == "collections-ir":
+        mostrar emitir_collections_ir()
+        retornar 0
+    si cmd == "panics-ir":
+        mostrar emitir_panics_ir()
+        retornar 0
+    si cmd == "floats-ir":
+        mostrar emitir_floats_ir()
+        retornar 0
+    si cmd == "llvm-so":
+        mostrar resumen_libllvm()
+        retornar 0
+    si cmd == "system":
+        retornar cli_system_info()
+    si cmd == "target-ir":
+        sea ent_ti: texto = arg_o_defecto_cli(args, 0, "Main.zen")
+        sea tgt_ti: texto = arg_o_defecto_cli(args, 1, "linux-x86_64")
+        sea out_ti: texto = arg_o_defecto_cli(args, 2, "")
+        retornar compilar_proyecto_target_ir(ent_ti, tgt_ti, out_ti)
+    si cmd == "ir-emit-demo":
+        sea nom_m: texto = arg_o_defecto_cli(args, 0, "demo_zen")
+        sea tgt_m: texto = arg_o_defecto_cli(args, 1, "linux-x86_64")
+        sea out_ir: texto = emitir_cabecera_modulo_ir(nom_m, tgt_m)
+        out_ir = out_ir + "define i64 @suma_doble(i64 %a, i64 %b) {\n"
+        out_ir = out_ir + emitir_op_binaria_i64_ir("%s", "+", "%a", "%b")
+        out_ir = out_ir + emitir_op_binaria_i64_ir("%r", "*", "%s", "2")
+        out_ir = out_ir + "  ret i64 %r\n}\n"
+        out_ir = out_ir + "define i32 @main() {\n"
+        out_ir = out_ir + emitir_llamada_ir("%res", "i64", "suma_doble", "i64 20, i64 1")
+        out_ir = out_ir + emitir_coercion_ir("%rc", "%res", "i64", "i32")
+        out_ir = out_ir + "  ret i32 %rc\n}\n"
+        mostrar out_ir
+        retornar 0
+    si cmd == "token-check":
+        si n < 1:
+            mostrar "Uso: zen token-check <palabra>"
+            retornar 1
+        mostrar args[0] + " -> " + clasificar_palabra_clave(args[0])
+        retornar 0
+    si cmd == "ir-verify":
+        si n < 1:
+            mostrar "Uso: zen ir-verify <archivo.ll>"
+            retornar 1
+        sea f_iv: texto = args[0]
+        si no existe_archivo(f_iv):
+            mostrar "Error: no existe " + f_iv
+            retornar 1
+        sea rep_iv: ReporteIR = verificar_modulo_ir(leer_archivo(f_iv))
+        mostrar formatear_reporte_ir(rep_iv)
+        retornar 0
+    si cmd == "build-plan":
+        sea fl_bp: FlagsCLI = parsear_flags_cli(args, 0)
+        sea ent_bp: texto = "Main.zen"
+        sea tgt_bp: texto = fl_bp.target
+        sea jobs_bp: entero = fl_bp.jobs
+        sea rel_bp: booleano = fl_bp.release
+        sea boot_bp: booleano = fl_bp.bootstrap
+        si longitud(fl_bp.posicionales) > 0:
+            ent_bp = fl_bp.posicionales[0]
+        si longitud_cadena(tgt_bp) == 0 y longitud(fl_bp.posicionales) > 1:
+            tgt_bp = fl_bp.posicionales[1]
+        si jobs_bp == 1 y longitud(fl_bp.posicionales) > 2:
+            sea j_arg_bp: texto = fl_bp.posicionales[2]
+            sea j_try: entero = convertir_entero(j_arg_bp)
+            si j_try >= 1:
+                jobs_bp = j_try
+        sea pi_bp: entero = 0
+        mientras pi_bp < longitud(fl_bp.posicionales):
+            sea pt_bp: texto = fl_bp.posicionales[pi_bp]
+            si pt_bp == "release":
+                rel_bp = verdadero
+            si pt_bp == "bootstrap":
+                boot_bp = verdadero
+            pi_bp = pi_bp + 1
+        si longitud_cadena(tgt_bp) == 0:
+            tgt_bp = "linux-x86_64"
+        sea pc_bp: PlanCompilacion = construir_plan_compilacion(ent_bp, tgt_bp, jobs_bp, rel_bp, boot_bp)
+        mostrar formatear_plan_compilacion(pc_bp)
+        retornar 0
+    si cmd == "audit-build":
+        sea ent_ab: texto = arg_o_defecto_cli(args, 0, "Main.zen")
+        sea tgt_ab: texto = arg_o_defecto_cli(args, 1, "linux-x86_64")
+        retornar ejecutar_auditoria_build(ent_ab, tgt_ab, 2, verdadero, falso)
+    si cmd == "linker-cmd":
+        sea t_lk: texto = arg_o_defecto_cli(args, 0, "linux-x86_64")
+        sea o_lk: texto = arg_o_defecto_cli(args, 1, "app.o")
+        sea b_lk: texto = arg_o_defecto_cli(args, 2, "app_zen")
+        retornar cli_linker_cmd(t_lk, o_lk, b_lk)
+    si cmd == "llvm-zen":
+        sea ent_lz: texto = arg_o_defecto_cli(args, 0, "Main.zen")
+        sea mods_lz: lista = []
+        retornar compilar_proyecto_ir(ent_lz, "out.ll", mods_lz)
+    si cmd == "enlazar-ir":
+        sea tgt_ei: texto = arg_o_defecto_cli(args, 0, "linux-x86_64")
+        sea obj_ei: texto = arg_o_defecto_cli(args, 1, "out.o")
+        retornar cli_linker_cmd(tgt_ei, obj_ei, "app_zen")
+    retornar -1

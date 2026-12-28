@@ -6,9 +6,11 @@ importar "../tools/fs.zen"
 importar "state.zen"
 importar "highlight.zen"
 importar "actions.zen"
+importar "events.zen"
+importar "loop.zen"
 importar "ui.zen"
 
-# ZenIDEMain — Punto de entrada de Zen Studio sobre VGZ.
+# ZenIDEMain — Punto de entrada de Zen Studio sobre VGZ (estático o interactivo).
 # Port de zen-ide/src/main.rs.
 
 funcion ejecutar_zen_studio(dir_proy: texto, archivo_opcional: texto, ruta_ppm: texto) -> entero:
@@ -31,3 +33,14 @@ funcion ejecutar_zen_studio(dir_proy: texto, archivo_opcional: texto, ruta_ppm: 
     mostrar "  - Vivo:   " + est.sintaxis_viva.mensaje
     mostrar "  - Frame:  " + out_img + " (" + entero_a_cadena(fb.ancho) + "x" + entero_a_cadena(fb.alto) + ")"
     retornar 0
+
+funcion ejecutar_zen_studio_interactivo(dir_proy: texto, archivo_opcional: texto, ruta_ppm: texto) -> entero:
+    sea est: EstadoZenIDE = crear_estado_ide(dir_proy)
+    recargar_arbol_ide(est)
+    si longitud_cadena(archivo_opcional) > 0:
+        est.archivo_entrada = archivo_opcional
+        est.archivo_activo = archivo_opcional
+    si longitud_cadena(est.archivo_activo) > 0:
+        abrir_archivo_ide(est, est.archivo_activo)
+        accion_verificar_buffer_activo_ide(est)
+    retornar ejecutar_bucle_ide(est, ruta_ppm)

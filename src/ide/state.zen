@@ -52,6 +52,9 @@ estructura EstadoZenIDE:
     apk_resumen: texto
     estado_check: texto
     sintaxis_viva: EstadoSintaxisVivaIDE
+    linea_cursor: entero
+    scroll_y: entero
+    activo_loop: booleano
     tema: TemaIDE
 
 funcion tema_oscuro_defecto_ide() -> TemaIDE:
@@ -108,4 +111,4 @@ funcion crear_estado_ide(dir_proy: texto) -> EstadoZenIDE:
     agregar_elemento(logs, "[IDE] Proyecto: " + d)
     sea tg: TargetSelectionsIDE = TargetSelectionsIDE(verdadero, falso, falso, falso, falso)
     sea sv: EstadoSintaxisVivaIDE = EstadoSintaxisVivaIDE(verdadero, 0, 0, "Pendiente", 0)
-    retornar EstadoZenIDE(d, sr, "Main.zen", "", [], [], 0, tg, logs, "", "", "Pendiente", sv, tema_oscuro_defecto_ide())
+    retornar EstadoZenIDE(d, sr, "Main.zen", "", [], [], 0, tg, logs, "", "", "Pendiente", sv, 1, 0, verdadero, tema_oscuro_defecto_ide())

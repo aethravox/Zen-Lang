@@ -1,0 +1,142 @@
+Lenguaje "español"
+Registrar "ZenCLIDispatchPkg"
+
+importar "../tools/fs.zen"
+importar "../tools/deps.zen"
+importar "../tools/registry.zen"
+importar "../tools/manifest.zen"
+importar "../tools/apk_builder.zen"
+importar "../tools/apk_dex_axml.zen"
+importar "../SZ/mod.zen"
+importar "../VGZ/mod.zen"
+importar "../core/color.zen"
+importar "pkg.zen"
+importar "registry_cmds.zen"
+
+# ZenCLIDispatchPkg — Subcomandos de paquetes, APK, manifiestos, VGZ y shaders.
+
+funcion arg_pkg_cli(args: lista, idx: entero, def_val: texto) -> texto:
+    si idx >= 0 y idx < longitud(args):
+        retornar args[idx]
+    retornar def_val
+
+funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
+    sea n: entero = longitud(args)
+    si cmd == "registry" o cmd == "registro":
+        sea reg_url: texto = url_registro_defecto()
+        si n >= 2:
+            sea r_sub: texto = args[0]
+            si r_sub == "search" o r_sub == "buscar":
+                mostrar estado_cargo("Buscar", construir_url_busqueda(reg_url, args[1]))
+                retornar 0
+        mostrar estado_cargo("Registro", reg_url)
+        mostrar "  Grupos de targets: linux, android, windows, macos, wasm"
+        retornar 0
+    si cmd == "lock-demo":
+        sea ds: lista = []
+        agregar_elemento(ds, parsear_dependencia_linea("dep zen_core ruta \"../src/core\""))
+        agregar_elemento(ds, parsear_dependencia_linea("dep zen_http git \"https://github.com/aethravox/zen-http.git\""))
+        mostrar generar_zen_lock_texto("zen_demo", "0.1.0", ds)
+        retornar 0
+    si cmd == "vgz-demo":
+        sea fb_d: Framebuffer = crear_framebuffer(48, 16)
+        fb_d = limpiar_framebuffer(fb_d, 15, 23, 42)
+        fb_d = rellenar_rect_fb(fb_d, 2, 2, 44, 12, 16, 185, 129)
+        fb_d = dibujar_texto_fb(fb_d, 6, 4, "ZEN OK", 1, 15, 23, 42)
+        sea ppm_d: texto = exportar_ppm_p3(fb_d)
+        si n >= 1:
+            sea sal_ppm: texto = args[0]
+            escribir_archivo(sal_ppm, ppm_d)
+            mostrar estado_cargo("VGZ", sal_ppm + " (" + entero_a_cadena(longitud_cadena(ppm_d)) + " bytes)")
+        sino:
+            mostrar ppm_d
+        retornar 0
+    si cmd == "shader" o cmd == "sz":
+        sea formato_sh: texto = arg_pkg_cli(args, 0, "wgsl")
+        sea nombre_sh: texto = arg_pkg_cli(args, 1, "zen_pbr")
+        sea sh: ZenShader = shader_pbr_defecto(nombre_sh)
+        si formato_sh == "glsl" o formato_sh == "glsl450":
+            mostrar shader_a_glsl(sh)
+        sino:
+            mostrar shader_a_wgsl(sh)
+        retornar 0
+    si cmd == "manifest-emit":
+        sea plat_m: texto = arg_pkg_cli(args, 0, "android")
+        sea ruta_m: texto = arg_pkg_cli(args, 1, "Manifest.zm")
+        sea cfg_m: ConfigManifestZm = parsear_manifest_zm(ruta_m, "zen_app")
+        sea perms_m: lista = leer_permisos_manifest_zm(ruta_m)
+        si plat_m == "windows":
+            mostrar emitir_windows_manifest(cfg_m)
+        sino si plat_m == "macos":
+            mostrar emitir_macos_plist(cfg_m)
+        sino si plat_m == "linux":
+            mostrar emitir_linux_desktop(cfg_m)
+        sino si plat_m == "wasm" o plat_m == "wasm32":
+            mostrar emitir_wasm_webmanifest(cfg_m)
+        sino:
+            mostrar emitir_android_manifest_xml(cfg_m, perms_m)
+        retornar 0
+    si cmd == "apk-build":
+        sea ab_nom: texto = arg_pkg_cli(args, 0, "zen_app")
+        sea ab_pkg: texto = arg_pkg_cli(args, 1, "com.zen.app")
+        sea ab_abi: texto = arg_pkg_cli(args, 2, "arm64-v8a")
+        sea ab_dir: texto = arg_pkg_cli(args, 3, "zentarget/apk")
+        retornar construir_artefactos_apk(ab_nom, ab_pkg, ab_abi, ab_dir)
+    si cmd == "apk-plan":
+        sea ap_nom: texto = arg_pkg_cli(args, 0, "zen_app")
+        sea ap_pkg: texto = arg_pkg_cli(args, 1, "com.zen.app")
+        sea ap_abi: texto = arg_pkg_cli(args, 2, "arm64-v8a")
+        sea pl_a: PlanPaqueteApk = construir_plan_apk(ap_nom, ap_pkg, ap_abi)
+        mostrar formatear_plan_apk(pl_a)
+        sea dx_a: CabeceraDex = generar_cabecera_dex(ap_pkg, 26)
+        mostrar formatear_resumen_dex(dx_a)
+        retornar 0
+    si cmd == "pkg-install-plan":
+        sea pn_ip: texto = arg_pkg_cli(args, 0, "http")
+        sea pv_ip: texto = arg_pkg_cli(args, 1, "1.0.0")
+        sea pg_ip: texto = arg_pkg_cli(args, 2, "https://github.com/aethravox/zen-http")
+        retornar cli_plan_instalacion(pn_ip, pv_ip, pg_ip)
+    si cmd == "list" o cmd == "listar":
+        retornar cli_pkg_list()
+    si cmd == "add" o cmd == "agregar":
+        sea n_add: texto = arg_pkg_cli(args, 0, "")
+        sea v_add: texto = arg_pkg_cli(args, 1, "")
+        sea r_add: texto = ""
+        sea ia: entero = 2
+        mientras ia + 1 < n:
+            sea fa: texto = args[ia]
+            si fa == "--rama" o fa == "--branch" o fa == "--tag":
+                r_add = args[ia + 1]
+                ia = ia + 2
+            sino:
+                ia = ia + 1
+        retornar cli_pkg_add(n_add, v_add, r_add, url_registro_defecto())
+    si cmd == "install" o cmd == "instalar":
+        sea p_ins: texto = ""
+        sea v_ins: texto = ""
+        sea f_ins: booleano = falso
+        sea ii: entero = 0
+        mientras ii < n:
+            sea fi: texto = args[ii]
+            si fi == "--refresh" o fi == "--actualizar" o fi == "-f":
+                f_ins = verdadero
+            sino si longitud_cadena(p_ins) == 0:
+                p_ins = fi
+            sino si longitud_cadena(v_ins) == 0:
+                v_ins = fi
+            ii = ii + 1
+        retornar cli_pkg_install(p_ins, v_ins, f_ins, url_registro_defecto())
+    si cmd == "uninstall" o cmd == "desinstalar":
+        retornar cli_pkg_uninstall(arg_pkg_cli(args, 0, ""))
+    si cmd == "search" o cmd == "buscar":
+        retornar cli_pkg_search(arg_pkg_cli(args, 0, ""), url_registro_defecto())
+    si cmd == "login":
+        retornar cli_pkg_login(url_registro_defecto())
+    si cmd == "logout":
+        retornar cli_pkg_logout()
+    si cmd == "publish" o cmd == "publicar":
+        sea pn: texto = arg_pkg_cli(args, 0, "")
+        sea pv: texto = arg_pkg_cli(args, 1, "0.1.0")
+        sea pg: texto = arg_pkg_cli(args, 2, "")
+        retornar cli_pkg_publish(pn, pv, pg, url_registro_defecto())
+    retornar -1

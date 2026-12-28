@@ -1,0 +1,77 @@
+Lenguaje "español"
+Registrar "ZenDriverMulti"
+
+importar "platform.zen"
+importar "driver.zen"
+importar "../tools/fs.zen"
+importar "../core/color.zen"
+
+# ZenDriverMulti — Compilación por lotes multi-target y detección de núcleos.
+
+funcion detectar_nucleos_host_zen() -> entero:
+    sea tmp_f: texto = "/tmp/zen_nproc.txt"
+    sea rc: entero = ejecutar_comando("nproc > " + escapar_sh_simple(tmp_f) + " 2>/dev/null")
+    si rc == 0 y existe_archivo(tmp_f):
+        sea txt: texto = recortar_espacios(leer_archivo(tmp_f))
+        borrar_archivo(tmp_f)
+        sea n: entero = convertir_entero(txt)
+        si n >= 1:
+            retornar n
+    retornar 1
+
+funcion dividir_targets_csv_zen(csv: texto) -> lista:
+    sea out: lista = []
+    sea s: texto = recortar_espacios(csv)
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea fin_seg: booleano = (i == n)
+        si no fin_seg:
+            sea ch: entero = caracter_en(s, i)
+            fin_seg = (ch == 44 o ch == 59)
+        si fin_seg:
+            sea item: texto = recortar_espacios(subcadena(s, ini, i))
+            si longitud_cadena(item) > 0:
+                si item == "all" o item == "todos":
+                    sea todos: lista = listar_targets_soportados()
+                    sea ti: entero = 0
+                    mientras ti < longitud(todos):
+                        sea tn: texto = todos[ti]
+                        agregar_elemento(out, tn)
+                        ti = ti + 1
+                sino:
+                    agregar_elemento(out, item)
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: entero, es_release: booleano, bootstrap: booleano) -> entero:
+    sea lista_t: lista = dividir_targets_csv_zen(targets_csv)
+    si longitud(lista_t) == 0:
+        agregar_elemento(lista_t, "linux-x86_64")
+
+    sea j_eff: entero = jobs
+    si j_eff < 1:
+        j_eff = detectar_nucleos_host_zen()
+
+    sea ok_n: entero = 0
+    sea fail_n: entero = 0
+    sea i: entero = 0
+    mientras i < longitud(lista_t):
+        sea tgt: texto = lista_t[i]
+        sea info: InfoTarget = resolver_target_zen(tgt)
+        mostrar texto_cian("[LLVMZ Multi]") + " Target " + entero_a_cadena(i + 1) + "/" + entero_a_cadena(longitud(lista_t)) + ": " + info.nombre
+        sea pc: PlanCompilacion = construir_plan_compilacion(entrada, tgt, j_eff, es_release, bootstrap)
+        sea dest: texto = unir_ruta("zentarget", info.nombre)
+        sea rc: entero = ejecutar_plan_compilacion_llvmz(pc, dest, falso, "")
+        si rc == 0:
+            ok_n = ok_n + 1
+        sino:
+            fail_n = fail_n + 1
+        i = i + 1
+
+    mostrar texto_verde("[LLVMZ Multi] Resumen:") + " " + entero_a_cadena(ok_n) + " OK / " + entero_a_cadena(fail_n) + " error(es)"
+    si fail_n > 0:
+        retornar 1
+    retornar 0

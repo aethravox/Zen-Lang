@@ -1,0 +1,113 @@
+Lenguaje "español"
+Registrar "ZenCLIFmt"
+
+importar "../tools/fs.zen"
+importar "../tools/loader.zen"
+importar "../core/color.zen"
+
+# ZenCLIFmt — Formateador canónico de código fuente `.zen` (`zen fmt`), equivalente a `cargo fmt`.
+
+funcion limpiar_linea_fmt_zen(linea: texto) -> texto:
+    sea n: entero = longitud_cadena(linea)
+    sea partes: lista = []
+    sea solo_indent: booleano = verdadero
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(linea, i)
+        si solo_indent y c == 9:
+            agregar_elemento(partes, "    ")
+        sino:
+            si c != 32 y c != 9:
+                solo_indent = falso
+            si c != 13:
+                agregar_elemento(partes, subcadena(linea, i, i + 1))
+        i = i + 1
+    sea unida: texto = unir_textos(partes)
+    sea lim: entero = longitud_cadena(unida)
+    mientras lim > 0:
+        sea ult: entero = caracter_en(unida, lim - 1)
+        si ult == 32 o ult == 9 o ult == 13:
+            lim = lim - 1
+        sino:
+            romper
+    retornar subcadena(unida, 0, lim)
+
+funcion formatear_codigo_zen(src: texto) -> texto:
+    sea lineas: lista = dividir_lineas_fs(src)
+    sea n: entero = longitud(lineas)
+    sea out_lineas: lista = []
+    sea vacias_seg: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        sea lin: texto = limpiar_linea_fmt_zen(lineas[i])
+        si longitud_cadena(lin) == 0:
+            si longitud(out_lineas) > 0 y vacias_seg == 0:
+                agregar_elemento(out_lineas, "")
+                vacias_seg = 1
+        sino:
+            agregar_elemento(out_lineas, lin)
+            vacias_seg = 0
+        i = i + 1
+    sea total_out: entero = longitud(out_lineas)
+    mientras total_out > 0:
+        sea ult_l: texto = out_lineas[total_out - 1]
+        si longitud_cadena(ult_l) == 0:
+            total_out = total_out - 1
+        sino:
+            romper
+    si total_out == 0:
+        retornar ""
+    sea partes: lista = []
+    sea k: entero = 0
+    mientras k < total_out:
+        sea l_k: texto = out_lineas[k]
+        agregar_elemento(partes, l_k)
+        agregar_elemento(partes, "\n")
+        k = k + 1
+    retornar unir_textos(partes)
+
+funcion ejecutar_fmt_cmd_cli(args: lista) -> entero:
+    sea ruta: texto = "."
+    sea modo_check: booleano = falso
+    sea hay_ruta: booleano = falso
+    sea i: entero = 0
+    mientras i < longitud(args):
+        sea a: texto = args[i]
+        si a == "--check" o a == "--verificar" o a == "-c":
+            modo_check = verdadero
+        sino si no empieza_con(a, "-") y no hay_ruta:
+            ruta = a
+            hay_ruta = verdadero
+        i = i + 1
+
+    si no existe_archivo(ruta):
+        mostrar texto_rojo("[zen fmt] No existe:") + " " + ruta
+        retornar 1
+
+    sea archivos: lista = []
+    si es_directorio(ruta):
+        archivos = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta))
+    sino:
+        agregar_elemento(archivos, ruta)
+
+    sea modificados: entero = 0
+    sea revisados: entero = longitud(archivos)
+    sea fi: entero = 0
+    mientras fi < revisados:
+        sea f_ruta: texto = archivos[fi]
+        sea orig: texto = leer_archivo(f_ruta)
+        sea fmt: texto = formatear_codigo_zen(orig)
+        si fmt != orig:
+            modificados = modificados + 1
+            si modo_check:
+                mostrar texto_amarillo("[zen fmt] Requiere formato:") + " " + f_ruta
+            sino:
+                escribir_archivo(f_ruta, fmt)
+                mostrar texto_verde("[zen fmt] Formateado:") + " " + f_ruta
+        fi = fi + 1
+
+    si modo_check y modificados > 0:
+        mostrar texto_rojo("[zen fmt]") + " " + entero_a_cadena(modificados) + " archivo(s) sin formato canónico."
+        retornar 1
+    mostrar texto_verde("[zen fmt]") + " " + entero_a_cadena(revisados) + " archivo(s) revisado(s), " + entero_a_cadena(modificados) + " actualizado(s)."
+    retornar 0
