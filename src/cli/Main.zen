@@ -111,7 +111,7 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen run|ejecutar <entrada.zen> [-- args...]    Ejecuta en ZenVM (o con --compilar)"
     mostrar "  zen check|revisar [archivo.zen | carpeta]      Revisa sintaxis y semántica modular"
     mostrar "  zen apk [Main.zen] [--keystore ruta]           Empaqueta APK Android (src/tools/apk.zen)"
-    mostrar "  zen czl [ruta] [--resumen]                     Contador de Líneas multilenguaje (src/tools/czl.zen)"
+    mostrar "  zen czl [ruta] [-f] [-e dir]                   Contador de Líneas multilenguaje (src/tools/czl.zen)"
     mostrar "  zen manifest [Make.mz]                         Muestra configuración de Make.mz"
     mostrar "  zen manifest-emit <plataforma> [Manifest.zm]   Emite manifiesto (android/windows/macos/linux/wasm)"
     mostrar "  zen shader|sz [wgsl|glsl] [nombre]             Genera shader PBR base (ZenSZ)"
@@ -250,19 +250,25 @@ funcion principal() -> entero:
 
     si cmd == "czl" o cmd == "contar":
         sea ruta_czl: texto = "."
-        sea solo_res_czl: booleano = falso
+        sea ver_arch_czl: booleano = falso
         sea solo_zen_czl: booleano = falso
+        sea excl_czl: lista = []
         sea ci: entero = 2
         mientras ci < total:
             sea ac: texto = obtener_arg(ci)
-            si ac == "-s" o ac == "--resumen" o ac == "--summary":
-                solo_res_czl = verdadero
+            si ac == "-f" o ac == "--archivos" o ac == "--files" o ac == "-v" o ac == "--verbose":
+                ver_arch_czl = verdadero
+            sino si ac == "-s" o ac == "--resumen" o ac == "--summary":
+                ver_arch_czl = falso
             sino si ac == "--solo-zen" o ac == "--zen":
                 solo_zen_czl = verdadero
+            sino si (ac == "-e" o ac == "--exclude" o ac == "--excluir") y ci + 1 < total:
+                agregar_elemento(excl_czl, obtener_arg(ci + 1))
+                ci = ci + 1
             sino:
                 ruta_czl = ac
             ci = ci + 1
-        retornar ejecutar_czl_opciones(ruta_czl, solo_res_czl, solo_zen_czl)
+        retornar ejecutar_czl_opciones(ruta_czl, ver_arch_czl, solo_zen_czl, excl_czl)
 
     si cmd == "translate" o cmd == "traducir":
         si total < 4:

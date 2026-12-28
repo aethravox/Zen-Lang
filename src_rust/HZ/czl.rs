@@ -395,8 +395,19 @@ pub fn detect_language(path: &Path) -> Option<LangSpec> {
             triple_quotes_multiline: false,
             fn_kind: CzlFnKind::None,
         },
-        "mz" | "zm" => LangSpec {
-            name: "Make.mz",
+        "mz" => LangSpec {
+            name: "MZ",
+            line_comments: &["#", "//"],
+            block_start: None,
+            block_end: None,
+            nested_block: false,
+            single_quotes_string: true,
+            backtick_multiline: false,
+            triple_quotes_multiline: false,
+            fn_kind: CzlFnKind::None,
+        },
+        "zm" => LangSpec {
+            name: "ZM",
             line_comments: &["#", "//"],
             block_start: None,
             block_end: None,
@@ -729,12 +740,20 @@ pub fn run_czl(paths: &[PathBuf]) -> Result<CzlSummary, String> {
 }
 
 pub fn run_czl_with_options(paths: &[PathBuf], zen_only: bool) -> Result<CzlSummary, String> {
+    run_czl_with_filters(paths, zen_only, &[])
+}
+
+pub fn run_czl_with_filters(
+    paths: &[PathBuf],
+    zen_only: bool,
+    excludes: &[String],
+) -> Result<CzlSummary, String> {
     let mut files = Vec::new();
     for p in paths {
         if zen_only {
             collect_zen_files(p, &mut files)?;
         } else {
-            collect_czl_files(p, &mut files)?;
+            collect_czl_files_filtered(p, excludes, &mut files)?;
         }
     }
     files.sort();
@@ -839,7 +858,25 @@ fn should_skip_dir_name(name: &str) -> bool {
         || name.starts_with('.')
 }
 
+fn should_skip_dir_with_excludes(name: &str, excludes: &[String]) -> bool {
+    if should_skip_dir_name(name) {
+        return true;
+    }
+    excludes.iter().any(|ex| {
+        let clean = ex.trim().trim_end_matches(['/', '\\']);
+        !clean.is_empty() && clean == name
+    })
+}
+
 pub fn collect_czl_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    collect_czl_files_filtered(path, &[], out)
+}
+
+pub fn collect_czl_files_filtered(
+    path: &Path,
+    excludes: &[String],
+    out: &mut Vec<PathBuf>,
+) -> Result<(), String> {
     if path.is_file() {
         out.push(path.to_path_buf());
         return Ok(());
@@ -850,11 +887,11 @@ pub fn collect_czl_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), Stri
         for entry in entries.flatten() {
             let p = entry.path();
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if should_skip_dir_name(name) {
+            if should_skip_dir_with_excludes(name, excludes) {
                 continue;
             }
             if p.is_dir() {
-                collect_czl_files(&p, out)?;
+                collect_czl_files_filtered(&p, excludes, out)?;
             } else if p.is_file() && detect_language(&p).is_some() {
                 out.push(p);
             }

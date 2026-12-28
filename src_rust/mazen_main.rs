@@ -32,7 +32,7 @@ Uso:\n\
   mazen uninstall <paquete | target-X>     Desinstala paquete o target\n\
   mazen list                               Lista targets y módulos instalados\n\
   mazen clean                              Elimina zentarget/\n\
-  mazen czl [ruta] [--resumen]             Contador de Líneas multilenguaje\n\
+  mazen czl [ruta] [-f] [-e dir]           Contador de Líneas multilenguaje\n\
   mazen apk [Main.zen] [--keystore <ruta>] Compila y firma APK Android\n\
   mazen vm <Main.zen>                      Ejecuta en la VM integrada\n\
   mazen shader [wgsl|glsl]                 Transpila shader a WGSL/GLSL\n\
