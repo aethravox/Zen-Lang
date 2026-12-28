@@ -11,6 +11,7 @@ importar "rt_windows.zen"
 importar "rt_portable.zen"
 importar "linker.zen"
 importar "ir_verifier.zen"
+importar "collections_ir.zen"
 
 # ZenLLVMZ — Módulo driver de backend LLVM escrito en Zen (vive en src/LLVMZ/).
 # Compila IR LLVM directamente en proceso via libLLVM.so (con fallback opcional a llc)
@@ -390,17 +391,35 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
     crear_dir(ir_dir)
     crear_dir(obj_dir)
 
+    sea ir_code_eff: texto = ir_code
+    sea user_tag: texto = "user-v1-rel"
+    sea user_ir_path: texto = dest_ll
+    sea escribir_user_ir: booleano = falso
+    si no es_release:
+        ir_code_eff = instrumentar_seguridad_ir_llvm(ir_code, verdadero)
+        user_tag = "user-v1-dbg-checked"
+        user_ir_path = unir_ruta(ir_dir, "zen_backend_generated_dbg.ll")
+        escribir_user_ir = verdadero
     sea ir_obj: texto = unir_ruta(obj_dir, "zen_backend_generated.o")
     sea ir_hash: texto = unir_ruta(obj_dir, "zen_backend_generated.hash")
-    sea rc_user: entero = compilar_modulo_ir_objeto_llvmz(dest_ll, ir_obj, ir_hash, ir_code, "user-v1", es_release, falso)
+    sea rc_user: entero = compilar_modulo_ir_objeto_llvmz(user_ir_path, ir_obj, ir_hash, ir_code_eff, user_tag, es_release, escribir_user_ir)
     si rc_user == 1:
         retornar 1
 
     sea rt_ir: texto = emitir_runtime_nostd_linux_x64_ir()
+    sea rt_tag: texto = "nostd-v1"
+    sea usa_smart_ptrs: booleano = buscar_cadena(ir_code_eff, "@zen_rc_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_arc_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_mutex_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_refcell_", 0) >= 0
+    si usa_smart_ptrs:
+        rt_ir = rt_ir + "\n" + emitir_smart_ptrs_ir()
+        rt_tag = rt_tag + "+smart"
+    sea usa_async: booleano = buscar_cadena(ir_code_eff, "@zen_async_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_futex_", 0) >= 0
+    si usa_async:
+        rt_ir = rt_ir + "\n" + emitir_futex_linux_x64_ir() + "\n" + emitir_async_executor_ir()
+        rt_tag = rt_tag + "+async"
     sea rt_ll: texto = unir_ruta(ir_dir, "0_zen_nostd_rt.ll")
     sea rt_obj: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.o")
     sea rt_hash: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.hash")
-    sea rc_rt: entero = compilar_modulo_ir_objeto_llvmz(rt_ll, rt_obj, rt_hash, rt_ir, "nostd-v1", es_release, verdadero)
+    sea rc_rt: entero = compilar_modulo_ir_objeto_llvmz(rt_ll, rt_obj, rt_hash, rt_ir, rt_tag, es_release, verdadero)
     si rc_rt == 1:
         retornar 1
 

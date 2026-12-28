@@ -140,10 +140,10 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen czl [ruta] [-f] [-e dir]                   Contador de Líneas multilenguaje"
     mostrar "  zen traduct|traducir <es|español|spanish|en|ingles|english> <in> [out|-w]  Traduce ES <-> EN"
     mostrar "  zen target|targets [alias]                     Lista o resuelve targets LLVMZ"
-    mostrar "  zen raii-check | borrow-check | rust-check | mir | layout | desugar"
-    mostrar "  zen build-plan | audit-build | target-ir       Planificación y auditoría multi-target"
-    mostrar "  zen rt-emit | vgz-demo | shader | manifest-emit | apk-build | apk-plan | ir-verify"
-    mostrar "  zen doctor | system | version                  (Proyectos y paquetes: usa `mazen`)"
+    mostrar "  zen raii-check | raii-ir | borrow-check | rust-check | mir | layout | desugar"
+    mostrar "  zen lsp-check | lsp-symbols | lsp-stdio | build-plan | audit-build | target-ir"
+    mostrar "  zen smart-ptrs-ir | async-ir | rt-emit | vgz-demo | shader | manifest-emit | apk-build"
+    mostrar "  zen apk-plan | ir-verify | doctor | system | version  (Proyectos: usa `mazen`)"
     retornar 0
 
 funcion es_modo_mazen_cli() -> booleano:
@@ -348,11 +348,13 @@ funcion principal() -> entero:
         si no es_modo_mazen_cli():
             mostrar texto_rojo("error:") + " Los archivos .mz son gestionados exclusivamente por 'mazen'. Usa: mazen build / mazen run / mazen check"
             retornar 1
-        sea mf_ruta: texto = "Make.mz"
+        sea mf_ruta: texto = buscar_make_mz_en_dir(".")
         si total >= 3:
             mf_ruta = obtener_arg(2)
+        si longitud_cadena(mf_ruta) == 0:
+            mf_ruta = "Make.mz"
         sea cfg: ConfigMakeMz = parsear_make_mz(mf_ruta)
-        mostrar "[Make.mz] " + cfg.nombre + " v" + cfg.version + " | licencia: " + cfg.licencia + " | entrada: " + cfg.entrada + " | plataformas: " + cfg.plataformas
+        mostrar "[Make.mz] " + cfg.nombre + " v" + cfg.version + " | licencia: " + cfg.licencia + " | entrada: " + cfg.entrada + " | debug: " + cfg.plataformas_debug + " | release: " + cfg.plataformas_release + " | plataformas: " + cfg.plataformas
         retornar 0
 
     si cmd == "doctor" o cmd == "diagnostico":
@@ -411,6 +413,7 @@ funcion principal() -> entero:
     si cmd == "apk":
         sea entrada_apk: texto = ""
         sea ks: texto = ""
+        sea ks_pass: texto = ""
         sea ai: entero = 2
         mientras ai < total:
             sea a_apk: texto = obtener_arg(ai)
@@ -418,11 +421,15 @@ funcion principal() -> entero:
                 ks = obtener_arg(ai + 1)
                 ai = ai + 2
                 continuar
+            si (a_apk == "--keystore-pass" o a_apk == "--pass") y ai + 1 < total:
+                ks_pass = obtener_arg(ai + 1)
+                ai = ai + 2
+                continuar
             si longitud_cadena(entrada_apk) == 0 y no empieza_con(a_apk, "-"):
                 entrada_apk = a_apk
             ai = ai + 1
         entrada_apk = resolver_entrada_cli(entrada_apk)
-        retornar ejecutar_apk_zen(entrada_apk, ks)
+        retornar ejecutar_apk_con_clave_zen(entrada_apk, ks, ks_pass)
 
     si cmd == "llvm":
         si total < 3:

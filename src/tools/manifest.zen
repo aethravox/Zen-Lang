@@ -9,8 +9,8 @@ estructura ConfigMakeMz:
     version: texto
     entrada: texto
     plataformas: texto
-    ejecutar: booleano
-    czl: booleano
+    plataformas_debug: texto
+    plataformas_release: texto
     licencia: texto
 
 estructura ConfigManifestZm:
@@ -28,13 +28,14 @@ funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
     sea nombre: texto = "zen_app"
     sea version: texto = "0.1.0"
     sea entrada: texto = "Main.zen"
-    sea plataformas: texto = "Linux"
-    sea ejecutar: booleano = falso
-    sea czl: booleano = falso
+    sea plataformas: texto = ""
+    sea plataformas_debug: texto = ""
+    sea plataformas_release: texto = ""
     sea licencia: texto = "MIT"
 
+    sea so_actual: texto = detectar_so_actual_fs()
     si no existe_archivo(ruta):
-        retornar ConfigMakeMz(nombre, version, entrada, plataformas, ejecutar, czl, licencia)
+        retornar ConfigMakeMz(nombre, version, entrada, so_actual, so_actual, so_actual, licencia)
 
     sea contenido: texto = leer_archivo(ruta)
     sea n: entero = longitud_cadena(contenido)
@@ -61,7 +62,21 @@ funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
         si longitud_cadena(v_ent) > 0:
             entrada = v_ent
             continuar
+        sea v_plat_dbg: texto = obtener_valor_tras_espacio(linea, "plataforma_debug")
+        si longitud_cadena(v_plat_dbg) == 0:
+            v_plat_dbg = obtener_valor_tras_espacio(linea, "plataformas_debug")
+        si longitud_cadena(v_plat_dbg) > 0:
+            plataformas_debug = v_plat_dbg
+            continuar
+        sea v_plat_rel: texto = obtener_valor_tras_espacio(linea, "plataforma_release")
+        si longitud_cadena(v_plat_rel) == 0:
+            v_plat_rel = obtener_valor_tras_espacio(linea, "plataformas_release")
+        si longitud_cadena(v_plat_rel) > 0:
+            plataformas_release = v_plat_rel
+            continuar
         sea v_plat: texto = obtener_valor_tras_espacio(linea, "plataforma")
+        si longitud_cadena(v_plat) == 0:
+            v_plat = obtener_valor_tras_espacio(linea, "plataformas")
         si longitud_cadena(v_plat) > 0:
             plataformas = v_plat
             continuar
@@ -71,16 +86,16 @@ funcion parsear_make_mz(ruta: texto) -> ConfigMakeMz:
         si longitud_cadena(v_lic) > 0:
             licencia = v_lic
             continuar
-        sea v_ejec: texto = obtener_valor_tras_espacio(linea, "ejecutar")
-        si longitud_cadena(v_ejec) > 0:
-            ejecutar = es_si_booleano(v_ejec)
-            continuar
-        sea v_czl: texto = obtener_valor_tras_espacio(linea, "czl")
-        si longitud_cadena(v_czl) > 0:
-            czl = es_si_booleano(v_czl)
-            continuar
 
-    retornar ConfigMakeMz(nombre, version, entrada, plataformas, ejecutar, czl, licencia)
+    si longitud_cadena(plataformas) == 0:
+        si longitud_cadena(plataformas_release) > 0:
+            plataformas = plataformas_release
+        sino si longitud_cadena(plataformas_debug) > 0:
+            plataformas = plataformas_debug
+        sino:
+            plataformas = so_actual
+
+    retornar ConfigMakeMz(nombre, version, entrada, plataformas, plataformas_debug, plataformas_release, licencia)
 
 funcion parsear_manifest_zm(ruta: texto, nombre_defecto: texto) -> ConfigManifestZm:
     sea nombre: texto = nombre_defecto

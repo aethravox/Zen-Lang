@@ -10,7 +10,7 @@ importar "apk_keystore.zen"
 # ZenAPKBuilder — Constructor binario real de paquetes Android (.apk) firmados v2 en disco.
 # Port coordinador de src_rust/HZ/apk/mod.rs.
 
-funcion construir_artefactos_apk(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto) -> entero:
+funcion construir_artefactos_apk_con_clave(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto, pass_explicito: texto) -> entero:
     crear_dir(dir_salida)
     sea perms: lista = []
     agregar_elemento(perms, "android.permission.INTERNET")
@@ -46,18 +46,19 @@ funcion construir_artefactos_apk(nombre_app: texto, paquete: texto, abi: texto, 
     agregar_elemento(zip_entradas, EntradaBinariaZip("META-INF/MANIFEST.MF", mf_bytes, 4))
 
     sea partes_zip: PartesZipApk = construir_partes_zip_apk(zip_entradas)
-    sea ident: IdentidadKeystoreAPK = asegurar_keystore_rsa_openssl(dir_salida, nombre_app)
+    sea ident: IdentidadKeystoreAPK = resolver_o_crear_keystore_apk_con_clave(dir_proyecto, dir_salida, nombre_app, keystore_explicito, pass_explicito)
+    si no ident.ok:
+        mostrar "[ZenAPKBuilder] Error: no se pudo firmar el APK porque no se obtuvo una clave válida."
+        retornar 1
     sea apk_bytes: lista = firmar_apk_v2_real(partes_zip, ident, dir_salida)
     sea ruta_apk: texto = unir_ruta(dir_salida, nombre_app + ".apk")
     sea ok_apk: booleano = escribir_archivo_bytes_b64(ruta_apk, apk_bytes)
 
     sea dex_meta: CabeceraDex = generar_cabecera_dex(paquete, 26)
     sea plan: PlanPaqueteApk = construir_plan_apk(nombre_app, paquete, abi)
-    sea ks: ConfigKeystore = resolver_config_keystore("", "", nombre_app)
+    sea ks: ConfigKeystore = resolver_config_keystore(keystore_explicito, "", nombre_app)
     sea ruta_plan: texto = unir_ruta(dir_salida, "APK_BUILD_PLAN.txt")
-    sea v2_estado: texto = "sin firma"
-    si ident.ok:
-        v2_estado = "RSA-2048 APK Sig Block 42"
+    sea v2_estado: texto = "RSA-2048 APK Sig Block 42"
     sea rep: texto = formatear_plan_apk(plan) + "DEX: " + formatear_resumen_dex(dex_meta) + "\nKeystore: " + ks.ruta + " (" + ks.dn + ", v2=" + v2_estado + ")\n"
     escribir_archivo(ruta_plan, rep)
 
@@ -69,3 +70,9 @@ funcion construir_artefactos_apk(nombre_app: texto, paquete: texto, abi: texto, 
     si no ok_apk:
         retornar 1
     retornar 0
+
+funcion construir_artefactos_apk_con_keystore(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto) -> entero:
+    retornar construir_artefactos_apk_con_clave(nombre_app, paquete, abi, dir_salida, dir_proyecto, keystore_explicito, "")
+
+funcion construir_artefactos_apk(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto) -> entero:
+    retornar construir_artefactos_apk_con_clave(nombre_app, paquete, abi, dir_salida, ".", "", "")

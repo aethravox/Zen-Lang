@@ -28,6 +28,7 @@ importar "../core/mir.zen"
 importar "../core/checker/expr.zen"
 importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
+importar "../core/frontend/generics.zen"
 importar "../tools/fs.zen"
 importar "flags.zen"
 importar "system_cmd.zen"
@@ -39,6 +40,260 @@ funcion arg_o_defecto_cli(args: lista, idx: entero, def_val: texto) -> texto:
     si idx >= 0 y idx < longitud(args):
         retornar args[idx]
     retornar def_val
+
+funcion escapar_json_lsp_cli(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 34:
+            agregar_elemento(out, "\\\"")
+        sino si c == 92:
+            agregar_elemento(out, "\\\\")
+        sino si c == 10:
+            agregar_elemento(out, "\\n")
+        sino si c == 13:
+            agregar_elemento(out, "\\r")
+        sino si c == 9:
+            agregar_elemento(out, "\\t")
+        sino:
+            agregar_elemento(out, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion extraer_linea_diag_lsp_cli(msg: texto) -> entero:
+    sea p: entero = buscar_cadena(msg, "Línea ", 0)
+    si p < 0:
+        retornar 0
+    sea ini: entero = p + 6
+    sea n: entero = longitud_cadena(msg)
+    sea i: entero = ini
+    mientras i < n:
+        sea c: entero = caracter_en(msg, i)
+        si c < 48 o c > 57:
+            romper
+        i = i + 1
+    si i == ini:
+        retornar 0
+    sea ln: entero = convertir_entero(subcadena(msg, ini, i))
+    si ln > 0:
+        retornar ln - 1
+    retornar 0
+
+funcion emitir_diag_json_lsp_cli(msgs: lista, sev: entero, src_tag: texto, arr_out: lista) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(msgs):
+        sea m: texto = msgs[i]
+        sea ln0: entero = extraer_linea_diag_lsp_cli(m)
+        sea item: texto = "{\"range\":{\"start\":{\"line\":" + entero_a_cadena(ln0) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(ln0) + ",\"character\":1}},\"severity\":" + entero_a_cadena(sev) + ",\"source\":\"" + src_tag + "\",\"message\":\"" + escapar_json_lsp_cli(m) + "\"}"
+        agregar_elemento(arr_out, item)
+        i = i + 1
+    retornar longitud(msgs)
+
+funcion extraer_valor_json_lsp_cli(linea: texto, clave: texto) -> texto:
+    sea aguja: texto = "\"" + clave + "\":"
+    sea p: entero = buscar_cadena(linea, aguja, 0)
+    si p < 0:
+        retornar ""
+    sea i: entero = p + longitud_cadena(aguja)
+    sea n: entero = longitud_cadena(linea)
+    mientras i < n y (caracter_en(linea, i) == 32 o caracter_en(linea, i) == 9):
+        i = i + 1
+    si i >= n:
+        retornar ""
+    si caracter_en(linea, i) == 34:
+        sea ini: entero = i + 1
+        sea j: entero = ini
+        mientras j < n:
+            sea c: entero = caracter_en(linea, j)
+            si c == 92 y j + 1 < n:
+                j = j + 2
+                continuar
+            si c == 34:
+                retornar subcadena(linea, ini, j)
+            j = j + 1
+        retornar ""
+    sea ini_n: entero = i
+    mientras i < n:
+        sea ch: entero = caracter_en(linea, i)
+        si ch == 44 o ch == 125 o ch == 32 o ch == 13 o ch == 10:
+            romper
+        i = i + 1
+    retornar subcadena(linea, ini_n, i)
+
+funcion extraer_token_simbolo_lsp_cli(s: texto, inicio: entero) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = inicio
+    mientras i < n y (caracter_en(s, i) == 32 o caracter_en(s, i) == 9):
+        i = i + 1
+    sea s0: entero = i
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        sea ok: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+        si no ok:
+            romper
+        i = i + 1
+    retornar subcadena(s, s0, i)
+
+funcion construir_symbols_json_lsp_cli(src: texto) -> texto:
+    sea items: lista = []
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea num_ln: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(src, i) == 10:
+            sea ln: texto = recortar_espacios(subcadena(src, ini, i))
+            sea kind: entero = 0
+            sea nom: texto = ""
+            si empieza_con(ln, "funcion "):
+                kind = 12
+                nom = extraer_token_simbolo_lsp_cli(ln, 8)
+            sino si empieza_con(ln, "fn "):
+                kind = 12
+                nom = extraer_token_simbolo_lsp_cli(ln, 3)
+            sino si empieza_con(ln, "estructura "):
+                kind = 23
+                nom = extraer_token_simbolo_lsp_cli(ln, 11)
+            sino si empieza_con(ln, "struct "):
+                kind = 23
+                nom = extraer_token_simbolo_lsp_cli(ln, 7)
+            sino si empieza_con(ln, "enumeracion "):
+                kind = 10
+                nom = extraer_token_simbolo_lsp_cli(ln, 12)
+            sino si empieza_con(ln, "enum "):
+                kind = 10
+                nom = extraer_token_simbolo_lsp_cli(ln, 5)
+            sino si empieza_con(ln, "rasgo "):
+                kind = 11
+                nom = extraer_token_simbolo_lsp_cli(ln, 6)
+            sino si empieza_con(ln, "trait "):
+                kind = 11
+                nom = extraer_token_simbolo_lsp_cli(ln, 6)
+            sino si empieza_con(ln, "implementar "):
+                kind = 19
+                nom = extraer_token_simbolo_lsp_cli(ln, 12)
+            sino si empieza_con(ln, "impl "):
+                kind = 19
+                nom = extraer_token_simbolo_lsp_cli(ln, 5)
+            si kind > 0 y longitud_cadena(nom) > 0:
+                sea sym: texto = "{\"name\":\"" + escapar_json_lsp_cli(nom) + "\",\"kind\":" + entero_a_cadena(kind) + ",\"range\":{\"start\":{\"line\":" + entero_a_cadena(num_ln) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(num_ln) + ",\"character\":" + entero_a_cadena(longitud_cadena(ln)) + "}},\"selectionRange\":{\"start\":{\"line\":" + entero_a_cadena(num_ln) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(num_ln) + ",\"character\":" + entero_a_cadena(longitud_cadena(nom)) + "}}}"
+                agregar_elemento(items, sym)
+            ini = i + 1
+            num_ln = num_ln + 1
+        i = i + 1
+    sea out: texto = "["
+    sea k: entero = 0
+    mientras k < longitud(items):
+        si k > 0:
+            out = out + ","
+        out = out + items[k]
+        k = k + 1
+    retornar out + "]"
+
+funcion construir_diags_json_lsp_cli(src: texto) -> texto:
+    sea rg_l: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src)
+    sea cb_l: ContextoOwnership = verificar_borrow_codigo(src)
+    sea rr_l: ReporteRAII = analizar_raii_codigo(src)
+    sea diags: lista = []
+    emitir_diag_json_lsp_cli(rg_l.errores, 1, "zen-generics", diags)
+    emitir_diag_json_lsp_cli(cb_l.errores, 1, "zen-borrow", diags)
+    emitir_diag_json_lsp_cli(cb_l.avisos, 2, "zen-mir", diags)
+    emitir_diag_json_lsp_cli(rr_l.avisos, 2, "zen-raii", diags)
+    sea joined: texto = ""
+    sea j: entero = 0
+    mientras j < longitud(diags):
+        si j > 0:
+            joined = joined + ","
+        joined = joined + diags[j]
+        j = j + 1
+    retornar "[" + joined + "]"
+
+funcion normalizar_ruta_uri_lsp_cli(uri: texto) -> texto:
+    si empieza_con(uri, "file://"):
+        retornar subcadena(uri, 7, longitud_cadena(uri))
+    retornar uri
+
+funcion emitir_raii_ir_desde_codigo_cli(src: texto) -> texto:
+    sea rep: ReporteRAII = analizar_raii_codigo(src)
+    sea out: lista = []
+    agregar_elemento(out, "; Zen Lang RAII Drop Flags & Guards IR\n")
+    agregar_elemento(out, "declare void @zen_rt_free(ptr)\n")
+    agregar_elemento(out, "define void @zen_raii_drop_plan_demo(ptr %p0) {\nentry:\n")
+    sea i: entero = 0
+    sea total_d: entero = longitud(rep.drops_sugeridos)
+    mientras i < total_d:
+        sea item: texto = rep.drops_sugeridos[i]
+        sea v_nom: texto = "var_" + entero_a_cadena(i)
+        sea sp_p: entero = buscar_cadena(item, " ", 0)
+        si sp_p > 0:
+            sea cand: texto = extraer_token_simbolo_lsp_cli(item, 0)
+            si longitud_cadena(cand) > 0:
+                v_nom = cand
+        agregar_elemento(out, "  ; drop[" + entero_a_cadena(i) + "]: " + item + "\n")
+        agregar_elemento(out, emitir_drop_flag_init_ir(v_nom + "_" + entero_a_cadena(i), verdadero))
+        i = i + 1
+    sea j: entero = total_d - 1
+    mientras j >= 0:
+        sea item_g: texto = rep.drops_sugeridos[j]
+        sea vg_nom: texto = "var_" + entero_a_cadena(j)
+        sea cand_g: texto = extraer_token_simbolo_lsp_cli(item_g, 0)
+        si longitud_cadena(cand_g) > 0:
+            vg_nom = cand_g
+        agregar_elemento(out, emitir_drop_guard_ir(vg_nom + "_" + entero_a_cadena(j), "%p0", "zen_rt_free", entero_a_cadena(j)))
+        j = j - 1
+    agregar_elemento(out, "  ret void\n}\n")
+    retornar unir_textos(out)
+
+funcion ejecutar_lsp_stdio_cli() -> entero:
+    sea vacias: entero = 0
+    mientras verdadero:
+        sea linea: texto = leer_linea()
+        si longitud_cadena(linea) == 0:
+            vacias = vacias + 1
+            si vacias >= 8:
+                retornar 0
+            continuar
+        vacias = 0
+        sea msg: texto = recortar_espacios(linea)
+        si longitud_cadena(msg) == 0 o empieza_con(msg, "Content-Length:"):
+            continuar
+        sea metodo: texto = extraer_valor_json_lsp_cli(msg, "method")
+        sea req_id: texto = extraer_valor_json_lsp_cli(msg, "id")
+        si metodo == "initialize":
+            si longitud_cadena(req_id) == 0:
+                req_id = "1"
+            mostrar "{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"diagnosticProvider\":{\"interFileDependencies\":false,\"workspaceDiagnostics\":false}}}}"
+        sino si metodo == "shutdown":
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            mostrar "{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":null}"
+        sino si metodo == "exit":
+            retornar 0
+        sino si metodo == "textDocument/documentSymbol":
+            sea uri_sym: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea path_sym: texto = normalizar_ruta_uri_lsp_cli(uri_sym)
+            sea syms_j: texto = "[]"
+            si existe_archivo(path_sym):
+                syms_j = construir_symbols_json_lsp_cli(leer_archivo(path_sym))
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            mostrar "{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":" + syms_j + "}"
+        sino si metodo == "textDocument/diagnostic" o metodo == "textDocument/didOpen" o metodo == "textDocument/didSave":
+            sea uri_d: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea path_d: texto = normalizar_ruta_uri_lsp_cli(uri_d)
+            sea diags_j: texto = "[]"
+            si existe_archivo(path_d):
+                diags_j = construir_diags_json_lsp_cli(leer_archivo(path_d))
+            si metodo == "textDocument/diagnostic":
+                si longitud_cadena(req_id) == 0:
+                    req_id = "0"
+                mostrar "{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":{\"kind\":\"full\",\"items\":" + diags_j + "}}"
+            sino:
+                mostrar "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"" + escapar_json_lsp_cli(uri_d) + "\",\"diagnostics\":" + diags_j + "}}"
+    retornar 0
+
 
 funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
     sea n: entero = longitud(args)
@@ -110,12 +365,14 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
             retornar 1
         sea src_rc: texto = leer_archivo(f_rc)
         sea prog_rc: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(src_rc))
+        sea rg_rc: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_rc)
         sea ctx_rc: ContextoOwnership = verificar_borrow_codigo(src_rc)
         sea rr_rc: ReporteRAII = analizar_raii_codigo(src_rc)
         mostrar "[ZenMIR] funciones CFG: " + entero_a_cadena(longitud(prog_rc.funciones))
+        mostrar formatear_reporte_genericos(rg_rc)
         mostrar formatear_reporte_borrow(ctx_rc)
         mostrar formatear_reporte_raii(rr_rc)
-        si longitud(ctx_rc.errores) > 0:
+        si longitud(rg_rc.errores) > 0 o longitud(ctx_rc.errores) > 0:
             retornar 1
         retornar 0
     si cmd == "layout":
@@ -159,6 +416,62 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         retornar 0
     si cmd == "collections-ir":
         mostrar emitir_collections_ir()
+        retornar 0
+    si cmd == "smart-ptrs-ir":
+        mostrar emitir_smart_ptrs_ir()
+        retornar 0
+    si cmd == "async-ir":
+        mostrar emitir_futex_linux_x64_ir() + "\n" + emitir_async_executor_ir()
+        retornar 0
+    si cmd == "raii-ir":
+        si n < 1:
+            mostrar "Uso: zen raii-ir <archivo.zen>"
+            retornar 1
+        sea f_rir: texto = args[0]
+        si no existe_archivo(f_rir):
+            mostrar "Error: no existe " + f_rir
+            retornar 1
+        mostrar emitir_raii_ir_desde_codigo_cli(leer_archivo(f_rir))
+        retornar 0
+    si cmd == "lsp-symbols":
+        si n < 1:
+            mostrar "Uso: zen lsp-symbols <archivo.zen>"
+            retornar 1
+        sea f_sym: texto = args[0]
+        si no existe_archivo(f_sym):
+            mostrar "[]"
+            retornar 1
+        mostrar construir_symbols_json_lsp_cli(leer_archivo(f_sym))
+        retornar 0
+    si cmd == "lsp-stdio":
+        retornar ejecutar_lsp_stdio_cli()
+    si cmd == "lsp-check":
+        si n < 1:
+            mostrar "Uso: zen lsp-check <archivo.zen>"
+            retornar 1
+        sea f_lsp: texto = args[0]
+        si no existe_archivo(f_lsp):
+            mostrar "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file://" + escapar_json_lsp_cli(f_lsp) + "\",\"diagnostics\":[]}}"
+            retornar 1
+        sea src_lsp: texto = leer_archivo(f_lsp)
+        sea rg_lsp: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_lsp)
+        sea cb_lsp: ContextoOwnership = verificar_borrow_codigo(src_lsp)
+        sea rr_lsp: ReporteRAII = analizar_raii_codigo(src_lsp)
+        sea diags: lista = []
+        emitir_diag_json_lsp_cli(rg_lsp.errores, 1, "zen-generics", diags)
+        emitir_diag_json_lsp_cli(cb_lsp.errores, 1, "zen-borrow", diags)
+        emitir_diag_json_lsp_cli(cb_lsp.avisos, 2, "zen-mir", diags)
+        emitir_diag_json_lsp_cli(rr_lsp.avisos, 2, "zen-raii", diags)
+        sea joined_d: texto = ""
+        sea di_j: entero = 0
+        mientras di_j < longitud(diags):
+            si di_j > 0:
+                joined_d = joined_d + ","
+            joined_d = joined_d + diags[di_j]
+            di_j = di_j + 1
+        mostrar "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file://" + escapar_json_lsp_cli(f_lsp) + "\",\"diagnostics\":[" + joined_d + "]}}"
+        si longitud(rg_lsp.errores) > 0 o longitud(cb_lsp.errores) > 0:
+            retornar 1
         retornar 0
     si cmd == "panics-ir":
         mostrar emitir_panics_ir()

@@ -49,7 +49,7 @@ funcion dividir_targets_csv_zen(csv: texto) -> lista:
 funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: entero, es_release: booleano, bootstrap: booleano) -> entero:
     sea lista_t: lista = dividir_targets_csv_zen(targets_csv)
     si longitud(lista_t) == 0:
-        agregar_elemento(lista_t, "linux-x86_64")
+        agregar_elemento(lista_t, detectar_target_host_fs())
 
     sea j_eff: entero = jobs
     si j_eff < 1:

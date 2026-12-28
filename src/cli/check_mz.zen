@@ -32,6 +32,10 @@ funcion validar_make_mz_cli(ruta: texto) -> entero:
     si longitud_cadena(cfg.repositorio) > 0:
         mostrar "  repositorio: " + cfg.repositorio
     mostrar "  entrada: " + cfg.ruta_entrada
+    si longitud_cadena(cfg.plataformas_debug_txt) > 0:
+        mostrar "  plataformas (debug): " + cfg.plataformas_debug_txt
+    si longitud_cadena(cfg.plataformas_release_txt) > 0:
+        mostrar "  plataformas (release): " + cfg.plataformas_release_txt
     si longitud_cadena(cfg.plataformas_txt) > 0:
         mostrar "  plataformas: " + cfg.plataformas_txt
     mostrar "  dependencias: " + entero_a_cadena(longitud(cfg.dependencias))

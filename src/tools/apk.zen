@@ -3,6 +3,7 @@ Registrar "ZenAPK"
 
 importar "ZenFS"
 importar "ZenManifest"
+importar "ZenMZParse"
 importar "apk_builder.zen"
 
 # ZenAPK — Herramienta APK integrada dentro de Zen (src/tools/).
@@ -28,12 +29,27 @@ funcion preparar_apk_zen(ruta_ent: texto) -> InfoApk:
     sea mf: ConfigManifestZm = parsear_manifest_zm(mf_ruta, base_nom)
     retornar InfoApk(ruta_ent, mf_ruta, mf.nombre, mf.paquete, mf.version, mf.codigo_version, verdadero)
 
-funcion ejecutar_apk_zen(ruta_ent: texto, keystore: texto) -> entero:
+funcion ejecutar_apk_con_clave_zen(ruta_ent: texto, keystore: texto, clave_ks: texto) -> entero:
     sea info: InfoApk = preparar_apk_zen(ruta_ent)
     si no info.ok:
         mostrar "[ZenAPK] Error: no existe el archivo de entrada: " + ruta_ent
         retornar 1
+    sea dir_proy: texto = normalizar_ruta_fs(directorio_padre(ruta_ent))
+    sea ks_eff: texto = recortar_espacios(keystore)
+    sea pass_eff: texto = clave_ks
+    sea mz_apk: texto = buscar_make_mz_en_dir(dir_proy)
+    si longitud_cadena(mz_apk) > 0:
+        sea cfg_apk: ConfigCompletaMZ = parsear_make_mz_completo(mz_apk)
+        si longitud_cadena(ks_eff) == 0 y longitud_cadena(cfg_apk.keystore_ruta) > 0:
+            ks_eff = unir_ruta(dir_proy, cfg_apk.keystore_ruta)
+            si existe_archivo(cfg_apk.keystore_ruta):
+                ks_eff = cfg_apk.keystore_ruta
+        si longitud_cadena(pass_eff) == 0:
+            pass_eff = leer_keystore_pass_mz(mz_apk)
     mostrar "[ZenAPK] Empaquetando Android APK v2: " + info.nombre + " (" + info.paquete + ") v" + info.version
-    si longitud_cadena(keystore) > 0:
-        mostrar "[ZenAPK] Keystore indicado: " + keystore
-    retornar construir_artefactos_apk(info.nombre, info.paquete, "arm64-v8a", "zentarget/apk")
+    si longitud_cadena(ks_eff) > 0:
+        mostrar "[ZenAPK] Keystore indicado: " + ks_eff
+    retornar construir_artefactos_apk_con_clave(info.nombre, info.paquete, "arm64-v8a", "zentarget/apk", dir_proy, ks_eff, pass_eff)
+
+funcion ejecutar_apk_zen(ruta_ent: texto, keystore: texto) -> entero:
+    retornar ejecutar_apk_con_clave_zen(ruta_ent, keystore, "")

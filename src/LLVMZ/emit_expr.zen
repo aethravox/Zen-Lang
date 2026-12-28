@@ -149,3 +149,38 @@ funcion emitir_check_indice_ir(reg_ok: texto, idx_reg: texto, len_reg: texto) ->
 
 funcion emitir_check_no_nulo_ir(reg_ok: texto, ptr_reg: texto) -> texto:
     retornar "  " + reg_ok + " = icmp ne ptr " + ptr_reg + ", null\n"
+
+funcion emitir_op_checked_trap_ir(reg_dest: texto, op: texto, ir_tipo: texto, es_unsigned: booleano, lhs: texto, rhs: texto, label_id: texto) -> texto:
+    sea out: texto = emitir_op_checked_ir(reg_dest, op, ir_tipo, es_unsigned, lhs, rhs)
+    sea flag: texto = reg_dest + "_err"
+    sea lbl_trap: texto = "ovf_trap_" + label_id
+    sea lbl_ok: texto = "ovf_ok_" + label_id
+    out = out + "  br i1 " + flag + ", label %" + lbl_trap + ", label %" + lbl_ok + "\n"
+    out = out + lbl_trap + ":\n"
+    out = out + "  call void @zen_rt_panic_overflow()\n"
+    out = out + "  unreachable\n"
+    out = out + lbl_ok + ":\n"
+    retornar out
+
+funcion emitir_drop_flag_init_ir(var_nom: texto, viva_inicial: booleano) -> texto:
+    sea ptr_f: texto = "%__drop_flag_" + var_nom
+    sea val_b: texto = "false"
+    si viva_inicial:
+        val_b = "true"
+    sea out: texto = "  " + ptr_f + " = alloca i1, align 1\n"
+    out = out + "  store i1 " + val_b + ", ptr " + ptr_f + ", align 1\n"
+    retornar out
+
+funcion emitir_drop_guard_ir(var_nom: texto, ptr_val: texto, drop_fn: texto, label_id: texto) -> texto:
+    sea ptr_f: texto = "%__drop_flag_" + var_nom
+    sea flag_r: texto = "%__df_val_" + var_nom + "_" + label_id
+    sea lbl_do: texto = "drop_do_" + var_nom + "_" + label_id
+    sea lbl_sk: texto = "drop_skip_" + var_nom + "_" + label_id
+    sea out: texto = "  " + flag_r + " = load i1, ptr " + ptr_f + ", align 1\n"
+    out = out + "  br i1 " + flag_r + ", label %" + lbl_do + ", label %" + lbl_sk + "\n"
+    out = out + lbl_do + ":\n"
+    out = out + "  call void @" + drop_fn + "(ptr " + ptr_val + ")\n"
+    out = out + "  store i1 false, ptr " + ptr_f + ", align 1\n"
+    out = out + "  br label %" + lbl_sk + "\n"
+    out = out + lbl_sk + ":\n"
+    retornar out

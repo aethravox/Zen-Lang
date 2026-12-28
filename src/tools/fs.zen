@@ -341,3 +341,41 @@ funcion a_minusculas_ascii_fs(s: texto) -> texto:
             agregar_elemento(partes, subcadena(s, i, i + 1))
         i = i + 1
     retornar unir_textos(partes)
+
+funcion detectar_so_actual_fs() -> texto:
+    sea os_env: texto = a_minusculas_ascii_fs(obtener_env("OS"))
+    si buscar_cadena(os_env, "windows", 0) >= 0 o longitud_cadena(obtener_env("WINDIR")) > 0 o longitud_cadena(obtener_env("SYSTEMROOT")) > 0:
+        retornar "Windows"
+    sea os_type: texto = a_minusculas_ascii_fs(obtener_env("OSTYPE"))
+    si es_directorio("/System/Library") o empieza_con(os_type, "darwin"):
+        retornar "MacOS"
+    si existe_archivo("/proc/version"):
+        retornar "Linux"
+    sea res_u: ResultadoComandoFS = capturar_comando_fs("uname -s 2>/dev/null")
+    si res_u.codigo == 0:
+        sea u_l: texto = a_minusculas_ascii_fs(recortar_espacios(res_u.salida))
+        si buscar_cadena(u_l, "darwin", 0) >= 0:
+            retornar "MacOS"
+        si buscar_cadena(u_l, "mingw", 0) >= 0 o buscar_cadena(u_l, "msys", 0) >= 0 o buscar_cadena(u_l, "cygwin", 0) >= 0 o buscar_cadena(u_l, "windows", 0) >= 0:
+            retornar "Windows"
+    retornar "Linux"
+
+funcion detectar_target_host_fs() -> texto:
+    sea so: texto = detectar_so_actual_fs()
+    si so == "Windows":
+        retornar "windows-x86_64"
+    sea arch_env: texto = a_minusculas_ascii_fs(obtener_env("HOSTTYPE"))
+    sea es_arm64: booleano = (buscar_cadena(arch_env, "aarch64", 0) >= 0 o buscar_cadena(arch_env, "arm64", 0) >= 0)
+    si no es_arm64:
+        sea res_m: ResultadoComandoFS = capturar_comando_fs("uname -m 2>/dev/null")
+        si res_m.codigo == 0:
+            sea m_l: texto = a_minusculas_ascii_fs(recortar_espacios(res_m.salida))
+            si buscar_cadena(m_l, "aarch64", 0) >= 0 o buscar_cadena(m_l, "arm64", 0) >= 0:
+                es_arm64 = verdadero
+    si so == "MacOS":
+        si es_arm64:
+            retornar "macos-arm64"
+        retornar "macos-x86_64"
+    si es_arm64:
+        retornar "linux-arm64"
+    retornar "linux-x86_64"

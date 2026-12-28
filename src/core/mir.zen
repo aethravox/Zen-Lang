@@ -4,8 +4,8 @@ importar "frontend/lexer.zen"
 importar "frontend/parser.zen"
 
 # ZenMIR — Representación Intermedia de Nivel Medio (Mid-level IR) basada en Bloques Básicos y CFG.
-# Permite análisis NLL (Non-Lexical Lifetimes), movimientos parciales por proyección,
-# drop flags condicionales, detección de código inalcanzable y plegado de constantes.
+# Construye aristas CFG completas (si/sino si/sino -> merge, bucles mientras/para/bucle -> exit + back-edge),
+# recalcula alcanzabilidad BFS, extiende NLL sobre ciclos y detecta drop flags por flujo diferencial.
 
 estructura LugarMIR:
     raiz: texto
@@ -45,6 +45,19 @@ estructura ProgramaMIR:
     funciones: lista
     errores: lista
     avisos: lista
+
+estructura MarcoIfMIR:
+    indent: entero
+    hdr_idx: entero
+    then_ends: lista
+    has_else: booleano
+    else_id: entero
+
+estructura MarcoLoopMIR:
+    indent: entero
+    hdr_id: entero
+    exit_id: entero
+    linea_inicio: entero
 
 funcion crear_bloque_mir(id_blk: entero, etiq: texto) -> BloqueBasicoMIR:
     sea ins: lista = []
@@ -211,6 +224,73 @@ funcion detectar_deref_puntero_mir(tr: texto) -> texto:
         i = i + 1
     retornar ""
 
+funcion buscar_idx_bloque_por_id_mir(fn_mir: FuncionMIR, blk_id: entero) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(fn_mir.bloques):
+        sea b: BloqueBasicoMIR = fn_mir.bloques[i]
+        si b.id == blk_id:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion contiene_entero_lista_mir(xs: lista, val: entero) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        si xs[i] == val:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion contiene_texto_lista_mir(xs: lista, val: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        si xs[i] == val:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion cerrar_marco_if_mir(fn_mir: FuncionMIR, fr: MarcoIfMIR, cur_blk_idx: entero, next_blk_id: entero) -> lista:
+    sea merge_id: entero = next_blk_id
+    sea ei: entero = 0
+    mientras ei < longitud(fr.then_ends):
+        sea tidx: entero = fr.then_ends[ei]
+        si tidx >= 0 y tidx < longitud(fn_mir.bloques):
+            sea bt: BloqueBasicoMIR = fn_mir.bloques[tidx]
+            si bt.terminador == "return" y bt.sucesor_a < 0:
+                bt.terminador = "goto"
+                bt.sucesor_a = merge_id
+                fn_mir.bloques[tidx] = bt
+        ei = ei + 1
+
+    si cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_mir.bloques):
+        sea b_cur: BloqueBasicoMIR = fn_mir.bloques[cur_blk_idx]
+        si b_cur.terminador == "return" y b_cur.sucesor_a < 0:
+            b_cur.terminador = "goto"
+            b_cur.sucesor_a = merge_id
+            fn_mir.bloques[cur_blk_idx] = b_cur
+
+    si no fr.has_else y fr.hdr_idx >= 0 y fr.hdr_idx < longitud(fn_mir.bloques):
+        sea bh: BloqueBasicoMIR = fn_mir.bloques[fr.hdr_idx]
+        bh.sucesor_b = merge_id
+        fn_mir.bloques[fr.hdr_idx] = bh
+
+    agregar_elemento(fn_mir.bloques, crear_bloque_mir(merge_id, "bb_merge_" + entero_a_cadena(merge_id)))
+    sea new_idx: entero = longitud(fn_mir.bloques) - 1
+    sea res: lista = []
+    agregar_elemento(res, new_idx)
+    agregar_elemento(res, merge_id + 1)
+    retornar res
+
+funcion cerrar_marco_loop_mir(fn_mir: FuncionMIR, lf: MarcoLoopMIR, cur_blk_idx: entero, bloque_terminado: booleano) -> entero:
+    si no bloque_terminado y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_mir.bloques):
+        sea b_end: BloqueBasicoMIR = fn_mir.bloques[cur_blk_idx]
+        si b_end.terminador == "return" y b_end.sucesor_a < 0:
+            b_end.terminador = "goto"
+            b_end.sucesor_a = lf.hdr_id
+            fn_mir.bloques[cur_blk_idx] = b_end
+    agregar_elemento(fn_mir.bloques, crear_bloque_mir(lf.exit_id, "bb_loop_exit_" + entero_a_cadena(lf.exit_id)))
+    retornar longitud(fn_mir.bloques) - 1
+
 funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
     sea funcs: lista = []
     sea errs: lista = []
@@ -243,11 +323,62 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
 
         si pos >= n:
             si en_fn:
+                mientras longitud(if_stack) > 0 o longitud(loop_stack) > 0:
+                    sea c_if_e: booleano = (longitud(if_stack) > 0)
+                    sea c_lp_e: booleano = (longitud(loop_stack) > 0)
+                    sea pick_if_e: booleano = c_if_e
+                    si c_if_e y c_lp_e:
+                        sea fif_e: MarcoIfMIR = if_stack[longitud(if_stack) - 1]
+                        sea flp_e: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
+                        si flp_e.indent > fif_e.indent:
+                            pick_if_e = falso
+                    si pick_if_e:
+                        sea pop_if_e: MarcoIfMIR = sacar_elemento(if_stack)
+                        sea r_ci_e: lista = cerrar_marco_if_mir(cur_fn, pop_if_e, cur_blk_idx, next_blk_id)
+                        cur_blk_idx = r_ci_e[0]
+                        next_blk_id = r_ci_e[1]
+                        bloque_terminado = falso
+                    sino:
+                        sea pop_lp_e: MarcoLoopMIR = sacar_elemento(loop_stack)
+                        cur_blk_idx = cerrar_marco_loop_mir(cur_fn, pop_lp_e, cur_blk_idx, bloque_terminado)
+                        bloque_terminado = falso
                 agregar_elemento(funcs, cur_fn)
                 en_fn = falso
             romper
 
         si longitud_cadena(tr) > 0 y no empieza_con(tr, "#") y no empieza_con(tr, "//"):
+            si en_fn:
+                mientras longitud(if_stack) > 0 o longitud(loop_stack) > 0:
+                    sea can_pop_if: booleano = falso
+                    sea can_pop_lp: booleano = falso
+                    sea if_ind_top: entero = -1
+                    sea lp_ind_top: entero = -1
+                    si longitud(if_stack) > 0:
+                        sea top_if_f: MarcoIfMIR = if_stack[longitud(if_stack) - 1]
+                        if_ind_top = top_if_f.indent
+                        si ind <= if_ind_top y no empieza_con(tr, "sino") y no empieza_con(tr, "else"):
+                            can_pop_if = verdadero
+                    si longitud(loop_stack) > 0:
+                        sea top_lp_f: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
+                        lp_ind_top = top_lp_f.indent
+                        si ind <= lp_ind_top:
+                            can_pop_lp = verdadero
+                    si no can_pop_if y no can_pop_lp:
+                        romper
+                    sea pop_if_now: booleano = can_pop_if
+                    si can_pop_if y can_pop_lp y lp_ind_top > if_ind_top:
+                        pop_if_now = falso
+                    si pop_if_now:
+                        sea p_if: MarcoIfMIR = sacar_elemento(if_stack)
+                        sea r_ci: lista = cerrar_marco_if_mir(cur_fn, p_if, cur_blk_idx, next_blk_id)
+                        cur_blk_idx = r_ci[0]
+                        next_blk_id = r_ci[1]
+                        bloque_terminado = falso
+                    sino:
+                        sea p_lp: MarcoLoopMIR = sacar_elemento(loop_stack)
+                        cur_blk_idx = cerrar_marco_loop_mir(cur_fn, p_lp, cur_blk_idx, bloque_terminado)
+                        bloque_terminado = falso
+
             si en_fn y ind <= fn_ind y tr != "}":
                 agregar_elemento(funcs, cur_fn)
                 en_fn = falso
@@ -261,21 +392,6 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
                 agregar_elemento(b_u.instrucciones, InstruccionMIR("unsafe_exit", "", "", "", "", linea))
                 cur_fn.bloques[cur_blk_idx] = b_u
                 en_unsafe_blk = falso
-
-            si longitud(if_stack) > 0:
-                sea top_if_ind: entero = if_stack[longitud(if_stack) - 1]
-                si ind <= top_if_ind y no empieza_con(tr, "sino") y no empieza_con(tr, "else"):
-                    sacar_elemento(if_stack)
-                    sea merge_id: entero = next_blk_id
-                    next_blk_id = next_blk_id + 1
-                    sea b_prev: BloqueBasicoMIR = cur_fn.bloques[cur_blk_idx]
-                    si b_prev.terminador == "return" y b_prev.sucesor_a < 0:
-                        b_prev.terminador = "goto"
-                        b_prev.sucesor_a = merge_id
-                        cur_fn.bloques[cur_blk_idx] = b_prev
-                    agregar_elemento(cur_fn.bloques, crear_bloque_mir(merge_id, "bb_merge_" + entero_a_cadena(merge_id)))
-                    cur_blk_idx = longitud(cur_fn.bloques) - 1
-                    bloque_terminado = falso
 
             sea es_unsafe_fn: booleano = empieza_con(tr, "inseguro funcion ") o empieza_con(tr, "unsafe fn ") o empieza_con(tr, "unsafe funcion ")
             sea es_async_fn: booleano = empieza_con(tr, "asincrono funcion ") o empieza_con(tr, "async fn ") o empieza_con(tr, "async funcion ")
@@ -328,6 +444,7 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
                     sea then_id: entero = next_blk_id
                     sea else_id: entero = next_blk_id + 1
                     next_blk_id = next_blk_id + 2
+                    sea hdr_i_mir: entero = cur_blk_idx
                     blk.terminador = "switchInt"
                     blk.condicion = cond_if
                     blk.sucesor_a = then_id
@@ -335,39 +452,82 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
                     cur_fn.bloques[cur_blk_idx] = blk
                     agregar_elemento(cur_fn.bloques, crear_bloque_mir(then_id, "bb_then_" + entero_a_cadena(then_id)))
                     cur_blk_idx = longitud(cur_fn.bloques) - 1
-                    agregar_elemento(if_stack, ind)
+                    agregar_elemento(if_stack, MarcoIfMIR(ind, hdr_i_mir, [], falso, else_id))
                     bloque_terminado = falso
+                sino si empieza_con(tr, "sino si ") o empieza_con(tr, "else if "):
+                    si longitud(if_stack) > 0:
+                        sea fr_si: MarcoIfMIR = if_stack[longitud(if_stack) - 1]
+                        agregar_elemento(fr_si.then_ends, cur_blk_idx)
+                        sea else_hdr_id: entero = fr_si.else_id
+                        sea then2_id: entero = next_blk_id
+                        sea else2_id: entero = next_blk_id + 1
+                        next_blk_id = next_blk_id + 2
+                        sea eh_blk: BloqueBasicoMIR = crear_bloque_mir(else_hdr_id, "bb_else_if_" + entero_a_cadena(else_hdr_id))
+                        eh_blk.terminador = "switchInt"
+                        eh_blk.condicion = tr
+                        eh_blk.sucesor_a = then2_id
+                        eh_blk.sucesor_b = else2_id
+                        agregar_elemento(cur_fn.bloques, eh_blk)
+                        fr_si.hdr_idx = longitud(cur_fn.bloques) - 1
+                        fr_si.else_id = else2_id
+                        fr_si.has_else = falso
+                        if_stack[longitud(if_stack) - 1] = fr_si
+                        agregar_elemento(cur_fn.bloques, crear_bloque_mir(then2_id, "bb_then_" + entero_a_cadena(then2_id)))
+                        cur_blk_idx = longitud(cur_fn.bloques) - 1
+                        bloque_terminado = falso
                 sino si empieza_con(tr, "sino") o empieza_con(tr, "else"):
-                    sea else_blk_id: entero = next_blk_id
-                    next_blk_id = next_blk_id + 1
-                    blk.terminador = "goto"
-                    blk.sucesor_a = else_blk_id
-                    cur_fn.bloques[cur_blk_idx] = blk
-                    agregar_elemento(cur_fn.bloques, crear_bloque_mir(else_blk_id, "bb_else_" + entero_a_cadena(else_blk_id)))
-                    cur_blk_idx = longitud(cur_fn.bloques) - 1
-                    bloque_terminado = falso
-                sino si empieza_con(tr, "mientras ") o empieza_con(tr, "while ") o empieza_con(tr, "para ") o empieza_con(tr, "for "):
+                    si longitud(if_stack) > 0:
+                        sea fr_el: MarcoIfMIR = if_stack[longitud(if_stack) - 1]
+                        agregar_elemento(fr_el.then_ends, cur_blk_idx)
+                        fr_el.has_else = verdadero
+                        sea else_blk_id: entero = fr_el.else_id
+                        if_stack[longitud(if_stack) - 1] = fr_el
+                        agregar_elemento(cur_fn.bloques, crear_bloque_mir(else_blk_id, "bb_else_" + entero_a_cadena(else_blk_id)))
+                        cur_blk_idx = longitud(cur_fn.bloques) - 1
+                        bloque_terminado = falso
+                sino si empieza_con(tr, "mientras ") o empieza_con(tr, "while ") o empieza_con(tr, "para ") o empieza_con(tr, "for ") o tr == "bucle:" o tr == "loop:" o tr == "bucle {" o tr == "loop {":
                     sea hdr_id: entero = next_blk_id
                     sea body_id: entero = next_blk_id + 1
-                    next_blk_id = next_blk_id + 2
+                    sea exit_id: entero = next_blk_id + 2
+                    next_blk_id = next_blk_id + 3
                     blk.terminador = "goto"
                     blk.sucesor_a = hdr_id
+                    blk.sucesor_b = -1
                     cur_fn.bloques[cur_blk_idx] = blk
                     sea hdr_blk: BloqueBasicoMIR = crear_bloque_mir(hdr_id, "bb_loop_hdr_" + entero_a_cadena(hdr_id))
-                    hdr_blk.terminador = "switchInt"
-                    hdr_blk.condicion = tr
-                    hdr_blk.sucesor_a = body_id
+                    si tr == "bucle:" o tr == "loop:" o tr == "bucle {" o tr == "loop {":
+                        hdr_blk.terminador = "goto"
+                        hdr_blk.condicion = "loop"
+                        hdr_blk.sucesor_a = body_id
+                        hdr_blk.sucesor_b = -1
+                    sino:
+                        hdr_blk.terminador = "switchInt"
+                        hdr_blk.condicion = tr
+                        hdr_blk.sucesor_a = body_id
+                        hdr_blk.sucesor_b = exit_id
                     agregar_elemento(cur_fn.bloques, hdr_blk)
                     agregar_elemento(cur_fn.bloques, crear_bloque_mir(body_id, "bb_loop_body_" + entero_a_cadena(body_id)))
                     cur_blk_idx = longitud(cur_fn.bloques) - 1
-                    agregar_elemento(loop_stack, hdr_id)
+                    agregar_elemento(loop_stack, MarcoLoopMIR(ind, hdr_id, exit_id, linea))
                     bloque_terminado = falso
-                sino si tr == "romper" o tr == "break" o tr == "continuar" o tr == "continue":
+                sino si tr == "romper" o tr == "break":
                     si bloque_terminado:
                         agregar_elemento(avs, "Línea " + entero_a_cadena(linea) + " en " + cur_fn.nombre + "(): sentencia '" + tr + "' inalcanzable")
-                    blk.terminador = tr
+                    blk.terminador = "break"
                     si longitud(loop_stack) > 0:
-                        blk.sucesor_a = loop_stack[longitud(loop_stack) - 1]
+                        sea lf_b: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
+                        blk.sucesor_a = lf_b.exit_id
+                    blk.sucesor_b = -1
+                    cur_fn.bloques[cur_blk_idx] = blk
+                    bloque_terminado = verdadero
+                sino si tr == "continuar" o tr == "continue":
+                    si bloque_terminado:
+                        agregar_elemento(avs, "Línea " + entero_a_cadena(linea) + " en " + cur_fn.nombre + "(): sentencia '" + tr + "' inalcanzable")
+                    blk.terminador = "continue"
+                    si longitud(loop_stack) > 0:
+                        sea lf_c: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
+                        blk.sucesor_a = lf_c.hdr_id
+                    blk.sucesor_b = -1
                     cur_fn.bloques[cur_blk_idx] = blk
                     bloque_terminado = verdadero
                 sino si tr == "retornar" o empieza_con(tr, "retornar ") o tr == "return" o empieza_con(tr, "return "):
@@ -455,6 +615,35 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
 
     retornar ProgramaMIR(funcs, errs, avs)
 
+funcion recalcular_alcanzabilidad_mir(fn_mir: FuncionMIR) -> FuncionMIR:
+    sea nb: entero = longitud(fn_mir.bloques)
+    si nb == 0:
+        retornar fn_mir
+    sea visitados: lista = []
+    sea cola: lista = [0]
+    agregar_elemento(visitados, 0)
+    sea qi: entero = 0
+    mientras qi < longitud(cola):
+        sea cur_id: entero = cola[qi]
+        sea bidx: entero = buscar_idx_bloque_por_id_mir(fn_mir, cur_id)
+        si bidx >= 0:
+            sea b: BloqueBasicoMIR = fn_mir.bloques[bidx]
+            si b.sucesor_a >= 0 y no contiene_entero_lista_mir(visitados, b.sucesor_a):
+                agregar_elemento(visitados, b.sucesor_a)
+                agregar_elemento(cola, b.sucesor_a)
+            si b.sucesor_b >= 0 y no contiene_entero_lista_mir(visitados, b.sucesor_b):
+                agregar_elemento(visitados, b.sucesor_b)
+                agregar_elemento(cola, b.sucesor_b)
+        qi = qi + 1
+
+    sea bi: entero = 0
+    mientras bi < nb:
+        sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
+        blk.alcanzable = contiene_entero_lista_mir(visitados, blk.id)
+        fn_mir.bloques[bi] = blk
+        bi = bi + 1
+    retornar fn_mir
+
 funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
     sea nuevas_fns: lista = []
     sea fi: entero = 0
@@ -477,28 +666,135 @@ funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
             agregar_elemento(nuevos_blks, blk)
             bi = bi + 1
         fn_m.bloques = nuevos_blks
+        fn_m = recalcular_alcanzabilidad_mir(fn_m)
         agregar_elemento(nuevas_fns, fn_m)
         fi = fi + 1
     retornar ProgramaMIR(nuevas_fns, prog.errores, prog.avisos)
 
-funcion calcular_ultima_linea_uso_mir(fn_mir: FuncionMIR, nombre_var: texto) -> entero:
+funcion max_linea_en_bucle_para_uso_mir(fn_mir: FuncionMIR, linea_uso: entero, linea_inicio_prestamo: entero) -> entero:
+    sea res_max: entero = linea_uso
+    sea bi: entero = 0
+    mientras bi < longitud(fn_mir.bloques):
+        sea hdr: BloqueBasicoMIR = fn_mir.bloques[bi]
+        si empieza_con(hdr.etiqueta, "bb_loop_hdr_") y hdr.sucesor_a >= 0:
+            sea hdr_id: entero = hdr.id
+            sea exit_id: entero = hdr.sucesor_b
+            sea cola: lista = [hdr.sucesor_a]
+            sea vis: lista = [hdr_id]
+            si exit_id >= 0:
+                agregar_elemento(vis, exit_id)
+            sea qi: entero = 0
+            sea min_l: entero = 999999999
+            sea max_l: entero = -1
+            sea usado_en_bucle: booleano = falso
+            mientras qi < longitud(cola):
+                sea cid: entero = cola[qi]
+                si no contiene_entero_lista_mir(vis, cid):
+                    agregar_elemento(vis, cid)
+                    sea cidx: entero = buscar_idx_bloque_por_id_mir(fn_mir, cid)
+                    si cidx >= 0:
+                        sea cb: BloqueBasicoMIR = fn_mir.bloques[cidx]
+                        sea ii: entero = 0
+                        mientras ii < longitud(cb.instrucciones):
+                            sea ins: InstruccionMIR = cb.instrucciones[ii]
+                            si ins.linea < min_l:
+                                min_l = ins.linea
+                            si ins.linea > max_l:
+                                max_l = ins.linea
+                            si ins.linea == linea_uso:
+                                usado_en_bucle = verdadero
+                            ii = ii + 1
+                        si cb.sucesor_a >= 0 y no contiene_entero_lista_mir(vis, cb.sucesor_a):
+                            agregar_elemento(cola, cb.sucesor_a)
+                        si cb.sucesor_b >= 0 y no contiene_entero_lista_mir(vis, cb.sucesor_b):
+                            agregar_elemento(cola, cb.sucesor_b)
+                qi = qi + 1
+            si (usado_en_bucle o (linea_inicio_prestamo <= min_l y linea_uso >= min_l)) y max_l > res_max:
+                res_max = max_l
+        bi = bi + 1
+    retornar res_max
+
+funcion calcular_ultima_linea_uso_mir_desde(fn_mir: FuncionMIR, nombre_var: texto, linea_inicio: entero) -> entero:
     sea ultima: entero = -1
     sea bi: entero = 0
     mientras bi < longitud(fn_mir.bloques):
         sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
-        sea ii: entero = 0
-        mientras ii < longitud(blk.instrucciones):
-            sea ins: InstruccionMIR = blk.instrucciones[ii]
-            si ins.op != "borrow_shared" y ins.op != "borrow_mut":
-                si contiene_ident_mir(ins.origen_izq, nombre_var) o contiene_ident_mir(ins.origen_der, nombre_var):
-                    si ins.linea > ultima:
-                        ultima = ins.linea
-                si ins.destino != nombre_var y contiene_ident_mir(ins.destino, nombre_var):
-                    si ins.linea > ultima:
-                        ultima = ins.linea
-            ii = ii + 1
+        si blk.alcanzable:
+            sea ii: entero = 0
+            mientras ii < longitud(blk.instrucciones):
+                sea ins: InstruccionMIR = blk.instrucciones[ii]
+                si ins.op != "borrow_shared" y ins.op != "borrow_mut":
+                    si contiene_ident_mir(ins.origen_izq, nombre_var) o contiene_ident_mir(ins.origen_der, nombre_var):
+                        si ins.linea > ultima:
+                            ultima = ins.linea
+                    si ins.destino != nombre_var y contiene_ident_mir(ins.destino, nombre_var):
+                        si ins.linea > ultima:
+                            ultima = ins.linea
+                ii = ii + 1
         bi = bi + 1
+    si ultima >= 0 y linea_inicio >= 0:
+        ultima = max_linea_en_bucle_para_uso_mir(fn_mir, ultima, linea_inicio)
     retornar ultima
+
+funcion calcular_ultima_linea_uso_mir(fn_mir: FuncionMIR, nombre_var: texto) -> entero:
+    retornar calcular_ultima_linea_uso_mir_desde(fn_mir, nombre_var, 0)
+
+funcion recolectar_movimientos_rama_mir(fn_mir: FuncionMIR, start_id: entero, stop_prefix: texto) -> lista:
+    sea movs: lista = []
+    si start_id < 0:
+        retornar movs
+    sea cola: lista = [start_id]
+    sea vis: lista = []
+    sea qi: entero = 0
+    mientras qi < longitud(cola):
+        sea cid: entero = cola[qi]
+        si no contiene_entero_lista_mir(vis, cid):
+            agregar_elemento(vis, cid)
+            sea cidx: entero = buscar_idx_bloque_por_id_mir(fn_mir, cid)
+            si cidx >= 0:
+                sea cb: BloqueBasicoMIR = fn_mir.bloques[cidx]
+                si no empieza_con(cb.etiqueta, stop_prefix):
+                    sea ii: entero = 0
+                    mientras ii < longitud(cb.instrucciones):
+                        sea ins: InstruccionMIR = cb.instrucciones[ii]
+                        si ins.op == "move" y longitud_cadena(ins.origen_izq) > 0:
+                            si no contiene_texto_lista_mir(movs, ins.origen_izq):
+                                agregar_elemento(movs, ins.origen_izq)
+                        ii = ii + 1
+                    si cb.sucesor_a >= 0 y no contiene_entero_lista_mir(vis, cb.sucesor_a):
+                        agregar_elemento(cola, cb.sucesor_a)
+                    si cb.sucesor_b >= 0 y no contiene_entero_lista_mir(vis, cb.sucesor_b):
+                        agregar_elemento(cola, cb.sucesor_b)
+        qi = qi + 1
+    retornar movs
+
+funcion detectar_movimientos_condicionales_mir(fn_mir: FuncionMIR) -> lista:
+    sea resultado: lista = []
+    sea bi: entero = 0
+    mientras bi < longitud(fn_mir.bloques):
+        sea hdr: BloqueBasicoMIR = fn_mir.bloques[bi]
+        si hdr.terminador == "switchInt" y no empieza_con(hdr.etiqueta, "bb_loop_hdr_") y hdr.sucesor_a >= 0 y hdr.sucesor_b >= 0:
+            sea m_then: lista = recolectar_movimientos_rama_mir(fn_mir, hdr.sucesor_a, "bb_merge_")
+            sea m_else: lista = []
+            sea idx_b: entero = buscar_idx_bloque_por_id_mir(fn_mir, hdr.sucesor_b)
+            si idx_b >= 0:
+                sea blk_b: BloqueBasicoMIR = fn_mir.bloques[idx_b]
+                si no empieza_con(blk_b.etiqueta, "bb_merge_"):
+                    m_else = recolectar_movimientos_rama_mir(fn_mir, hdr.sucesor_b, "bb_merge_")
+            sea ti: entero = 0
+            mientras ti < longitud(m_then):
+                sea v_t: texto = m_then[ti]
+                si no contiene_texto_lista_mir(m_else, v_t) y no contiene_texto_lista_mir(resultado, v_t):
+                    agregar_elemento(resultado, v_t)
+                ti = ti + 1
+            sea ei: entero = 0
+            mientras ei < longitud(m_else):
+                sea v_e: texto = m_else[ei]
+                si no contiene_texto_lista_mir(m_then, v_e) y no contiene_texto_lista_mir(resultado, v_e):
+                    agregar_elemento(resultado, v_e)
+                ei = ei + 1
+        bi = bi + 1
+    retornar resultado
 
 funcion formatear_mir_programa(prog: ProgramaMIR) -> texto:
     sea out: lista = []
@@ -515,7 +811,10 @@ funcion formatear_mir_programa(prog: ProgramaMIR) -> texto:
         sea bi: entero = 0
         mientras bi < longitud(fn_m.bloques):
             sea blk: BloqueBasicoMIR = fn_m.bloques[bi]
-            agregar_elemento(out, "  " + blk.etiqueta + ":\n")
+            sea dead_tag: texto = ""
+            si no blk.alcanzable:
+                dead_tag = " [inalcanzable]"
+            agregar_elemento(out, "  " + blk.etiqueta + dead_tag + ":\n")
             sea ii: entero = 0
             mientras ii < longitud(blk.instrucciones):
                 sea ins: InstruccionMIR = blk.instrucciones[ii]

@@ -8,6 +8,7 @@ importar "../LLVMZ/ir_verifier.zen"
 importar "../core/progress.zen"
 importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
+importar "../core/frontend/generics.zen"
 importar "../tools/fs.zen"
 importar "../tools/mz_parse.zen"
 
@@ -18,6 +19,10 @@ funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) ->
     si no existe_archivo(ruta) o es_directorio(ruta):
         retornar 0
     sea src: texto = leer_archivo(ruta)
+    sea rg: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src)
+    si longitud(rg.errores) > 0:
+        mostrar formatear_reporte_genericos(rg)
+        retornar 2
     sea ctx_b: ContextoOwnership = verificar_borrow_codigo(src)
     si longitud(ctx_b.errores) > 0:
         mostrar formatear_reporte_borrow(ctx_b)
@@ -34,6 +39,35 @@ funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) ->
             retornar 2
     retornar 0
 
+funcion buscar_mz_para_build_cli(entrada: texto) -> texto:
+    sea cur: texto = normalizar_ruta_fs(directorio_padre(entrada))
+    sea paso: entero = 0
+    mientras paso < 8:
+        sea cand: texto = buscar_make_mz_en_dir(cur)
+        si longitud_cadena(cand) > 0:
+            retornar cand
+        sea anc: texto = subir_directorio(cur)
+        si anc == cur o anc == "/":
+            romper
+        cur = anc
+        paso = paso + 1
+    retornar buscar_make_mz_en_dir(".")
+
+funcion resolver_targets_desde_mz_cli(entrada: texto, es_release: booleano) -> texto:
+    sea mz_ruta: texto = buscar_mz_para_build_cli(entrada)
+    si longitud_cadena(mz_ruta) == 0:
+        retornar ""
+    sea cfg: ConfigCompletaMZ = parsear_make_mz_completo(mz_ruta)
+    si no cfg.valida:
+        retornar ""
+    si es_release:
+        si longitud_cadena(recortar_espacios(cfg.plataformas_release_txt)) > 0:
+            retornar cfg.plataformas_release_txt
+        retornar cfg.plataformas_txt
+    si longitud_cadena(recortar_espacios(cfg.plataformas_debug_txt)) > 0:
+        retornar cfg.plataformas_debug_txt
+    retornar ""
+
 funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
     si no existe_archivo(entrada):
         mostrar texto_rojo("[ZenBuild] Error:") + " no existe la entrada: " + entrada
@@ -48,6 +82,20 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
         j_eff = detectar_nucleos_host_zen()
 
     sea tgt: texto = recortar_espacios(target_spec)
+    sea host_tgt: texto = detectar_target_host_fs()
+    si longitud_cadena(tgt) == 0 y no ejecutar_despues:
+        tgt = recortar_espacios(resolver_targets_desde_mz_cli(entrada, es_release))
+        si longitud_cadena(tgt) > 0:
+            sea lista_mz: lista = dividir_targets_csv_zen(tgt)
+            si longitud(lista_mz) == 1:
+                sea t_unico: texto = normalizar_alias_target(lista_mz[0])
+                si t_unico == "linux-x86_64" y host_tgt == "linux-x86_64" y no es_bootstrap:
+                    tgt = ""
+                sino:
+                    tgt = t_unico
+        sino si host_tgt != "linux-x86_64":
+            tgt = host_tgt
+
     si longitud_cadena(tgt) > 0:
         si buscar_cadena(tgt, ",", 0) >= 0 o buscar_cadena(tgt, ";", 0) >= 0 o tgt == "all" o tgt == "todos":
             retornar compilar_targets_multi_llvmz(entrada, tgt, j_eff, es_release, es_bootstrap)
@@ -56,8 +104,8 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
         retornar ejecutar_plan_compilacion_llvmz(pc_t, dest_t, ejecutar_despues, extra_args)
 
     si es_bootstrap:
-        sea pc_b: PlanCompilacion = construir_plan_compilacion(entrada, "linux-x86_64", j_eff, es_release, verdadero)
-        retornar ejecutar_plan_compilacion_llvmz(pc_b, "zentarget/linux-x86_64", ejecutar_despues, extra_args)
+        sea pc_b: PlanCompilacion = construir_plan_compilacion(entrada, host_tgt, j_eff, es_release, verdadero)
+        retornar ejecutar_plan_compilacion_llvmz(pc_b, unir_ruta("zentarget", host_tgt), ejecutar_despues, extra_args)
 
     retornar compilar_binario_llvmz(entrada, es_release, ejecutar_despues, extra_args)
 
@@ -87,13 +135,15 @@ funcion ejecutar_auditoria_build(ruta_in: texto, target_spec: texto, jobs: enter
     prog = dibujar_progreso_build(prog)
     si existe_archivo(arch_entrada):
         sea src_a: texto = leer_archivo(arch_entrada)
+        sea rg_a: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_a)
         sea rr: ReporteRAII = analizar_raii_codigo(src_a)
         sea cb: ContextoOwnership = verificar_borrow_codigo(src_a)
         prog = completar_archivo_progreso(prog, 0, falso)
         prog = finalizar_progreso_build(prog, pc.target)
+        mostrar formatear_reporte_genericos(rg_a)
         mostrar formatear_reporte_raii(rr)
         mostrar formatear_reporte_borrow(cb)
-        si longitud(cb.errores) > 0:
+        si longitud(rg_a.errores) > 0 o longitud(cb.errores) > 0:
             retornar 1
         retornar 0
     prog = completar_archivo_progreso(prog, 0, falso)

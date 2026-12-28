@@ -96,7 +96,9 @@ funcion ejecutar_enlace_target(spec: texto, obj_ruta: texto, out_dir: texto, bas
     sino si info.nombre == "wasm32":
         cmd_final = escapar_sh_simple(linker_bin) + " --no-entry --export-all --allow-undefined " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
     sino si info.android_abi != "":
-        cmd_final = escapar_sh_simple(linker_bin) + " -shared --gc-sections " + escapar_sh_simple(obj_ruta) + " -llog -landroid -lc -o " + escapar_sh_simple(out_bin)
+        cmd_final = escapar_sh_simple(linker_bin) + " -shared --gc-sections " + escapar_sh_simple(obj_ruta) + " -llog -landroid -lc -o " + escapar_sh_simple(out_bin) + " >/dev/null 2>&1"
+        si ejecutar_comando(cmd_final) != 0:
+            cmd_final = escapar_sh_simple(linker_bin) + " -shared --gc-sections --allow-shlib-undefined " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
     sino si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
         sea arch_m: texto = "arm64"
         si info.nombre == "macos-x86_64":
@@ -107,6 +109,9 @@ funcion ejecutar_enlace_target(spec: texto, obj_ruta: texto, out_dir: texto, bas
 
     sea rc_ld: entero = ejecutar_comando(cmd_final)
     si rc_ld != 0:
+        si info.nombre == "windows-x86_64" o info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
+            mostrar texto_amarillo("[ZenLinker] Aviso:") + " falta SDK/librerías del sistema para enlazar " + info.nombre + " en este host (objeto .o listo en " + obj_ruta + ")"
+            retornar 2
         mostrar texto_rojo("[ZenLinker] Falló enlace para " + info.nombre) + " (rc=" + entero_a_cadena(rc_ld) + ")"
         retornar 1
     mostrar texto_verde("  Enlazado") + " " + texto_cian(out_bin) + " (" + plan.descripcion + ")"

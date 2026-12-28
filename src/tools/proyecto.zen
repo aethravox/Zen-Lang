@@ -32,7 +32,8 @@ funcion crear_proyecto_con_opciones_zen(carpeta: texto, es_libreria: booleano, l
     sea zm_path: texto = unir_ruta(carpeta, "Manifest.zm")
     sea lic_path: texto = unir_ruta(carpeta, "LICENSE")
 
-    sea make_code: texto = "# Make Zen (MZ) — Compilador Zen privado; librerías abiertas bajo la licencia de su autor\nnombre \"" + nombre + "\"\nversion \"0.1.0\"\nlicencia \"" + lic_eff + "\"\nautor \"\"\nrepositorio \"\"\nentrada \"" + entrada_nom + "\"\nplataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\nejecutar si\nczl si\n"
+    sea so_actual: texto = detectar_so_actual_fs()
+    sea make_code: texto = "# Make Zen (MZ) — Compilador Zen privado; librerías abiertas bajo la licencia de su autor\nnombre \"" + nombre + "\"\nversion \"0.1.0\"\nlicencia \"" + lic_eff + "\"\nentrada \"" + entrada_nom + "\"\nplataforma_debug \"" + so_actual + "\"\nplataforma_release \"Linux, Windows, Android, MacOS, WebAssembly\"\n"
     sea zm_code: texto = "# Manifest.zm — Metadatos de aplicación\nnombre \"" + nombre + "\"\npaquete \"com.zen." + nombre + "\"\nversion \"1.0\"\ncodigo_version 1\norientacion \"auto\"\n"
     sea lic_code: texto = "Licencia declarada del paquete '" + nombre + "': " + lic_eff + "\nCada librería Zen adopta libremente la licencia elegida por su autor (MIT, Apache-2.0, GPL-3.0, etc.).\n"
 

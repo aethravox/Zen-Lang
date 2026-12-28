@@ -2,8 +2,9 @@ Lenguaje "español"
 Registrar "ZenRAII"
 importar "../mir.zen"
 
-# ZenRAII — Elaboración de Drops sobre MIR, drop flags condicionales, detección por variable,
-# escapes de bucle y fugas de memoria sin falsos positivos en literales.
+# ZenRAII — Elaboración de Drops en orden LIFO por ámbito léxico,
+# drop flags condicionales exactos vía CFG MIR (rama XOR), drops en retornar/romper/continuar
+# y detección precisa de fugas de memoria en reservas manuales sin falsos positivos en Caja<T>.
 
 estructura ReporteRAII:
     allocs: entero
@@ -14,6 +15,20 @@ estructura ReporteRAII:
     drop_flags: entero
     drops_sugeridos: lista
     avisos: lista
+
+estructura MarcoScopeRAII:
+    indent: entero
+    tipo: texto
+    vars: lista
+
+funcion contar_indent_raii(linea: texto) -> entero:
+    sea n: entero = longitud_cadena(linea)
+    sea i: entero = 0
+    mientras i < n:
+        si caracter_en(linea, i) != 32:
+            retornar i
+        i = i + 1
+    retornar i
 
 funcion extraer_ident_raii(s: texto, inicio: entero) -> texto:
     sea n: entero = longitud_cadena(s)
@@ -72,9 +87,33 @@ funcion contiene_var_lista_raii(items: lista, objetivo: texto) -> booleano:
         i = i + 1
     retornar falso
 
+funcion extraer_var_decl_raii(tr_s: texto) -> texto:
+    sea off: entero = 4
+    si empieza_con(tr_s, "constante "):
+        off = 10
+    sino si empieza_con(tr_s, "const "):
+        off = 6
+    sea rest: texto = recortar_espacios(subcadena(tr_s, off, longitud_cadena(tr_s)))
+    si empieza_con(rest, "mut "):
+        rest = recortar_espacios(subcadena(rest, 4, longitud_cadena(rest)))
+    sino si empieza_con(rest, "inmut "):
+        rest = recortar_espacios(subcadena(rest, 6, longitud_cadena(rest)))
+    retornar extraer_ident_raii(rest, 0)
+
+funcion emitir_drops_lifo_marco_raii(marco: MarcoScopeRAII, vivas: lista, drops: lista, linea: entero, motivo: texto, excluir: texto) -> lista:
+    sea i: entero = longitud(marco.vars) - 1
+    mientras i >= 0:
+        sea vn: texto = marco.vars[i]
+        si vn != excluir y contiene_var_lista_raii(vivas, vn):
+            agregar_elemento(drops, "Línea " + entero_a_cadena(linea) + ": drop LIFO '" + vn + "' (" + motivo + " " + marco.tipo + ")")
+            vivas = quitar_var_lista_raii(vivas, vn)
+        i = i - 1
+    retornar vivas
+
 funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
-    sea prog_mir: ProgramaMIR = construir_mir_codigo(src)
+    sea prog_mir: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(src))
     sea allocs: entero = 0
+    sea raw_allocs: entero = 0
     sea frees: entero = 0
     sea movimientos: entero = 0
     sea manuales: entero = 0
@@ -86,25 +125,63 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
     sea linea: entero = 1
     sea vivas: lista = []
     sea liberadas: lista = []
+    sea raw_vivas: lista = []
+    sea scopes: lista = []
 
     mientras pos < n:
         sea fin_linea: entero = pos
         mientras fin_linea < n y caracter_en(src, fin_linea) != 10:
             fin_linea = fin_linea + 1
-        sea tr: texto = recortar_espacios(subcadena(src, pos, fin_linea))
+        sea raw: texto = subcadena(src, pos, fin_linea)
+        sea ind: entero = contar_indent_raii(raw)
+        sea tr: texto = recortar_espacios(raw)
         si longitud_cadena(tr) > 0 y subcadena(tr, 0, 1) != "#" y no empieza_con(tr, "//"):
+            mientras longitud(scopes) > 0:
+                sea top_sc: MarcoScopeRAII = scopes[longitud(scopes) - 1]
+                si ind <= top_sc.indent y no empieza_con(tr, "sino") y no empieza_con(tr, "else"):
+                    sea popped_sc: MarcoScopeRAII = sacar_elemento(scopes)
+                    vivas = emitir_drops_lifo_marco_raii(popped_sc, vivas, drops, linea, "salida de", "")
+                sino:
+                    romper
+
             sea tr_s: texto = quitar_cadenas_raii(tr)
+            sea es_fn_h: booleano = empieza_con(tr, "funcion ") o empieza_con(tr, "fn ") o empieza_con(tr, "inseguro funcion ") o empieza_con(tr, "unsafe fn ") o empieza_con(tr, "asincrono funcion ") o empieza_con(tr, "async fn ")
+            si es_fn_h:
+                agregar_elemento(scopes, MarcoScopeRAII(ind, "funcion", []))
+            sino si empieza_con(tr, "si ") o empieza_con(tr, "if "):
+                agregar_elemento(scopes, MarcoScopeRAII(ind, "si", []))
+            sino si empieza_con(tr, "sino si ") o empieza_con(tr, "else if ") o empieza_con(tr, "sino") o empieza_con(tr, "else"):
+                si longitud(scopes) > 0:
+                    sea cur_sc_e: MarcoScopeRAII = scopes[longitud(scopes) - 1]
+                    vivas = emitir_drops_lifo_marco_raii(cur_sc_e, vivas, drops, linea, "fin de rama", "")
+                    cur_sc_e.vars = []
+                    scopes[longitud(scopes) - 1] = cur_sc_e
+            sino si empieza_con(tr, "mientras ") o empieza_con(tr, "while ") o empieza_con(tr, "para ") o empieza_con(tr, "for ") o tr == "bucle:" o tr == "loop:":
+                agregar_elemento(scopes, MarcoScopeRAII(ind, "bucle", []))
+            sino si tr == "inseguro:" o tr == "unsafe:":
+                agregar_elemento(scopes, MarcoScopeRAII(ind, "inseguro", []))
+
             si tr == "manual:" o buscar_cadena(tr, "Memoria \"manual\"", 0) == 0 o tr == "inseguro:" o tr == "unsafe:":
                 manuales = manuales + 1
-            si buscar_cadena(tr_s, "reservar(", 0) >= 0 o buscar_cadena(tr_s, "alloc(", 0) >= 0 o buscar_cadena(tr_s, "Caja::nueva(", 0) >= 0 o buscar_cadena(tr_s, "Box::new(", 0) >= 0:
+
+            sea es_raw_alloc: booleano = (buscar_cadena(tr_s, "reservar(", 0) >= 0 o buscar_cadena(tr_s, "alloc(", 0) >= 0)
+            sea es_box_alloc: booleano = (buscar_cadena(tr_s, "Caja::nueva(", 0) >= 0 o buscar_cadena(tr_s, "Box::new(", 0) >= 0)
+            si es_raw_alloc o es_box_alloc:
                 allocs = allocs + 1
+                si es_raw_alloc:
+                    raw_allocs = raw_allocs + 1
                 si empieza_con(tr_s, "sea ") o empieza_con(tr_s, "let "):
-                    sea nom_a: texto = extraer_ident_raii(tr_s, 4)
-                    si nom_a == "mut":
-                        nom_a = extraer_ident_raii(tr_s, 8)
+                    sea nom_a: texto = extraer_var_decl_raii(tr_s)
                     si longitud_cadena(nom_a) > 0:
                         agregar_elemento(vivas, nom_a)
+                        si es_raw_alloc y no contiene_var_lista_raii(raw_vivas, nom_a):
+                            agregar_elemento(raw_vivas, nom_a)
                         liberadas = quitar_var_lista_raii(liberadas, nom_a)
+                        si longitud(scopes) > 0:
+                            sea top_a: MarcoScopeRAII = scopes[longitud(scopes) - 1]
+                            agregar_elemento(top_a.vars, nom_a)
+                            scopes[longitud(scopes) - 1] = top_a
+
             si empieza_con(tr_s, "liberar ") o buscar_cadena(tr_s, "free(", 0) >= 0:
                 frees = frees + 1
                 sea nom_f: texto = ""
@@ -119,6 +196,8 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
                     sino:
                         agregar_elemento(liberadas, nom_f)
                     vivas = quitar_var_lista_raii(vivas, nom_f)
+                    raw_vivas = quitar_var_lista_raii(raw_vivas, nom_f)
+
             si buscar_cadena(tr_s, "mover(", 0) >= 0 o buscar_cadena(tr_s, "move(", 0) >= 0:
                 movimientos = movimientos + 1
                 sea pm_r: entero = buscar_cadena(tr_s, "mover(", 0)
@@ -129,35 +208,62 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
                 sea nom_m: texto = extraer_ident_raii(tr_s, pm_r + off_r)
                 si longitud_cadena(nom_m) > 0:
                     vivas = quitar_var_lista_raii(vivas, nom_m)
+                    raw_vivas = quitar_var_lista_raii(raw_vivas, nom_m)
+                    si (empieza_con(tr_s, "sea ") o empieza_con(tr_s, "let ")) y longitud(scopes) > 0:
+                        sea dst_mv: texto = extraer_var_decl_raii(tr_s)
+                        si longitud_cadena(dst_mv) > 0:
+                            agregar_elemento(vivas, dst_mv)
+                            sea top_mv: MarcoScopeRAII = scopes[longitud(scopes) - 1]
+                            agregar_elemento(top_mv.vars, dst_mv)
+                            scopes[longitud(scopes) - 1] = top_mv
+
             si tr == "romper" o tr == "break" o tr == "continuar" o tr == "continue":
-                si longitud(vivas) > 0:
-                    agregar_elemento(drops, "Línea " + entero_a_cadena(linea) + ": insertar drop antes de '" + tr + "'")
-            si (empieza_con(tr_s, "retornar ") o empieza_con(tr_s, "return ")) y longitud(vivas) > 0:
-                agregar_elemento(drops, "Línea " + entero_a_cadena(linea) + ": insertar drops de ámbito antes de retornar")
+                sea si_l: entero = longitud(scopes) - 1
+                mientras si_l >= 0:
+                    sea sc_l: MarcoScopeRAII = scopes[si_l]
+                    vivas = emitir_drops_lifo_marco_raii(sc_l, vivas, drops, linea, "antes de " + tr, "")
+                    si sc_l.tipo == "bucle":
+                        romper
+                    si_l = si_l - 1
+
+            si tr == "retornar" o empieza_con(tr_s, "retornar ") o tr == "return" o empieza_con(tr_s, "return "):
+                sea ret_excl: texto = ""
+                si empieza_con(tr_s, "retornar "):
+                    ret_excl = extraer_ident_raii(tr_s, 9)
+                sino si empieza_con(tr_s, "return "):
+                    ret_excl = extraer_ident_raii(tr_s, 7)
+                si longitud_cadena(ret_excl) > 0:
+                    raw_vivas = quitar_var_lista_raii(raw_vivas, ret_excl)
+                sea si_r: entero = longitud(scopes) - 1
+                mientras si_r >= 0:
+                    sea sc_r: MarcoScopeRAII = scopes[si_r]
+                    vivas = emitir_drops_lifo_marco_raii(sc_r, vivas, drops, linea, "antes de retornar", ret_excl)
+                    si sc_r.tipo == "funcion":
+                        romper
+                    si_r = si_r - 1
         pos = fin_linea + 1
         linea = linea + 1
+
+    mientras longitud(scopes) > 0:
+        sea sc_end: MarcoScopeRAII = sacar_elemento(scopes)
+        vivas = emitir_drops_lifo_marco_raii(sc_end, vivas, drops, linea, "cierre de", "")
 
     sea fi: entero = 0
     mientras fi < longitud(prog_mir.funciones):
         sea fm: FuncionMIR = prog_mir.funciones[fi]
-        sea bi: entero = 0
-        mientras bi < longitud(fm.bloques):
-            sea blk: BloqueBasicoMIR = fm.bloques[bi]
-            si empieza_con(blk.etiqueta, "bb_then_") o empieza_con(blk.etiqueta, "bb_else_"):
-                sea ii: entero = 0
-                mientras ii < longitud(blk.instrucciones):
-                    sea ins: InstruccionMIR = blk.instrucciones[ii]
-                    si ins.op == "move" y longitud_cadena(ins.origen_izq) > 0:
-                        drop_flags = drop_flags + 1
-                        agregar_elemento(drops, fm.nombre + "::" + blk.etiqueta + " -> generar __drop_flag_" + ins.origen_izq)
-                    ii = ii + 1
-            bi = bi + 1
+        sea cond_movs: lista = detectar_movimientos_condicionales_mir(fm)
+        sea ci: entero = 0
+        mientras ci < longitud(cond_movs):
+            sea cm_var: texto = cond_movs[ci]
+            drop_flags = drop_flags + 1
+            agregar_elemento(drops, fm.nombre + "::cfg -> generar __drop_flag_" + cm_var + " (movida condicionalmente en una rama)")
+            ci = ci + 1
         fi = fi + 1
 
     sea fugas: entero = 0
-    si allocs > frees + movimientos:
-        fugas = allocs - (frees + movimientos)
-        agregar_elemento(avisos, "Detectadas " + entero_a_cadena(fugas) + " reserva(s) sin 'liberar' ni transferencia por 'mover()'")
+    si longitud(raw_vivas) > 0:
+        fugas = longitud(raw_vivas)
+        agregar_elemento(avisos, "Detectadas " + entero_a_cadena(fugas) + " reserva(s) manual(es) sin 'liberar' ni transferencia por 'mover()'")
     si frees > allocs y allocs > 0:
         agregar_elemento(avisos, "Posible doble liberación: hay más 'liberar' (" + entero_a_cadena(frees) + ") que 'reservar' (" + entero_a_cadena(allocs) + ")")
     retornar ReporteRAII(allocs, frees, movimientos, manuales, fugas, drop_flags, drops, avisos)
