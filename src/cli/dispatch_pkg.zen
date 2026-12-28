@@ -20,9 +20,18 @@ funcion arg_pkg_cli(args: lista, idx: entero, def_val: texto) -> texto:
         retornar args[idx]
     retornar def_val
 
+funcion es_modo_mazen_pkg_cli() -> booleano:
+    retornar obtener_env("ZEN_MAZEN") == "1"
+
+funcion error_solo_mazen_pkg(cmd: texto) -> entero:
+    mostrar texto_rojo("error:") + " El comando '" + cmd + "' pertenece exclusivamente a 'mazen'. Usa: mazen " + cmd
+    retornar 1
+
 funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
     sea n: entero = longitud(args)
     si cmd == "registry" o cmd == "registro":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         sea reg_url: texto = url_registro_defecto()
         si n >= 2:
             sea r_sub: texto = args[0]
@@ -33,6 +42,8 @@ funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
         mostrar "  Grupos de targets: linux, android, windows, macos, wasm"
         retornar 0
     si cmd == "lock-demo":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         sea ds: lista = []
         agregar_elemento(ds, parsear_dependencia_linea("dep zen_core ruta \"../src/core\""))
         agregar_elemento(ds, parsear_dependencia_linea("dep zen_http git \"https://github.com/aethravox/zen-http.git\""))
@@ -92,13 +103,19 @@ funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
         mostrar formatear_resumen_dex(dx_a)
         retornar 0
     si cmd == "pkg-install-plan":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         sea pn_ip: texto = arg_pkg_cli(args, 0, "http")
         sea pv_ip: texto = arg_pkg_cli(args, 1, "1.0.0")
         sea pg_ip: texto = arg_pkg_cli(args, 2, "https://github.com/aethravox/zen-http")
         retornar cli_plan_instalacion(pn_ip, pv_ip, pg_ip)
     si cmd == "list" o cmd == "listar":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         retornar cli_pkg_list()
     si cmd == "add" o cmd == "agregar":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         sea n_add: texto = arg_pkg_cli(args, 0, "")
         sea v_add: texto = arg_pkg_cli(args, 1, "")
         sea r_add: texto = ""
@@ -112,6 +129,8 @@ funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
                 ia = ia + 1
         retornar cli_pkg_add(n_add, v_add, r_add, url_registro_defecto())
     si cmd == "install" o cmd == "instalar":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         sea p_ins: texto = ""
         sea v_ins: texto = ""
         sea f_ins: booleano = falso
@@ -127,14 +146,24 @@ funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
             ii = ii + 1
         retornar cli_pkg_install(p_ins, v_ins, f_ins, url_registro_defecto())
     si cmd == "uninstall" o cmd == "desinstalar":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         retornar cli_pkg_uninstall(arg_pkg_cli(args, 0, ""))
     si cmd == "search" o cmd == "buscar":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         retornar cli_pkg_search(arg_pkg_cli(args, 0, ""), url_registro_defecto())
     si cmd == "login":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         retornar cli_pkg_login(url_registro_defecto())
     si cmd == "logout":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         retornar cli_pkg_logout()
     si cmd == "publish" o cmd == "publicar":
+        si no es_modo_mazen_pkg_cli():
+            retornar error_solo_mazen_pkg(cmd)
         sea pn: texto = arg_pkg_cli(args, 0, "")
         sea pv: texto = arg_pkg_cli(args, 1, "0.1.0")
         sea pg: texto = arg_pkg_cli(args, 2, "")

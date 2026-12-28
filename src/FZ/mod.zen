@@ -8,6 +8,11 @@ importar "broadphase.zen"
 importar "bvh.zen"
 importar "body.zen"
 importar "manifold.zen"
+importar "collide_ext.zen"
+importar "joints.zen"
+importar "character.zen"
+importar "sph_fluid.zen"
+importar "softbody.zen"
 
 # ZenFZ — Motor de físicas 2D/3D (reemplazo modular basado en forja3d-physics):
 # Mantiene API 2D clásica e integra PhysicsWorld3D con BroadphaseGrid, BVH, Manifolds y Raycasts.
@@ -42,16 +47,22 @@ estructura PhysicsWorld3D:
     bodies: lista
     manifolds: lista
     events: lista
+    joints: lista
 
 funcion physics_world_new() -> PhysicsWorld3D:
-    retornar PhysicsWorld3D(Vec3(0.0, -9.81, 0.0), falso, 0.0, 0.55, 0.25, [], [], [])
+    retornar PhysicsWorld3D(Vec3(0.0, -9.81, 0.0), falso, 0.0, 0.55, 0.25, [], [], [], [])
 
 funcion physics_world_with_ground(gy: decimal) -> PhysicsWorld3D:
-    retornar PhysicsWorld3D(Vec3(0.0, -9.81, 0.0), verdadero, gy, 0.55, 0.25, [], [], [])
+    retornar PhysicsWorld3D(Vec3(0.0, -9.81, 0.0), verdadero, gy, 0.55, 0.25, [], [], [], [])
 
 funcion physics_world_add_body(world: PhysicsWorld3D, bd: RigidBody3D) -> entero:
     sea idx: entero = longitud(world.bodies)
     agregar_elemento(world.bodies, bd)
+    retornar idx
+
+funcion physics_world_add_joint(world: PhysicsWorld3D, j: Joint3D) -> entero:
+    sea idx: entero = longitud(world.joints)
+    agregar_elemento(world.joints, j)
     retornar idx
 
 funcion physics_world_apply_impulse(world: PhysicsWorld3D, idx: entero, impulse: Vec3) -> entero:
@@ -131,6 +142,7 @@ funcion physics_world_step(world: PhysicsWorld3D, dt_in: decimal, substeps_in: e
                 sea damp: decimal = z3d_clamp(1.0 - bd.linear_damping * dt, 0.0, 1.0)
                 bd.velocity = vec3_scale_s(bd.velocity, damp)
                 bd.position = vec3_add(bd.position, vec3_scale_s(bd.velocity, dt))
+                bd.orientation = fz_integrate_quat_step(bd.orientation, bd.angular_velocity, dt)
                 bd.force_accum = vec3_zero()
                 bd.on_ground = falso
                 world.bodies[bi] = bd
@@ -160,17 +172,22 @@ funcion physics_world_step(world: PhysicsWorld3D, dt_in: decimal, substeps_in: e
                         agregar_elemento(acc_imp, WarmStartImpulse(0.0, vec3_zero()))
                 bi = bi + 1
 
-        # Pares candidatos del BroadphaseGrid
+        # Pares candidatos del BroadphaseGrid (usando narrowphase completo: SAT, OBB, Cápsulas)
         sea pairs: lista = broadphase_pairs(grid)
         sea pi: entero = 0
         mientras pi < longitud(pairs):
             sea pr: BroadphasePair = pairs[pi]
             sea ba: RigidBody3D = world.bodies[pr.idx_a]
             sea bb: RigidBody3D = world.bodies[pr.idx_b]
-            sea ct: Contact3D = fz_detectar_contacto_par(ba, bb, pr.idx_a, pr.idx_b)
-            si ct.penetration > 0.0:
-                agregar_elemento(contacts, ct)
-                agregar_elemento(acc_imp, WarmStartImpulse(0.0, vec3_zero()))
+            sea pair_cs: lista = []
+            fz_collide_pair_contacts(ba, bb, pr.idx_a, pr.idx_b, pair_cs)
+            sea pki: entero = 0
+            mientras pki < longitud(pair_cs):
+                sea ct: Contact3D = pair_cs[pki]
+                si ct.penetration > 0.0:
+                    agregar_elemento(contacts, ct)
+                    agregar_elemento(acc_imp, WarmStartImpulse(0.0, vec3_zero()))
+                pki = pki + 1
             pi = pi + 1
 
         # Resolver impulsos con warm-starting
@@ -227,6 +244,7 @@ funcion physics_world_step(world: PhysicsWorld3D, dt_in: decimal, substeps_in: e
             ci = ci + 1
 
         world.manifolds = update_manifolds(world.manifolds, contacts, world.bodies, acc_imp)
+        fz_solve_joints(world.bodies, world.joints, dt)
         step_i = step_i + 1
     retornar longitud(world.events)
 

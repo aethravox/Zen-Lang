@@ -139,11 +139,10 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen czl [ruta] [-f] [-e dir]                   Contador de Líneas multilenguaje"
     mostrar "  zen traduct|traducir <es|español|spanish|en|ingles|english> <in> [out|-w]  Traduce ES <-> EN"
     mostrar "  zen target|targets [alias]                     Lista o resuelve targets LLVMZ"
-    mostrar "  zen add|install|uninstall|list|search|login|logout|publish  Paquetes (HZ/Registry)"
     mostrar "  zen raii-check | borrow-check | desugar <f>    Análisis estático y desugaring"
     mostrar "  zen build-plan | audit-build | target-ir       Planificación y auditoría multi-target"
     mostrar "  zen rt-emit | vgz-demo | shader | manifest-emit | apk-build | apk-plan | ir-verify"
-    mostrar "  zen doctor | system | new <dir> | clean [dir] | version"
+    mostrar "  zen doctor | system | version                  (Proyectos y paquetes: usa `mazen`)"
     retornar 0
 
 funcion es_modo_mazen_cli() -> booleano:
@@ -371,12 +370,18 @@ funcion principal() -> entero:
         retornar revisar_ruta_cli(ruta_chk)
 
     si cmd == "new" o cmd == "nuevo":
+        si no es_modo_mazen_cli():
+            mostrar texto_rojo("error:") + " El comando '" + cmd + "' pertenece exclusivamente a 'mazen'. Usa: mazen new <carpeta>"
+            retornar 1
         si total < 3:
-            mostrar "Uso: zen new <carpeta>"
+            mostrar "Uso: mazen new <carpeta>"
             retornar 2
         retornar crear_proyecto_zen(obtener_arg(2))
 
     si cmd == "clean" o cmd == "limpiar":
+        si no es_modo_mazen_cli():
+            mostrar texto_rojo("error:") + " El comando '" + cmd + "' pertenece exclusivamente a 'mazen'. Usa: mazen clean [dir]"
+            retornar 1
         sea ruta_cln: texto = "zentarget"
         si total >= 3:
             ruta_cln = obtener_arg(2)
