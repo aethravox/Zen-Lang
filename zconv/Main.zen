@@ -1,0 +1,1429 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "ZConv"
+
+# ZConv — Conversor / Transpilador Rust -> Zen escrito en Zen puro.
+# Librería standalone + CLI (sin dependencias de src_rust/).
+# Soporta salida en español (--es, por defecto) o inglés (--en).
+
+estructura ResultadoZConv:
+    codigo_zen: texto
+    lineas_rs: entero
+    lineas_zen: entero
+    funciones: entero
+    estructuras: entero
+    enums: entero
+    impls: entero
+    todos: entero
+
+estructura ResArchivoZConv:
+    ok: booleano
+    ruta_in: texto
+    ruta_out: texto
+    rep: ResultadoZConv
+
+estructura ContextoZConv:
+    modo_es: booleano
+    indent: entero
+    pila_bloques: lista
+    impl_target: texto
+    salida: lista
+    funciones: entero
+    estructuras: entero
+    enums: entero
+    impls: entero
+    todos: entero
+
+# Tipos de bloque en pila_bloques:
+# 0 = bloque normal (fn/if/while/for/loop/manual)
+# 1 = struct
+# 2 = enum
+# 3 = impl
+# 4 = trait
+# 5 = match
+
+# --- Utilidades puras de caracteres y texto ---
+
+funcion zc_es_espacio(c: entero) -> booleano:
+    retornar c == 32 o c == 9 o c == 13
+
+funcion zc_es_digito(c: entero) -> booleano:
+    retornar c >= 48 y c <= 57
+
+funcion zc_es_inicio_ident(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95 o c >= 128
+
+funcion zc_es_cont_ident(c: entero) -> booleano:
+    retornar zc_es_inicio_ident(c) o zc_es_digito(c)
+
+funcion zc_empieza_con(s: texto, pref: texto) -> booleano:
+    sea ns: entero = longitud_cadena(s)
+    sea np: entero = longitud_cadena(pref)
+    si np > ns:
+        retornar falso
+    retornar subcadena(s, 0, np) == pref
+
+funcion zc_termina_en(s: texto, suf: texto) -> booleano:
+    sea ns: entero = longitud_cadena(s)
+    sea nf: entero = longitud_cadena(suf)
+    si nf > ns:
+        retornar falso
+    retornar subcadena(s, ns - nf, ns) == suf
+
+funcion zc_recortar(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    mientras ini < n y zc_es_espacio(caracter_en(s, ini)):
+        ini = ini + 1
+    sea fin: entero = n
+    mientras fin > ini y zc_es_espacio(caracter_en(s, fin - 1)):
+        fin = fin - 1
+    retornar subcadena(s, ini, fin)
+
+funcion zc_buscar(s: texto, aguja: texto, desde: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea na: entero = longitud_cadena(aguja)
+    si na == 0:
+        retornar desde
+    si desde < 0:
+        desde = 0
+    sea i: entero = desde
+    mientras i + na <= ns:
+        si subcadena(s, i, i + na) == aguja:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion zc_buscar_char(s: texto, ch: entero, desde: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = desde
+    si i < 0:
+        i = 0
+    mientras i < ns:
+        si caracter_en(s, i) == ch:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion zc_buscar_char_top(s: texto, objetivo: entero, desde: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = desde
+    sea par: entero = 0
+    sea cor: entero = 0
+    sea ang: entero = 0
+    sea en_str: booleano = falso
+    mientras i < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        si par == 0 y cor == 0 y ang == 0 y c == objetivo:
+            retornar i
+        si c == 40:
+            par = par + 1
+        sino si c == 41 y par > 0:
+            par = par - 1
+        sino si c == 91:
+            cor = cor + 1
+        sino si c == 93 y cor > 0:
+            cor = cor - 1
+        sino si c == 60:
+            ang = ang + 1
+        sino si c == 62 y ang > 0:
+            si i == 0 o caracter_en(s, i - 1) != 45:
+                ang = ang - 1
+        i = i + 1
+    retornar -1
+
+funcion zc_buscar_igual_top(s: texto) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = 0
+    sea par: entero = 0
+    sea cor: entero = 0
+    sea llav: entero = 0
+    sea en_str: booleano = falso
+    mientras i < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        si c == 40:
+            par = par + 1
+        sino si c == 41 y par > 0:
+            par = par - 1
+        sino si c == 91:
+            cor = cor + 1
+        sino si c == 93 y cor > 0:
+            cor = cor - 1
+        sino si c == 123:
+            llav = llav + 1
+        sino si c == 125 y llav > 0:
+            llav = llav - 1
+        sino si par == 0 y cor == 0 y llav == 0 y c == 61:
+            sea prev: entero = 0
+            sea sig: entero = 0
+            si i > 0:
+                prev = caracter_en(s, i - 1)
+            si i + 1 < ns:
+                sig = caracter_en(s, i + 1)
+            si prev != 61 y prev != 33 y prev != 60 y prev != 62 y sig != 61 y sig != 62:
+                retornar i
+        i = i + 1
+    retornar -1
+
+funcion zc_buscar_flecha_top(s: texto, desde: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = desde
+    sea par: entero = 0
+    sea cor: entero = 0
+    sea en_str: booleano = falso
+    mientras i + 1 < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        si c == 40:
+            par = par + 1
+        sino si c == 41 y par > 0:
+            par = par - 1
+        sino si c == 91:
+            cor = cor + 1
+        sino si c == 93 y cor > 0:
+            cor = cor - 1
+        sino si par == 0 y cor == 0 y c == 45 y caracter_en(s, i + 1) == 62:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion zc_buscar_cierre_paren(s: texto, pos_abre: entero) -> entero:
+    sea ns: entero = longitud_cadena(s)
+    sea i: entero = pos_abre
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+        sino si c == 40:
+            prof = prof + 1
+        sino si c == 41:
+            prof = prof - 1
+            si prof == 0:
+                retornar i
+        i = i + 1
+    retornar -1
+
+funcion zc_separar_top(s: texto, sep: entero) -> lista:
+    sea partes: lista = []
+    sea ns: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea par: entero = 0
+    sea cor: entero = 0
+    sea ang: entero = 0
+    sea en_str: booleano = falso
+    mientras i < ns:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < ns:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        si c == 40:
+            par = par + 1
+        sino si c == 41 y par > 0:
+            par = par - 1
+        sino si c == 91:
+            cor = cor + 1
+        sino si c == 93 y cor > 0:
+            cor = cor - 1
+        sino si c == 60:
+            ang = ang + 1
+        sino si c == 62 y ang > 0:
+            si i == 0 o caracter_en(s, i - 1) != 45:
+                ang = ang - 1
+        sino si par == 0 y cor == 0 y ang == 0 y c == sep:
+            agregar_elemento(partes, zc_recortar(subcadena(s, ini, i)))
+            ini = i + 1
+        i = i + 1
+    si ini <= ns:
+        sea ult: texto = zc_recortar(subcadena(s, ini, ns))
+        si longitud_cadena(ult) > 0:
+            agregar_elemento(partes, ult)
+    retornar partes
+
+funcion zc_quitar_prefijo(s: texto, pref: texto) -> texto:
+    si zc_empieza_con(s, pref):
+        retornar zc_recortar(subcadena(s, longitud_cadena(pref), longitud_cadena(s)))
+    retornar s
+
+funcion zc_quitar_sufijo(s: texto, suf: texto) -> texto:
+    si zc_termina_en(s, suf):
+        retornar zc_recortar(subcadena(s, 0, longitud_cadena(s) - longitud_cadena(suf)))
+    retornar s
+
+funcion zc_quitar_visibilidad(s: texto) -> texto:
+    sea t: texto = zc_recortar(s)
+    si zc_empieza_con(t, "pub("):
+        sea pc: entero = zc_buscar_cierre_paren(t, 3)
+        si pc > 0:
+            retornar zc_recortar(subcadena(t, pc + 1, longitud_cadena(t)))
+    si zc_empieza_con(t, "pub "):
+        retornar zc_recortar(subcadena(t, 4, longitud_cadena(t)))
+    retornar t
+
+funcion zc_espacios(n: entero) -> texto:
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        out = out + "    "
+        i = i + 1
+    retornar out
+
+funcion zc_emitir(ctx: ContextoZConv, linea: texto) -> entero:
+    si longitud_cadena(zc_recortar(linea)) == 0:
+        agregar_elemento(ctx.salida, "")
+    sino:
+        agregar_elemento(ctx.salida, zc_espacios(ctx.indent) + linea)
+    retornar longitud(ctx.salida)
+
+funcion zc_emitir_raw(ctx: ContextoZConv, linea: texto) -> entero:
+    agregar_elemento(ctx.salida, linea)
+    retornar longitud(ctx.salida)
+
+funcion zc_tipo_bloque_actual(ctx: ContextoZConv) -> entero:
+    sea n: entero = longitud(ctx.pila_bloques)
+    si n == 0:
+        retornar 0
+    sea val: entero = ctx.pila_bloques[n - 1]
+    retornar val
+
+funcion zc_push_bloque(ctx: ContextoZConv, tipo: entero) -> entero:
+    agregar_elemento(ctx.pila_bloques, tipo)
+    ctx.indent = ctx.indent + 1
+    retornar ctx.indent
+
+funcion zc_pop_bloque(ctx: ContextoZConv) -> entero:
+    sea n: entero = longitud(ctx.pila_bloques)
+    sea nueva_pila: lista = []
+    sea i: entero = 0
+    mientras i < n - 1:
+        sea b: entero = ctx.pila_bloques[i]
+        agregar_elemento(nueva_pila, b)
+        i = i + 1
+    ctx.pila_bloques = nueva_pila
+    si ctx.indent > 0:
+        ctx.indent = ctx.indent - 1
+    si longitud(ctx.pila_bloques) == 0:
+        ctx.impl_target = ""
+    retornar ctx.indent
+
+funcion zc_leer_ident(s: texto, pos: entero) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = pos
+    mientras i < n y zc_es_cont_ident(caracter_en(s, i)):
+        i = i + 1
+    retornar subcadena(s, pos, i)
+
+funcion zc_limpiar_lifetimes_gen(gen: texto) -> texto:
+    sea t: texto = zc_recortar(gen)
+    si longitud_cadena(t) < 2:
+        retornar t
+    si caracter_en(t, 0) != 60 o caracter_en(t, longitud_cadena(t) - 1) != 62:
+        retornar t
+    sea interior: texto = subcadena(t, 1, longitud_cadena(t) - 1)
+    sea partes: lista = zc_separar_top(interior, 44)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(partes):
+        sea p: texto = zc_recortar(partes[i])
+        si longitud_cadena(p) > 0 y caracter_en(p, 0) != 39:
+            agregar_elemento(out, p)
+        i = i + 1
+    si longitud(out) == 0:
+        retornar ""
+    sea res: texto = "<"
+    i = 0
+    mientras i < longitud(out):
+        si i > 0:
+            res = res + ", "
+        sea elem: texto = out[i]
+        res = res + elem
+        i = i + 1
+    retornar res + ">"
+
+funcion zc_quitar_lifetime_pref(t: texto) -> texto:
+    sea s: texto = zc_recortar(t)
+    si longitud_cadena(s) > 1 y caracter_en(s, 0) == 39:
+        sea sp: entero = zc_buscar_char(s, 32, 0)
+        si sp > 0:
+            retornar zc_recortar(subcadena(s, sp + 1, longitud_cadena(s)))
+    retornar s
+
+funcion zc_unir_lineas(lineas: lista) -> texto:
+    sea n: entero = longitud(lineas)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < n:
+        sea l: texto = lineas[i]
+        si i > 0:
+            out = out + codigo_a_cadena(10)
+        out = out + l
+        i = i + 1
+    retornar out
+
+funcion zc_contar_lineas(s: texto) -> entero:
+    sea n: entero = longitud_cadena(s)
+    si n == 0:
+        retornar 0
+    sea count: entero = 1
+    sea i: entero = 0
+    mientras i < n:
+        si caracter_en(s, i) == 10:
+            count = count + 1
+        i = i + 1
+    retornar count
+
+# --- Traducción de tipos Rust -> Zen ---
+
+funcion zc_traducir_tipo(raw: texto, modo_es: booleano) -> texto:
+    sea t: texto = zc_recortar(raw)
+    mientras zc_empieza_con(t, "&") o zc_empieza_con(t, "mut "):
+        si zc_empieza_con(t, "&mut "):
+            t = zc_recortar(subcadena(t, 5, longitud_cadena(t)))
+        sino si zc_empieza_con(t, "&"):
+            t = zc_recortar(subcadena(t, 1, longitud_cadena(t)))
+            t = zc_quitar_lifetime_pref(t)
+            si zc_empieza_con(t, "mut "):
+                t = zc_recortar(subcadena(t, 4, longitud_cadena(t)))
+        sino:
+            t = zc_recortar(subcadena(t, 4, longitud_cadena(t)))
+
+    si t == "" o t == "()":
+        si modo_es:
+            retornar "vacio"
+        retornar "void"
+    si t == "i8" o t == "i16" o t == "i32" o t == "i64" o t == "i128" o t == "isize" o t == "u8" o t == "u16" o t == "u32" o t == "u64" o t == "u128" o t == "usize":
+        si modo_es:
+            retornar "entero"
+        retornar "int"
+    si t == "f32" o t == "f64":
+        si modo_es:
+            retornar "decimal"
+        retornar "float"
+    si t == "bool":
+        si modo_es:
+            retornar "booleano"
+        retornar "bool"
+    si t == "String" o t == "str" o t == "char":
+        si modo_es:
+            retornar "texto"
+        retornar "string"
+    si zc_empieza_con(t, "Vec<") y zc_termina_en(t, ">"):
+        si modo_es:
+            retornar "lista"
+        retornar "list"
+    si zc_empieza_con(t, "[") y zc_termina_en(t, "]"):
+        si modo_es:
+            retornar "lista"
+        retornar "list"
+    si (zc_empieza_con(t, "HashMap<") o zc_empieza_con(t, "BTreeMap<")) y zc_termina_en(t, ">"):
+        si modo_es:
+            retornar "mapa"
+        retornar "map"
+    si zc_empieza_con(t, "Box<") y zc_termina_en(t, ">"):
+        retornar zc_traducir_tipo(subcadena(t, 4, longitud_cadena(t) - 1), modo_es)
+    si zc_empieza_con(t, "*const ") o zc_empieza_con(t, "*mut "):
+        si modo_es:
+            retornar "puntero"
+        retornar "ptr"
+    retornar t
+
+funcion zc_inferir_tipo_expr(expr: texto, modo_es: booleano) -> texto:
+    sea e: texto = zc_recortar(expr)
+    sea ne: entero = longitud_cadena(e)
+    si ne == 0:
+        retornar ""
+    si caracter_en(e, 0) == 34:
+        si modo_es:
+            retornar "texto"
+        retornar "string"
+    si e == "true" o e == "false" o e == "verdadero" o e == "falso":
+        si modo_es:
+            retornar "booleano"
+        retornar "bool"
+    si zc_empieza_con(e, "vec![") o zc_empieza_con(e, "Vec::new") o caracter_en(e, 0) == 91:
+        si modo_es:
+            retornar "lista"
+        retornar "list"
+    si zc_empieza_con(e, "String::from(") o zc_empieza_con(e, "format!("):
+        si modo_es:
+            retornar "texto"
+        retornar "string"
+    sea solo_num: booleano = verdadero
+    sea tiene_punto: booleano = falso
+    sea i: entero = 0
+    si caracter_en(e, 0) == 45 y ne > 1:
+        i = 1
+    mientras i < ne:
+        sea c: entero = caracter_en(e, i)
+        si c == 46:
+            si tiene_punto:
+                solo_num = falso
+                romper
+            tiene_punto = verdadero
+        sino si no zc_es_digito(c) y c != 95:
+            solo_num = falso
+            romper
+        i = i + 1
+    si solo_num:
+        si tiene_punto:
+            si modo_es:
+                retornar "decimal"
+            retornar "float"
+        si modo_es:
+            retornar "entero"
+        retornar "int"
+    retornar ""
+
+# --- Traducción de expresiones Rust -> Zen ---
+
+funcion zc_traducir_println(args_raw: texto, modo_es: booleano) -> texto:
+    sea kw_print: texto = "print "
+    sea fn_str: texto = "int_to_str"
+    si modo_es:
+        kw_print = "mostrar "
+        fn_str = "entero_a_cadena"
+    sea args: lista = zc_separar_top(args_raw, 44)
+    si longitud(args) == 0:
+        retornar kw_print + codigo_a_cadena(34) + codigo_a_cadena(34)
+    sea fmt: texto = zc_recortar(args[0])
+    si longitud(args) == 1:
+        retornar kw_print + zc_traducir_expr(fmt, modo_es)
+    si longitud_cadena(fmt) >= 2 y caracter_en(fmt, 0) == 34 y caracter_en(fmt, longitud_cadena(fmt) - 1) == 34:
+        sea q: texto = codigo_a_cadena(34)
+        sea cuerpo: texto = subcadena(fmt, 1, longitud_cadena(fmt) - 1)
+        sea out: texto = ""
+        sea arg_idx: entero = 1
+        sea ini: entero = 0
+        sea i: entero = 0
+        sea nc: entero = longitud_cadena(cuerpo)
+        mientras i < nc:
+            si caracter_en(cuerpo, i) == 123 y i + 1 < nc:
+                sea cierre: entero = zc_buscar_char(cuerpo, 125, i + 1)
+                si cierre > i:
+                    si i > ini:
+                        si longitud_cadena(out) > 0:
+                            out = out + " + "
+                        out = out + q + subcadena(cuerpo, ini, i) + q
+                    si arg_idx < longitud(args):
+                        sea a_expr: texto = zc_traducir_expr(args[arg_idx], modo_es)
+                        arg_idx = arg_idx + 1
+                        si longitud_cadena(out) > 0:
+                            out = out + " + "
+                        out = out + fn_str + "(" + a_expr + ")"
+                    ini = cierre + 1
+                    i = cierre + 1
+                    continuar
+            i = i + 1
+        si ini < nc:
+            si longitud_cadena(out) > 0:
+                out = out + " + "
+            out = out + q + subcadena(cuerpo, ini, nc) + q
+        si longitud_cadena(out) == 0:
+            out = q + q
+        retornar kw_print + out
+    retornar kw_print + zc_traducir_expr(fmt, modo_es) + " # TODO(zconv): revisar args"
+
+funcion zc_traducir_metodos_expr(expr: texto, modo_es: booleano) -> texto:
+    sea e: texto = zc_recortar(expr)
+    sea fn_len: texto = "len"
+    sea fn_push: texto = "push"
+    sea fn_pop: texto = "pop"
+    si modo_es:
+        fn_len = "longitud"
+        fn_push = "agregar_elemento"
+        fn_pop = "quitar_ultimo"
+
+    si zc_termina_en(e, ".len()"):
+        sea base_l: texto = subcadena(e, 0, longitud_cadena(e) - 6)
+        retornar fn_len + "(" + zc_traducir_metodos_expr(base_l, modo_es) + ")"
+    si zc_termina_en(e, ".pop()"):
+        sea base_p: texto = subcadena(e, 0, longitud_cadena(e) - 6)
+        retornar fn_pop + "(" + zc_traducir_metodos_expr(base_p, modo_es) + ")"
+    si zc_termina_en(e, ".clone()"):
+        retornar zc_traducir_metodos_expr(subcadena(e, 0, longitud_cadena(e) - 8), modo_es)
+    si zc_termina_en(e, ".to_string()"):
+        retornar zc_traducir_metodos_expr(subcadena(e, 0, longitud_cadena(e) - 12), modo_es)
+    si zc_termina_en(e, ".to_owned()"):
+        retornar zc_traducir_metodos_expr(subcadena(e, 0, longitud_cadena(e) - 11), modo_es)
+    si zc_termina_en(e, ".as_str()"):
+        retornar zc_traducir_metodos_expr(subcadena(e, 0, longitud_cadena(e) - 9), modo_es)
+    si zc_termina_en(e, ".as_mut()"):
+        retornar zc_traducir_metodos_expr(subcadena(e, 0, longitud_cadena(e) - 9), modo_es)
+
+    sea pos_push: entero = zc_buscar(e, ".push(", 0)
+    si pos_push > 0 y zc_termina_en(e, ")"):
+        sea obj: texto = subcadena(e, 0, pos_push)
+        sea val: texto = subcadena(e, pos_push + 6, longitud_cadena(e) - 1)
+        retornar fn_push + "(" + obj + ", " + zc_traducir_expr(val, modo_es) + ")"
+
+    retornar e
+
+funcion zc_limpiar_cast_as(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    sea en_str: booleano = falso
+    mientras i + 4 <= n:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        si subcadena(s, i, i + 4) == " as ":
+            sea id_ty: texto = zc_leer_ident(s, i + 4)
+            si id_ty == "i8" o id_ty == "i16" o id_ty == "i32" o id_ty == "i64" o id_ty == "i128" o id_ty == "isize" o id_ty == "u8" o id_ty == "u16" o id_ty == "u32" o id_ty == "u64" o id_ty == "u128" o id_ty == "usize" o id_ty == "f32" o id_ty == "f64":
+                sea resto: texto = subcadena(s, i + 4 + longitud_cadena(id_ty), n)
+                retornar zc_limpiar_cast_as(subcadena(s, 0, i) + resto)
+        i = i + 1
+    retornar s
+
+funcion zc_reemplazar_ops_expr(s: texto, modo_es: booleano) -> texto:
+    sea kw_and: texto = "and"
+    sea kw_or: texto = "or"
+    sea kw_not: texto = "not"
+    sea kw_true: texto = "true"
+    sea kw_false: texto = "false"
+    si modo_es:
+        kw_and = "y"
+        kw_or = "o"
+        kw_not = "no"
+        kw_true = "verdadero"
+        kw_false = "falso"
+
+    sea n: entero = longitud_cadena(s)
+    sea out: texto = ""
+    sea i: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            out = out + subcadena(s, i, i + 1)
+            si c == 92 y i + 1 < n:
+                out = out + subcadena(s, i + 1, i + 2)
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            out = out + subcadena(s, i, i + 1)
+            i = i + 1
+            continuar
+        si c == 39:
+            si i + 2 < n y caracter_en(s, i + 2) == 39 y caracter_en(s, i + 1) != 92:
+                out = out + subcadena(s, i, i + 3)
+                i = i + 3
+                continuar
+            si i + 3 < n y caracter_en(s, i + 1) == 92 y caracter_en(s, i + 3) == 39:
+                out = out + subcadena(s, i, i + 4)
+                i = i + 4
+                continuar
+        si c == 38 y i + 1 < n y caracter_en(s, i + 1) == 38:
+            out = out + kw_and
+            i = i + 2
+            continuar
+        si c == 124 y i + 1 < n y caracter_en(s, i + 1) == 124:
+            out = out + kw_or
+            i = i + 2
+            continuar
+        si c == 33:
+            si i + 1 < n y caracter_en(s, i + 1) == 61:
+                out = out + "!="
+                i = i + 2
+                continuar
+            sea prev_ok: booleano = (i == 0)
+            si no prev_ok:
+                prev_ok = no zc_es_cont_ident(caracter_en(s, i - 1))
+            si prev_ok:
+                out = out + kw_not + " "
+                i = i + 1
+                continuar
+        si zc_es_inicio_ident(c):
+            sea id: texto = zc_leer_ident(s, i)
+            sea prev_id_ok: booleano = (i == 0)
+            si no prev_id_ok:
+                prev_id_ok = no zc_es_cont_ident(caracter_en(s, i - 1))
+            si prev_id_ok:
+                si id == "true":
+                    out = out + kw_true
+                    i = i + longitud_cadena(id)
+                    continuar
+                si id == "false":
+                    out = out + kw_false
+                    i = i + longitud_cadena(id)
+                    continuar
+            out = out + id
+            i = i + longitud_cadena(id)
+            continuar
+        out = out + subcadena(s, i, i + 1)
+        i = i + 1
+    retornar out
+
+funcion zc_traducir_expr(raw: texto, modo_es: booleano) -> texto:
+    sea e: texto = zc_recortar(raw)
+    si longitud_cadena(e) == 0:
+        retornar ""
+    si zc_empieza_con(e, "println!(") y zc_termina_en(e, ")"):
+        retornar zc_traducir_println(subcadena(e, 9, longitud_cadena(e) - 1), modo_es)
+    si zc_empieza_con(e, "eprintln!(") y zc_termina_en(e, ")"):
+        retornar zc_traducir_println(subcadena(e, 10, longitud_cadena(e) - 1), modo_es)
+    si e == "Vec::new()" o e == "vec![]":
+        retornar "[]"
+    si zc_empieza_con(e, "vec![") y zc_termina_en(e, "]"):
+        retornar "[" + zc_traducir_expr(subcadena(e, 5, longitud_cadena(e) - 1), modo_es) + "]"
+    si zc_empieza_con(e, "String::from(") y zc_termina_en(e, ")"):
+        retornar zc_traducir_expr(subcadena(e, 13, longitud_cadena(e) - 1), modo_es)
+    si zc_empieza_con(e, "&mut "):
+        e = zc_recortar(subcadena(e, 5, longitud_cadena(e)))
+    sino si zc_empieza_con(e, "&"):
+        e = zc_recortar(subcadena(e, 1, longitud_cadena(e)))
+
+    e = zc_traducir_metodos_expr(e, modo_es)
+    e = zc_limpiar_cast_as(e)
+    e = zc_reemplazar_ops_expr(e, modo_es)
+    retornar zc_recortar(e)
+
+# --- Traducción de firmas de función y parámetros ---
+
+funcion zc_traducir_params(raw: texto, ctx: ContextoZConv) -> texto:
+    sea s: texto = zc_recortar(raw)
+    si longitud_cadena(s) == 0:
+        retornar ""
+    sea partes: lista = zc_separar_top(s, 44)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(partes):
+        sea p: texto = zc_recortar(partes[i])
+        si p == "self" o p == "&self" o p == "&mut self" o p == "mut self":
+            sea self_nom: texto = "self"
+            si ctx.modo_es:
+                self_nom = "yo"
+            sea self_ty: texto = ctx.impl_target
+            si longitud_cadena(self_ty) == 0:
+                self_ty = "Self"
+            agregar_elemento(out, self_nom + ": " + self_ty)
+        sino:
+            sea colon: entero = zc_buscar_char_top(p, 58, 0)
+            si colon > 0:
+                sea pnom: texto = zc_recortar(subcadena(p, 0, colon))
+                pnom = zc_quitar_prefijo(pnom, "mut ")
+                sea pty: texto = zc_traducir_tipo(subcadena(p, colon + 1, longitud_cadena(p)), ctx.modo_es)
+                agregar_elemento(out, pnom + ": " + pty)
+            sino:
+                agregar_elemento(out, p)
+        i = i + 1
+    sea res: texto = ""
+    i = 0
+    mientras i < longitud(out):
+        si i > 0:
+            res = res + ", "
+        sea elem: texto = out[i]
+        res = res + elem
+        i = i + 1
+    retornar res
+
+funcion zc_traducir_cabecera_fn(ctx: ContextoZConv, cab: texto) -> texto:
+    sea s: texto = zc_quitar_visibilidad(cab)
+    sea es_async: booleano = falso
+    si zc_empieza_con(s, "async fn "):
+        es_async = verdadero
+        ctx.todos = ctx.todos + 1
+        s = zc_recortar(subcadena(s, 6, longitud_cadena(s)))
+    si zc_empieza_con(s, "const fn "):
+        s = zc_recortar(subcadena(s, 6, longitud_cadena(s)))
+    si zc_empieza_con(s, "unsafe fn "):
+        ctx.todos = ctx.todos + 1
+        s = zc_recortar(subcadena(s, 7, longitud_cadena(s)))
+    sea resto: texto = zc_recortar(subcadena(s, 3, longitud_cadena(s)))
+    sea pos_par: entero = zc_buscar_char(resto, 40, 0)
+    si pos_par <= 0:
+        ctx.todos = ctx.todos + 1
+        retornar "# TODO(zconv): firma fn no reconocida: " + cab
+
+    sea nom_y_gen: texto = zc_recortar(subcadena(resto, 0, pos_par))
+    sea nom: texto = nom_y_gen
+    sea gen: texto = ""
+    sea pos_lt: entero = zc_buscar_char(nom_y_gen, 60, 0)
+    si pos_lt > 0:
+        nom = zc_recortar(subcadena(nom_y_gen, 0, pos_lt))
+        gen = zc_limpiar_lifetimes_gen(subcadena(nom_y_gen, pos_lt, longitud_cadena(nom_y_gen)))
+
+    sea cierre_par: entero = zc_buscar_cierre_paren(resto, pos_par)
+    si cierre_par < 0:
+        ctx.todos = ctx.todos + 1
+        retornar "# TODO(zconv): paréntesis sin cerrar: " + cab
+
+    sea params_raw: texto = subcadena(resto, pos_par + 1, cierre_par)
+    sea cola: texto = zc_recortar(subcadena(resto, cierre_par + 1, longitud_cadena(resto)))
+    sea ret_ty: texto = ""
+    sea pos_fl: entero = zc_buscar_flecha_top(cola, 0)
+    si pos_fl >= 0:
+        sea r_raw: texto = zc_recortar(subcadena(cola, pos_fl + 2, longitud_cadena(cola)))
+        sea pos_wh: entero = zc_buscar(r_raw, " where ", 0)
+        si pos_wh > 0:
+            r_raw = zc_recortar(subcadena(r_raw, 0, pos_wh))
+        ret_ty = zc_traducir_tipo(r_raw, ctx.modo_es)
+    sino:
+        si nom == "main":
+            si ctx.modo_es:
+                ret_ty = "entero"
+            sino:
+                ret_ty = "int"
+        sino:
+            si ctx.modo_es:
+                ret_ty = "vacio"
+            sino:
+                ret_ty = "void"
+
+    si nom == "main" y ctx.modo_es:
+        nom = "principal"
+
+    sea kw_fn: texto = "fn "
+    si ctx.modo_es:
+        kw_fn = "funcion "
+    sea params_zen: texto = zc_traducir_params(params_raw, ctx)
+    ctx.funciones = ctx.funciones + 1
+    sea hdr: texto = kw_fn + nom + gen + "(" + params_zen + ") -> " + ret_ty + ":"
+    si es_async:
+        zc_emitir(ctx, "# TODO(zconv): async fn requiere adaptación síncrona/manual")
+    retornar hdr
+
+# --- Pre-normalizador de Rust (divide líneas en {, }, ; fuera de strings/comentarios) ---
+
+funcion zc_normalizar_lineas_rs(codigo: texto) -> lista:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(codigo)
+    sea i: entero = 0
+    sea buf: texto = ""
+    sea en_str: booleano = falso
+    sea en_cmt_blk: booleano = falso
+    sea par: entero = 0
+    sea cor: entero = 0
+
+    mientras i < n:
+        sea c: entero = caracter_en(codigo, i)
+        si c == 13:
+            i = i + 1
+            continuar
+        si en_cmt_blk:
+            si c == 42 y i + 1 < n y caracter_en(codigo, i + 1) == 47:
+                en_cmt_blk = falso
+                sea cm_t: texto = zc_recortar(buf)
+                si longitud_cadena(cm_t) > 0:
+                    agregar_elemento(out, "// " + cm_t)
+                buf = ""
+                i = i + 2
+                continuar
+            si c == 10:
+                sea cm_l: texto = zc_recortar(buf)
+                si longitud_cadena(cm_l) > 0:
+                    agregar_elemento(out, "// " + cm_l)
+                buf = ""
+            sino:
+                buf = buf + subcadena(codigo, i, i + 1)
+            i = i + 1
+            continuar
+        si en_str:
+            buf = buf + subcadena(codigo, i, i + 1)
+            si c == 92 y i + 1 < n:
+                buf = buf + subcadena(codigo, i + 1, i + 2)
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 47 y i + 1 < n y caracter_en(codigo, i + 1) == 47:
+            sea antes_c: texto = zc_recortar(buf)
+            si longitud_cadena(antes_c) > 0:
+                agregar_elemento(out, antes_c)
+            buf = ""
+            sea fin_c: entero = zc_buscar_char(codigo, 10, i)
+            si fin_c < 0:
+                fin_c = n
+            agregar_elemento(out, zc_recortar(subcadena(codigo, i, fin_c)))
+            i = fin_c + 1
+            continuar
+        si c == 47 y i + 1 < n y caracter_en(codigo, i + 1) == 42:
+            sea antes_b: texto = zc_recortar(buf)
+            si longitud_cadena(antes_b) > 0:
+                agregar_elemento(out, antes_b)
+            buf = ""
+            en_cmt_blk = verdadero
+            i = i + 2
+            continuar
+        si c == 34:
+            en_str = verdadero
+            buf = buf + subcadena(codigo, i, i + 1)
+            i = i + 1
+            continuar
+        si c == 39:
+            si i + 2 < n y caracter_en(codigo, i + 2) == 39 y caracter_en(codigo, i + 1) != 92:
+                buf = buf + subcadena(codigo, i, i + 3)
+                i = i + 3
+                continuar
+            si i + 3 < n y caracter_en(codigo, i + 1) == 92 y caracter_en(codigo, i + 3) == 39:
+                buf = buf + subcadena(codigo, i, i + 4)
+                i = i + 4
+                continuar
+        si c == 40:
+            par = par + 1
+            buf = buf + "("
+            i = i + 1
+            continuar
+        si c == 41:
+            si par > 0:
+                par = par - 1
+            buf = buf + ")"
+            i = i + 1
+            continuar
+        si c == 91:
+            cor = cor + 1
+            buf = buf + "["
+            i = i + 1
+            continuar
+        si c == 93:
+            si cor > 0:
+                cor = cor - 1
+            buf = buf + "]"
+            i = i + 1
+            continuar
+        si c == 123 y par == 0 y cor == 0:
+            sea trim_o: texto = zc_recortar(buf)
+            si longitud_cadena(trim_o) > 0:
+                agregar_elemento(out, trim_o + " {")
+            sino:
+                agregar_elemento(out, "{")
+            buf = ""
+            i = i + 1
+            continuar
+        si c == 125 y par == 0 y cor == 0:
+            sea trim_c: texto = zc_recortar(buf)
+            si longitud_cadena(trim_c) > 0:
+                agregar_elemento(out, trim_c)
+            agregar_elemento(out, "}")
+            buf = ""
+            i = i + 1
+            continuar
+        si c == 59 y par == 0 y cor == 0:
+            sea trim_s: texto = zc_recortar(buf)
+            si longitud_cadena(trim_s) > 0:
+                agregar_elemento(out, trim_s + ";")
+            buf = ""
+            i = i + 1
+            continuar
+        si c == 10:
+            sea trim_n: texto = zc_recortar(buf)
+            si longitud_cadena(trim_n) > 0:
+                agregar_elemento(out, trim_n)
+            sino:
+                agregar_elemento(out, "")
+            buf = ""
+            i = i + 1
+            continuar
+        buf = buf + subcadena(codigo, i, i + 1)
+        i = i + 1
+
+    sea rem: texto = zc_recortar(buf)
+    si longitud_cadena(rem) > 0:
+        agregar_elemento(out, rem)
+    retornar out
+
+# --- Traductor de sentencias individuales ---
+
+funcion zc_procesar_linea(ctx: ContextoZConv, raw: texto) -> entero:
+    sea t: texto = zc_recortar(raw)
+    si longitud_cadena(t) == 0:
+        retornar zc_emitir(ctx, "")
+
+    si zc_empieza_con(t, "//"):
+        sea cm: texto = zc_recortar(subcadena(t, 2, longitud_cadena(t)))
+        retornar zc_emitir(ctx, "# " + cm)
+
+    si t == "}":
+        zc_pop_bloque(ctx)
+        retornar 0
+
+    si zc_empieza_con(t, "}"):
+        zc_pop_bloque(ctx)
+        t = zc_recortar(subcadena(t, 1, longitud_cadena(t)))
+        si longitud_cadena(t) == 0:
+            retornar 0
+
+    si zc_empieza_con(t, "#[") o zc_empieza_con(t, "#!["):
+        retornar zc_emitir(ctx, "# [attr] " + t)
+
+    sea bloque_act: entero = zc_tipo_bloque_actual(ctx)
+    sea sin_pyc: texto = zc_quitar_sufijo(t, ";")
+
+    # Dentro de struct o enum
+    si (bloque_act == 1 o bloque_act == 2) y no zc_termina_en(t, "{"):
+        sea item: texto = zc_quitar_visibilidad(zc_quitar_sufijo(sin_pyc, ","))
+        si bloque_act == 1:
+            sea cp: entero = zc_buscar_char_top(item, 58, 0)
+            si cp > 0:
+                sea fnm: texto = zc_recortar(subcadena(item, 0, cp))
+                sea fty: texto = zc_traducir_tipo(subcadena(item, cp + 1, longitud_cadena(item)), ctx.modo_es)
+                retornar zc_emitir(ctx, fnm + ": " + fty)
+        retornar zc_emitir(ctx, item)
+
+    # Dentro de match
+    si bloque_act == 5 y no zc_termina_en(t, "{"):
+        sea arm: texto = zc_quitar_sufijo(sin_pyc, ",")
+        sea pos_fat: entero = zc_buscar(arm, "=>", 0)
+        si pos_fat > 0:
+            sea pat: texto = zc_recortar(subcadena(arm, 0, pos_fat))
+            sea val: texto = zc_traducir_expr(subcadena(arm, pos_fat + 2, longitud_cadena(arm)), ctx.modo_es)
+            retornar zc_emitir(ctx, pat + " => " + val)
+        retornar zc_emitir(ctx, arm)
+
+    # use / mod
+    si zc_empieza_con(sin_pyc, "use "):
+        ctx.todos = ctx.todos + 1
+        retornar zc_emitir(ctx, "# TODO(zconv): " + sin_pyc)
+    si zc_empieza_con(zc_quitar_visibilidad(sin_pyc), "mod ") y no zc_termina_en(t, "{"):
+        sea m_rest: texto = zc_quitar_sufijo(zc_quitar_prefijo(zc_quitar_visibilidad(sin_pyc), "mod "), ";")
+        sea kw_imp: texto = "import "
+        si ctx.modo_es:
+            kw_imp = "importar "
+        sea qm: texto = codigo_a_cadena(34)
+        retornar zc_emitir(ctx, kw_imp + qm + m_rest + ".zen" + qm)
+
+    # Bloques con {
+    si zc_termina_en(t, "{"):
+        sea cab: texto = zc_recortar(subcadena(t, 0, longitud_cadena(t) - 1))
+        sea cab_v: texto = zc_quitar_visibilidad(cab)
+
+        si zc_empieza_con(cab_v, "fn ") o zc_empieza_con(cab_v, "async fn ") o zc_empieza_con(cab_v, "const fn ") o zc_empieza_con(cab_v, "unsafe fn "):
+            sea hfn: texto = zc_traducir_cabecera_fn(ctx, cab_v)
+            zc_emitir(ctx, hfn)
+            retornar zc_push_bloque(ctx, 0)
+
+        si zc_empieza_con(cab_v, "struct "):
+            sea snm: texto = zc_recortar(subcadena(cab_v, 7, longitud_cadena(cab_v)))
+            sea p_lt_s: entero = zc_buscar_char(snm, 60, 0)
+            si p_lt_s > 0:
+                snm = zc_recortar(subcadena(snm, 0, p_lt_s)) + zc_limpiar_lifetimes_gen(subcadena(snm, p_lt_s, longitud_cadena(snm)))
+            sea kw_st: texto = "struct "
+            si ctx.modo_es:
+                kw_st = "estructura "
+            ctx.estructuras = ctx.estructuras + 1
+            zc_emitir(ctx, kw_st + snm + ":")
+            retornar zc_push_bloque(ctx, 1)
+
+        si zc_empieza_con(cab_v, "enum "):
+            sea enm: texto = zc_recortar(subcadena(cab_v, 5, longitud_cadena(cab_v)))
+            sea kw_en: texto = "enum "
+            si ctx.modo_es:
+                kw_en = "enumeracion "
+            ctx.enums = ctx.enums + 1
+            zc_emitir(ctx, kw_en + enm + ":")
+            retornar zc_push_bloque(ctx, 2)
+
+        si zc_empieza_con(cab_v, "trait "):
+            sea tnm: texto = zc_recortar(subcadena(cab_v, 6, longitud_cadena(cab_v)))
+            sea kw_tr: texto = "trait "
+            si ctx.modo_es:
+                kw_tr = "rasgo "
+            zc_emitir(ctx, kw_tr + tnm + ":")
+            retornar zc_push_bloque(ctx, 4)
+
+        si zc_empieza_con(cab_v, "impl"):
+            sea irest: texto = zc_recortar(subcadena(cab_v, 4, longitud_cadena(cab_v)))
+            si zc_empieza_con(irest, "<"):
+                sea end_lt: entero = zc_buscar_char(irest, 62, 0)
+                si end_lt > 0:
+                    irest = zc_recortar(subcadena(irest, end_lt + 1, longitud_cadena(irest)))
+            sea pos_for: entero = zc_buscar(irest, " for ", 0)
+            si pos_for > 0:
+                ctx.impl_target = zc_recortar(subcadena(irest, pos_for + 5, longitud_cadena(irest)))
+            sino:
+                ctx.impl_target = irest
+            sea kw_im: texto = "impl "
+            si ctx.modo_es:
+                kw_im = "implementar "
+            ctx.impls = ctx.impls + 1
+            zc_emitir(ctx, kw_im + irest + ":")
+            retornar zc_push_bloque(ctx, 3)
+
+        si zc_empieza_con(cab, "if "):
+            sea cond_i: texto = zc_traducir_expr(subcadena(cab, 3, longitud_cadena(cab)), ctx.modo_es)
+            sea kw_if: texto = "if "
+            si ctx.modo_es:
+                kw_if = "si "
+            zc_emitir(ctx, kw_if + cond_i + ":")
+            retornar zc_push_bloque(ctx, 0)
+
+        si zc_empieza_con(cab, "else if "):
+            sea cond_ei: texto = zc_traducir_expr(subcadena(cab, 8, longitud_cadena(cab)), ctx.modo_es)
+            sea kw_ei: texto = "else if "
+            si ctx.modo_es:
+                kw_ei = "sino si "
+            zc_emitir(ctx, kw_ei + cond_ei + ":")
+            retornar zc_push_bloque(ctx, 0)
+
+        si cab == "else":
+            sea kw_el: texto = "else:"
+            si ctx.modo_es:
+                kw_el = "sino:"
+            zc_emitir(ctx, kw_el)
+            retornar zc_push_bloque(ctx, 0)
+
+        si zc_empieza_con(cab, "while "):
+            sea cond_w: texto = zc_traducir_expr(subcadena(cab, 6, longitud_cadena(cab)), ctx.modo_es)
+            sea kw_w: texto = "while "
+            si ctx.modo_es:
+                kw_w = "mientras "
+            zc_emitir(ctx, kw_w + cond_w + ":")
+            retornar zc_push_bloque(ctx, 0)
+
+        si cab == "loop":
+            sea kw_lp: texto = "while true:"
+            si ctx.modo_es:
+                kw_lp = "mientras verdadero:"
+            zc_emitir(ctx, kw_lp)
+            retornar zc_push_bloque(ctx, 0)
+
+        si zc_empieza_con(cab, "for "):
+            sea f_rest: texto = zc_recortar(subcadena(cab, 4, longitud_cadena(cab)))
+            sea p_in: entero = zc_buscar(f_rest, " in ", 0)
+            si p_in > 0:
+                sea v_it: texto = zc_recortar(subcadena(f_rest, 0, p_in))
+                sea r_it: texto = zc_traducir_expr(subcadena(f_rest, p_in + 4, longitud_cadena(f_rest)), ctx.modo_es)
+                sea kw_for: texto = "for "
+                sea kw_in: texto = " in "
+                si ctx.modo_es:
+                    kw_for = "para "
+                    kw_in = " en "
+                zc_emitir(ctx, kw_for + v_it + kw_in + r_it + ":")
+                retornar zc_push_bloque(ctx, 0)
+            ctx.todos = ctx.todos + 1
+            zc_emitir(ctx, "# TODO(zconv): revisar for -> " + cab)
+            retornar zc_push_bloque(ctx, 0)
+
+        si zc_empieza_con(cab, "match "):
+            sea m_ex: texto = zc_traducir_expr(subcadena(cab, 6, longitud_cadena(cab)), ctx.modo_es)
+            sea kw_mt: texto = "match "
+            si ctx.modo_es:
+                kw_mt = "elegir "
+            zc_emitir(ctx, kw_mt + m_ex + ":")
+            retornar zc_push_bloque(ctx, 5)
+
+        si cab == "unsafe":
+            ctx.todos = ctx.todos + 1
+            zc_emitir(ctx, "# TODO(zconv): bloque unsafe convertido a manual")
+            zc_emitir(ctx, "manual:")
+            retornar zc_push_bloque(ctx, 0)
+
+        si longitud_cadena(cab) == 0:
+            retornar zc_push_bloque(ctx, 0)
+
+        ctx.todos = ctx.todos + 1
+        zc_emitir(ctx, "# TODO(zconv): bloque -> " + cab + ":")
+        retornar zc_push_bloque(ctx, 0)
+
+    # let / const / static
+    si zc_empieza_con(sin_pyc, "let ") o zc_empieza_con(sin_pyc, "const ") o zc_empieza_con(sin_pyc, "static "):
+        sea es_const: booleano = zc_empieza_con(sin_pyc, "const ") o zc_empieza_con(sin_pyc, "static ")
+        sea l_rest: texto = ""
+        si zc_empieza_con(sin_pyc, "let "):
+            l_rest = zc_recortar(subcadena(sin_pyc, 4, longitud_cadena(sin_pyc)))
+        sino si zc_empieza_con(sin_pyc, "const "):
+            l_rest = zc_recortar(subcadena(sin_pyc, 6, longitud_cadena(sin_pyc)))
+        sino:
+            l_rest = zc_recortar(subcadena(sin_pyc, 7, longitud_cadena(sin_pyc)))
+        l_rest = zc_quitar_prefijo(l_rest, "mut ")
+        sea pos_eq: entero = zc_buscar_igual_top(l_rest)
+        sea kw_let: texto = "let "
+        si ctx.modo_es:
+            kw_let = "sea "
+        si pos_eq > 0:
+            sea lhs: texto = zc_recortar(subcadena(l_rest, 0, pos_eq))
+            sea rhs_raw: texto = zc_recortar(subcadena(l_rest, pos_eq + 1, longitud_cadena(l_rest)))
+            sea rhs_zen: texto = zc_traducir_expr(rhs_raw, ctx.modo_es)
+            sea pos_cl: entero = zc_buscar_char_top(lhs, 58, 0)
+            sea nota_c: texto = ""
+            si es_const:
+                nota_c = " # const"
+            si pos_cl > 0:
+                sea vnm: texto = zc_recortar(subcadena(lhs, 0, pos_cl))
+                sea vty: texto = zc_traducir_tipo(subcadena(lhs, pos_cl + 1, longitud_cadena(lhs)), ctx.modo_es)
+                retornar zc_emitir(ctx, kw_let + vnm + ": " + vty + " = " + rhs_zen + nota_c)
+            sea vinf: texto = zc_inferir_tipo_expr(rhs_raw, ctx.modo_es)
+            si longitud_cadena(vinf) > 0:
+                retornar zc_emitir(ctx, kw_let + lhs + ": " + vinf + " = " + rhs_zen + nota_c)
+            retornar zc_emitir(ctx, kw_let + lhs + " = " + rhs_zen + nota_c)
+        ctx.todos = ctx.todos + 1
+        retornar zc_emitir(ctx, kw_let + l_rest + " # TODO(zconv): inicializar variable")
+
+    # return / break / continue
+    si sin_pyc == "return":
+        si ctx.modo_es:
+            retornar zc_emitir(ctx, "retornar")
+        retornar zc_emitir(ctx, "return")
+    si zc_empieza_con(sin_pyc, "return "):
+        sea rex: texto = zc_traducir_expr(subcadena(sin_pyc, 7, longitud_cadena(sin_pyc)), ctx.modo_es)
+        si ctx.modo_es:
+            retornar zc_emitir(ctx, "retornar " + rex)
+        retornar zc_emitir(ctx, "return " + rex)
+    si sin_pyc == "break":
+        si ctx.modo_es:
+            retornar zc_emitir(ctx, "romper")
+        retornar zc_emitir(ctx, "break")
+    si sin_pyc == "continue":
+        si ctx.modo_es:
+            retornar zc_emitir(ctx, "continuar")
+        retornar zc_emitir(ctx, "continue")
+
+    # macro_rules! o .await
+    si zc_empieza_con(sin_pyc, "macro_rules!"):
+        ctx.todos = ctx.todos + 1
+        retornar zc_emitir(ctx, "# TODO(zconv): macro Rust -> " + sin_pyc)
+
+    sea out_ex: texto = zc_traducir_expr(sin_pyc, ctx.modo_es)
+    si zc_buscar(sin_pyc, ".await", 0) >= 0:
+        ctx.todos = ctx.todos + 1
+        out_ex = out_ex + " # TODO(zconv): revisar .await"
+    retornar zc_emitir(ctx, out_ex)
+
+# --- API pública de librería ---
+
+funcion convertir_rust_a_zen(codigo_rs: texto, modo_es: booleano) -> ResultadoZConv:
+    sea salida_ini: lista = []
+    sea pila_ini: lista = []
+    sea ctx: ContextoZConv = ContextoZConv(modo_es, 0, pila_ini, "", salida_ini, 0, 0, 0, 0, 0)
+    sea q: texto = codigo_a_cadena(34)
+    si modo_es:
+        zc_emitir_raw(ctx, "Lenguaje " + q + "español" + q)
+    sino:
+        zc_emitir_raw(ctx, "Language " + q + "english" + q)
+    zc_emitir_raw(ctx, "# Generado automáticamente por zconv (Rust -> Zen)")
+    zc_emitir_raw(ctx, "")
+
+    sea norm: lista = zc_normalizar_lineas_rs(codigo_rs)
+    sea i: entero = 0
+    mientras i < longitud(norm):
+        sea lin: texto = norm[i]
+        zc_procesar_linea(ctx, lin)
+        i = i + 1
+
+    sea codigo_zen: texto = zc_unir_lineas(ctx.salida) + codigo_a_cadena(10)
+    sea l_rs: entero = zc_contar_lineas(codigo_rs)
+    sea l_zen: entero = longitud(ctx.salida)
+    retornar ResultadoZConv(codigo_zen, l_rs, l_zen, ctx.funciones, ctx.estructuras, ctx.enums, ctx.impls, ctx.todos)
+
+funcion convertir_archivo_rust(ruta_rs: texto, ruta_zen: texto, modo_es: booleano) -> ResArchivoZConv:
+    sea vacio: ResultadoZConv = ResultadoZConv("", 0, 0, 0, 0, 0, 0, 0)
+    si no existe_archivo(ruta_rs):
+        retornar ResArchivoZConv(falso, ruta_rs, ruta_zen, vacio)
+    sea src: texto = leer_archivo(ruta_rs)
+    sea rep: ResultadoZConv = convertir_rust_a_zen(src, modo_es)
+    si escribir_archivo(ruta_zen, rep.codigo_zen) != 1:
+        retornar ResArchivoZConv(falso, ruta_rs, ruta_zen, rep)
+    retornar ResArchivoZConv(verdadero, ruta_rs, ruta_zen, rep)
+
+# --- CLI ---
+
+funcion zc_unir_ruta(base: texto, hijo: texto) -> texto:
+    sea nb: entero = longitud_cadena(base)
+    si nb == 0 o base == ".":
+        retornar hijo
+    si caracter_en(base, nb - 1) == 47:
+        retornar base + hijo
+    retornar base + "/" + hijo
+
+funcion zc_ruta_a_zen(ruta_rs: texto) -> texto:
+    si zc_termina_en(ruta_rs, ".rs"):
+        retornar subcadena(ruta_rs, 0, longitud_cadena(ruta_rs) - 3) + ".zen"
+    retornar ruta_rs + ".zen"
+
+funcion zc_es_carpeta_excluida(nom: texto) -> booleano:
+    retornar nom == ".git" o nom == "target" o nom == "zentarget" o nom == "node_modules" o nom == "." o nom == ".."
+
+funcion zc_recolectar_rs(dir_in: texto, dir_out: texto, pares_in: lista, pares_out: lista) -> entero:
+    sea items: lista = listar_dir(dir_in)
+    sea total: entero = 0
+    sea i: entero = 0
+    mientras i < longitud(items):
+        sea nom: texto = items[i]
+        si no zc_es_carpeta_excluida(nom):
+            sea r_in: texto = zc_unir_ruta(dir_in, nom)
+            sea r_out: texto = zc_unir_ruta(dir_out, nom)
+            si es_directorio(r_in):
+                total = total + zc_recolectar_rs(r_in, r_out, pares_in, pares_out)
+            sino si zc_termina_en(nom, ".rs"):
+                agregar_elemento(pares_in, r_in)
+                agregar_elemento(pares_out, zc_ruta_a_zen(r_out))
+                total = total + 1
+        i = i + 1
+    retornar total
+
+funcion zc_directorio_padre(ruta: texto) -> texto:
+    sea n: entero = longitud_cadena(ruta)
+    sea i: entero = n - 1
+    mientras i >= 0:
+        si caracter_en(ruta, i) == 47:
+            si i == 0:
+                retornar "/"
+            retornar subcadena(ruta, 0, i)
+        i = i - 1
+    retornar ""
+
+funcion zc_mostrar_uso() -> entero:
+    mostrar "ZConv — Conversor Rust -> Zen (escrito en Zen puro)"
+    mostrar "Uso:"
+    mostrar "  zconv <archivo.rs | carpeta> [opciones]"
+    mostrar "Opciones:"
+    mostrar "  -o, --salida <ruta>   Archivo o carpeta de salida"
+    mostrar "  --es                  Generar sintaxis Zen en español (por defecto)"
+    mostrar "  --en                  Generar sintaxis Zen en inglés"
+    mostrar "  --stdout              Imprimir el código Zen sin escribir archivo"
+    mostrar "  -h, --ayuda, --help   Muestra esta ayuda"
+    retornar 0
+
+funcion principal() -> entero:
+    sea n_args: entero = cantidad_args()
+    sea entrada: texto = ""
+    sea salida: texto = ""
+    sea modo_es: booleano = verdadero
+    sea a_stdout: booleano = falso
+
+    sea i: entero = 1
+    mientras i < n_args:
+        sea a: texto = obtener_arg(i)
+        si a == "-h" o a == "--ayuda" o a == "--help":
+            retornar zc_mostrar_uso()
+        sino si a == "--es":
+            modo_es = verdadero
+        sino si a == "--en":
+            modo_es = falso
+        sino si a == "--stdout":
+            a_stdout = verdadero
+        sino si (a == "-o" o a == "--salida" o a == "--output") y i + 1 < n_args:
+            salida = obtener_arg(i + 1)
+            i = i + 1
+        sino si longitud_cadena(entrada) == 0:
+            entrada = a
+        i = i + 1
+
+    si longitud_cadena(entrada) == 0:
+        retornar zc_mostrar_uso()
+
+    si es_directorio(entrada):
+        sea dir_out: texto = salida
+        si longitud_cadena(dir_out) == 0:
+            dir_out = entrada + "_zen"
+        sea pins: lista = []
+        sea pouts: lista = []
+        sea n_rs: entero = zc_recolectar_rs(entrada, dir_out, pins, pouts)
+        sea ok_count: entero = 0
+        sea sum_fn: entero = 0
+        sea sum_st: entero = 0
+        sea sum_en: entero = 0
+        sea sum_im: entero = 0
+        sea sum_todo: entero = 0
+        sea k: entero = 0
+        mientras k < longitud(pins):
+            sea r_in: texto = pins[k]
+            sea r_out: texto = pouts[k]
+            sea padre: texto = zc_directorio_padre(r_out)
+            si longitud_cadena(padre) > 0:
+                crear_dir(padre)
+            sea rr: ResArchivoZConv = convertir_archivo_rust(r_in, r_out, modo_es)
+            si rr.ok:
+                ok_count = ok_count + 1
+                sum_fn = sum_fn + rr.rep.funciones
+                sum_st = sum_st + rr.rep.estructuras
+                sum_en = sum_en + rr.rep.enums
+                sum_im = sum_im + rr.rep.impls
+                sum_todo = sum_todo + rr.rep.todos
+                mostrar "[ZConv] " + r_in + " -> " + r_out + " (fn:" + entero_a_cadena(rr.rep.funciones) + " struct:" + entero_a_cadena(rr.rep.estructuras) + " TODO:" + entero_a_cadena(rr.rep.todos) + ")"
+            sino:
+                mostrar "[ZConv Error] No se pudo convertir: " + r_in
+            k = k + 1
+        mostrar "Total: " + entero_a_cadena(ok_count) + "/" + entero_a_cadena(n_rs) + " archivos | fn:" + entero_a_cadena(sum_fn) + " | struct:" + entero_a_cadena(sum_st) + " | enum:" + entero_a_cadena(sum_en) + " | impl:" + entero_a_cadena(sum_im) + " | TODO:" + entero_a_cadena(sum_todo)
+        si ok_count == n_rs:
+            retornar 0
+        retornar 1
+
+    si no existe_archivo(entrada):
+        mostrar "[ZConv Error] No existe: " + entrada
+        retornar 1
+
+    si a_stdout:
+        sea rep_s: ResultadoZConv = convertir_rust_a_zen(leer_archivo(entrada), modo_es)
+        mostrar rep_s.codigo_zen
+        retornar 0
+
+    sea out_file: texto = salida
+    si longitud_cadena(out_file) == 0:
+        out_file = zc_ruta_a_zen(entrada)
+    sea res_f: ResArchivoZConv = convertir_archivo_rust(entrada, out_file, modo_es)
+    si no res_f.ok:
+        mostrar "[ZConv Error] No se pudo escribir: " + out_file
+        retornar 1
+    mostrar "[ZConv] " + entrada + " -> " + out_file + " (" + entero_a_cadena(res_f.rep.lineas_rs) + " -> " + entero_a_cadena(res_f.rep.lineas_zen) + " líneas | fn:" + entero_a_cadena(res_f.rep.funciones) + " | struct:" + entero_a_cadena(res_f.rep.estructuras) + " | enum:" + entero_a_cadena(res_f.rep.enums) + " | impl:" + entero_a_cadena(res_f.rep.impls) + " | TODO:" + entero_a_cadena(res_f.rep.todos) + ")"
+    retornar 0
