@@ -347,11 +347,14 @@ funcion contiene_texto_lista_mir(xs: lista, val: texto) -> booleano:
     retornar falso
 
 funcion bloque_tiene_return_explicito_mir(blk: BloqueBasicoMIR) -> booleano:
-    sea n: entero = longitud(blk.instrucciones)
-    si n == 0:
-        retornar falso
-    sea ult: InstruccionMIR = blk.instrucciones[n - 1]
-    retornar ult.op == "return_val"
+    sea i: entero = longitud(blk.instrucciones) - 1
+    mientras i >= 0:
+        sea ins: InstruccionMIR = blk.instrucciones[i]
+        si ins.op == "drop":
+            i = i - 1
+            continuar
+        retornar ins.op == "return_val"
+    retornar falso
 
 funcion cerrar_marco_if_mir(fn_mir: FuncionMIR, fr: MarcoIfMIR, cur_blk_idx: entero, next_blk_id: entero) -> lista:
     sea merge_id: entero = next_blk_id

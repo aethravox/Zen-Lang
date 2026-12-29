@@ -53,14 +53,33 @@ funcion extraer_contenedor_index_pipe(expr: texto) -> texto:
         retornar subcadena(expr, i + 1, fin_idx)
     retornar ""
 
-funcion emitir_drops_lifo_bloque_pipe(blk: BloqueBasicoMIR, vivos: lista, linea: entero) -> entero:
+funcion truncar_lista_pipe(xs: lista, nuevo_len: entero) -> lista:
+    sea out: lista = []
+    sea lim: entero = nuevo_len
+    si lim < 0:
+        lim = 0
+    si lim > longitud(xs):
+        lim = longitud(xs)
+    sea i: entero = 0
+    mientras i < lim:
+        agregar_elemento(out, xs[i])
+        i = i + 1
+    retornar out
+
+funcion emitir_drops_lifo_desde_pipe(blk: BloqueBasicoMIR, vivos: lista, base_idx: entero, linea: entero) -> entero:
     sea emitidos: entero = 0
+    sea lim: entero = base_idx
+    si lim < 0:
+        lim = 0
     sea i: entero = longitud(vivos) - 1
-    mientras i >= 0:
+    mientras i >= lim:
         agregar_elemento(blk.instrucciones, InstruccionMIR("drop", "", "puntero", vivos[i], "", linea))
         emitidos = emitidos + 1
         i = i - 1
     retornar emitidos
+
+funcion emitir_drops_lifo_bloque_pipe(blk: BloqueBasicoMIR, vivos: lista, linea: entero) -> entero:
+    retornar emitir_drops_lifo_desde_pipe(blk, vivos, 0, linea)
 
 funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
     sea funcs_m: lista = []
@@ -80,7 +99,9 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
         sea cur_blk_idx: entero = 0
         sea next_blk_id: entero = 1
         sea if_stack: lista = []
+        sea if_drop_bases: lista = []
         sea loop_stack: lista = []
+        sea loop_drop_bases: lista = []
         sea vivos_drop: lista = []
         sea blk_term: booleano = falso
 
@@ -106,12 +127,24 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                     romper
                 si pop_if y (no pop_lp o if_i >= lp_i):
                     sea fr_p: MarcoIfMIR = sacar_elemento(if_stack)
+                    sea base_if_p: entero = sacar_elemento(if_drop_bases)
+                    si no blk_term y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
+                        sea b_pi: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                        emitir_drops_lifo_desde_pipe(b_pi, vivos_drop, base_if_p, nd.linea)
+                        fn_m.bloques[cur_blk_idx] = b_pi
+                    vivos_drop = truncar_lista_pipe(vivos_drop, base_if_p)
                     sea r_ci: lista = cerrar_marco_if_mir(fn_m, fr_p, cur_blk_idx, next_blk_id)
                     cur_blk_idx = r_ci[0]
                     next_blk_id = r_ci[1]
                     blk_term = falso
                 sino:
                     sea lp_p: MarcoLoopMIR = sacar_elemento(loop_stack)
+                    sea base_lp_p: entero = sacar_elemento(loop_drop_bases)
+                    si no blk_term y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
+                        sea b_pl: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                        emitir_drops_lifo_desde_pipe(b_pl, vivos_drop, base_lp_p, nd.linea)
+                        fn_m.bloques[cur_blk_idx] = b_pl
+                    vivos_drop = truncar_lista_pipe(vivos_drop, base_lp_p)
                     cur_blk_idx = cerrar_marco_loop_mir(fn_m, lp_p, cur_blk_idx, blk_term)
                     blk_term = falso
 
@@ -124,10 +157,17 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                 bh.sucesor_a = then_id
                 fn_m.bloques[cur_blk_idx] = bh
                 agregar_elemento(if_stack, MarcoIfMIR(nd.indent, cur_blk_idx, [], falso, -1))
+                agregar_elemento(if_drop_bases, longitud(vivos_drop))
                 agregar_elemento(fn_m.bloques, crear_bloque_mir(then_id, "bb_then_" + entero_a_cadena(then_id)))
                 cur_blk_idx = longitud(fn_m.bloques) - 1
                 blk_term = falso
             sino si nd.clase == "else_if" y longitud(if_stack) > 0:
+                sea base_ei: entero = if_drop_bases[longitud(if_drop_bases) - 1]
+                si no blk_term y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
+                    sea b_ei_prev: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                    emitir_drops_lifo_desde_pipe(b_ei_prev, vivos_drop, base_ei, nd.linea)
+                    fn_m.bloques[cur_blk_idx] = b_ei_prev
+                vivos_drop = truncar_lista_pipe(vivos_drop, base_ei)
                 sea f_ei: MarcoIfMIR = sacar_elemento(if_stack)
                 agregar_elemento(f_ei.then_ends, cur_blk_idx)
                 sea chk_id: entero = next_blk_id
@@ -147,6 +187,12 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                 cur_blk_idx = longitud(fn_m.bloques) - 1
                 blk_term = falso
             sino si nd.clase == "else" y longitud(if_stack) > 0:
+                sea base_el: entero = if_drop_bases[longitud(if_drop_bases) - 1]
+                si no blk_term y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
+                    sea b_el_prev: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                    emitir_drops_lifo_desde_pipe(b_el_prev, vivos_drop, base_el, nd.linea)
+                    fn_m.bloques[cur_blk_idx] = b_el_prev
+                vivos_drop = truncar_lista_pipe(vivos_drop, base_el)
                 sea f_el: MarcoIfMIR = sacar_elemento(if_stack)
                 agregar_elemento(f_el.then_ends, cur_blk_idx)
                 sea else_id: entero = next_blk_id
@@ -178,19 +224,22 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                 agregar_elemento(fn_m.bloques, crear_bloque_mir(body_id, "bb_loop_body_" + entero_a_cadena(body_id)))
                 cur_blk_idx = longitud(fn_m.bloques) - 1
                 agregar_elemento(loop_stack, MarcoLoopMIR(nd.indent, hdr_id, exit_id, nd.linea))
+                agregar_elemento(loop_drop_bases, longitud(vivos_drop))
                 blk_term = falso
             sino si nd.clase == "break" y longitud(loop_stack) > 0:
                 sea l_br: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
+                sea base_br: entero = loop_drop_bases[longitud(loop_drop_bases) - 1]
                 sea b_br: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
-                emitir_drops_lifo_bloque_pipe(b_br, vivos_drop, nd.linea)
+                emitir_drops_lifo_desde_pipe(b_br, vivos_drop, base_br, nd.linea)
                 b_br.terminador = "break"
                 b_br.sucesor_a = l_br.exit_id
                 fn_m.bloques[cur_blk_idx] = b_br
                 blk_term = verdadero
             sino si nd.clase == "continue" y longitud(loop_stack) > 0:
                 sea l_ct: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
+                sea base_ct: entero = loop_drop_bases[longitud(loop_drop_bases) - 1]
                 sea b_ct: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
-                emitir_drops_lifo_bloque_pipe(b_ct, vivos_drop, nd.linea)
+                emitir_drops_lifo_desde_pipe(b_ct, vivos_drop, base_ct, nd.linea)
                 b_ct.terminador = "continue"
                 b_ct.sucesor_a = l_ct.hdr_id
                 fn_m.bloques[cur_blk_idx] = b_ct
@@ -224,15 +273,15 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                         orig_i = recortar_espacios(subcadena(e_trim, 0, p_call_a))
                         der_i = extraer_args_llamada_mir(e_trim)
                     agregar_elemento(cur_b.instrucciones, InstruccionMIR(op_as, nd.nombre, nd.tipo, orig_i, der_i, nd.linea))
-                    si nd.clase == "let" y no nd.es_borrow y no es_tipo_copy_thir(nd.tipo) y longitud_cadena(nd.nombre) > 0:
+                    si nd.clase == "let" y no nd.es_borrow y no es_tipo_copy_thir(nd.tipo) y longitud_cadena(nd.nombre) > 0 y no contiene_texto_lista_mir(vivos_drop, nd.nombre):
                         agregar_elemento(vivos_drop, nd.nombre)
                     fn_m.bloques[cur_blk_idx] = cur_b
                 sino si nd.clase == "return":
                     si nd.es_try:
                         agregar_elemento(cur_b.instrucciones, InstruccionMIR("try_unwrap", "", nd.tipo, nd.expr, "", nd.linea))
-                    emitir_drops_lifo_bloque_pipe(cur_b, vivos_drop, nd.linea)
                     si longitud_cadena(nd.expr) > 0:
                         agregar_elemento(cur_b.instrucciones, InstruccionMIR("return_val", "", nd.tipo, nd.expr, "", nd.linea))
+                    emitir_drops_lifo_desde_pipe(cur_b, vivos_drop, 0, nd.linea)
                     cur_b.terminador = "return"
                     fn_m.bloques[cur_blk_idx] = cur_b
                     blk_term = verdadero
@@ -243,20 +292,38 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
             ni = ni + 1
 
         mientras longitud(if_stack) > 0 o longitud(loop_stack) > 0:
-            si longitud(if_stack) > 0:
+            sea fin_if: booleano = (longitud(if_stack) > 0)
+            si fin_if y longitud(loop_stack) > 0:
+                sea fif_end: MarcoIfMIR = if_stack[longitud(if_stack) - 1]
+                sea flp_end: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
+                si flp_end.indent > fif_end.indent:
+                    fin_if = falso
+            si fin_if:
                 sea fr_f: MarcoIfMIR = sacar_elemento(if_stack)
+                sea base_if_f: entero = sacar_elemento(if_drop_bases)
+                si no blk_term y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
+                    sea b_fi: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                    emitir_drops_lifo_desde_pipe(b_fi, vivos_drop, base_if_f, ft.linea)
+                    fn_m.bloques[cur_blk_idx] = b_fi
+                vivos_drop = truncar_lista_pipe(vivos_drop, base_if_f)
                 sea r_cf: lista = cerrar_marco_if_mir(fn_m, fr_f, cur_blk_idx, next_blk_id)
                 cur_blk_idx = r_cf[0]
                 next_blk_id = r_cf[1]
                 blk_term = falso
             sino:
                 sea lp_f: MarcoLoopMIR = sacar_elemento(loop_stack)
+                sea base_lp_f: entero = sacar_elemento(loop_drop_bases)
+                si no blk_term y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
+                    sea b_fl: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                    emitir_drops_lifo_desde_pipe(b_fl, vivos_drop, base_lp_f, ft.linea)
+                    fn_m.bloques[cur_blk_idx] = b_fl
+                vivos_drop = truncar_lista_pipe(vivos_drop, base_lp_f)
                 cur_blk_idx = cerrar_marco_loop_mir(fn_m, lp_f, cur_blk_idx, blk_term)
                 blk_term = falso
 
         si no blk_term y longitud(vivos_drop) > 0 y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
             sea b_fall: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
-            emitir_drops_lifo_bloque_pipe(b_fall, vivos_drop, ft.linea)
+            emitir_drops_lifo_desde_pipe(b_fall, vivos_drop, 0, ft.linea)
             fn_m.bloques[cur_blk_idx] = b_fall
 
         agregar_elemento(funcs_m, fn_m)
