@@ -28,12 +28,18 @@ declare i32 @WaitForSingleObject(ptr, i32)
 declare i32 @GetExitCodeProcess(ptr, ptr)
 declare i64 @GetTickCount64()
 declare void @ExitProcess(i32)
+declare i32 @GetEnvironmentVariableA(ptr, ptr, i32)
+declare void @Sleep(i32)
+declare i32 @SwitchToThread()
+declare ptr @CreateThread(ptr, i64, ptr, ptr, i32, ptr)
+declare i32 @GetCurrentThreadId()
 
 @.nl = private unnamed_addr constant [2 x i8] c"\0A\00", align 1
 @.vgz_ppm_path = private unnamed_addr constant [14 x i8] c"vgz_frame.ppm\00", align 1
 @.zen_cmd_prefix = private unnamed_addr constant [12 x i8] c"cmd.exe /c \00", align 1
 
 @_fltused = global i32 1, align 4
+@zen_alloc_lock = internal global i64 0, align 8
 @vgz_fb_ptr = internal global ptr null, align 8
 @vgz_fb_w = internal global i64 0, align 8
 @vgz_fb_h = internal global i64 0, align 8
@@ -46,7 +52,11 @@ define ptr @zen_rt_alloc(i64 %size) {{
 
 define void @zen_rt_free(ptr %p) {{
   %is_null = icmp eq ptr %p, null
-  br i1 %is_null, label %done, label %do_free
+  br i1 %is_null, label %done, label %spin
+spin:
+  %lk = cmpxchg ptr @zen_alloc_lock, i64 0, i64 1 acquire monotonic
+  %ok = extractvalue {{ i64, i1 }} %lk, 1
+  br i1 %ok, label %do_free, label %spin
 do_free:
   %clp = load ptr, ptr @zen_long_str_ptr
   %m_long = icmp eq ptr %p, %clp
@@ -62,6 +72,7 @@ clr_last:
   store ptr null, ptr @zen_last_str_ptr
   br label %exec_free
 exec_free:
+  store atomic i64 0, ptr @zen_alloc_lock release, align 8
   %r = call i32 @VirtualFree(ptr %p, i64 0, i32 32768)
   br label %done
 done:
@@ -298,10 +309,122 @@ empty:
 }}
 
 define ptr @zen_rt_env_get(ptr %key) {{
+entry:
+  %kn = icmp eq ptr %key, null
+  br i1 %kn, label %empty, label %try1
+try1:
+  %b1 = call ptr @zen_rt_alloc(i64 4096)
+  %b1n = icmp eq ptr %b1, null
+  br i1 %b1n, label %empty, label %c1
+c1:
+  %n1 = call i32 @GetEnvironmentVariableA(ptr %key, ptr %b1, i32 4096)
+  %z1 = icmp eq i32 %n1, 0
+  br i1 %z1, label %f1, label %c_big
+c_big:
+  %big = icmp uge i32 %n1, 4096
+  br i1 %big, label %try2, label %ret1
+ret1:
+  ret ptr %b1
+try2:
+  call void @zen_rt_free(ptr %b1)
+  %n64 = zext i32 %n1 to i64
+  %b2 = call ptr @zen_rt_alloc(i64 %n64)
+  %b2n = icmp eq ptr %b2, null
+  br i1 %b2n, label %empty, label %c2
+c2:
+  %n2 = call i32 @GetEnvironmentVariableA(ptr %key, ptr %b2, i32 %n1)
+  %z2 = icmp eq i32 %n2, 0
+  br i1 %z2, label %f2, label %ret2
+ret2:
+  ret ptr %b2
+f2:
+  call void @zen_rt_free(ptr %b2)
+  br label %empty
+f1:
+  call void @zen_rt_free(ptr %b1)
+  br label %empty
+empty:
   ret ptr @zen_rt_empty_str
 }}
 
 define ptr @zen_rt_read_line() {{
+entry:
+  %h = call ptr @GetStdHandle(i32 -10)
+  %hn = icmp eq ptr %h, null
+  %hi = icmp eq ptr %h, inttoptr (i64 -1 to ptr)
+  %hb = or i1 %hn, %hi
+  br i1 %hb, label %empty, label %init
+init:
+  %cap = alloca i64, align 8
+  %len = alloca i64, align 8
+  %bp = alloca ptr, align 8
+  %ch = alloca i8, align 1
+  %nr = alloca i32, align 4
+  store i64 128, ptr %cap, align 8
+  store i64 0, ptr %len, align 8
+  %ib = call ptr @zen_rt_alloc(i64 128)
+  %ibn = icmp eq ptr %ib, null
+  br i1 %ibn, label %empty, label %set0
+set0:
+  store ptr %ib, ptr %bp, align 8
+  br label %rl
+rl:
+  store i32 0, ptr %nr, align 4
+  %ok = call i32 @ReadFile(ptr %h, ptr %ch, i32 1, ptr %nr, ptr null)
+  %n32 = load i32, ptr %nr, align 4
+  %fail = icmp eq i32 %ok, 0
+  %eof = icmp eq i32 %n32, 0
+  %stop = or i1 %fail, %eof
+  br i1 %stop, label %fin, label %cnl
+cnl:
+  %b = load i8, ptr %ch, align 1
+  %inl = icmp eq i8 %b, 10
+  br i1 %inl, label %fin, label %ccap
+ccap:
+  %cl = load i64, ptr %len, align 8
+  %cc = load i64, ptr %cap, align 8
+  %nd = add i64 %cl, 2
+  %fl = icmp sgt i64 %nd, %cc
+  br i1 %fl, label %grw, label %app
+grw:
+  %nc = shl i64 %cc, 1
+  %nb = call ptr @zen_rt_alloc(i64 %nc)
+  %nbn = icmp eq ptr %nb, null
+  br i1 %nbn, label %fin, label %docp
+docp:
+  %ob = load ptr, ptr %bp, align 8
+  call void @zen_rt_memcpy(ptr %nb, ptr %ob, i64 %cl)
+  call void @zen_rt_free(ptr %ob)
+  store ptr %nb, ptr %bp, align 8
+  store i64 %nc, ptr %cap, align 8
+  br label %app
+app:
+  %db = load ptr, ptr %bp, align 8
+  %dp = getelementptr inbounds i8, ptr %db, i64 %cl
+  store i8 %b, ptr %dp, align 1
+  %nl = add i64 %cl, 1
+  store i64 %nl, ptr %len, align 8
+  br label %rl
+fin:
+  %fln = load i64, ptr %len, align 8
+  %fb = load ptr, ptr %bp, align 8
+  %hb2 = icmp sgt i64 %fln, 0
+  br i1 %hb2, label %ccr, label %trm
+ccr:
+  %li = sub i64 %fln, 1
+  %lp = getelementptr inbounds i8, ptr %fb, i64 %li
+  %lb = load i8, ptr %lp, align 1
+  %icr = icmp eq i8 %lb, 13
+  br i1 %icr, label %scr, label %trm
+scr:
+  store i64 %li, ptr %len, align 8
+  br label %trm
+trm:
+  %tl = load i64, ptr %len, align 8
+  %tp = getelementptr inbounds i8, ptr %fb, i64 %tl
+  store i8 0, ptr %tp, align 1
+  ret ptr %fb
+empty:
   ret ptr @zen_rt_empty_str
 }}
 

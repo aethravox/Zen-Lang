@@ -4,6 +4,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn is_embeddable_llvm_lib_name(name: &str) -> bool {
+    if cfg!(target_os = "windows") {
+        let lower = name.to_ascii_lowercase();
+        return lower == "llvm-c.dll"
+            || (lower.starts_with("libllvm") && lower.ends_with(".dll"));
+    }
     if !name.starts_with("libLLVM") {
         return false;
     }
@@ -15,7 +20,18 @@ fn is_embeddable_llvm_lib_name(name: &str) -> bool {
 }
 
 fn llvm_lib_candidate_names() -> &'static [&'static str] {
-    if cfg!(target_os = "macos") {
+    if cfg!(target_os = "windows") {
+        &[
+            "LLVM-C.dll",
+            "libLLVM-23.dll",
+            "libLLVM-22.dll",
+            "libLLVM-21.dll",
+            "libLLVM-20.dll",
+            "libLLVM-19.dll",
+            "libLLVM-18.dll",
+            "libLLVM.dll",
+        ]
+    } else if cfg!(target_os = "macos") {
         &[
             "libLLVM-23.dylib",
             "libLLVM.23.dylib",
@@ -52,22 +68,35 @@ fn llvm_lib_candidate_names() -> &'static [&'static str] {
 }
 
 fn lld_candidate_names() -> &'static [&'static str] {
-    &[
-        "lld-23",
-        "ld.lld-23",
-        "lld-22",
-        "ld.lld-22",
-        "lld-21",
-        "ld.lld-21",
-        "lld-20",
-        "ld.lld-20",
-        "lld-19",
-        "ld.lld-19",
-        "lld-18",
-        "ld.lld-18",
-        "lld",
-        "ld.lld",
-    ]
+    if cfg!(target_os = "windows") {
+        &[
+            "lld-23.exe",
+            "ld.lld-23.exe",
+            "lld-link-23.exe",
+            "lld.exe",
+            "ld.lld.exe",
+            "lld-link.exe",
+            "lld-23",
+            "lld",
+        ]
+    } else {
+        &[
+            "lld-23",
+            "ld.lld-23",
+            "lld-22",
+            "ld.lld-22",
+            "lld-21",
+            "ld.lld-21",
+            "lld-20",
+            "ld.lld-20",
+            "lld-19",
+            "ld.lld-19",
+            "lld-18",
+            "ld.lld-18",
+            "lld",
+            "ld.lld",
+        ]
+    }
 }
 
 fn query_llvm_config(flag: &str) -> Vec<PathBuf> {
@@ -97,8 +126,27 @@ fn query_llvm_config(flag: &str) -> Vec<PathBuf> {
     dirs
 }
 
+fn push_dir_if_exists(dirs: &mut Vec<PathBuf>, p: PathBuf) {
+    if p.is_dir() && !dirs.contains(&p) {
+        dirs.push(p);
+    }
+}
+
 fn system_lib_dirs() -> Vec<PathBuf> {
     let mut dirs = query_llvm_config("--libdir");
+    if cfg!(target_os = "windows") {
+        if let Ok(lad) = env::var("LOCALAPPDATA") {
+            push_dir_if_exists(&mut dirs, PathBuf::from(&lad).join("Zen").join("llvm").join("bin"));
+            push_dir_if_exists(&mut dirs, PathBuf::from(lad).join("Zen").join("llvm").join("lib"));
+        }
+        if let Ok(up) = env::var("USERPROFILE") {
+            push_dir_if_exists(&mut dirs, PathBuf::from(&up).join(".zen").join("llvm").join("bin"));
+            push_dir_if_exists(&mut dirs, PathBuf::from(&up).join(".zen").join("llvm").join("lib"));
+        }
+        for wd in ["C:/Program Files/LLVM/bin", "C:/Program Files/LLVM/lib"] {
+            push_dir_if_exists(&mut dirs, PathBuf::from(wd));
+        }
+    }
     for static_dir in [
         "/usr/lib/llvm-23/lib",
         "/usr/lib/llvm-22/lib",
@@ -111,24 +159,29 @@ fn system_lib_dirs() -> Vec<PathBuf> {
         "/usr/lib64",
         "/usr/lib",
         "/opt/homebrew/opt/llvm/lib",
+        "/opt/homebrew/opt/llvm@19/lib",
+        "/opt/homebrew/opt/llvm@18/lib",
         "/usr/local/opt/llvm/lib",
     ] {
-        let p = PathBuf::from(static_dir);
-        if p.is_dir() && !dirs.contains(&p) {
-            dirs.push(p);
-        }
+        push_dir_if_exists(&mut dirs, PathBuf::from(static_dir));
     }
     if let Ok(prefix) = env::var("PREFIX") {
-        let p = PathBuf::from(prefix).join("lib");
-        if p.is_dir() && !dirs.contains(&p) {
-            dirs.push(p);
-        }
+        push_dir_if_exists(&mut dirs, PathBuf::from(prefix).join("lib"));
     }
     dirs
 }
 
 fn system_bin_dirs() -> Vec<PathBuf> {
     let mut dirs = query_llvm_config("--bindir");
+    if cfg!(target_os = "windows") {
+        if let Ok(lad) = env::var("LOCALAPPDATA") {
+            push_dir_if_exists(&mut dirs, PathBuf::from(lad).join("Zen").join("llvm").join("bin"));
+        }
+        if let Ok(up) = env::var("USERPROFILE") {
+            push_dir_if_exists(&mut dirs, PathBuf::from(up).join(".zen").join("llvm").join("bin"));
+        }
+        push_dir_if_exists(&mut dirs, PathBuf::from("C:/Program Files/LLVM/bin"));
+    }
     for static_dir in [
         "/usr/lib/llvm-23/bin",
         "/usr/lib/llvm-22/bin",
@@ -137,24 +190,17 @@ fn system_bin_dirs() -> Vec<PathBuf> {
         "/usr/lib/llvm-19/bin",
         "/usr/lib/llvm-18/bin",
         "/opt/homebrew/opt/llvm/bin",
+        "/opt/homebrew/opt/lld/bin",
         "/usr/local/opt/llvm/bin",
     ] {
-        let p = PathBuf::from(static_dir);
-        if p.is_dir() && !dirs.contains(&p) {
-            dirs.push(p);
-        }
+        push_dir_if_exists(&mut dirs, PathBuf::from(static_dir));
     }
     if let Ok(prefix) = env::var("PREFIX") {
-        let p = PathBuf::from(prefix).join("bin");
-        if p.is_dir() && !dirs.contains(&p) {
-            dirs.push(p);
-        }
+        push_dir_if_exists(&mut dirs, PathBuf::from(prefix).join("bin"));
     }
     if let Some(path_var) = env::var_os("PATH") {
         for p in env::split_paths(&path_var) {
-            if p.is_dir() && !dirs.contains(&p) {
-                dirs.push(p);
-            }
+            push_dir_if_exists(&mut dirs, p);
         }
     }
     dirs

@@ -160,8 +160,8 @@ pub(crate) fn cmd_system_with_bin(args: &[String], bin_base: &str) -> Result<(),
                     continue;
                 }
                 let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if fname.starts_with("libLLVM")
-                    && (fname.contains(".so") || fname.ends_with(".dylib"))
+                if (fname.starts_with("libLLVM") || fname.starts_with("LLVM-C"))
+                    && (fname.contains(".so") || fname.ends_with(".dylib") || fname.ends_with(".dll"))
                 {
                     let dst_lib = target_dir.join(fname);
                     if fs::copy(&p, &dst_lib).is_ok() {

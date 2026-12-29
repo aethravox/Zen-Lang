@@ -1,0 +1,30 @@
+Lenguaje "español"
+Registrar "ZenRTConcurTarget"
+importar "platform.zen"
+importar "rt_linux_arm64.zen"
+importar "rt_macos.zen"
+importar "rt_windows_concur.zen"
+importar "rt_portable_android_io.zen"
+importar "rt_wasm.zen"
+
+# ZenRTConcurTarget — Despachador de primitivas de concurrencia y puentes de entrada por target.
+
+funcion emitir_concur_para_target_ir(spec: texto) -> texto:
+    sea info: InfoTarget = resolver_target_zen(spec)
+    si info.nombre == "linux-arm64":
+        retornar emitir_concur_linux_arm64_ir()
+    si info.nombre == "windows-x86_64":
+        retornar emitir_concur_windows_ir()
+    si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
+        retornar emitir_concur_macos_ir()
+    si info.android_abi != "":
+        retornar emitir_concur_android_ir()
+    si info.es_wasm:
+        retornar emitir_concur_wasm_ir()
+    retornar ""
+
+funcion emitir_entry_bridge_target_ir(spec: texto) -> texto:
+    sea info: InfoTarget = resolver_target_zen(spec)
+    si info.es_wasm:
+        retornar emitir_wasm_entry_bridge_ir()
+    retornar ""

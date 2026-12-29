@@ -7,206 +7,17 @@ use std::time::Instant;
 
 use crate::core::{BuildProgress, CheckedInfo, FnSig, Program, ZenType};
 
+pub use super::driver_link_ir::{
+    assemble_link_linux_x64, assemble_link_linux_x64_with_opt, assemble_link_target_with_opt,
+};
+use super::driver_link_ir::{emit_ffi_entry_ir, emit_runtime_for_target, supports_ffi_entry};
 use super::emit_module::emit_module_ir_with_externs;
 use super::ir_types::ExternCAbi;
 use super::linker::{apply_llvm_lib_env, find_tool, link_target, write_embedded_sysroot};
 use super::list_hints::infer_project_list_types;
 use super::llvm_so;
+use super::llvm_so_bridge::emit_llvm_so_bridge_ir;
 use super::platform::{ModuleBuildStatus, TargetBuildResult, TargetPlatform};
-use super::rt_linux::emit_linux_x64_nostd_rt_ir;
-use super::rt_portable::emit_portable_nostd_rt_ir;
-use super::rt_windows::emit_windows_x64_nostd_rt_ir;
-
-pub fn assemble_link_linux_x64(ir_path: &Path, output_dir: &Path) -> Result<PathBuf, String> {
-    assemble_link_linux_x64_with_opt(ir_path, output_dir, false)
-}
-
-pub fn assemble_link_linux_x64_with_opt(
-    ir_path: &Path,
-    output_dir: &Path,
-    release: bool,
-) -> Result<PathBuf, String> {
-    let linker = find_tool(&["ld.lld-23", "ld.lld", "ld"])
-        .ok_or_else(|| "No se encontró ld.lld-23/ld.lld/ld para enlazar".to_string())?;
-
-    fs::create_dir_all(output_dir)
-        .map_err(|e| format!("No se pudo crear {}: {}", output_dir.display(), e))?;
-    let ir_dir = output_dir.join("ir");
-    let obj_dir = output_dir.join("obj");
-    fs::create_dir_all(&ir_dir)
-        .map_err(|e| format!("No se pudo crear {}: {}", ir_dir.display(), e))?;
-    fs::create_dir_all(&obj_dir)
-        .map_err(|e| format!("No se pudo crear {}: {}", obj_dir.display(), e))?;
-
-    let ir_code = fs::read_to_string(ir_path)
-        .map_err(|e| format!("No se pudo leer {}: {}", ir_path.display(), e))?;
-    let ir_obj = obj_dir.join("zen_backend_generated.o");
-    let ir_hash_path = obj_dir.join("zen_backend_generated.hash");
-    let opt_tag = if release { "O3" } else { "O2" };
-    let ir_key = format!("{}:{}", opt_tag, fnv1a_hex(&ir_code));
-    let ir_cached = ir_obj.is_file()
-        && fs::read_to_string(&ir_hash_path)
-            .map(|h| h.trim() == ir_key)
-            .unwrap_or(false);
-    if !ir_cached {
-        compile_ir_to_obj_with_opt(ir_path, &ir_obj, &ir_code, TargetPlatform::LinuxX64, release)?;
-        let _ = fs::write(&ir_hash_path, &ir_key);
-    }
-
-    let runtime_ll = ir_dir.join("0_zen_nostd_rt.ll");
-    let runtime_obj = obj_dir.join("0_zen_nostd_rt.o");
-    let runtime_hash_path = obj_dir.join("0_zen_nostd_rt.hash");
-    let runtime_ir = emit_linux_x64_nostd_rt_ir();
-    let rt_key = format!("{}:{}", opt_tag, fnv1a_hex(&runtime_ir));
-    let rt_cached = runtime_obj.is_file()
-        && fs::read_to_string(&runtime_hash_path)
-            .map(|h| h.trim() == rt_key)
-            .unwrap_or(false);
-    if !rt_cached {
-        compile_ir_to_obj_with_opt(
-            &runtime_ll,
-            &runtime_obj,
-            &runtime_ir,
-            TargetPlatform::LinuxX64,
-            release,
-        )?;
-        let _ = fs::write(&runtime_hash_path, &rt_key);
-    }
-
-    let ir_stem = ir_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .map(|s| {
-            s.chars()
-                .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
-                .collect::<String>()
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "zen_out".to_string());
-    let output = output_dir.join(ir_stem);
-    let uses_llvm_bridge = ir_code.contains("call i64 @zen_rt_llvm_") || ir_code.contains("call ptr @zen_rt_llvm_");
-    if uses_llvm_bridge {
-        let ffi_ll = ir_dir.join("0b_zen_ffi_entry.ll");
-        let ffi_obj = obj_dir.join("0b_zen_ffi_entry.o");
-        let ffi_hash_path = obj_dir.join("0b_zen_ffi_entry.hash");
-        let ffi_ir = emit_linux_x64_ffi_entry_ir();
-        let ffi_key = format!("ffi-entry-v1:{}:{}", opt_tag, fnv1a_hex(ffi_ir));
-        let ffi_cached = ffi_obj.is_file()
-            && fs::read_to_string(&ffi_hash_path)
-                .map(|h| h.trim() == ffi_key)
-                .unwrap_or(false);
-        if !ffi_cached {
-            compile_ir_to_obj_with_opt(
-                &ffi_ll,
-                &ffi_obj,
-                ffi_ir,
-                TargetPlatform::LinuxX64,
-                release,
-            )?;
-            let _ = fs::write(&ffi_hash_path, &ffi_key);
-        }
-
-        let llvm_so_ll = ir_dir.join("0c_zen_llvm_so.ll");
-        let llvm_so_obj = obj_dir.join("0c_zen_llvm_so.o");
-        let llvm_so_hash_path = obj_dir.join("0c_zen_llvm_so.hash");
-        let llvm_so_ir = llvm_so::emit_llvm_so_bridge_linux_x64_ir();
-        let llvm_so_key = format!("llvm-so-v1:{}:{}", opt_tag, fnv1a_hex(llvm_so_ir));
-        let llvm_so_cached = llvm_so_obj.is_file()
-            && fs::read_to_string(&llvm_so_hash_path)
-                .map(|h| h.trim() == llvm_so_key)
-                .unwrap_or(false);
-        if !llvm_so_cached {
-            compile_ir_to_obj_with_opt(
-                &llvm_so_ll,
-                &llvm_so_obj,
-                llvm_so_ir,
-                TargetPlatform::LinuxX64,
-                release,
-            )?;
-            let _ = fs::write(&llvm_so_hash_path, &llvm_so_key);
-        }
-
-        if ir_cached && rt_cached && ffi_cached && llvm_so_cached && output.is_file() {
-            return Ok(output);
-        }
-        let mut link_cmd = Command::new(&linker);
-        apply_llvm_lib_env(&mut link_cmd, &linker);
-        let link_out = link_cmd
-            .arg("-dynamic-linker")
-            .arg("/lib64/ld-linux-x86-64.so.2")
-            .arg("-L/usr/lib/x86_64-linux-gnu")
-            .arg("-L/lib/x86_64-linux-gnu")
-            .arg("-e")
-            .arg("_zen_ffi_start")
-            .arg("--gc-sections")
-            .arg(&runtime_obj)
-            .arg(&ffi_obj)
-            .arg(&llvm_so_obj)
-            .arg(&ir_obj)
-            .arg("-lc")
-            .arg("-o")
-            .arg(&output)
-            .output()
-            .map_err(|e| format!("Error enlazando con {}: {}", linker, e))?;
-        if !link_out.status.success() {
-            return Err(format!(
-                "Linker {} error:\n{}",
-                linker,
-                String::from_utf8_lossy(&link_out.stderr)
-            ));
-        }
-        return Ok(output);
-    }
-
-    if ir_cached && rt_cached && output.is_file() {
-        return Ok(output);
-    }
-    let mut link_cmd = Command::new(&linker);
-    apply_llvm_lib_env(&mut link_cmd, &linker);
-    let link_out = link_cmd
-        .arg("-static")
-        .arg("-e")
-        .arg("_start")
-        .arg("--gc-sections")
-        .arg(&runtime_obj)
-        .arg(&ir_obj)
-        .arg("-o")
-        .arg(&output)
-        .output()
-        .map_err(|e| format!("Error enlazando con {}: {}", linker, e))?;
-    if !link_out.status.success() {
-        return Err(format!(
-            "Linker {} error:\n{}",
-            linker,
-            String::from_utf8_lossy(&link_out.stderr)
-        ));
-    }
-    Ok(output)
-}
-
-fn emit_linux_x64_ffi_entry_ir() -> &'static str {
-    r#"; Zen Lang C FFI entry shim (flushes libc stdio buffers on exit)
-target triple = "x86_64-unknown-linux-gnu"
-
-declare void @zen_rt_init_args(i64, ptr)
-declare i32 @main()
-declare i32 @fflush(ptr)
-
-define i32 @zen_ffi_run_main() {
-entry:
-  %rc = call i32 @main()
-  %ignored = call i32 @fflush(ptr null)
-  ret i32 %rc
-}
-
-define void @_zen_ffi_start() #0 {
-  call void asm sideeffect "movq (%rsp), %rdi\0Aleaq 8(%rsp), %rsi\0Aandq $$-16, %rsp\0Acall zen_rt_init_args\0Acall zen_ffi_run_main\0Amovq %rax, %rdi\0Amovq $$60, %rax\0Asyscall", ""()
-  unreachable
-}
-
-attributes #0 = { naked }
-"#
-}
 
 pub fn detect_jobs(requested: Option<usize>) -> usize {
     match requested {
@@ -311,13 +122,7 @@ pub fn compile_target_with_progress(
     let pkg_label = package_name.unwrap_or(fallback_pkg);
     let pkg_slug: String = pkg_label
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
         .collect();
     let cache_dir = target_dir.join("pkgs").join(&pkg_slug);
     let ir_dir = cache_dir.join("ir");
@@ -402,7 +207,6 @@ pub fn compile_target_with_progress(
 
     let (fn_ret_list_elems, fn_param_list_elems) =
         infer_project_list_types(programs, &all_sigs, &all_structs);
-
     let entry_canonical = fs::canonicalize(entry_path).unwrap_or_else(|_| entry_path.to_path_buf());
 
     struct WorkItem {
@@ -417,37 +221,15 @@ pub fn compile_target_with_progress(
     }
 
     let mut work_items = Vec::new();
-
-    // Runtime module 0: pure no_std for every target!
-    let (rt_source_label, rt_ir) = match target {
-        TargetPlatform::LinuxX64 => (
-            "runtime/no_std_linux_x64".to_string(),
-            emit_linux_x64_nostd_rt_ir(),
-        ),
-        TargetPlatform::WindowsX64 => (
-            "runtime/no_std_windows_x64".to_string(),
-            emit_windows_x64_nostd_rt_ir(),
-        ),
-        _ => (
-            format!("runtime/no_std_portable_{}", target.name()),
-            emit_portable_nostd_rt_ir(
-                target.triple(),
-                target.android_abi().is_some(),
-                target == TargetPlatform::AndroidArm32,
-            ),
-        ),
-    };
+    let (rt_source_label, rt_ir) = emit_runtime_for_target(target);
     let rt_name = "0_zen_nostd_rt".to_string();
     let rt_ir_path = ir_dir.join(format!("{}.ll", rt_name));
     let rt_obj_path = obj_dir.join(format!("{}.o", rt_name));
-    let rt_hash = fnv1a_hex(&format!("nostd-v4|{}|{}|{}", profile_tag, target.triple(), rt_ir));
+    let rt_hash = fnv1a_hex(&format!("nostd-v5|{}|{}|{}", profile_tag, target.triple(), rt_ir));
     let rt_cached = !force_rebuild
         && rt_obj_path.exists()
         && rt_ir_path.exists()
-        && cache_map
-            .get(&rt_name)
-            .map(|h| h == &rt_hash)
-            .unwrap_or(false);
+        && cache_map.get(&rt_name).map(|h| h == &rt_hash).unwrap_or(false);
 
     work_items.push(WorkItem {
         idx: 0,
@@ -468,11 +250,9 @@ pub fn compile_target_with_progress(
             .and_then(|s| s.to_str())
             .unwrap_or("module")
             .replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', "_");
-
         let prog_canon = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         let is_entry = prog_canon == entry_canonical || idx == programs.len() - 1;
         let info = checked_map.get(&prog.path);
-
         let ir_code = emit_module_ir_with_externs(
             prog,
             info,
@@ -487,37 +267,28 @@ pub fn compile_target_with_progress(
         user_irs.push((stem, prog.path.clone(), ir_code, is_entry));
     }
 
-    let uses_llvm_bridge = target.is_host_linux_x64()
-        && user_irs
-            .iter()
-            .any(|(_, _, code, _)| {
-                code.contains("call i64 @zen_rt_llvm_") || code.contains("call ptr @zen_rt_llvm_")
-            });
+    let uses_llvm_bridge = supports_ffi_entry(target)
+        && user_irs.iter().any(|(_, _, code, _)| {
+            code.contains("call i64 @zen_rt_llvm_") || code.contains("call ptr @zen_rt_llvm_")
+        });
     if uses_llvm_bridge && !extern_libs.iter().any(|l| l == "c" || l == "-lc") {
         extern_libs.insert(0, "c".to_string());
     }
 
-    if target.is_host_linux_x64()
-        && extern_libs
-            .iter()
-            .any(|l| l == "c" || l == "-lc")
-    {
+    if supports_ffi_entry(target) && extern_libs.iter().any(|l| l == "c" || l == "-lc") {
         let ffi_name = "0b_zen_ffi_entry".to_string();
         let ffi_ir_path = ir_dir.join(format!("{}.ll", ffi_name));
         let ffi_obj_path = obj_dir.join(format!("{}.o", ffi_name));
-        let ffi_ir = emit_linux_x64_ffi_entry_ir().to_string();
-        let ffi_hash = fnv1a_hex(&format!("ffi-entry-v1|{}|{}|{}", profile_tag, target.triple(), ffi_ir));
+        let ffi_ir = emit_ffi_entry_ir(target);
+        let ffi_hash = fnv1a_hex(&format!("ffi-v2|{}|{}|{}", profile_tag, target.triple(), ffi_ir));
         let ffi_cached = !force_rebuild
             && ffi_obj_path.exists()
             && ffi_ir_path.exists()
-            && cache_map
-                .get(&ffi_name)
-                .map(|h| h == &ffi_hash)
-                .unwrap_or(false);
+            && cache_map.get(&ffi_name).map(|h| h == &ffi_hash).unwrap_or(false);
         work_items.push(WorkItem {
             idx: work_items.len(),
             module_name: ffi_name,
-            source_path: "runtime/ffi_linux_x64".to_string(),
+            source_path: format!("runtime/ffi_{}", target.name()),
             ir_path: ffi_ir_path,
             obj_path: ffi_obj_path,
             ir_code: ffi_ir,
@@ -530,24 +301,16 @@ pub fn compile_target_with_progress(
         let llvm_so_name = "0c_zen_llvm_so".to_string();
         let llvm_so_ir_path = ir_dir.join(format!("{}.ll", llvm_so_name));
         let llvm_so_obj_path = obj_dir.join(format!("{}.o", llvm_so_name));
-        let llvm_so_ir = llvm_so::emit_llvm_so_bridge_linux_x64_ir().to_string();
-        let llvm_so_hash = fnv1a_hex(&format!(
-            "llvm-so-v1|{}|{}|{}",
-            profile_tag,
-            target.triple(),
-            llvm_so_ir
-        ));
+        let llvm_so_ir = emit_llvm_so_bridge_ir(target);
+        let llvm_so_hash = fnv1a_hex(&format!("llvm-so-v2|{}|{}|{}", profile_tag, target.triple(), llvm_so_ir));
         let llvm_so_cached = !force_rebuild
             && llvm_so_obj_path.exists()
             && llvm_so_ir_path.exists()
-            && cache_map
-                .get(&llvm_so_name)
-                .map(|h| h == &llvm_so_hash)
-                .unwrap_or(false);
+            && cache_map.get(&llvm_so_name).map(|h| h == &llvm_so_hash).unwrap_or(false);
         work_items.push(WorkItem {
             idx: work_items.len(),
             module_name: llvm_so_name,
-            source_path: "runtime/llvm_so_linux_x64".to_string(),
+            source_path: format!("runtime/llvm_so_{}", target.name()),
             ir_path: llvm_so_ir_path,
             obj_path: llvm_so_obj_path,
             ir_code: llvm_so_ir,
@@ -562,21 +325,16 @@ pub fn compile_target_with_progress(
         let ir_path = ir_dir.join(format!("{}.ll", mod_name));
         let obj_path = obj_dir.join(format!("{}.o", mod_name));
         let hash = fnv1a_hex(&format!(
-            "nostd-v4|{}|{}|{}|{}",
+            "nostd-v5|{}|{}|{}|{}",
             profile_tag,
             target.triple(),
             ir_code,
             is_entry
         ));
-
         let cached = !force_rebuild
             && obj_path.exists()
             && ir_path.exists()
-            && cache_map
-                .get(&mod_name)
-                .map(|h| h == &hash)
-                .unwrap_or(false);
-
+            && cache_map.get(&mod_name).map(|h| h == &hash).unwrap_or(false);
         work_items.push(WorkItem {
             idx: idx + offset,
             module_name: mod_name,
@@ -589,11 +347,9 @@ pub fn compile_target_with_progress(
         });
     }
 
-    // Parallel compilation across `jobs_used` worker threads with live progress (H1, H2, ...)
     let pkg_ver = package_version.unwrap_or("");
     let worker_count = jobs_used.min(work_items.len().max(1));
     let progress = BuildProgress::new(pkg_label, pkg_ver, work_items.len(), worker_count);
-
     let results_mutex: Mutex<Vec<Result<(usize, ModuleBuildStatus, String), String>>> =
         Mutex::new(Vec::new());
     let queue_mutex: Mutex<Vec<&WorkItem>> = Mutex::new(work_items.iter().collect());
@@ -604,12 +360,8 @@ pub fn compile_target_with_progress(
             let results_ref = &results_mutex;
             let queue_ref = &queue_mutex;
             s.spawn(move || loop {
-                let item = {
-                    let mut q = queue_ref.lock().unwrap();
-                    q.pop()
-                };
+                let item = queue_ref.lock().unwrap().pop();
                 let Some(item) = item else { break };
-
                 progress_ref.set_worker(slot, &item.source_path);
                 let t0 = Instant::now();
                 let res = if item.is_cached {
@@ -678,14 +430,13 @@ pub fn compile_target_with_progress(
 
     progress.set_status("Enlazando ejecutable...");
     let obj_paths: Vec<PathBuf> = work_items.iter().map(|w| w.obj_path.clone()).collect();
-    let output_name = pkg_label;
     let (output_artifact, artifact_kind, is_executable) = match link_target(
         &target_dir,
         &sysroot_dir,
         &obj_paths,
         target,
         &extern_libs,
-        output_name,
+        pkg_label,
     ) {
         Ok(v) => v,
         Err(e) => {
@@ -725,8 +476,6 @@ pub(super) fn compile_ir_to_obj_with_opt(
 ) -> Result<(), String> {
     fs::write(ir_path, ir_code)
         .map_err(|e| format!("Error escribiendo IR {}: {}", ir_path.display(), e))?;
-
-    // 1. Camino preferido: libLLVM.so en proceso (no requiere llc-23 externo)
     if let Some(res) = llvm_so::try_compile_ir_to_obj(
         ir_code,
         obj_path,
@@ -736,10 +485,7 @@ pub(super) fn compile_ir_to_obj_with_opt(
     ) {
         return res;
     }
-
-    // 2. Fallback: binario externo llc-23 / llc
-    let llc = find_tool(&["llc-23", "llc"]);
-    if let Some(llc_bin) = llc {
+    if let Some(llc_bin) = find_tool(&["llc-23", "llc"]) {
         let opt_flag = if release { "-O3" } else { "-O2" };
         let mut cmd = Command::new(&llc_bin);
         apply_llvm_lib_env(&mut cmd, &llc_bin);
@@ -763,9 +509,8 @@ pub(super) fn compile_ir_to_obj_with_opt(
         }
         return Ok(());
     }
-
     Err(
-        "No se encontró libLLVM.so ni llc-23 en el sistema (coloca libLLVM.so junto al ejecutable o en ~/.zen/llvm/lib/)"
+        "No se encontró libLLVM ni llc-23 en el sistema (coloca libLLVM/LLVM-C junto al ejecutable o en ~/.zen/llvm/)"
             .to_string(),
     )
 }
@@ -794,7 +539,7 @@ fn save_cache_manifest(path: &Path, map: &HashMap<String, String>) -> Result<(),
     fs::write(path, buf).map_err(|e| format!("Error guardando caché {}: {}", path.display(), e))
 }
 
-fn fnv1a_hex(input: &str) -> String {
+pub(super) fn fnv1a_hex(input: &str) -> String {
     let mut hash: u64 = 0xcbf29ce484222325;
     for b in input.as_bytes() {
         hash ^= *b as u64;

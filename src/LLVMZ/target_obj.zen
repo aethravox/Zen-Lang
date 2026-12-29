@@ -63,7 +63,7 @@ funcion asegurar_kernel32_import_lib_target(out_dir: texto) -> texto:
     si existe_archivo(lib_path):
         retornar lib_path
     sea def_path: texto = unir_ruta(sys_dir, "kernel32.def")
-    sea def_txt: texto = "LIBRARY KERNEL32.dll\nEXPORTS\nExitProcess\nGetStdHandle\nWriteFile\nReadFile\nVirtualAlloc\nVirtualFree\nCreateFileA\nCloseHandle\nGetFileAttributesA\nCreateDirectoryA\nDeleteFileA\nRemoveDirectoryA\nGetLastError\nFindFirstFileA\nFindNextFileA\nFindClose\nGetCommandLineA\nCreateProcessA\nWaitForSingleObject\nGetExitCodeProcess\nGetTickCount64\n"
+    sea def_txt: texto = "LIBRARY KERNEL32.dll\nEXPORTS\nExitProcess\nGetStdHandle\nWriteFile\nReadFile\nVirtualAlloc\nVirtualFree\nCreateFileA\nCloseHandle\nGetFileAttributesA\nCreateDirectoryA\nDeleteFileA\nRemoveDirectoryA\nGetLastError\nFindFirstFileA\nFindNextFileA\nFindClose\nGetCommandLineA\nCreateProcessA\nWaitForSingleObject\nGetExitCodeProcess\nGetTickCount64\nGetEnvironmentVariableA\nSleep\nSwitchToThread\n"
     si escribir_archivo(def_path, def_txt) != 1:
         retornar ""
     sea dlltool_bin: texto = buscar_herramienta_llvm_host("llvm-dlltool")
@@ -134,7 +134,7 @@ funcion ejecutar_enlace_target(spec: texto, obj_ruta: texto, out_dir: texto, bas
             k32_arg = escapar_sh_simple(k32_lib)
         cmd_final = pfx + escapar_sh_simple(linker_bin) + " /entry:mainCRTStartup /subsystem:console " + escapar_sh_simple(obj_ruta) + " " + k32_arg + " /out:" + escapar_sh_simple(out_bin)
     sino si info.nombre == "wasm32":
-        cmd_final = pfx + escapar_sh_simple(linker_bin) + " --no-entry --export-all --allow-undefined " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
+        cmd_final = pfx + escapar_sh_simple(linker_bin) + " --export-all --allow-undefined " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
     sino si info.android_abi != "":
         cmd_final = pfx + escapar_sh_simple(linker_bin) + " -shared --gc-sections " + escapar_sh_simple(obj_ruta) + " -llog -landroid -lc -o " + escapar_sh_simple(out_bin) + " >/dev/null 2>&1"
         si ejecutar_comando(cmd_final) != 0:

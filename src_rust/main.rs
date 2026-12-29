@@ -21,9 +21,15 @@ mod tests {
 
     #[test]
     fn only_runs_a_linked_executable_for_the_host_target() {
-        assert!(can_run_native(TargetPlatform::LinuxX64, true));
-        assert!(!can_run_native(TargetPlatform::LinuxX64, false));
-        assert!(!can_run_native(TargetPlatform::WindowsX64, true));
+        let host = TargetPlatform::host_default();
+        assert!(can_run_native(host, true));
+        assert!(!can_run_native(host, false));
+        let non_host = if host == TargetPlatform::WindowsX64 {
+            TargetPlatform::LinuxX64
+        } else {
+            TargetPlatform::WindowsX64
+        };
+        assert!(!can_run_native(non_host, true));
     }
 
     #[test]

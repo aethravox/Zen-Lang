@@ -1,30 +1,39 @@
 // LLVMZ — Backend nativo no_std de Zen Lang sobre LLVM 23
-// - Runtime puro no_std en Linux x86_64 usando syscalls directos al kernel + ld.lld-23 (cero libc, cero clang)
-// - Runtime puro no_std en Windows x86_64 usando Kernel32 directo + lld-link-23 + llvm-dlltool-23 -> app_zen.exe
-// - Runtime portable no_std para Android (.so), macOS (.dylib), Linux ARM64 (.so) y WebAssembly (.wasm)
-// - Framebuffer unificado VGZ no_std compartido en código máquina
+// - Runtime puro no_std en Linux x86_64 y ARM64 usando syscalls directos al kernel + ld.lld-23
+// - Runtime puro no_std en Windows x86_64 usando Kernel32 directo + lld-link-23 + llvm-dlltool-23
+// - Runtime portable para Android (.so), macOS (.dylib/Mach-O libSystem) y WebAssembly WASI (.wasm)
+// - Framebuffer unificado VGZ compartido en código máquina
 // - Compilación incremental en zentarget/ (caché por archivo y target)
-// - Emisión de IR LLVM 23 por módulo separado (sin unir archivos en un monolito)
-// - Compilación paralela multi-núcleo (-j <N>, por defecto todos los núcleos)
 
 mod closures_ir;
 mod collections_ir;
 mod driver;
+mod driver_link_ir;
 mod emit_call;
 mod emit_expr;
 mod emit_module;
 mod emit_stmt;
 mod ir_types;
 mod linker;
+mod linker_sysroot;
 mod list_expr_hints;
 mod list_hints;
 mod llvm_so;
+mod llvm_so_bridge;
+mod llvm_so_embed;
 mod platform;
 mod rt_linux;
+mod rt_linux_arm64;
+mod rt_linux_arm64_fs;
 mod rt_lists_ir;
+mod rt_macos;
+mod rt_macos_sys;
 mod rt_maps_ir;
 mod rt_portable;
+mod rt_portable_android;
+mod rt_portable_android_io;
 mod rt_strings_ir;
+mod rt_wasm;
 mod rt_windows;
 mod rt_windows_io;
 mod vgz_ir;
@@ -33,8 +42,8 @@ mod vgz_ir;
 mod tests;
 
 pub use driver::{
-    assemble_link_linux_x64, assemble_link_linux_x64_with_opt, compile_target,
-    compile_target_with_profile, detect_jobs, detect_llvm_version,
+    assemble_link_linux_x64, assemble_link_linux_x64_with_opt, assemble_link_target_with_opt,
+    compile_target, compile_target_with_profile, detect_jobs, detect_llvm_version,
 };
 pub use platform::{ModuleBuildStatus, TargetBuildResult, TargetPlatform};
 

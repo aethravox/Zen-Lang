@@ -1,0 +1,106 @@
+Lenguaje "español"
+Registrar "ZenRZSocketsIR"
+importar "../../src/LLVMZ/platform.zen"
+
+# ZenRZSocketsIR — Syscalls/wrappers de sockets multiplataforma para RZ.
+# Parity con emitir_sockets_linux_x64_ir() en Zelibrs/RZ/mod.zen.
+
+funcion emitir_sockets_linux_arm64_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen RZ Linux AArch64 raw syscalls (close=57, socket=198, bind=200, listen=201, accept=202, connect=203, sendto=206, recvfrom=207, setsockopt=208, shutdown=210)\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_socket(i64 %domain, i64 %type, i64 %proto) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},{x2},~{memory}\"(i64 198, i64 %domain, i64 %type, i64 %proto)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_connect(i64 %fd, ptr %addr, i64 %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},{x2},~{memory}\"(i64 203, i64 %fd, ptr %addr, i64 %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_bind(i64 %fd, ptr %addr, i64 %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},{x2},~{memory}\"(i64 200, i64 %fd, ptr %addr, i64 %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_listen(i64 %fd, i64 %backlog) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},~{memory}\"(i64 201, i64 %fd, i64 %backlog)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_accept(i64 %fd, ptr %addr, ptr %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},{x2},~{memory}\"(i64 202, i64 %fd, ptr %addr, ptr %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_sendto(i64 %fd, ptr %buf, i64 %len, i64 %flags, ptr %addr, i64 %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},{x2},{x3},{x4},{x5},~{memory}\"(i64 206, i64 %fd, ptr %buf, i64 %len, i64 %flags, ptr %addr, i64 %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_recvfrom(i64 %fd, ptr %buf, i64 %len, i64 %flags, ptr %addr, ptr %addrlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},{x2},{x3},{x4},{x5},~{memory}\"(i64 207, i64 %fd, ptr %buf, i64 %len, i64 %flags, ptr %addr, ptr %addrlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_shutdown(i64 %fd, i64 %how) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},~{memory}\"(i64 210, i64 %fd, i64 %how)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_setsockopt(i64 %fd, i64 %level, i64 %optname, ptr %optval, i64 %optlen) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},{x1},{x2},{x3},{x4},~{memory}\"(i64 208, i64 %fd, i64 %level, i64 %optname, ptr %optval, i64 %optlen)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_close(i64 %fd) {\n")
+    agregar_elemento(p, "  %r = call i64 asm sideeffect \"svc #0\", \"={x0},{x8},{x0},~{memory}\"(i64 57, i64 %fd)\n")
+    agregar_elemento(p, "  ret i64 %r\n}\n")
+    retornar unir_textos(p)
+
+funcion emitir_sockets_posix_libc_ir(etiqueta: texto, es_32bit: booleano) -> texto:
+    sea sz_t: texto = "i64"
+    si es_32bit:
+        sz_t = "i32"
+    sea p: lista = []
+    agregar_elemento(p, "; Zen RZ POSIX sockets (" + etiqueta + ")\n")
+    agregar_elemento(p, "declare i32 @socket(i32, i32, i32)\n")
+    agregar_elemento(p, "declare i32 @connect(i32, ptr, i32)\n")
+    agregar_elemento(p, "declare i32 @bind(i32, ptr, i32)\n")
+    agregar_elemento(p, "declare i32 @listen(i32, i32)\n")
+    agregar_elemento(p, "declare i32 @accept(i32, ptr, ptr)\n")
+    agregar_elemento(p, "declare " + sz_t + " @sendto(i32, ptr, " + sz_t + ", i32, ptr, i32)\n")
+    agregar_elemento(p, "declare " + sz_t + " @recvfrom(i32, ptr, " + sz_t + ", i32, ptr, ptr)\n")
+    agregar_elemento(p, "declare i32 @shutdown(i32, i32)\n")
+    agregar_elemento(p, "declare i32 @setsockopt(i32, i32, i32, ptr, i32)\n")
+    agregar_elemento(p, "declare i32 @close(i32)\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_socket(i64 %d, i64 %t, i64 %pr) {\n  %d3 = trunc i64 %d to i32\n  %t3 = trunc i64 %t to i32\n  %p3 = trunc i64 %pr to i32\n  %r = call i32 @socket(i32 %d3, i32 %t3, i32 %p3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_connect(i64 %fd, ptr %addr, i64 %alen) {\n  %f3 = trunc i64 %fd to i32\n  %a3 = trunc i64 %alen to i32\n  %r = call i32 @connect(i32 %f3, ptr %addr, i32 %a3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_bind(i64 %fd, ptr %addr, i64 %alen) {\n  %f3 = trunc i64 %fd to i32\n  %a3 = trunc i64 %alen to i32\n  %r = call i32 @bind(i32 %f3, ptr %addr, i32 %a3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_listen(i64 %fd, i64 %bl) {\n  %f3 = trunc i64 %fd to i32\n  %b3 = trunc i64 %bl to i32\n  %r = call i32 @listen(i32 %f3, i32 %b3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_accept(i64 %fd, ptr %addr, ptr %alen) {\n  %f3 = trunc i64 %fd to i32\n  %r = call i32 @accept(i32 %f3, ptr %addr, ptr %alen)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_sendto(i64 %fd, ptr %buf, i64 %len, i64 %fl, ptr %addr, i64 %alen) {\n  %f3 = trunc i64 %fd to i32\n  %fl3 = trunc i64 %fl to i32\n  %a3 = trunc i64 %alen to i32\n")
+    si es_32bit:
+        agregar_elemento(p, "  %l3 = trunc i64 %len to i32\n  %r = call i32 @sendto(i32 %f3, ptr %buf, i32 %l3, i32 %fl3, ptr %addr, i32 %a3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    sino:
+        agregar_elemento(p, "  %r = call i64 @sendto(i32 %f3, ptr %buf, i64 %len, i32 %fl3, ptr %addr, i32 %a3)\n  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_recvfrom(i64 %fd, ptr %buf, i64 %len, i64 %fl, ptr %addr, ptr %alen) {\n  %f3 = trunc i64 %fd to i32\n  %fl3 = trunc i64 %fl to i32\n")
+    si es_32bit:
+        agregar_elemento(p, "  %l3 = trunc i64 %len to i32\n  %r = call i32 @recvfrom(i32 %f3, ptr %buf, i32 %l3, i32 %fl3, ptr %addr, ptr %alen)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    sino:
+        agregar_elemento(p, "  %r = call i64 @recvfrom(i32 %f3, ptr %buf, i64 %len, i32 %fl3, ptr %addr, ptr %alen)\n  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_shutdown(i64 %fd, i64 %how) {\n  %f3 = trunc i64 %fd to i32\n  %h3 = trunc i64 %how to i32\n  %r = call i32 @shutdown(i32 %f3, i32 %h3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_setsockopt(i64 %fd, i64 %lv, i64 %on, ptr %ov, i64 %ol) {\n  %f3 = trunc i64 %fd to i32\n  %lv3 = trunc i64 %lv to i32\n  %on3 = trunc i64 %on to i32\n  %ol3 = trunc i64 %ol to i32\n  %r = call i32 @setsockopt(i32 %f3, i32 %lv3, i32 %on3, ptr %ov, i32 %ol3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_close(i64 %fd) {\n  %f3 = trunc i64 %fd to i32\n  %r = call i32 @close(i32 %f3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    retornar unir_textos(p)
+
+funcion emitir_sockets_stub_ir(etiqueta: texto) -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen RZ sockets stub (" + etiqueta + ")\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_socket(i64 %d, i64 %t, i64 %pr) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_connect(i64 %fd, ptr %addr, i64 %alen) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_bind(i64 %fd, ptr %addr, i64 %alen) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_listen(i64 %fd, i64 %bl) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_accept(i64 %fd, ptr %addr, ptr %alen) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_sendto(i64 %fd, ptr %buf, i64 %len, i64 %fl, ptr %addr, i64 %alen) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_recvfrom(i64 %fd, ptr %buf, i64 %len, i64 %fl, ptr %addr, ptr %alen) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_shutdown(i64 %fd, i64 %how) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_setsockopt(i64 %fd, i64 %lv, i64 %on, ptr %ov, i64 %ol) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_close(i64 %fd) {\n  ret i64 -38\n}\n")
+    retornar unir_textos(p)
+
+funcion emitir_sockets_target_ir(spec: texto) -> texto:
+    sea info: InfoTarget = resolver_target_zen(spec)
+    si info.nombre == "linux-arm64":
+        retornar emitir_sockets_linux_arm64_ir()
+    si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
+        retornar emitir_sockets_posix_libc_ir(info.nombre, falso)
+    si info.android_abi != "":
+        retornar emitir_sockets_posix_libc_ir(info.nombre, info.nombre == "android-arm32")
+    si info.nombre == "windows-x86_64":
+        retornar emitir_sockets_stub_ir("windows-x86_64 no_std")
+    si info.es_wasm:
+        retornar emitir_sockets_stub_ir("wasm32")
+    retornar emitir_sockets_stub_ir(info.nombre)

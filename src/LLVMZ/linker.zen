@@ -75,7 +75,7 @@ funcion construir_plan_enlace(spec: texto, obj_ruta: texto, base_nom: texto, lib
         retornar PlanEnlace(info.nombre, lnk, out_bin, unir_textos(p), "Biblioteca compartida Android JNI (" + info.android_abi + ")", falso)
 
     si info.nombre == "wasm32":
-        agregar_elemento(p, " --no-entry --export-all --allow-undefined ")
+        agregar_elemento(p, " --export-all --allow-undefined ")
         agregar_elemento(p, obj_ruta)
         agregar_elemento(p, " -o ")
         agregar_elemento(p, out_bin)

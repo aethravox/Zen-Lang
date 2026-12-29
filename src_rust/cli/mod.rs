@@ -1,4 +1,5 @@
 pub(crate) mod build;
+pub(crate) mod build_llvm_zen;
 pub(crate) mod check_mz;
 pub(crate) mod flags;
 pub(crate) mod pkg;
@@ -47,11 +48,11 @@ pub(crate) fn dispatch(args: &[String]) -> Result<(), String> {
                 build::cmd_build(rest, true)
             }
         }
-        "llvm-zen" | "backend-zen" => build::cmd_llvm_zen(rest),
-        "enlazar-ir" | "link-ir" | "emit-ir" => build::cmd_link_ir(rest),
+        "llvm-zen" | "backend-zen" => build_llvm_zen::cmd_llvm_zen(rest),
+        "enlazar-ir" | "link-ir" | "emit-ir" => build_llvm_zen::cmd_link_ir(rest),
         "check" | "revisar" | "verificar" | "comprobar" => check_mz::cmd_check(rest),
         "apk" => build::cmd_apk(rest),
-        "vm" => build::cmd_vm(rest),
+        "vm" => build_llvm_zen::cmd_vm(rest),
         "nuevo" | "new" => pkg::cmd_new(rest),
         "agregar" | "add" => pkg::cmd_add(rest),
         "instalar" | "install" => pkg::cmd_install(rest),

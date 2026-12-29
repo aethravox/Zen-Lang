@@ -3,25 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::driver::compile_ir_to_obj;
+pub(super) use super::linker_sysroot::{apply_llvm_lib_env, find_tool, write_embedded_sysroot};
+use super::linker_sysroot::{detect_macos_sdk_lib_dir, sanitize_output_name};
 use super::platform::TargetPlatform;
-
-fn sanitize_output_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if cleaned.is_empty() {
-        "app_zen".to_string()
-    } else {
-        cleaned
-    }
-}
 
 pub(super) fn link_target(
     target_dir: &Path,
@@ -32,19 +16,37 @@ pub(super) fn link_target(
     output_name: &str,
 ) -> Result<(String, String, bool), String> {
     let safe_name = sanitize_output_name(output_name);
-    // 1. Linux x86_64: Pure no_std static ELF by default (ZERO libc), or dynamic ELF when C FFI is declared
-    if target.is_host_linux_x64() {
+
+    // 1. Linux x86_64 y ARM64: ejecutables nativos ELF estáticos no_std o dinámicos FFI C
+    if matches!(target, TargetPlatform::LinuxX64 | TargetPlatform::LinuxArm64) {
         let out_bin = target_dir.join(&safe_name);
         if let Some(linker) = find_tool(&["ld.lld-23", "ld.lld", "ld"]) {
+            let is_arm64 = target == TargetPlatform::LinuxArm64;
             let mut cmd = Command::new(&linker);
             apply_llvm_lib_env(&mut cmd, &linker);
             if extern_libs.is_empty() {
+                if is_arm64 {
+                    cmd.arg("-static").arg("-e").arg("_start");
+                }
                 cmd.arg("--gc-sections");
             } else {
+                let (dyn_linker, lib_a, lib_b) = if is_arm64 {
+                    (
+                        "/lib/ld-linux-aarch64.so.1",
+                        "-L/usr/lib/aarch64-linux-gnu",
+                        "-L/lib/aarch64-linux-gnu",
+                    )
+                } else {
+                    (
+                        "/lib64/ld-linux-x86-64.so.2",
+                        "-L/usr/lib/x86_64-linux-gnu",
+                        "-L/lib/x86_64-linux-gnu",
+                    )
+                };
                 cmd.arg("-dynamic-linker")
-                    .arg("/lib64/ld-linux-x86-64.so.2")
-                    .arg("-L/usr/lib/x86_64-linux-gnu")
-                    .arg("-L/lib/x86_64-linux-gnu")
+                    .arg(dyn_linker)
+                    .arg(lib_a)
+                    .arg(lib_b)
                     .arg("--gc-sections");
                 if extern_libs.iter().any(|l| l == "c" || l == "-lc") {
                     cmd.arg("-e").arg("_zen_ffi_start");
@@ -72,11 +74,13 @@ pub(super) fn link_target(
                     String::from_utf8_lossy(&out.stderr)
                 ));
             }
+            let arch_label = if is_arm64 { "ARM64" } else { "x86_64" };
             let desc = if extern_libs.is_empty() {
-                "Ejecutable estático no_std Linux ELF x86_64 (sin libc)".to_string()
+                format!("Ejecutable estático no_std Linux ELF {} (sin libc)", arch_label)
             } else {
                 format!(
-                    "Ejecutable dinámico Linux ELF x86_64 (FFI C: {})",
+                    "Ejecutable dinámico Linux ELF {} (FFI C: {})",
+                    arch_label,
                     extern_libs.join(", ")
                 )
             };
@@ -84,7 +88,7 @@ pub(super) fn link_target(
         }
     }
 
-    // 2. Windows x86_64: Pure no_std PE32+ .exe via llvm-dlltool-23 + lld-link-23
+    // 2. Windows x86_64: PE32+ .exe vía llvm-dlltool-23 + lld-link-23
     if target == TargetPlatform::WindowsX64 {
         let out_exe = target_dir.join(format!("{}.exe", safe_name));
         let def_path = sysroot_dir.join("kernel32.def");
@@ -138,78 +142,71 @@ pub(super) fn link_target(
         }
     }
 
-    // 3. Android (ARM64 / ARM32 / x86_64) & Linux ARM64: Shared native .so via ld.lld-23
-    if matches!(
-        target,
-        TargetPlatform::AndroidArm64
-            | TargetPlatform::AndroidArm32
-            | TargetPlatform::AndroidX64
-            | TargetPlatform::LinuxArm64
-    ) {
+    // 3. Android (ARM64 / ARM32 / x86_64): Shared native .so vía ld.lld-23
+    if target.android_abi().is_some() {
         let so_name = match target {
             TargetPlatform::AndroidArm64 => "libzen_android_arm64.so",
             TargetPlatform::AndroidArm32 => "libzen_android_arm32.so",
             TargetPlatform::AndroidX64 => "libzen_android_x86_64.so",
-            TargetPlatform::LinuxArm64 => "libzen_linux_arm64.so",
             _ => unreachable!(),
         };
         let out_so = target_dir.join(so_name);
         if let Some(lld) = find_tool(&["ld.lld-23", "ld.lld"]) {
-            let mut android_stub_so: Option<PathBuf> = None;
-            if target.android_abi().is_some() {
-                let stub_ll = sysroot_dir.join("libandroid_stub.ll");
-                let stub_obj = sysroot_dir.join("libandroid_stub.o");
-                let stub_so = sysroot_dir.join("libandroid.so");
-                let stub_ir = format!(
-                    "target triple = \"{}\"\n\
-                     define i32 @ANativeWindow_setBuffersGeometry(ptr %w, i32 %width, i32 %height, i32 %fmt) {{ ret i32 0 }}\n\
-                     define i32 @ANativeWindow_lock(ptr %w, ptr %outBuf, ptr %bounds) {{ ret i32 0 }}\n\
-                     define i32 @ANativeWindow_unlockAndPost(ptr %w) {{ ret i32 0 }}\n",
-                    target.triple()
-                );
-                compile_ir_to_obj(&stub_ll, &stub_obj, &stub_ir, target)?;
-                let mut stub_cmd = Command::new(&lld);
-                apply_llvm_lib_env(&mut stub_cmd, &lld);
-                stub_cmd
-                    .arg("-shared")
-                    .arg("-z")
-                    .arg("max-page-size=16384")
-                    .arg("-soname")
-                    .arg("libandroid.so")
-                    .arg(&stub_obj)
-                    .arg("-o")
-                    .arg(&stub_so);
-                let stub_out = stub_cmd
-                    .output()
-                    .map_err(|e| format!("Error creando stub libandroid.so: {}", e))?;
-                if !stub_out.status.success() {
-                    return Err(format!(
-                        "ld.lld stub libandroid.so error:\n{}",
-                        String::from_utf8_lossy(&stub_out.stderr)
-                    ));
-                }
-                android_stub_so = Some(stub_so);
+            let stub_ll = sysroot_dir.join("libandroid_stub.ll");
+            let stub_obj = sysroot_dir.join("libandroid_stub.o");
+            let stub_so = sysroot_dir.join("libandroid.so");
+            let stub_ir = format!(
+                "target triple = \"{}\"\n\
+                 define i32 @ANativeWindow_setBuffersGeometry(ptr %w, i32 %width, i32 %height, i32 %fmt) {{ ret i32 0 }}\n\
+                 define i32 @ANativeWindow_lock(ptr %w, ptr %outBuf, ptr %bounds) {{ ret i32 0 }}\n\
+                 define i32 @ANativeWindow_unlockAndPost(ptr %w) {{ ret i32 0 }}\n",
+                target.triple()
+            );
+            compile_ir_to_obj(&stub_ll, &stub_obj, &stub_ir, target)?;
+            let mut stub_cmd = Command::new(&lld);
+            apply_llvm_lib_env(&mut stub_cmd, &lld);
+            stub_cmd
+                .arg("-shared")
+                .arg("-z")
+                .arg("max-page-size=16384")
+                .arg("-soname")
+                .arg("libandroid.so")
+                .arg(&stub_obj)
+                .arg("-o")
+                .arg(&stub_so);
+            let stub_out = stub_cmd
+                .output()
+                .map_err(|e| format!("Error creando stub libandroid.so: {}", e))?;
+            if !stub_out.status.success() {
+                return Err(format!(
+                    "ld.lld stub libandroid.so error:\n{}",
+                    String::from_utf8_lossy(&stub_out.stderr)
+                ));
             }
 
             let mut cmd = Command::new(&lld);
             apply_llvm_lib_env(&mut cmd, &lld);
-            cmd.arg("-shared").arg("--gc-sections");
-            if target.android_abi().is_some() {
-                cmd.arg("-z")
-                    .arg("max-page-size=16384")
-                    .arg("-soname")
-                    .arg("libzen_app.so");
-            }
+            cmd.arg("-shared")
+                .arg("--gc-sections")
+                .arg("-z")
+                .arg("max-page-size=16384")
+                .arg("-soname")
+                .arg("libzen_app.so")
+                .arg("--allow-shlib-undefined");
             for obj in obj_paths {
                 cmd.arg(obj);
             }
-            if let Some(ref stub) = android_stub_so {
-                cmd.arg(stub);
+            cmd.arg(&stub_so);
+            for lib in extern_libs {
+                let clean = lib.strip_prefix("-l").unwrap_or(lib.as_str());
+                if clean != "c" && clean != "android" {
+                    cmd.arg(format!("-l{}", clean));
+                }
             }
             cmd.arg("-o").arg(&out_so);
             let out = cmd
                 .output()
-                .map_err(|e| format!("Error enlazando .so con {}: {}", lld, e))?;
+                .map_err(|e| format!("Error enlazando .so Android con {}: {}", lld, e))?;
             if !out.status.success() {
                 return Err(format!(
                     "ld.lld (-shared) error:\n{}",
@@ -218,24 +215,25 @@ pub(super) fn link_target(
             }
             return Ok((
                 out_so.display().to_string(),
-                format!("Biblioteca nativa compartida no_std ({})", target.triple()),
+                format!("Biblioteca nativa Android 16KB ({})", target.triple()),
                 false,
             ));
         }
     }
 
-    // 4. macOS (ARM64 / x86_64): Native Mach-O .dylib via ld64.lld-23
+    // 4. macOS (ARM64 / x86_64): Ejecutable Mach-O con libSystem vía ld64.lld-23
     if matches!(
         target,
         TargetPlatform::MacosArm64 | TargetPlatform::MacosX64
     ) {
-        let (arch, dylib_name) = match target {
-            TargetPlatform::MacosArm64 => ("arm64", "libzen_macos_arm64.dylib"),
-            TargetPlatform::MacosX64 => ("x86_64", "libzen_macos_x86_64.dylib"),
+        let arch = match target {
+            TargetPlatform::MacosArm64 => "arm64",
+            TargetPlatform::MacosX64 => "x86_64",
             _ => unreachable!(),
         };
-        let out_dylib = target_dir.join(dylib_name);
+        let out_bin = target_dir.join(&safe_name);
         if let Some(ld64) = find_tool(&["ld64.lld-23", "ld64.lld"]) {
+            let sdk_lib_dir = detect_macos_sdk_lib_dir(sysroot_dir);
             let mut cmd = Command::new(&ld64);
             apply_llvm_lib_env(&mut cmd, &ld64);
             cmd.arg("-arch")
@@ -243,12 +241,19 @@ pub(super) fn link_target(
                 .arg("-platform_version")
                 .arg("macos")
                 .arg("13.0")
-                .arg("13.0")
-                .arg("-dylib");
+                .arg("13.0");
             for obj in obj_paths {
                 cmd.arg(obj);
             }
-            cmd.arg("-o").arg(&out_dylib);
+            cmd.arg(format!("-L{}", sdk_lib_dir.display()))
+                .arg("-lSystem");
+            for lib in extern_libs {
+                let clean = lib.strip_prefix("-l").unwrap_or(lib.as_str());
+                if clean != "c" && clean != "System" {
+                    cmd.arg(format!("-l{}", clean));
+                }
+            }
+            cmd.arg("-o").arg(&out_bin);
             let out = cmd
                 .output()
                 .map_err(|e| format!("Error enlazando Mach-O con {}: {}", ld64, e))?;
@@ -259,14 +264,14 @@ pub(super) fn link_target(
                 ));
             }
             return Ok((
-                out_dylib.display().to_string(),
-                format!("Biblioteca dinámica macOS Mach-O no_std ({})", arch),
-                false,
+                out_bin.display().to_string(),
+                format!("Ejecutable nativo macOS Mach-O ({}, libSystem)", arch),
+                true,
             ));
         }
     }
 
-    // 5. WebAssembly: Pure no_std .wasm via wasm-ld-23
+    // 5. WebAssembly (WASI): .wasm vía wasm-ld-23
     if target == TargetPlatform::Wasm32 {
         let out_wasm = target_dir.join(format!("{}.wasm", safe_name));
         if let Some(wasm_ld) = find_tool(&["wasm-ld-23", "wasm-ld"]) {
@@ -275,8 +280,7 @@ pub(super) fn link_target(
             for obj in obj_paths {
                 cmd.arg(obj);
             }
-            cmd.arg("--no-entry")
-                .arg("--export-all")
+            cmd.arg("--export-all")
                 .arg("--allow-undefined")
                 .arg("-o")
                 .arg(&out_wasm);
@@ -291,13 +295,13 @@ pub(super) fn link_target(
             }
             return Ok((
                 out_wasm.display().to_string(),
-                "Módulo WebAssembly no_std (.wasm)".to_string(),
+                "Módulo WebAssembly WASI (.wasm)".to_string(),
                 false,
             ));
         }
     }
 
-    // Fallback static archive
+    // Fallback: archivo estático
     let archive_name = format!("libzen_{}.a", target.name().replace('-', "_"));
     let out_archive = target_dir.join(archive_name);
     if out_archive.exists() {
@@ -337,122 +341,4 @@ pub(super) fn link_target(
         format!("Objetos nativos no_std LLVM 23 ({})", target.triple()),
         false,
     ))
-}
-
-pub(super) fn apply_llvm_lib_env(cmd: &mut Command, tool_path: &str) {
-    #[cfg(unix)]
-    {
-        let mut lib_dirs: Vec<PathBuf> = Vec::new();
-        let tp = Path::new(tool_path);
-        if let Some(bin_dir) = tp.parent() {
-            if let Some(root_dir) = bin_dir.parent() {
-                let cand = root_dir.join("lib");
-                if cand.is_dir() {
-                    lib_dirs.push(cand);
-                }
-            }
-        }
-        if let Ok(llvm_dir) = crate::hz::registry::global_llvm_dir() {
-            let cand = llvm_dir.join("lib");
-            if cand.is_dir() && !lib_dirs.contains(&cand) {
-                lib_dirs.push(cand);
-            }
-        }
-        if lib_dirs.is_empty() {
-            return;
-        }
-        if let Some(prev) = std::env::var_os("LD_LIBRARY_PATH") {
-            for p in std::env::split_paths(&prev) {
-                if !lib_dirs.contains(&p) {
-                    lib_dirs.push(p);
-                }
-            }
-        }
-        if let Ok(joined) = std::env::join_paths(lib_dirs) {
-            cmd.env("LD_LIBRARY_PATH", joined);
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (cmd, tool_path);
-    }
-}
-
-pub(super) fn find_tool(candidates: &[&str]) -> Option<String> {
-    super::llvm_so::ensure_embedded_lld();
-    let mut search_dirs: Vec<PathBuf> = Vec::new();
-
-    // 1. LLVM empaquetado junto al ejecutable `zen`
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            search_dirs.push(exe_dir.join("llvm").join("bin"));
-            search_dirs.push(exe_dir.to_path_buf());
-            if let Some(parent) = exe_dir.parent() {
-                search_dirs.push(parent.join("llvm").join("bin"));
-                search_dirs.push(parent.join("share").join("zen").join("llvm").join("bin"));
-            }
-        }
-    }
-
-    // 2. Runtime LLVM global en ~/.zen/llvm/bin/
-    if let Ok(llvm_dir) = crate::hz::registry::global_llvm_dir() {
-        search_dirs.push(llvm_dir.join("bin"));
-    }
-
-    // 3. Módulos de plataforma instalados en ~/.zen/targets/<grupo>/
-    if let Ok(targets_dir) = crate::hz::registry::global_targets_dir() {
-        if let Ok(entries) = fs::read_dir(&targets_dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    search_dirs.push(p.join("bin"));
-                    search_dirs.push(p.join("llvm").join("bin"));
-                    search_dirs.push(p.join("bundle").join("bin"));
-                }
-            }
-        }
-    }
-
-    // 4. PATH del sistema (portable en Linux, macOS, Termux y Windows)
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            search_dirs.push(dir);
-        }
-    }
-
-    for dir in &search_dirs {
-        for cand in candidates {
-            let direct = dir.join(cand);
-            if direct.is_file() {
-                return Some(direct.to_string_lossy().into_owned());
-            }
-            if cfg!(windows) && !cand.ends_with(".exe") {
-                let with_exe = dir.join(format!("{}.exe", cand));
-                if with_exe.is_file() {
-                    return Some(with_exe.to_string_lossy().into_owned());
-                }
-            }
-        }
-    }
-    None
-}
-
-pub(super) fn write_embedded_sysroot(
-    sysroot_dir: &Path,
-    target: TargetPlatform,
-) -> Result<(), String> {
-    let manifest = format!(
-        "target={}\ntriple={}\nllvm=23\nruntime=no_std\n",
-        target.name(),
-        target.triple()
-    );
-    fs::write(sysroot_dir.join("sysroot.zenmeta"), manifest)
-        .map_err(|e| format!("Error escribiendo sysroot stub: {}", e))?;
-
-    if target == TargetPlatform::WindowsX64 {
-        let k32_def = "LIBRARY KERNEL32.dll\nEXPORTS\nExitProcess\nGetStdHandle\nWriteFile\nReadFile\nVirtualAlloc\nVirtualFree\nCreateFileA\nCloseHandle\nGetFileAttributesA\nCreateDirectoryA\nDeleteFileA\nRemoveDirectoryA\nGetLastError\nFindFirstFileA\nFindNextFileA\nFindClose\nGetCommandLineA\nCreateProcessA\nWaitForSingleObject\nGetExitCodeProcess\nGetTickCount64\n";
-        fs::write(sysroot_dir.join("kernel32.def"), k32_def)
-            .map_err(|e| format!("Error escribiendo kernel32.def: {}", e))?;
-    }
-    Ok(())
 }

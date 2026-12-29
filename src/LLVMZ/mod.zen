@@ -12,6 +12,7 @@ importar "rt_portable.zen"
 importar "linker.zen"
 importar "ir_verifier.zen"
 importar "collections_ir.zen"
+importar "rt_concur_target.zen"
 
 # ZenLLVMZ — Módulo driver de backend LLVM escrito en Zen (vive en src/LLVMZ/).
 # Compila IR LLVM directamente en proceso via libLLVM.so (con fallback opcional a llc)
@@ -155,9 +156,18 @@ funcion emitir_runtime_target_llvmz(spec: texto) -> texto:
     sea info: InfoTarget = resolver_target_zen(spec)
     si info.nombre == "linux-x86_64":
         retornar emitir_runtime_linux_completo_ir()
+    sea base_ir: texto = ""
     si info.nombre == "windows-x86_64":
-        retornar emitir_runtime_nostd_windows_x64_ir()
-    retornar emitir_runtime_portable_ir(info.nombre)
+        base_ir = emitir_runtime_nostd_windows_x64_ir()
+    sino:
+        base_ir = emitir_runtime_portable_ir(info.nombre)
+    sea concur_ir: texto = emitir_concur_para_target_ir(info.nombre)
+    si longitud_cadena(concur_ir) > 0:
+        base_ir = base_ir + "\n" + concur_ir
+    sea bridge_ir: texto = emitir_entry_bridge_target_ir(info.nombre)
+    si longitud_cadena(bridge_ir) > 0:
+        base_ir = base_ir + "\n" + bridge_ir
+    retornar base_ir
 
 funcion extraer_nombre_fn_ir_llvmz(trim: texto) -> texto:
     sea arr: entero = buscar_cadena(trim, "@", 0)

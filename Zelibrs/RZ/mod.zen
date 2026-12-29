@@ -1,6 +1,7 @@
 Lenguaje "español"
 Registrar "ZenRZ"
 importar "../../src/tools/fs.zen"
+importar "sockets_ir.zen"
 
 # ZenRZ — Red de Zen: descriptores TCP/UDP, URL/HTTP/1.1 puro en Zen,
 # empaquetado IPv4 y suite completa de syscalls Linux x86_64 no_std para sockets.
