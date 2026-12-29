@@ -8,30 +8,94 @@ mod exec;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, Hasher};
 use std::rc::Rc;
 
-use crate::core::{Diagnostic, FunctionDecl, Lang, MemoryMode, Param, Program, Span, Stmt, StructDecl};
+use crate::core::{Diagnostic, FunctionDecl, Lang, MemoryMode, Param, Program, Span, Stmt};
 use crate::vgz::Framebuffer;
 use builtins::call_fn;
 use exec::exec_block;
+
+#[derive(Clone, Default)]
+pub(crate) struct FastBuildHasher;
+
+impl BuildHasher for FastBuildHasher {
+    type Hasher = FastHasher;
+    fn build_hasher(&self) -> Self::Hasher {
+        FastHasher(0)
+    }
+}
+
+pub(crate) struct FastHasher(u64);
+
+impl Hasher for FastHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = self.0;
+        let mut chunks = bytes.chunks_exact(8);
+        for chunk in &mut chunks {
+            let k = u64::from_le_bytes(chunk.try_into().unwrap());
+            h = (h.rotate_left(5) ^ k).wrapping_mul(0x517cc1b727220a95);
+        }
+        let rem = chunks.remainder();
+        if !rem.is_empty() {
+            let mut k = 0u64;
+            for (i, &b) in rem.iter().enumerate() {
+                k |= (b as u64) << (i * 8);
+            }
+            h = (h.rotate_left(5) ^ k).wrapping_mul(0x517cc1b727220a95);
+        }
+        self.0 = h;
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.0 = (self.0.rotate_left(5) ^ (i as u64)).wrapping_mul(0x517cc1b727220a95);
+    }
+}
+
+pub(crate) type FastMap<K, V> = HashMap<K, V, FastBuildHasher>;
+
+#[derive(Debug)]
+pub struct StructSchema {
+    pub name: String,
+    pub field_names: Vec<String>,
+    pub(crate) field_index: FastMap<String, usize>,
+}
+
+impl StructSchema {
+    #[inline]
+    pub fn field_pos(&self, name: &str) -> Option<usize> {
+        if self.field_names.len() <= 8 {
+            self.field_names.iter().position(|f| f == name)
+        } else {
+            self.field_index.get(name).copied()
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub enum Val {
     Int(i64),
     Float(f64),
     Bool(bool),
-    Str(String),
+    Str(Rc<str>),
     Ptr(usize),
     List(Rc<RefCell<Vec<Val>>>),
     Map(Rc<RefCell<Vec<(Val, Val)>>>),
     Struct {
-        name: String,
-        fields: Rc<RefCell<HashMap<String, Val>>>,
+        schema: Rc<StructSchema>,
+        fields: Rc<RefCell<Vec<Val>>>,
     },
     Closure {
-        params: Vec<Param>,
+        params: Rc<Vec<Param>>,
         captures: Vec<(String, Val)>,
-        body: Vec<Stmt>,
+        body: Rc<Vec<Stmt>>,
     },
     FnRef(String),
     Void,
@@ -43,7 +107,7 @@ impl Val {
             Val::Int(n) => n.to_string(),
             Val::Float(f) => format!("{}", f),
             Val::Bool(b) => b.to_string(),
-            Val::Str(s) => s.clone(),
+            Val::Str(s) => s.to_string(),
             Val::Ptr(addr) => format!("0x{:x}", addr),
             Val::List(items) => {
                 let items_ref = items.borrow();
@@ -58,15 +122,20 @@ impl Val {
                     .collect();
                 format!("{{{}}}", parts.join(", "))
             }
-            Val::Struct { name, fields } => {
-                let map = fields.borrow();
-                let mut keys: Vec<&String> = map.keys().collect();
-                keys.sort();
-                let parts: Vec<String> = keys
-                    .into_iter()
-                    .map(|k| format!("{}: {}", k, map[k].display_str()))
+            Val::Struct { schema, fields } => {
+                let vals = fields.borrow();
+                let mut pairs: Vec<(&str, &Val)> = schema
+                    .field_names
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, k)| vals.get(i).map(|v| (k.as_str(), v)))
                     .collect();
-                format!("{}({})", name, parts.join(", "))
+                pairs.sort_by_key(|(k, _)| *k);
+                let parts: Vec<String> = pairs
+                    .into_iter()
+                    .map(|(k, v)| format!("{}: {}", k, v.display_str()))
+                    .collect();
+                format!("{}({})", schema.name, parts.join(", "))
             }
             Val::Closure { .. } => "<closure>".to_string(),
             Val::FnRef(name) => format!("<fn {}>", name),
@@ -74,6 +143,7 @@ impl Val {
         }
     }
 
+    #[inline]
     pub fn as_bool(&self) -> bool {
         match self {
             Val::Bool(b) => *b,
@@ -88,6 +158,7 @@ impl Val {
         }
     }
 
+    #[inline]
     pub fn as_i64(&self) -> i64 {
         match self {
             Val::Int(n) => *n,
@@ -106,6 +177,7 @@ impl Val {
         }
     }
 
+    #[inline]
     pub fn as_f64(&self) -> f64 {
         match self {
             Val::Float(f) => *f,
@@ -134,8 +206,11 @@ pub struct VmResult {
 }
 
 pub(super) struct VmState {
-    pub(super) functions: HashMap<String, Rc<FunctionDecl>>,
-    pub(super) structs: HashMap<String, Rc<StructDecl>>,
+    pub(super) functions: FastMap<String, Rc<FunctionDecl>>,
+    pub(super) struct_schemas: FastMap<String, Rc<StructSchema>>,
+    pub(super) lit_cache: FastMap<usize, Rc<str>>,
+    pub(super) empty_str: Rc<str>,
+    pub(super) ascii_chars: Vec<Rc<str>>,
     pub(super) stdout: Vec<String>,
     pub(super) steps: usize,
     pub(super) mem_mode: MemoryMode,
@@ -173,20 +248,45 @@ pub fn execute_programs_with_args_and_limit(
     cli_args: &[String],
     max_steps: usize,
 ) -> Result<VmResult, Diagnostic> {
-    let mut functions = HashMap::new();
-    let mut structs = HashMap::new();
+    let mut functions = FastMap::default();
+    let mut struct_schemas = FastMap::default();
     for prog in programs {
         for s in &prog.structs {
-            structs.insert(s.name.clone(), Rc::new(s.clone()));
+            let mut field_names = Vec::with_capacity(s.fields.len());
+            let mut field_index = FastMap::with_capacity_and_hasher(s.fields.len(), FastBuildHasher);
+            for (i, f) in s.fields.iter().enumerate() {
+                field_names.push(f.name.clone());
+                field_index.insert(f.name.clone(), i);
+            }
+            struct_schemas.insert(
+                s.name.clone(),
+                Rc::new(StructSchema {
+                    name: s.name.clone(),
+                    field_names,
+                    field_index,
+                }),
+            );
         }
         for f in &prog.functions {
             functions.insert(f.name.clone(), Rc::new(f.clone()));
         }
     }
 
+    let empty_str: Rc<str> = Rc::from("");
+    let mut ascii_chars = Vec::with_capacity(128);
+    ascii_chars.push(Rc::clone(&empty_str));
+    for b in 1u8..=127u8 {
+        let buf = [b];
+        let s = unsafe { std::str::from_utf8_unchecked(&buf) };
+        ascii_chars.push(Rc::from(s));
+    }
+
     let mut state = VmState {
         functions,
-        structs,
+        struct_schemas,
+        lit_cache: FastMap::default(),
+        empty_str,
+        ascii_chars,
         stdout: Vec::new(),
         steps: 0,
         mem_mode: MemoryMode::Auto,
@@ -201,7 +301,7 @@ pub fn execute_programs_with_args_and_limit(
         max_steps,
     };
 
-    let mut env: HashMap<String, Val> = HashMap::new();
+    let mut env: FastMap<String, Val> = FastMap::default();
     let mut exit_val = Val::Int(0);
 
     for prog in programs {
@@ -247,4 +347,3 @@ pub fn execute_programs_with_args_and_limit(
         framebuffer: state.framebuffer,
     })
 }
-

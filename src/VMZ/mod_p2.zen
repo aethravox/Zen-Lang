@@ -207,7 +207,7 @@ funcion vm_llamar_builtin(nombre: texto, arg_tipos: lista, arg_nums: lista, ctrl
             mientras ei < ne:
                 sea nom_e: texto = entradas[ei]
                 sea eid: entero = vm_internar_texto(pool_txt, nom_e)
-                vm_lista_push(l_id, l_tipo, l_num, l_act, lid_dir, ValorVM(2, eid))
+                vm_lista_push_rapido(l_id, l_tipo, l_num, l_act, lid_dir, ValorVM(2, eid))
                 ei = ei + 1
         retornar ValorVM(3, lid_dir)
 

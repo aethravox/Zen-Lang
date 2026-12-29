@@ -33,6 +33,7 @@ declare void @ExitProcess(i32)
 @.vgz_ppm_path = private unnamed_addr constant [14 x i8] c"vgz_frame.ppm\00", align 1
 @.zen_cmd_prefix = private unnamed_addr constant [12 x i8] c"cmd.exe /c \00", align 1
 
+@_fltused = global i32 1, align 4
 @vgz_fb_ptr = internal global ptr null, align 8
 @vgz_fb_w = internal global i64 0, align 8
 @vgz_fb_h = internal global i64 0, align 8

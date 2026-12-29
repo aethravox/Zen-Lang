@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::core::{BinOp, Diagnostic, Expr, Lang, MemoryMode, Stmt, UnaryOp};
@@ -7,11 +6,11 @@ use crate::core::{BinOp, Diagnostic, Expr, Lang, MemoryMode, Stmt, UnaryOp};
 use super::builtins::call_fn;
 use super::closures::invoke_callable;
 use super::collections::vals_equal;
-use super::{ControlFlow, Val, VmState};
+use super::{ControlFlow, FastMap, Val, VmState};
 
 pub(super) fn exec_block(
     stmts: &[Stmt],
-    env: &mut HashMap<String, Val>,
+    env: &mut FastMap<String, Val>,
     state: &mut VmState,
 ) -> Result<ControlFlow, Diagnostic> {
     for stmt in stmts {
@@ -47,7 +46,11 @@ pub(super) fn exec_block(
             }
             Stmt::Assign { name, value, .. } => {
                 let val = eval_expr(value, env, state)?;
-                env.insert(name.clone(), val);
+                if let Some(slot) = env.get_mut(name) {
+                    *slot = val;
+                } else {
+                    env.insert(name.clone(), val);
+                }
             }
             Stmt::IndexAssign {
                 target,
@@ -104,8 +107,20 @@ pub(super) fn exec_block(
             } => {
                 let tval = eval_expr(target, env, state)?;
                 let new_val = eval_expr(value, env, state)?;
-                if let Val::Struct { fields, .. } = tval {
-                    fields.borrow_mut().insert(field.clone(), new_val);
+                if let Val::Struct { schema, fields } = tval {
+                    if let Some(pos) = schema.field_pos(field) {
+                        fields.borrow_mut()[pos] = new_val;
+                    } else {
+                        let msg = match lang {
+                            Lang::Spanish => {
+                                format!("Campo '{}' no existe en estructura '{}'", field, schema.name)
+                            }
+                            Lang::English => {
+                                format!("Field '{}' does not exist on struct '{}'", field, schema.name)
+                            }
+                        };
+                        return Err(Diagnostic::new(*span, *lang, msg));
+                    }
                 } else {
                     let msg = match lang {
                         Lang::Spanish => "Asignación de campo '.' requiere una estructura",
@@ -177,7 +192,11 @@ pub(super) fn exec_block(
                     if let Some(code) = state.early_exit {
                         return Ok(ControlFlow::Return(Val::Int(code)));
                     }
-                    env.insert(var.clone(), Val::Int(idx));
+                    if let Some(slot) = env.get_mut(var) {
+                        *slot = Val::Int(idx);
+                    } else {
+                        env.insert(var.clone(), Val::Int(idx));
+                    }
                     match exec_block(body, env, state)? {
                         ControlFlow::Return(v) => return Ok(ControlFlow::Return(v)),
                         ControlFlow::Break => break,
@@ -210,7 +229,7 @@ pub(super) fn exec_block(
 
 pub(super) fn eval_expr(
     expr: &Expr,
-    env: &mut HashMap<String, Val>,
+    env: &mut FastMap<String, Val>,
     state: &mut VmState,
 ) -> Result<Val, Diagnostic> {
     if let Some(code) = state.early_exit {
@@ -220,7 +239,18 @@ pub(super) fn eval_expr(
         Expr::Int(v, _) => Ok(Val::Int(*v)),
         Expr::Float(v, _) => Ok(Val::Float(*v)),
         Expr::Bool(v, _) => Ok(Val::Bool(*v)),
-        Expr::Str(v, _) => Ok(Val::Str(v.clone())),
+        Expr::Str(v, _) => {
+            if v.is_empty() {
+                return Ok(Val::Str(Rc::clone(&state.empty_str)));
+            }
+            let key = expr as *const Expr as usize;
+            if let Some(cached) = state.lit_cache.get(&key) {
+                return Ok(Val::Str(Rc::clone(cached)));
+            }
+            let rc: Rc<str> = Rc::from(v.as_str());
+            state.lit_cache.insert(key, Rc::clone(&rc));
+            Ok(Val::Str(rc))
+        }
         Expr::Var(name, span) => {
             if let Some(v) = env.get(name) {
                 return Ok(v.clone());
@@ -300,18 +330,20 @@ pub(super) fn eval_expr(
             lang,
         } => {
             let tval = eval_expr(target, env, state)?;
-            if let Val::Struct { name, fields } = tval {
-                fields.borrow().get(field).cloned().ok_or_else(|| {
+            if let Val::Struct { schema, fields } = tval {
+                if let Some(pos) = schema.field_pos(field) {
+                    Ok(fields.borrow()[pos].clone())
+                } else {
                     let msg = match lang {
                         Lang::Spanish => {
-                            format!("Campo '{}' no existe en estructura '{}'", field, name)
+                            format!("Campo '{}' no existe en estructura '{}'", field, schema.name)
                         }
                         Lang::English => {
-                            format!("Field '{}' does not exist on struct '{}'", field, name)
+                            format!("Field '{}' does not exist on struct '{}'", field, schema.name)
                         }
                     };
-                    Diagnostic::new(*span, *lang, msg)
-                })
+                    Err(Diagnostic::new(*span, *lang, msg))
+                }
             } else {
                 Err(Diagnostic::new(
                     *span,
@@ -378,8 +410,32 @@ pub(super) fn eval_expr(
             let r = eval_expr(right, env, state)?;
             match op {
                 BinOp::Add => match (&l, &r) {
-                    (Val::Str(a), b) => Ok(Val::Str(format!("{}{}", a, b.display_str()))),
-                    (a, Val::Str(b)) => Ok(Val::Str(format!("{}{}", a.display_str(), b))),
+                    (Val::Str(a), Val::Str(b)) => {
+                        if a.is_empty() {
+                            Ok(Val::Str(Rc::clone(b)))
+                        } else if b.is_empty() {
+                            Ok(Val::Str(Rc::clone(a)))
+                        } else {
+                            let mut out = String::with_capacity(a.len() + b.len());
+                            out.push_str(a);
+                            out.push_str(b);
+                            Ok(Val::Str(Rc::from(out)))
+                        }
+                    }
+                    (Val::Str(a), b) => {
+                        let bs = b.display_str();
+                        let mut out = String::with_capacity(a.len() + bs.len());
+                        out.push_str(a);
+                        out.push_str(&bs);
+                        Ok(Val::Str(Rc::from(out)))
+                    }
+                    (a, Val::Str(b)) => {
+                        let as_ = a.display_str();
+                        let mut out = String::with_capacity(as_.len() + b.len());
+                        out.push_str(&as_);
+                        out.push_str(b);
+                        Ok(Val::Str(Rc::from(out)))
+                    }
                     (Val::Float(_), _) | (_, Val::Float(_)) => {
                         Ok(Val::Float(l.as_f64() + r.as_f64()))
                     }
@@ -440,8 +496,30 @@ pub(super) fn eval_expr(
                 BinOp::BitXor => Ok(Val::Int(l.as_i64() ^ r.as_i64())),
                 BinOp::Shl => Ok(Val::Int(l.as_i64().wrapping_shl((r.as_i64() as u32) & 63))),
                 BinOp::Shr => Ok(Val::Int(l.as_i64().wrapping_shr((r.as_i64() as u32) & 63))),
-                BinOp::Eq => Ok(Val::Bool(l.display_str() == r.display_str())),
-                BinOp::Neq => Ok(Val::Bool(l.display_str() != r.display_str())),
+                BinOp::Eq => {
+                    let eq = match (&l, &r) {
+                        (Val::Int(a), Val::Int(b)) => a == b,
+                        (Val::Bool(a), Val::Bool(b)) => a == b,
+                        (Val::Str(a), Val::Str(b)) => a == b,
+                        (Val::Float(a), Val::Float(b)) => a == b,
+                        (Val::Ptr(a), Val::Ptr(b)) => a == b,
+                        (Val::Void, Val::Void) => true,
+                        _ => l.display_str() == r.display_str(),
+                    };
+                    Ok(Val::Bool(eq))
+                }
+                BinOp::Neq => {
+                    let neq = match (&l, &r) {
+                        (Val::Int(a), Val::Int(b)) => a != b,
+                        (Val::Bool(a), Val::Bool(b)) => a != b,
+                        (Val::Str(a), Val::Str(b)) => a != b,
+                        (Val::Float(a), Val::Float(b)) => a != b,
+                        (Val::Ptr(a), Val::Ptr(b)) => a != b,
+                        (Val::Void, Val::Void) => false,
+                        _ => l.display_str() != r.display_str(),
+                    };
+                    Ok(Val::Bool(neq))
+                }
                 BinOp::Lt => Ok(Val::Bool(l.as_f64() < r.as_f64())),
                 BinOp::Le => Ok(Val::Bool(l.as_f64() <= r.as_f64())),
                 BinOp::Gt => Ok(Val::Bool(l.as_f64() > r.as_f64())),
@@ -459,7 +537,11 @@ pub(super) fn eval_expr(
             for a in args {
                 eval_args.push(eval_expr(a, env, state)?);
             }
-            if let Some(val @ (Val::Closure { .. } | Val::FnRef(_))) = env.get(callee).cloned() {
+            let callable = match env.get(callee) {
+                Some(v @ (Val::Closure { .. } | Val::FnRef(_))) => Some(v.clone()),
+                _ => None,
+            };
+            if let Some(val) = callable {
                 return invoke_callable(val, eval_args, *span, *lang, state);
             }
             call_fn(callee, eval_args, *span, *lang, state)
@@ -492,11 +574,10 @@ pub(super) fn eval_expr(
                 }
             }
             Ok(Val::Closure {
-                params: params.clone(),
+                params: Rc::new(params.clone()),
                 captures: cap_vals,
-                body: body.clone(),
+                body: Rc::new(body.clone()),
             })
         }
     }
 }
-

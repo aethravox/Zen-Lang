@@ -32,9 +32,16 @@ funcion ejecutar_archivo_vm(ruta: texto, args_prog: lista) -> entero:
         mostrar texto_rojo("[VMZ] Error semántico en línea " + entero_a_cadena(err_sem.linea) + ":") + " " + err_sem.detalle
         retornar 2
 
-    sea fn_main: entero = vm_buscar_funcion(ast, "principal")
+    sea sym_fn_nom: lista = []
+    sea sym_fn_idx: lista = []
+    sea sym_st_nom: lista = []
+    sea sym_st_idx: lista = []
+    vm_indexar_simbolos(ast, 16, sym_fn_nom, sym_fn_idx)
+    vm_indexar_simbolos(ast, 27, sym_st_nom, sym_st_idx)
+
+    sea fn_main: entero = vm_buscar_simbolo_ordenado(sym_fn_nom, sym_fn_idx, "principal")
     si fn_main < 0:
-        fn_main = vm_buscar_funcion(ast, "main")
+        fn_main = vm_buscar_simbolo_ordenado(sym_fn_nom, sym_fn_idx, "main")
 
     sea ctrl: lista = vm_crear_ctrl(500000)
     sea pool_txt: lista = [""]
@@ -61,14 +68,14 @@ funcion ejecutar_archivo_vm(ruta: texto, args_prog: lista) -> entero:
         agregar_elemento(cli_args, a_val)
         ai = ai + 1
 
-    vm_ejecutar_bloque(ast, -1, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+    vm_ejecutar_bloque(ast, -1, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
     si ctrl[0] == 4:
         mostrar texto_rojo("[VMZ] Error en ejecución:") + " " + vm_obtener_texto(pool_txt, ctrl[10])
         retornar 3
 
     sea resultado_fin: entero = 0
     si fn_main >= 0 y ctrl[6] == 0:
-        sea res_main: ValorVM = vm_llamar_funcion(ast, fn_main, [], [], ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+        sea res_main: ValorVM = vm_llamar_funcion(ast, fn_main, [], [], ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
         si ctrl[0] == 4:
             mostrar texto_rojo("[VMZ] Error en ejecución:") + " " + vm_obtener_texto(pool_txt, ctrl[10])
             retornar 3

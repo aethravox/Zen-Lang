@@ -9,7 +9,7 @@ use crate::core::{BuildProgress, CheckedInfo, FnSig, Program, ZenType};
 
 use super::emit_module::emit_module_ir_with_externs;
 use super::ir_types::ExternCAbi;
-use super::linker::{find_tool, link_target, write_embedded_sysroot};
+use super::linker::{apply_llvm_lib_env, find_tool, link_target, write_embedded_sysroot};
 use super::list_hints::infer_project_list_types;
 use super::llvm_so;
 use super::platform::{ModuleBuildStatus, TargetBuildResult, TargetPlatform};
@@ -129,7 +129,9 @@ pub fn assemble_link_linux_x64_with_opt(
         if ir_cached && rt_cached && ffi_cached && llvm_so_cached && output.is_file() {
             return Ok(output);
         }
-        let link_out = Command::new(&linker)
+        let mut link_cmd = Command::new(&linker);
+        apply_llvm_lib_env(&mut link_cmd, &linker);
+        let link_out = link_cmd
             .arg("-dynamic-linker")
             .arg("/lib64/ld-linux-x86-64.so.2")
             .arg("-L/usr/lib/x86_64-linux-gnu")
@@ -159,7 +161,9 @@ pub fn assemble_link_linux_x64_with_opt(
     if ir_cached && rt_cached && output.is_file() {
         return Ok(output);
     }
-    let link_out = Command::new(&linker)
+    let mut link_cmd = Command::new(&linker);
+    apply_llvm_lib_env(&mut link_cmd, &linker);
+    let link_out = link_cmd
         .arg("-static")
         .arg("-e")
         .arg("_start")
@@ -218,7 +222,9 @@ pub fn detect_llvm_version() -> String {
         return lib_ver;
     }
     if let Some(llc) = find_tool(&["llc-23", "llc"]) {
-        if let Ok(out) = Command::new(&llc).arg("--version").output() {
+        let mut ver_cmd = Command::new(&llc);
+        apply_llvm_lib_env(&mut ver_cmd, &llc);
+        if let Ok(out) = ver_cmd.arg("--version").output() {
             let s = String::from_utf8_lossy(&out.stdout);
             for line in s.lines() {
                 if line.contains("LLVM version") {
@@ -736,6 +742,7 @@ pub(super) fn compile_ir_to_obj_with_opt(
     if let Some(llc_bin) = llc {
         let opt_flag = if release { "-O3" } else { "-O2" };
         let mut cmd = Command::new(&llc_bin);
+        apply_llvm_lib_env(&mut cmd, &llc_bin);
         cmd.arg(format!("-mtriple={}", target.triple()))
             .arg("-filetype=obj")
             .arg(opt_flag);

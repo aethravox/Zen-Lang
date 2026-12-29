@@ -141,6 +141,69 @@ funcion vm_buscar_estructura(ast: lista, nombre: texto) -> entero:
         i = i + 1
     retornar -1
 
+funcion vm_comparar_texto(a: texto, b: texto) -> entero:
+    sea la: entero = longitud_cadena(a)
+    sea lb: entero = longitud_cadena(b)
+    sea m: entero = la
+    si lb < m:
+        m = lb
+    sea i: entero = 0
+    mientras i < m:
+        sea ca: entero = caracter_en(a, i)
+        sea cb: entero = caracter_en(b, i)
+        si ca < cb:
+            retornar -1
+        si ca > cb:
+            retornar 1
+        i = i + 1
+    si la < lb:
+        retornar -1
+    si la > lb:
+        retornar 1
+    retornar 0
+
+funcion vm_indexar_simbolos(ast: lista, tipo_buscado: entero, nom_out: lista, idx_out: lista) -> entero:
+    sea n: entero = longitud(ast)
+    sea i: entero = 0
+    mientras i < n:
+        sea nodo: NodoAST = ast[i]
+        si nodo.tipo == tipo_buscado:
+            agregar_elemento(nom_out, nodo.valor)
+            agregar_elemento(idx_out, i)
+        i = i + 1
+    sea m: entero = longitud(nom_out)
+    sea j: entero = 1
+    mientras j < m:
+        sea key_n: texto = nom_out[j]
+        sea key_i: entero = idx_out[j]
+        sea k: entero = j - 1
+        mientras k >= 0:
+            sea cur_n: texto = nom_out[k]
+            si vm_comparar_texto(cur_n, key_n) <= 0:
+                romper
+            nom_out[k + 1] = cur_n
+            idx_out[k + 1] = idx_out[k]
+            k = k - 1
+        nom_out[k + 1] = key_n
+        idx_out[k + 1] = key_i
+        j = j + 1
+    retornar m
+
+funcion vm_buscar_simbolo_ordenado(noms: lista, idxs: lista, nombre: texto) -> entero:
+    sea lo: entero = 0
+    sea hi: entero = longitud(noms) - 1
+    mientras lo <= hi:
+        sea mid: entero = (lo + hi) / 2
+        sea cand: texto = noms[mid]
+        sea cmp: entero = vm_comparar_texto(cand, nombre)
+        si cmp == 0:
+            retornar idxs[mid]
+        si cmp < 0:
+            lo = mid + 1
+        sino:
+            hi = mid - 1
+    retornar -1
+
 funcion vm_nombre_llamada(ast: lista, nodo: NodoAST) -> texto:
     si nodo.izquierda >= 0 y nodo.izquierda < longitud(ast):
         sea dest: NodoAST = ast[nodo.izquierda]

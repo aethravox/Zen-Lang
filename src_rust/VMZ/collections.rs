@@ -139,7 +139,10 @@ pub(super) fn try_call_collection(
             let found = match args.first() {
                 Some(Val::List(rc)) => rc.borrow().iter().any(|it| vals_equal(it, needle)),
                 Some(Val::Map(rc)) => rc.borrow().iter().any(|(k, _)| vals_equal(k, needle)),
-                Some(Val::Str(s)) => s.contains(&needle.display_str()),
+                Some(Val::Str(s)) => match needle {
+                    Val::Str(ns) => s.contains(ns.as_ref()),
+                    _ => s.contains(&needle.display_str()),
+                },
                 _ => {
                     let msg = match lang {
                         Lang::Spanish => format!("'{}' requiere una lista o mapa", callee),

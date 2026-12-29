@@ -85,13 +85,16 @@ funcion ejecutar_bootstrap_stage2(pc: PlanCompilacion, stage1_bin: texto) -> ent
     sea perfil_flag: texto = ""
     si buscar_cadena(pc.perfil, "O3", 0) >= 0:
         perfil_flag = " --release"
+    sea target_flag: texto = ""
+    si longitud_cadena(pc.target) > 0:
+        target_flag = " --target " + escapar_sh_simple(pc.target)
     mostrar texto_cian("[Bootstrap] Compilando Stage-2 usando Stage-1...")
-    sea cmd_s2: texto = escapar_sh_simple(s1_copia) + " build " + escapar_sh_simple(pc.entrada) + perfil_flag
+    sea cmd_s2: texto = escapar_sh_simple(s1_copia) + " build " + escapar_sh_simple(pc.entrada) + target_flag + perfil_flag
     sea rc_s2: entero = ejecutar_comando(cmd_s2)
     si rc_s2 != 0:
         mostrar texto_rojo("[Bootstrap] Falló compilación Stage-2") + " (rc=" + entero_a_cadena(rc_s2) + ")"
         retornar rc_s2
-    sea stage2_bin: texto = unir_ruta("zentarget/linux-x86_64", base_nom)
+    sea stage2_bin: texto = unir_ruta("zentarget/" + pc.target, base_nom)
     si no existe_archivo(stage2_bin):
         mostrar texto_rojo("[Bootstrap] No se generó binario Stage-2 en ") + stage2_bin
         retornar 1

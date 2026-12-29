@@ -37,6 +37,7 @@ pub(super) fn link_target(
         let out_bin = target_dir.join(&safe_name);
         if let Some(linker) = find_tool(&["ld.lld-23", "ld.lld", "ld"]) {
             let mut cmd = Command::new(&linker);
+            apply_llvm_lib_env(&mut cmd, &linker);
             if extern_libs.is_empty() {
                 cmd.arg("--gc-sections");
             } else {
@@ -93,7 +94,9 @@ pub(super) fn link_target(
             find_tool(&["lld-link-23", "lld-link"]),
         ) {
             if !lib_path.exists() {
-                let dt_out = Command::new(&dlltool)
+                let mut dt_cmd = Command::new(&dlltool);
+                apply_llvm_lib_env(&mut dt_cmd, &dlltool);
+                let dt_out = dt_cmd
                     .arg("-m")
                     .arg("i386:x86-64")
                     .arg("-d")
@@ -111,6 +114,7 @@ pub(super) fn link_target(
             }
 
             let mut cmd = Command::new(&lld_link);
+            apply_llvm_lib_env(&mut cmd, &lld_link);
             cmd.arg("/subsystem:console").arg("/entry:mainCRTStartup");
             for obj in obj_paths {
                 cmd.arg(obj);
@@ -165,6 +169,7 @@ pub(super) fn link_target(
                 );
                 compile_ir_to_obj(&stub_ll, &stub_obj, &stub_ir, target)?;
                 let mut stub_cmd = Command::new(&lld);
+                apply_llvm_lib_env(&mut stub_cmd, &lld);
                 stub_cmd
                     .arg("-shared")
                     .arg("-z")
@@ -187,6 +192,7 @@ pub(super) fn link_target(
             }
 
             let mut cmd = Command::new(&lld);
+            apply_llvm_lib_env(&mut cmd, &lld);
             cmd.arg("-shared").arg("--gc-sections");
             if target.android_abi().is_some() {
                 cmd.arg("-z")
@@ -231,6 +237,7 @@ pub(super) fn link_target(
         let out_dylib = target_dir.join(dylib_name);
         if let Some(ld64) = find_tool(&["ld64.lld-23", "ld64.lld"]) {
             let mut cmd = Command::new(&ld64);
+            apply_llvm_lib_env(&mut cmd, &ld64);
             cmd.arg("-arch")
                 .arg(arch)
                 .arg("-platform_version")
@@ -264,6 +271,7 @@ pub(super) fn link_target(
         let out_wasm = target_dir.join(format!("{}.wasm", safe_name));
         if let Some(wasm_ld) = find_tool(&["wasm-ld-23", "wasm-ld"]) {
             let mut cmd = Command::new(&wasm_ld);
+            apply_llvm_lib_env(&mut cmd, &wasm_ld);
             for obj in obj_paths {
                 cmd.arg(obj);
             }
@@ -297,6 +305,7 @@ pub(super) fn link_target(
     }
     if let Some(ar) = find_tool(&["llvm-ar-23", "llvm-ar", "ar"]) {
         let mut cmd = Command::new(&ar);
+        apply_llvm_lib_env(&mut cmd, &ar);
         cmd.arg("rcs").arg(&out_archive);
         for obj in obj_paths {
             cmd.arg(obj);
@@ -328,6 +337,45 @@ pub(super) fn link_target(
         format!("Objetos nativos no_std LLVM 23 ({})", target.triple()),
         false,
     ))
+}
+
+pub(super) fn apply_llvm_lib_env(cmd: &mut Command, tool_path: &str) {
+    #[cfg(unix)]
+    {
+        let mut lib_dirs: Vec<PathBuf> = Vec::new();
+        let tp = Path::new(tool_path);
+        if let Some(bin_dir) = tp.parent() {
+            if let Some(root_dir) = bin_dir.parent() {
+                let cand = root_dir.join("lib");
+                if cand.is_dir() {
+                    lib_dirs.push(cand);
+                }
+            }
+        }
+        if let Ok(llvm_dir) = crate::hz::registry::global_llvm_dir() {
+            let cand = llvm_dir.join("lib");
+            if cand.is_dir() && !lib_dirs.contains(&cand) {
+                lib_dirs.push(cand);
+            }
+        }
+        if lib_dirs.is_empty() {
+            return;
+        }
+        if let Some(prev) = std::env::var_os("LD_LIBRARY_PATH") {
+            for p in std::env::split_paths(&prev) {
+                if !lib_dirs.contains(&p) {
+                    lib_dirs.push(p);
+                }
+            }
+        }
+        if let Ok(joined) = std::env::join_paths(lib_dirs) {
+            cmd.env("LD_LIBRARY_PATH", joined);
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (cmd, tool_path);
+    }
 }
 
 pub(super) fn find_tool(candidates: &[&str]) -> Option<String> {

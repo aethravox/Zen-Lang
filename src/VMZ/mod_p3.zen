@@ -7,7 +7,7 @@ importar "ZenLoader"
 importar "ZenFS"
 importar "ZenVMEstado"
 
-funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, pool_dec: lista, var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, cli_args: lista) -> ValorVM:
+funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, pool_dec: lista, var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, cli_args: lista, sym_fn_nom: lista, sym_fn_idx: lista, sym_st_nom: lista, sym_st_idx: lista) -> ValorVM:
     si idx < 0 o idx >= longitud(ast) o ctrl[0] == 4:
         retornar ValorVM(0, 0)
     sea nodo: NodoAST = ast[idx]
@@ -37,28 +37,28 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
         sea cur_elem: entero = nodo.izquierda
         mientras cur_elem >= 0 y cur_elem < longitud(ast):
             sea n_elem: NodoAST = ast[cur_elem]
-            sea v_elem: ValorVM = vm_evaluar_expr(ast, n_elem.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea v_elem: ValorVM = vm_evaluar_expr(ast, n_elem.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si ctrl[0] == 4:
                 retornar ValorVM(3, lid_lit)
-            vm_lista_push(l_id, l_tipo, l_num, l_act, lid_lit, v_elem)
+            vm_lista_push_rapido(l_id, l_tipo, l_num, l_act, lid_lit, v_elem)
             cur_elem = n_elem.derecha
         retornar ValorVM(3, lid_lit)
 
     si nodo.tipo == 25:
-        sea v_obj: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
-        sea v_idx_l: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+        sea v_obj: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
+        sea v_idx_l: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
         si v_obj.tipo == 3:
             retornar vm_lista_get(l_id, l_tipo, l_num, l_act, v_obj.num, vm_a_entero(v_idx_l, pool_txt, pool_dec))
         retornar ValorVM(0, 0)
 
     si nodo.tipo == 29:
-        sea v_st: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+        sea v_st: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
         si v_st.tipo == 4:
             retornar vm_struct_get(s_id, s_camp, s_tipo, s_num, v_st.num, nodo.valor)
         retornar ValorVM(0, 0)
 
     si nodo.tipo == 43:
-        sea v_cast: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+        sea v_cast: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
         sea tc_vm: texto = nodo.valor
         si tc_vm == "entero" o tc_vm == "int" o tc_vm == "i64" o tc_vm == "i32" o tc_vm == "i16" o tc_vm == "i8" o tc_vm == "u64" o tc_vm == "u32" o tc_vm == "u16" o tc_vm == "u8" o tc_vm == "usize" o tc_vm == "isize":
             retornar ValorVM(0, vm_a_entero(v_cast, pool_txt, pool_dec))
@@ -71,7 +71,7 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
         retornar v_cast
 
     si nodo.tipo == 5:
-        sea op_un: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+        sea op_un: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
         si nodo.valor == "u-":
             si op_un.tipo == 5:
                 retornar ValorVM(5, vm_internar_decimal(pool_dec, 0.0 - vm_obtener_decimal(pool_dec, op_un.num)))
@@ -84,25 +84,25 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
 
     si nodo.tipo == 4:
         si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "&&":
-            sea l_and: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea l_and: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si no vm_es_verdad(l_and, pool_txt, pool_dec):
                 retornar ValorVM(1, 0)
-            sea r_and: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea r_and: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si vm_es_verdad(r_and, pool_txt, pool_dec):
                 retornar ValorVM(1, 1)
             retornar ValorVM(1, 0)
 
         si nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "||":
-            sea l_or: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea l_or: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si vm_es_verdad(l_or, pool_txt, pool_dec):
                 retornar ValorVM(1, 1)
-            sea r_or: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea r_or: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si vm_es_verdad(r_or, pool_txt, pool_dec):
                 retornar ValorVM(1, 1)
             retornar ValorVM(1, 0)
 
-        sea izq: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
-        sea der: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+        sea izq: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
+        sea der: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
         si ctrl[0] == 4:
             retornar ValorVM(0, 0)
 
@@ -216,7 +216,7 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
         sea cur_a: entero = nodo.derecha
         mientras cur_a >= 0 y cur_a < longitud(ast):
             sea n_arg: NodoAST = ast[cur_a]
-            sea v_arg: ValorVM = vm_evaluar_expr(ast, n_arg.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea v_arg: ValorVM = vm_evaluar_expr(ast, n_arg.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si ctrl[0] == 4:
                 retornar ValorVM(0, 0)
             agregar_elemento(arg_tipos, v_arg.tipo)
@@ -226,7 +226,7 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
         si vm_es_builtin(nombre_fn):
             retornar vm_llamar_builtin(nombre_fn, arg_tipos, arg_nums, ctrl, pool_txt, pool_dec, l_id, l_tipo, l_num, l_act, cli_args)
 
-        sea st_idx: entero = vm_buscar_estructura(ast, nombre_fn)
+        sea st_idx: entero = vm_buscar_simbolo_ordenado(sym_st_nom, sym_st_idx, nombre_fn)
         si st_idx >= 0:
             sea sid_nuevo: entero = ctrl[9]
             ctrl[9] = sid_nuevo + 1
@@ -244,16 +244,16 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
                 ci = ci + 1
             retornar ValorVM(4, sid_nuevo)
 
-        sea fn_idx: entero = vm_buscar_funcion(ast, nombre_fn)
+        sea fn_idx: entero = vm_buscar_simbolo_ordenado(sym_fn_nom, sym_fn_idx, nombre_fn)
         si fn_idx < 0:
             vm_registrar_error(ctrl, pool_txt, "función no definida en la VM: " + nombre_fn)
             retornar ValorVM(0, 0)
 
-        retornar vm_llamar_funcion(ast, fn_idx, arg_tipos, arg_nums, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+        retornar vm_llamar_funcion(ast, fn_idx, arg_tipos, arg_nums, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
 
     retornar ValorVM(0, 0)
 
-funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt: lista, pool_dec: lista, var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, cli_args: lista) -> entero:
+funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt: lista, pool_dec: lista, var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, cli_args: lista, sym_fn_nom: lista, sym_fn_idx: lista, sym_st_nom: lista, sym_st_idx: lista) -> entero:
     sea n: entero = longitud(ast)
     sea base_blk: entero = longitud(var_nom)
     sea i: entero = 0
@@ -264,27 +264,37 @@ funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt:
         si ctrl[0] != 0 o ctrl[6] != 0:
             romper
         sea nodo: NodoAST = ast[i]
-        si nodo.padre != padre_idx:
+        si padre_idx >= 0:
+            si nodo.tipo == 16 o (nodo.tipo == 17 y nodo.padre == padre_idx):
+                romper
+            si nodo.padre != padre_idx:
+                si nodo.padre >= 0 y nodo.padre < padre_idx:
+                    romper
+                si nodo.padre == -1 y (nodo.tipo == 10 o nodo.tipo == 11 o nodo.tipo == 12 o nodo.tipo == 13 o nodo.tipo == 14 o nodo.tipo == 15 o nodo.tipo == 18 o nodo.tipo == 22 o nodo.tipo == 23 o nodo.tipo == 26 o nodo.tipo == 27 o nodo.tipo == 30):
+                    romper
+                i = i + 1
+                continuar
+        sino si nodo.padre != padre_idx:
             i = i + 1
             continuar
 
-        sea es_sent: booleano = nodo.tipo == 10 o nodo.tipo == 11 o nodo.tipo == 12 o nodo.tipo == 13 o nodo.tipo == 14 o nodo.tipo == 15 o nodo.tipo == 18 o nodo.tipo == 26 o nodo.tipo == 30 o nodo.tipo == 31 o nodo.tipo == 36
+        sea es_sent: booleano = nodo.tipo == 10 o nodo.tipo == 11 o nodo.tipo == 12 o nodo.tipo == 13 o nodo.tipo == 14 o nodo.tipo == 15 o nodo.tipo == 18 o nodo.tipo == 26 o nodo.tipo == 30 o nodo.tipo == 31 o nodo.tipo == 36 o nodo.tipo == 37 o nodo.tipo == 38
         si es_sent:
             ctrl[3] = ctrl[3] + 1
             si ctrl[3] > ctrl[4]:
                 vm_registrar_error(ctrl, pool_txt, "límite de pasos alcanzado en ZenVM")
                 romper
 
-        si nodo.tipo == 36:
+        si nodo.tipo == 36 o nodo.tipo == 37:
             ctrl[0] = 2
             romper
 
-        si nodo.tipo == 31:
+        si nodo.tipo == 31 o nodo.tipo == 38:
             ctrl[0] = 3
             romper
 
         si nodo.tipo == 11:
-            sea v_imp: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea v_imp: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si ctrl[0] == 4:
                 romper
             mostrar vm_a_texto(v_imp, pool_txt, pool_dec)
@@ -292,7 +302,7 @@ funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt:
         sino si nodo.tipo == 12:
             sea v_ret: ValorVM = ValorVM(-1, 0)
             si nodo.izquierda >= 0:
-                v_ret = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+                v_ret = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
                 si ctrl[0] == 4:
                     romper
             ctrl[0] = 1
@@ -301,10 +311,10 @@ funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt:
             romper
 
         sino si nodo.tipo == 13:
-            vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
 
         sino si nodo.tipo == 10:
-            sea v_asig: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea v_asig: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si ctrl[0] == 4:
                 romper
             vm_guardar_var(var_nom, var_marco, var_act, var_tipo, var_num, nodo.valor, ctrl[7], v_asig, nodo.detalle != "")
@@ -312,9 +322,9 @@ funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt:
         sino si nodo.tipo == 26:
             si nodo.izquierda >= 0 y nodo.izquierda < n:
                 sea idx_n: NodoAST = ast[nodo.izquierda]
-                sea lst_v: ValorVM = vm_evaluar_expr(ast, idx_n.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
-                sea pos_v: ValorVM = vm_evaluar_expr(ast, idx_n.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
-                sea rhs_v: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+                sea lst_v: ValorVM = vm_evaluar_expr(ast, idx_n.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
+                sea pos_v: ValorVM = vm_evaluar_expr(ast, idx_n.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
+                sea rhs_v: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
                 si ctrl[0] == 4:
                     romper
                 si lst_v.tipo == 3:
@@ -323,34 +333,34 @@ funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt:
         sino si nodo.tipo == 30:
             si nodo.izquierda >= 0 y nodo.izquierda < n:
                 sea acc_n: NodoAST = ast[nodo.izquierda]
-                sea obj_v: ValorVM = vm_evaluar_expr(ast, acc_n.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
-                sea val_f: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+                sea obj_v: ValorVM = vm_evaluar_expr(ast, acc_n.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
+                sea val_f: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
                 si ctrl[0] == 4:
                     romper
                 si obj_v.tipo == 4:
                     vm_struct_set(s_id, s_camp, s_tipo, s_num, obj_v.num, acc_n.valor, val_f)
 
         sino si nodo.tipo == 14:
-            sea cond_v: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea cond_v: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si ctrl[0] == 4:
                 romper
             si vm_es_verdad(cond_v, pool_txt, pool_dec):
-                vm_ejecutar_bloque(ast, i, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+                vm_ejecutar_bloque(ast, i, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             sino si nodo.derecha >= 0 y nodo.derecha < n:
                 sea sino_n: NodoAST = ast[nodo.derecha]
                 si sino_n.izquierda >= 0:
-                    vm_ejecutar_bloque_cond_cadena(ast, sino_n.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+                    vm_ejecutar_bloque_cond_cadena(ast, sino_n.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
                 sino:
-                    vm_ejecutar_bloque(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+                    vm_ejecutar_bloque(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
 
         sino si nodo.tipo == 15:
             mientras verdadero:
                 si ctrl[0] != 0 o ctrl[6] != 0:
                     romper
-                sea cond_w: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+                sea cond_w: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
                 si ctrl[0] == 4 o no vm_es_verdad(cond_w, pool_txt, pool_dec):
                     romper
-                vm_ejecutar_bloque(ast, i, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+                vm_ejecutar_bloque(ast, i, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
                 si ctrl[0] == 2:
                     ctrl[0] = 0
                     romper
@@ -358,8 +368,8 @@ funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt:
                     ctrl[0] = 0
 
         sino si nodo.tipo == 18:
-            sea ini_f: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
-            sea fin_f: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            sea ini_f: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
+            sea fin_f: ValorVM = vm_evaluar_expr(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
             si ctrl[0] == 4:
                 romper
             sea iter_v: entero = vm_a_entero(ini_f, pool_txt, pool_dec)
@@ -371,40 +381,40 @@ funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt:
                     romper
                 var_tipo[iter_slot] = 0
                 var_num[iter_slot] = iter_v
-                vm_ejecutar_bloque(ast, i, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+                vm_ejecutar_bloque(ast, i, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
                 si ctrl[0] == 2:
                     ctrl[0] = 0
                     romper
                 si ctrl[0] == 3:
                     ctrl[0] = 0
                 iter_v = iter_v + 1
-            vm_limpiar_marco(var_act, base_para)
+            vm_pop_marco(var_nom, var_marco, var_act, var_tipo, var_num, base_para)
 
         i = i + 1
     si padre_idx >= 0:
-        vm_limpiar_marco(var_act, base_blk)
+        vm_pop_marco(var_nom, var_marco, var_act, var_tipo, var_num, base_blk)
     retornar 0
 
-funcion vm_ejecutar_bloque_cond_cadena(ast: lista, if_idx: entero, ctrl: lista, pool_txt: lista, pool_dec: lista, var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, cli_args: lista) -> entero:
+funcion vm_ejecutar_bloque_cond_cadena(ast: lista, if_idx: entero, ctrl: lista, pool_txt: lista, pool_dec: lista, var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, cli_args: lista, sym_fn_nom: lista, sym_fn_idx: lista, sym_st_nom: lista, sym_st_idx: lista) -> entero:
     si if_idx < 0 o if_idx >= longitud(ast):
         retornar 0
     sea nodo: NodoAST = ast[if_idx]
     si nodo.tipo != 14:
         retornar 0
-    sea cond_v: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+    sea cond_v: ValorVM = vm_evaluar_expr(ast, nodo.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
     si ctrl[0] == 4:
         retornar -1
     si vm_es_verdad(cond_v, pool_txt, pool_dec):
-        vm_ejecutar_bloque(ast, if_idx, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+        vm_ejecutar_bloque(ast, if_idx, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
     sino si nodo.derecha >= 0 y nodo.derecha < longitud(ast):
         sea sino_n: NodoAST = ast[nodo.derecha]
         si sino_n.izquierda >= 0:
-            vm_ejecutar_bloque_cond_cadena(ast, sino_n.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            vm_ejecutar_bloque_cond_cadena(ast, sino_n.izquierda, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
         sino:
-            vm_ejecutar_bloque(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+            vm_ejecutar_bloque(ast, nodo.derecha, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
     retornar 0
 
-funcion vm_llamar_funcion(ast: lista, fn_idx: entero, arg_tipos: lista, arg_nums: lista, ctrl: lista, pool_txt: lista, pool_dec: lista, var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, cli_args: lista) -> ValorVM:
+funcion vm_llamar_funcion(ast: lista, fn_idx: entero, arg_tipos: lista, arg_nums: lista, ctrl: lista, pool_txt: lista, pool_dec: lista, var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, s_id: lista, s_camp: lista, s_tipo: lista, s_num: lista, cli_args: lista, sym_fn_nom: lista, sym_fn_idx: lista, sym_st_nom: lista, sym_st_idx: lista) -> ValorVM:
     sea marco_prev: entero = ctrl[7]
     sea marco_nuevo: entero = ctrl[11]
     ctrl[11] = marco_nuevo + 1
@@ -428,9 +438,9 @@ funcion vm_llamar_funcion(ast: lista, fn_idx: entero, arg_tipos: lista, arg_nums
         vm_guardar_var(var_nom, var_marco, var_act, var_tipo, var_num, p_nodo.valor, marco_nuevo, pv, verdadero)
         pi = pi + 1
 
-    vm_ejecutar_bloque(ast, fn_idx, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args)
+    vm_ejecutar_bloque(ast, fn_idx, ctrl, pool_txt, pool_dec, var_nom, var_marco, var_act, var_tipo, var_num, l_id, l_tipo, l_num, l_act, s_id, s_camp, s_tipo, s_num, cli_args, sym_fn_nom, sym_fn_idx, sym_st_nom, sym_st_idx)
 
-    vm_limpiar_marco(var_act, base_vars)
+    vm_pop_marco(var_nom, var_marco, var_act, var_tipo, var_num, base_vars)
     ctrl[7] = marco_prev
 
     si ctrl[0] == 4:
@@ -439,4 +449,3 @@ funcion vm_llamar_funcion(ast: lista, fn_idx: entero, arg_tipos: lista, arg_nums
         ctrl[0] = 0
         retornar ValorVM(ctrl[1], ctrl[2])
     retornar ValorVM(0, 0)
-

@@ -1,10 +1,8 @@
-use std::collections::HashMap;
-
 use crate::core::{Diagnostic, Lang, Span};
 
 use super::builtins::call_fn;
 use super::exec::exec_block;
-use super::{ControlFlow, Val, VmState};
+use super::{ControlFlow, FastBuildHasher, FastMap, Val, VmState};
 
 pub(super) fn invoke_callable(
     callee_val: Val,
@@ -19,7 +17,10 @@ pub(super) fn invoke_callable(
             captures,
             body,
         } => {
-            let mut local_env = HashMap::new();
+            let mut local_env: FastMap<String, Val> = FastMap::with_capacity_and_hasher(
+                captures.len() + params.len() + 4,
+                FastBuildHasher,
+            );
             for (cname, cval) in captures {
                 local_env.insert(cname, cval);
             }

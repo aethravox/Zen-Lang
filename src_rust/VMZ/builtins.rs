@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 use std::rc::Rc;
@@ -12,7 +11,7 @@ use crate::z3d::Scene3D;
 
 use super::collections::try_call_collection;
 use super::exec::exec_block;
-use super::{ControlFlow, Val, VmState};
+use super::{ControlFlow, FastBuildHasher, FastMap, Val, VmState};
 
 pub(super) fn call_fn(
     callee: &str,
@@ -114,13 +113,21 @@ pub(super) fn call_fn(
         "dibujar_texto" | "draw_text" => {
             let x = args.get(0).map(|v| v.as_i64()).unwrap_or(0);
             let y = args.get(1).map(|v| v.as_i64()).unwrap_or(0);
-            let text = args.get(2).map(|v| v.display_str()).unwrap_or_default();
+            let owned_t;
+            let text = match args.get(2) {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned_t = v.display_str();
+                    owned_t.as_str()
+                }
+                None => "",
+            };
             let scale = args.get(3).map(|v| v.as_i64()).unwrap_or(1);
             let r = args.get(4).map(|v| v.as_i64()).unwrap_or(255).clamp(0, 255) as u8;
             let g = args.get(5).map(|v| v.as_i64()).unwrap_or(255).clamp(0, 255) as u8;
             let b = args.get(6).map(|v| v.as_i64()).unwrap_or(255).clamp(0, 255) as u8;
             if let Some(fb) = state.framebuffer.as_mut() {
-                fb.draw_text(x, y, &text, scale, r, g, b);
+                fb.draw_text(x, y, text, scale, r, g, b);
             }
             return Ok(Val::Int(1));
         }
@@ -134,32 +141,80 @@ pub(super) fn call_fn(
             return Ok(Val::Int(1));
         }
         "leer_archivo" | "read_file" => {
-            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
-            match std::fs::read_to_string(&path_str) {
-                Ok(content) => return Ok(Val::Str(content)),
-                Err(_) => return Ok(Val::Str(String::new())),
+            let owned;
+            let path_str = match args.first() {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
+            match std::fs::read_to_string(path_str) {
+                Ok(content) => return Ok(Val::Str(Rc::from(content))),
+                Err(_) => return Ok(Val::Str(Rc::clone(&state.empty_str))),
             }
         }
         "escribir_archivo" | "write_file" => {
-            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
-            let content = args.get(1).map(|v| v.display_str()).unwrap_or_default();
-            match std::fs::write(&path_str, content) {
+            let owned_p;
+            let path_str = match args.first() {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned_p = v.display_str();
+                    owned_p.as_str()
+                }
+                None => "",
+            };
+            let owned_c;
+            let content = match args.get(1) {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned_c = v.display_str();
+                    owned_c.as_str()
+                }
+                None => "",
+            };
+            match std::fs::write(path_str, content) {
                 Ok(_) => return Ok(Val::Int(1)),
                 Err(_) => return Ok(Val::Int(0)),
             }
         }
         "existe_archivo" | "file_exists" => {
-            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
-            return Ok(Val::Bool(Path::new(&path_str).exists()));
+            let owned;
+            let path_str = match args.first() {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
+            return Ok(Val::Bool(Path::new(path_str).exists()));
         }
         "es_directorio" | "is_dir" => {
-            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
-            return Ok(Val::Bool(Path::new(&path_str).is_dir()));
+            let owned;
+            let path_str = match args.first() {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
+            return Ok(Val::Bool(Path::new(path_str).is_dir()));
         }
         "listar_dir" | "list_dir" => {
-            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            let owned;
+            let path_str = match args.first() {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
             let mut names: Vec<String> = Vec::new();
-            if let Ok(entries) = std::fs::read_dir(&path_str) {
+            if let Ok(entries) = std::fs::read_dir(path_str) {
                 for entry in entries.flatten() {
                     if let Some(name) = entry.file_name().to_str() {
                         names.push(name.to_string());
@@ -167,22 +222,38 @@ pub(super) fn call_fn(
                 }
             }
             names.sort();
-            let vals: Vec<Val> = names.into_iter().map(Val::Str).collect();
+            let vals: Vec<Val> = names.into_iter().map(|s| Val::Str(Rc::from(s))).collect();
             return Ok(Val::List(Rc::new(RefCell::new(vals))));
         }
         "crear_dir" | "create_dir" => {
-            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            let owned;
+            let path_str = match args.first() {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
             if path_str.is_empty() {
                 return Ok(Val::Int(0));
             }
-            match std::fs::create_dir_all(&path_str) {
+            match std::fs::create_dir_all(path_str) {
                 Ok(_) => return Ok(Val::Int(1)),
                 Err(_) => return Ok(Val::Int(0)),
             }
         }
         "borrar_archivo" | "delete_file" => {
-            let path_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
-            let p = Path::new(&path_str);
+            let owned;
+            let path_str = match args.first() {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
+            let p = Path::new(path_str);
             let ok = if p.is_dir() {
                 std::fs::remove_dir(p).is_ok()
             } else {
@@ -191,9 +262,17 @@ pub(super) fn call_fn(
             return Ok(Val::Int(if ok { 1 } else { 0 }));
         }
         "caracter_en" | "char_at" => {
-            let s = args.get(0).map(|v| v.display_str()).unwrap_or_default();
             let idx = args.get(1).map(|v| v.as_i64()).unwrap_or(-1);
             if idx >= 0 {
+                let owned;
+                let s = match args.first() {
+                    Some(Val::Str(st)) => st.as_ref(),
+                    Some(v) => {
+                        owned = v.display_str();
+                        owned.as_str()
+                    }
+                    None => "",
+                };
                 if let Some(&b) = s.as_bytes().get(idx as usize) {
                     return Ok(Val::Int(b as i64));
                 }
@@ -201,58 +280,124 @@ pub(super) fn call_fn(
             return Ok(Val::Int(0));
         }
         "longitud_cadena" | "string_len" => {
-            let s = args.get(0).map(|v| v.display_str()).unwrap_or_default();
-            return Ok(Val::Int(s.len() as i64));
+            let len = match args.first() {
+                Some(Val::Str(st)) => st.len(),
+                Some(v) => v.display_str().len(),
+                None => 0,
+            };
+            return Ok(Val::Int(len as i64));
         }
         "subcadena" | "substring" => {
-            let s = args.get(0).map(|v| v.display_str()).unwrap_or_default();
-            let bytes = s.as_bytes();
+            let start_raw = args.get(1).map(|v| v.as_i64()).unwrap_or(0);
+            let end_opt = args.get(2).map(|v| v.as_i64());
+            if let Some(Val::Str(st)) = args.first() {
+                let len = st.len() as i64;
+                let start = start_raw.clamp(0, len) as usize;
+                let end = end_opt.unwrap_or(len).clamp(start as i64, len) as usize;
+                if start == 0 && end == st.len() {
+                    return Ok(Val::Str(Rc::clone(st)));
+                }
+                if start == end {
+                    return Ok(Val::Str(Rc::clone(&state.empty_str)));
+                }
+                let slice = String::from_utf8_lossy(&st.as_bytes()[start..end]);
+                return Ok(Val::Str(Rc::from(slice.as_ref())));
+            }
+            let owned = args.first().map(|v| v.display_str()).unwrap_or_default();
+            let bytes = owned.as_bytes();
             let len = bytes.len() as i64;
-            let start = args.get(1).map(|v| v.as_i64()).unwrap_or(0).clamp(0, len) as usize;
-            let end = args
-                .get(2)
-                .map(|v| v.as_i64())
-                .unwrap_or(len)
-                .clamp(start as i64, len) as usize;
-            let slice = String::from_utf8_lossy(&bytes[start..end]).into_owned();
-            return Ok(Val::Str(slice));
+            let start = start_raw.clamp(0, len) as usize;
+            let end = end_opt.unwrap_or(len).clamp(start as i64, len) as usize;
+            if start == end {
+                return Ok(Val::Str(Rc::clone(&state.empty_str)));
+            }
+            let slice = String::from_utf8_lossy(&bytes[start..end]);
+            return Ok(Val::Str(Rc::from(slice.as_ref())));
         }
         "codigo_a_cadena" | "from_char_code" => {
             let code = args.get(0).map(|v| v.as_i64()).unwrap_or(0);
             let b = (code & 0xff) as u8;
-            if b == 0 {
-                return Ok(Val::Str(String::new()));
+            if (b as usize) < state.ascii_chars.len() {
+                return Ok(Val::Str(Rc::clone(&state.ascii_chars[b as usize])));
             }
-            return Ok(Val::Str(String::from_utf8_lossy(&[b]).into_owned()));
+            let buf = [b];
+            let slice = String::from_utf8_lossy(&buf);
+            return Ok(Val::Str(Rc::from(slice.as_ref())));
         }
         "unir_textos" | "str_join" => {
             let mut out = String::new();
             if let Some(Val::List(rc)) = args.first() {
-                for item in rc.borrow().iter() {
-                    out.push_str(&item.display_str());
+                let items = rc.borrow();
+                let mut total = 0usize;
+                for item in items.iter() {
+                    if let Val::Str(s) = item {
+                        total += s.len();
+                    }
+                }
+                out.reserve(total);
+                for item in items.iter() {
+                    match item {
+                        Val::Str(s) => out.push_str(s),
+                        other => out.push_str(&other.display_str()),
+                    }
                 }
             }
-            return Ok(Val::Str(out));
+            if out.is_empty() {
+                return Ok(Val::Str(Rc::clone(&state.empty_str)));
+            }
+            return Ok(Val::Str(Rc::from(out)));
         }
         "entero_a_cadena" | "int_to_str" => {
             let n = args.get(0).map(|v| v.as_i64()).unwrap_or(0);
-            return Ok(Val::Str(n.to_string()));
+            return Ok(Val::Str(Rc::from(n.to_string())));
         }
         "convertir_entero" | "parse_int" => {
-            let s = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            let owned;
+            let s = match args.first() {
+                Some(Val::Str(st)) => st.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
             return Ok(Val::Int(s.trim().parse::<i64>().unwrap_or(0)));
         }
         "decimal_a_cadena" | "float_to_str" => {
             let x = args.get(0).map(|v| v.as_f64()).unwrap_or(0.0);
-            return Ok(Val::Str(Val::Float(x).display_str()));
+            return Ok(Val::Str(Rc::from(Val::Float(x).display_str())));
         }
         "convertir_decimal" | "parse_float" => {
-            let s = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            let owned;
+            let s = match args.first() {
+                Some(Val::Str(st)) => st.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
             return Ok(Val::Float(s.trim().parse::<f64>().unwrap_or(0.0)));
         }
         "buscar_cadena" | "str_find" => {
-            let hay = args.get(0).map(|v| v.display_str()).unwrap_or_default();
-            let needle = args.get(1).map(|v| v.display_str()).unwrap_or_default();
+            let owned_h;
+            let hay = match args.first() {
+                Some(Val::Str(st)) => st.as_ref(),
+                Some(v) => {
+                    owned_h = v.display_str();
+                    owned_h.as_str()
+                }
+                None => "",
+            };
+            let owned_n;
+            let needle = match args.get(1) {
+                Some(Val::Str(st)) => st.as_ref(),
+                Some(v) => {
+                    owned_n = v.display_str();
+                    owned_n.as_str()
+                }
+                None => "",
+            };
             let start = args.get(2).map(|v| v.as_i64()).unwrap_or(0).max(0) as usize;
             let hb = hay.as_bytes();
             let nb = needle.as_bytes();
@@ -262,10 +407,8 @@ pub(super) fn call_fn(
             if start >= hb.len() || nb.len() > hb.len() - start {
                 return Ok(Val::Int(-1));
             }
-            for i in start..=(hb.len() - nb.len()) {
-                if &hb[i..i + nb.len()] == nb {
-                    return Ok(Val::Int(i as i64));
-                }
+            if let Some(pos) = hay[start..].find(needle) {
+                return Ok(Val::Int((start + pos) as i64));
             }
             return Ok(Val::Int(-1));
         }
@@ -276,17 +419,28 @@ pub(super) fn call_fn(
             let idx = args.get(0).map(|v| v.as_i64()).unwrap_or(-1);
             if idx >= 0 {
                 if let Some(a) = state.cli_args.get(idx as usize) {
-                    return Ok(Val::Str(a.clone()));
+                    return Ok(Val::Str(Rc::from(a.as_str())));
                 }
             }
-            return Ok(Val::Str(String::new()));
+            return Ok(Val::Str(Rc::clone(&state.empty_str)));
         }
         "obtener_env" | "get_env" => {
-            let key = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            let owned;
+            let key = match args.get(0) {
+                Some(Val::Str(st)) => st.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
             if key.is_empty() {
-                return Ok(Val::Str(String::new()));
+                return Ok(Val::Str(Rc::clone(&state.empty_str)));
             }
-            return Ok(Val::Str(std::env::var(&key).unwrap_or_default()));
+            match std::env::var(key) {
+                Ok(val) => return Ok(Val::Str(Rc::from(val))),
+                Err(_) => return Ok(Val::Str(Rc::clone(&state.empty_str))),
+            }
         }
         "leer_linea" | "read_line" => {
             let mut line = String::new();
@@ -294,7 +448,7 @@ pub(super) fn call_fn(
             while line.ends_with('\n') || line.ends_with('\r') {
                 line.pop();
             }
-            return Ok(Val::Str(line));
+            return Ok(Val::Str(Rc::from(line)));
         }
         "mostrar_error" | "eprint" => {
             if let Some(v) = args.get(0) {
@@ -303,14 +457,22 @@ pub(super) fn call_fn(
             return Ok(Val::Int(0));
         }
         "ejecutar_comando" | "run_command" => {
-            let cmd_str = args.get(0).map(|v| v.display_str()).unwrap_or_default();
+            let owned;
+            let cmd_str = match args.get(0) {
+                Some(Val::Str(st)) => st.as_ref(),
+                Some(v) => {
+                    owned = v.display_str();
+                    owned.as_str()
+                }
+                None => "",
+            };
             if cmd_str.is_empty() {
                 return Ok(Val::Int(-1));
             }
             let status = if cfg!(windows) {
-                Command::new("cmd").args(["/C", &cmd_str]).status()
+                Command::new("cmd").args(["/C", cmd_str]).status()
             } else {
-                Command::new("/bin/sh").args(["-c", &cmd_str]).status()
+                Command::new("/bin/sh").args(["-c", cmd_str]).status()
             };
             let code = match status {
                 Ok(st) => st.code().unwrap_or(-1) as i64,
@@ -331,17 +493,38 @@ pub(super) fn call_fn(
             return Ok(Val::Int(ms));
         }
         "llvm_compilar_ir_objeto" => {
-            let ir = args.get(0).map(|v| v.display_str()).unwrap_or_default();
-            let obj = args.get(1).map(|v| v.display_str()).unwrap_or_default();
-            let tri = args
-                .get(2)
-                .map(|v| v.display_str())
-                .unwrap_or_else(|| "x86_64-unknown-linux-gnu".to_string());
+            let owned_ir;
+            let ir = match args.get(0) {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned_ir = v.display_str();
+                    owned_ir.as_str()
+                }
+                None => "",
+            };
+            let owned_obj;
+            let obj = match args.get(1) {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned_obj = v.display_str();
+                    owned_obj.as_str()
+                }
+                None => "",
+            };
+            let owned_tri;
+            let tri = match args.get(2) {
+                Some(Val::Str(s)) => s.as_ref(),
+                Some(v) => {
+                    owned_tri = v.display_str();
+                    owned_tri.as_str()
+                }
+                None => "x86_64-unknown-linux-gnu",
+            };
             let flg = args.get(3).map(|v| v.as_i64()).unwrap_or(0);
-            return Ok(Val::Int(crate::llvmz::vm_compile_ir_to_obj(&ir, &obj, &tri, flg)));
+            return Ok(Val::Int(crate::llvmz::vm_compile_ir_to_obj(ir, obj, tri, flg)));
         }
         "llvm_version_nativa" => {
-            return Ok(Val::Str(crate::llvmz::vm_native_llvm_version()));
+            return Ok(Val::Str(Rc::from(crate::llvmz::vm_native_llvm_version())));
         }
         "renderizar_ventana" | "render_window" => {
             if let Some(fb) = state.framebuffer.as_ref() {
@@ -378,14 +561,13 @@ pub(super) fn call_fn(
         }
     }
 
-    if let Some(st) = state.structs.get(callee).cloned() {
-        let mut fields = HashMap::new();
-        for (idx, field) in st.fields.iter().enumerate() {
-            let val = args.get(idx).cloned().unwrap_or(Val::Int(0));
-            fields.insert(field.name.clone(), val);
+    if let Some(schema) = state.struct_schemas.get(callee) {
+        let mut fields = Vec::with_capacity(schema.field_names.len());
+        for idx in 0..schema.field_names.len() {
+            fields.push(args.get(idx).cloned().unwrap_or(Val::Int(0)));
         }
         return Ok(Val::Struct {
-            name: st.name.clone(),
+            schema: Rc::clone(schema),
             fields: Rc::new(RefCell::new(fields)),
         });
     }
@@ -398,7 +580,8 @@ pub(super) fn call_fn(
         Diagnostic::new(span, lang, msg)
     })?;
 
-    let mut local_env = HashMap::new();
+    let mut local_env: FastMap<String, Val> =
+        FastMap::with_capacity_and_hasher(f.params.len() + 8, FastBuildHasher);
     for (idx, param) in f.params.iter().enumerate() {
         let val = args.get(idx).cloned().unwrap_or(Val::Int(0));
         local_env.insert(param.name.clone(), val);

@@ -291,7 +291,7 @@ estructura ResultadoComandoFS:
 
 funcion capturar_comando_fs(cmd: texto) -> ResultadoComandoFS:
     sea tmp: texto = "/tmp/zen_cmd_" + entero_a_cadena(tiempo_ms()) + ".out"
-    sea rc: entero = ejecutar_comando(cmd + " > " + escapar_sh_simple(tmp) + " 2>&1")
+    sea rc: entero = ejecutar_comando("{ " + cmd + "; } > " + escapar_sh_simple(tmp) + " 2>&1")
     sea out: texto = ""
     si existe_archivo(tmp):
         out = leer_archivo(tmp)

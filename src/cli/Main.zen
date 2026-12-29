@@ -336,6 +336,7 @@ funcion principal() -> entero:
         sea entrada_vm: texto = ""
         sea args_vm: lista = []
         sea usar_compilar: booleano = falso
+        sea usar_release: booleano = falso
         sea en_prog_args: booleano = falso
         sea vi: entero = 2
         mientras vi < total:
@@ -346,6 +347,8 @@ funcion principal() -> entero:
                 en_prog_args = verdadero
             sino si av == "--compilar" o av == "--build":
                 usar_compilar = verdadero
+            sino si av == "--release" o av == "-r":
+                usar_release = verdadero
             sino si longitud_cadena(entrada_vm) == 0 y no empieza_con(av, "-"):
                 entrada_vm = av
             sino:
@@ -353,7 +356,7 @@ funcion principal() -> entero:
             vi = vi + 1
         entrada_vm = resolver_entrada_cli(entrada_vm)
         si usar_compilar:
-            retornar ejecutar_build_completo_cli(entrada_vm, "", 0, falso, falso, verdadero, "")
+            retornar ejecutar_build_completo_cli(entrada_vm, "", 0, usar_release, falso, verdadero, "")
         retornar ejecutar_archivo_vm(entrada_vm, args_vm)
 
     si cmd == "build" o cmd == "compilar":
@@ -371,7 +374,7 @@ funcion principal() -> entero:
                 extra = extra + escapar_sh_simple(arg_p)
             pi_b = pi_b + 1
         entrada_b = resolver_entrada_cli(entrada_b)
-        retornar ejecutar_build_completo_cli(entrada_b, fl_b.target, fl_b.jobs, fl_b.release, fl_b.bootstrap, falso, extra)
+        retornar ejecutar_build_completo_cli(entrada_b, fl_b.target, fl_b.jobs, fl_b.release, fl_b.bootstrap, fl_b.run_after, extra)
 
     sea rc_ir_cmd: entero = despachar_comando_ir_cli(cmd, sub_args)
     si rc_ir_cmd >= 0:

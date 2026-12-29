@@ -131,10 +131,26 @@ funcion vm_limpiar_marco(var_act: lista, desde: entero) -> entero:
         i = i + 1
     retornar 0
 
+funcion vm_pop_marco(var_nom: lista, var_marco: lista, var_act: lista, var_tipo: lista, var_num: lista, desde: entero) -> entero:
+    mientras longitud(var_nom) > desde:
+        sacar_elemento(var_nom)
+        sacar_elemento(var_marco)
+        sacar_elemento(var_act)
+        sacar_elemento(var_tipo)
+        sacar_elemento(var_num)
+    retornar 0
+
 funcion vm_nueva_lista(ctrl: lista) -> entero:
     sea lid: entero = ctrl[8]
     ctrl[8] = lid + 1
     retornar lid
+
+funcion vm_lista_push_rapido(l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, lid: entero, val: ValorVM) -> entero:
+    agregar_elemento(l_id, lid)
+    agregar_elemento(l_tipo, val.tipo)
+    agregar_elemento(l_num, val.num)
+    agregar_elemento(l_act, 1)
+    retornar 1
 
 funcion vm_lista_push(l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, lid: entero, val: ValorVM) -> entero:
     agregar_elemento(l_id, lid)

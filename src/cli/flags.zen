@@ -12,6 +12,7 @@ estructura FlagsCLI:
     bootstrap: booleano
     rebuild: booleano
     no_apk: booleano
+    run_after: booleano
     verbose: booleano
     quiet: booleano
     registry: texto
@@ -27,6 +28,7 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
     sea bootstrap: booleano = falso
     sea rebuild: booleano = falso
     sea no_apk: booleano = falso
+    sea run_after: booleano = falso
     sea verbose: booleano = falso
     sea quiet: booleano = falso
     sea registry: texto = ""
@@ -47,6 +49,8 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
             rebuild = verdadero
         sino si a == "--no-apk":
             no_apk = verdadero
+        sino si a == "--run" o a == "--ejecutar":
+            run_after = verdadero
         sino si a == "--verbose" o a == "-v":
             verbose = verdadero
         sino si a == "--quiet" o a == "-q":
@@ -77,7 +81,7 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
             agregar_elemento(pos, a)
         i = i + 1
 
-    retornar FlagsCLI(target, jobs, release, bootstrap, rebuild, no_apk, verbose, quiet, registry, salida, keystore, color, pos)
+    retornar FlagsCLI(target, jobs, release, bootstrap, rebuild, no_apk, run_after, verbose, quiet, registry, salida, keystore, color, pos)
 
 funcion bool_a_si_no(v: booleano) -> texto:
     si v:
