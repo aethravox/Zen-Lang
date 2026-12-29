@@ -9,69 +9,46 @@ importar "../core/color.zen"
 # ZenTargetObj — Compilación de IR a objeto (.o) por triple y enlace real por target.
 # Reemplaza el triple fijo x86_64 cuando se compila hacia Windows/Android/macOS/WASM/ARM64.
 
-funcion env_llvm_lib_prefijo_target() -> texto:
-    sea home: texto = obtener_env("HOME")
-    si longitud_cadena(home) > 0:
-        sea lib_dir: texto = unir_ruta(home, ".zen/llvm/lib")
-        si es_directorio(lib_dir):
-            sea prev: texto = obtener_env("LD_LIBRARY_PATH")
-            si longitud_cadena(prev) > 0:
-                retornar "LD_LIBRARY_PATH=" + escapar_sh_simple(lib_dir + ":" + prev) + " "
-            retornar "LD_LIBRARY_PATH=" + escapar_sh_simple(lib_dir) + " "
-    retornar ""
-
 funcion probar_binario_target(cand: texto) -> booleano:
     si longitud_cadena(cand) == 0:
         retornar falso
-    sea q: texto = escapar_sh_simple(cand)
-    sea rc: entero = ejecutar_comando("command -v " + q + " >/dev/null 2>&1")
+    sea rc: entero = ejecutar_comando(escapar_sh_simple(cand) + " --version >/dev/null 2>&1")
     retornar rc == 0
 
-funcion buscar_herramienta_llvm_host(nombre: texto) -> texto:
+funcion buscar_llc_target_host() -> texto:
     sea home: texto = obtener_env("HOME")
     si longitud_cadena(home) > 0:
-        sea h23: texto = unir_ruta(home, ".zen/llvm/bin/" + nombre + "-23")
-        si existe_archivo(h23) y probar_binario_target(h23):
-            retornar h23
-        sea h_base: texto = unir_ruta(home, ".zen/llvm/bin/" + nombre)
-        si existe_archivo(h_base) y probar_binario_target(h_base):
-            retornar h_base
-    si probar_binario_target(nombre + "-23"):
-        retornar nombre + "-23"
-    si probar_binario_target(nombre):
-        retornar nombre
+        sea c23: texto = unir_ruta(home, ".zen/llvm/bin/llc-23")
+        si existe_archivo(c23) y probar_binario_target(c23):
+            retornar c23
+        sea cl: texto = unir_ruta(home, ".zen/llvm/bin/llc")
+        si existe_archivo(cl) y probar_binario_target(cl):
+            retornar cl
+    si probar_binario_target("llc-23"):
+        retornar "llc-23"
+    si probar_binario_target("llc"):
+        retornar "llc"
     retornar ""
-
-funcion buscar_llc_target_host() -> texto:
-    retornar buscar_herramienta_llvm_host("llc")
 
 funcion buscar_linker_target_host(target_nom: texto) -> texto:
     sea preferido: texto = elegir_linker_target(target_nom)
-    sea encontrado: texto = buscar_herramienta_llvm_host(preferido)
-    si longitud_cadena(encontrado) > 0:
-        retornar encontrado
+    sea home: texto = obtener_env("HOME")
+    si longitud_cadena(home) > 0:
+        sea h_pref: texto = unir_ruta(home, ".zen/llvm/bin/" + preferido)
+        si existe_archivo(h_pref) y probar_binario_target(h_pref):
+            retornar h_pref
+        sea h_lld23: texto = unir_ruta(home, ".zen/llvm/bin/ld.lld-23")
+        si preferido == "ld" y existe_archivo(h_lld23) y probar_binario_target(h_lld23):
+            retornar h_lld23
+    si probar_binario_target(preferido):
+        retornar preferido
     si preferido == "ld":
-        sea lld_res: texto = buscar_herramienta_llvm_host("ld.lld")
-        si longitud_cadena(lld_res) > 0:
-            retornar lld_res
-    retornar ""
-
-funcion asegurar_kernel32_import_lib_target(out_dir: texto) -> texto:
-    sea sys_dir: texto = unir_ruta(out_dir, "sysroot")
-    crear_dir(sys_dir)
-    sea lib_path: texto = unir_ruta(sys_dir, "kernel32.lib")
-    si existe_archivo(lib_path):
-        retornar lib_path
-    sea def_path: texto = unir_ruta(sys_dir, "kernel32.def")
-    sea def_txt: texto = "LIBRARY KERNEL32.dll\nEXPORTS\nExitProcess\nGetStdHandle\nWriteFile\nReadFile\nVirtualAlloc\nVirtualFree\nCreateFileA\nCloseHandle\nGetFileAttributesA\nCreateDirectoryA\nDeleteFileA\nRemoveDirectoryA\nGetLastError\nFindFirstFileA\nFindNextFileA\nFindClose\nGetCommandLineA\nCreateProcessA\nWaitForSingleObject\nGetExitCodeProcess\nGetTickCount64\nGetEnvironmentVariableA\nSleep\nSwitchToThread\n"
-    si escribir_archivo(def_path, def_txt) != 1:
-        retornar ""
-    sea dlltool_bin: texto = buscar_herramienta_llvm_host("llvm-dlltool")
-    si longitud_cadena(dlltool_bin) == 0:
-        retornar ""
-    sea cmd_dt: texto = env_llvm_lib_prefijo_target() + escapar_sh_simple(dlltool_bin) + " -m i386:x86-64 -d " + escapar_sh_simple(def_path) + " -l " + escapar_sh_simple(lib_path) + " >/dev/null 2>&1"
-    si ejecutar_comando(cmd_dt) == 0 y existe_archivo(lib_path):
-        retornar lib_path
+        si probar_binario_target("ld.lld-23"):
+            retornar "ld.lld-23"
+        si probar_binario_target("ld.lld"):
+            retornar "ld.lld"
+    si preferido == "lld-link" y probar_binario_target("lld"):
+        retornar "lld-link"
     retornar ""
 
 funcion compilar_ir_a_objeto_target(ir_code: texto, ir_path: texto, obj_path: texto, triple: texto, es_release: booleano) -> entero:
@@ -85,25 +62,15 @@ funcion compilar_ir_a_objeto_target(ir_code: texto, ir_path: texto, obj_path: te
         mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo escribir IR: " + ir_path
         retornar 1
 
-    sea necesita_pic: booleano = buscar_cadena(triple, "android", 0) >= 0
-    si no necesita_pic:
-        sea rc_nat: entero = llvm_compilar_ir_objeto(ir_code, obj_path, triple, flags)
-        si rc_nat == 0 y existe_archivo(obj_path):
-            retornar 0
+    sea rc_nat: entero = llvm_compilar_ir_objeto(ir_code, obj_path, triple, flags)
+    si rc_nat == 0 y existe_archivo(obj_path):
+        retornar 0
 
     sea llc_bin: texto = buscar_llc_target_host()
     si longitud_cadena(llc_bin) > 0:
-        sea pic_flag: texto = ""
-        si necesita_pic:
-            pic_flag = " -relocation-model=pic"
-        sea cmd_llc: texto = env_llvm_lib_prefijo_target() + escapar_sh_simple(llc_bin) + " -mtriple=" + escapar_sh_simple(triple) + " -filetype=obj -" + opt_tag + pic_flag + " " + escapar_sh_simple(ir_path) + " -o " + escapar_sh_simple(obj_path)
+        sea cmd_llc: texto = escapar_sh_simple(llc_bin) + " -mtriple=" + escapar_sh_simple(triple) + " -filetype=obj -" + opt_tag + " " + escapar_sh_simple(ir_path) + " -o " + escapar_sh_simple(obj_path)
         sea rc_llc: entero = ejecutar_comando(cmd_llc)
         si rc_llc == 0 y existe_archivo(obj_path):
-            retornar 0
-
-    si necesita_pic:
-        sea rc_nat_fb: entero = llvm_compilar_ir_objeto(ir_code, obj_path, triple, flags)
-        si rc_nat_fb == 0 y existe_archivo(obj_path):
             retornar 0
 
     mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo emitir objeto para " + triple + " (verifica libLLVM.so o llc)"
@@ -116,8 +83,6 @@ funcion ejecutar_enlace_target(spec: texto, obj_ruta: texto, out_dir: texto, bas
         retornar 1
     sea linker_bin: texto = buscar_linker_target_host(info.nombre)
     sea out_bin: texto = unir_ruta(out_dir, nombre_salida_target(base_nom, info.nombre))
-    si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
-        out_bin = unir_ruta(out_dir, "lib" + base_nom + "_" + info.nombre + ".dylib")
     sea plan: PlanEnlace = construir_plan_enlace(info.nombre, obj_ruta, base_nom, libs_externas)
     si longitud_cadena(linker_bin) == 0:
         mostrar texto_amarillo("[ZenLinker] Aviso:") + " falta enlazador '" + plan.linker + "' en el sistema para " + info.nombre
@@ -125,35 +90,23 @@ funcion ejecutar_enlace_target(spec: texto, obj_ruta: texto, out_dir: texto, bas
         mostrar "  Comando sugerido: " + plan.comando
         retornar 2
 
-    sea pfx: texto = env_llvm_lib_prefijo_target()
     sea cmd_final: texto = ""
     si info.nombre == "windows-x86_64":
-        sea k32_lib: texto = asegurar_kernel32_import_lib_target(out_dir)
-        sea k32_arg: texto = "kernel32.lib"
-        si longitud_cadena(k32_lib) > 0:
-            k32_arg = escapar_sh_simple(k32_lib)
-        cmd_final = pfx + escapar_sh_simple(linker_bin) + " /entry:mainCRTStartup /subsystem:console " + escapar_sh_simple(obj_ruta) + " " + k32_arg + " /out:" + escapar_sh_simple(out_bin)
+        cmd_final = escapar_sh_simple(linker_bin) + " /entry:mainCRTStartup /subsystem:console " + escapar_sh_simple(obj_ruta) + " kernel32.lib /out:" + escapar_sh_simple(out_bin)
     sino si info.nombre == "wasm32":
-        cmd_final = pfx + escapar_sh_simple(linker_bin) + " --export-all --allow-undefined " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
+        cmd_final = escapar_sh_simple(linker_bin) + " --no-entry --export-all --allow-undefined " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
     sino si info.android_abi != "":
-        cmd_final = pfx + escapar_sh_simple(linker_bin) + " -shared --gc-sections " + escapar_sh_simple(obj_ruta) + " -llog -landroid -lc -o " + escapar_sh_simple(out_bin) + " >/dev/null 2>&1"
-        si ejecutar_comando(cmd_final) != 0:
-            cmd_final = pfx + escapar_sh_simple(linker_bin) + " -shared --gc-sections --allow-shlib-undefined " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
+        cmd_final = escapar_sh_simple(linker_bin) + " -shared --gc-sections " + escapar_sh_simple(obj_ruta) + " -llog -landroid -lc -o " + escapar_sh_simple(out_bin)
     sino si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
         sea arch_m: texto = "arm64"
         si info.nombre == "macos-x86_64":
             arch_m = "x86_64"
-        cmd_final = pfx + escapar_sh_simple(linker_bin) + " -arch " + arch_m + " -platform_version macos 13.0 13.0 -dylib " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
-    sino si info.nombre == "linux-arm64":
-        cmd_final = pfx + escapar_sh_simple(linker_bin) + " --gc-sections -e main " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
+        cmd_final = escapar_sh_simple(linker_bin) + " -arch " + arch_m + " -platform_version macos 12.0.0 14.0.0 " + escapar_sh_simple(obj_ruta) + " -lSystem -o " + escapar_sh_simple(out_bin)
     sino:
-        cmd_final = pfx + escapar_sh_simple(linker_bin) + " --gc-sections " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
+        cmd_final = escapar_sh_simple(linker_bin) + " --gc-sections " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
 
     sea rc_ld: entero = ejecutar_comando(cmd_final)
     si rc_ld != 0:
-        si info.nombre == "windows-x86_64" o info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
-            mostrar texto_amarillo("[ZenLinker] Aviso:") + " falta SDK/librerías del sistema para enlazar " + info.nombre + " en este host (objeto .o listo en " + obj_ruta + ")"
-            retornar 2
         mostrar texto_rojo("[ZenLinker] Falló enlace para " + info.nombre) + " (rc=" + entero_a_cadena(rc_ld) + ")"
         retornar 1
     mostrar texto_verde("  Enlazado") + " " + texto_cian(out_bin) + " (" + plan.descripcion + ")"

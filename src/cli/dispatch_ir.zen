@@ -4,7 +4,6 @@ Registrar "ZenCLIDispatchIR"
 importar "../LLVMZ/mod.zen"
 importar "../LLVMZ/platform.zen"
 importar "../LLVMZ/rt_linux.zen"
-importar "../LLVMZ/rt_nostd.zen"
 importar "../LLVMZ/rt_windows.zen"
 importar "../LLVMZ/rt_windows_io.zen"
 importar "../LLVMZ/rt_portable.zen"
@@ -13,12 +12,9 @@ importar "../LLVMZ/rt_lists_ir.zen"
 importar "../LLVMZ/rt_maps_ir.zen"
 importar "../LLVMZ/closures_ir.zen"
 importar "../LLVMZ/collections_ir.zen"
-importar "../LLVMZ/rt_arena_async.zen"
-importar "../LLVMZ/rt_worksteal_io.zen"
 importar "../LLVMZ/vgz_ir.zen"
 importar "../LLVMZ/llvm_so.zen"
 importar "../LLVMZ/ir_verifier.zen"
-importar "../LLVMZ/ir_types.zen"
 importar "../LLVMZ/emit_module.zen"
 importar "../LLVMZ/emit_expr.zen"
 importar "../LLVMZ/emit_call.zen"
@@ -27,12 +23,8 @@ importar "../LLVMZ/floats_ir.zen"
 importar "../LLVMZ/driver.zen"
 importar "../core/frontend/desugar.zen"
 importar "../core/tokens.zen"
-importar "../core/mir.zen"
-importar "../core/pipeline/mod.zen"
-importar "../core/checker/expr.zen"
 importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
-importar "../core/frontend/generics.zen"
 importar "../tools/fs.zen"
 importar "flags.zen"
 importar "system_cmd.zen"
@@ -40,8 +32,10 @@ importar "build_cmd.zen"
 
 # ZenCLIDispatchIR — Despacho modular de subcomandos IR, análisis estático y diagnósticos.
 
-importar "dispatch_ir_p1.zen"
-importar "dispatch_ir_p2.zen"
+funcion arg_o_defecto_cli(args: lista, idx: entero, def_val: texto) -> texto:
+    si idx >= 0 y idx < longitud(args):
+        retornar args[idx]
+    retornar def_val
 
 funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
     sea n: entero = longitud(args)
@@ -50,21 +44,9 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         retornar 0
     si cmd == "rt-emit":
         sea spec_rt: texto = arg_o_defecto_cli(args, 0, "linux-x86_64")
-        sea extra_rt: texto = arg_o_defecto_cli(args, 1, "")
-        si spec_rt == "llvm-so" o spec_rt == "llvm_so":
-            mostrar emitir_llvm_so_bridge_linux_x64_ir()
-            retornar 0
-        si spec_rt == "ffi-entry" o spec_rt == "ffi_entry":
-            mostrar emitir_ffi_entry_linux_x64_ir()
-            retornar 0
         sea norm_rt: texto = normalizar_alias_target(spec_rt)
         si norm_rt == "linux-x86_64":
             mostrar emitir_runtime_linux_completo_ir()
-            si extra_rt == "--llvm-so" o extra_rt == "--with-llvm":
-                mostrar ""
-                mostrar emitir_ffi_entry_linux_x64_ir()
-                mostrar ""
-                mostrar emitir_llvm_so_bridge_linux_x64_ir()
         sino si norm_rt == "windows-x86_64":
             mostrar emitir_runtime_nostd_windows_x64_ir()
         sino:
@@ -104,65 +86,6 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         si longitud(ctx_bc.errores) > 0:
             retornar 1
         retornar 0
-    si cmd == "mir":
-        si n < 1:
-            mostrar "Uso: zen mir <archivo.zen>"
-            retornar 1
-        sea f_mir: texto = args[0]
-        si no existe_archivo(f_mir):
-            mostrar "Error: no existe " + f_mir
-            retornar 1
-        sea prog_m: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(leer_archivo(f_mir)))
-        mostrar formatear_mir_programa(prog_m)
-        retornar 0
-    si cmd == "rust-check":
-        si n < 1:
-            mostrar "Uso: zen rust-check <archivo.zen>"
-            retornar 1
-        sea f_rc: texto = args[0]
-        si no existe_archivo(f_rc):
-            mostrar "Error: no existe " + f_rc
-            retornar 1
-        sea src_rc: texto = leer_archivo(f_rc)
-        sea prog_rc: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(src_rc))
-        sea rg_rc: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_rc)
-        sea ctx_rc: ContextoOwnership = verificar_borrow_codigo(src_rc)
-        sea rr_rc: ReporteRAII = analizar_raii_codigo(src_rc)
-        mostrar "[ZenMIR] funciones CFG: " + entero_a_cadena(longitud(prog_rc.funciones))
-        mostrar formatear_reporte_genericos(rg_rc)
-        mostrar formatear_reporte_borrow(ctx_rc)
-        mostrar formatear_reporte_raii(rr_rc)
-        sea hay_err_mir: booleano = falso
-        sea mi_rc: entero = 0
-        mientras mi_rc < longitud(rr_rc.avisos):
-            sea av_rc: texto = rr_rc.avisos[mi_rc]
-            si empieza_con(av_rc, "[E_MIR_"):
-                hay_err_mir = verdadero
-            mi_rc = mi_rc + 1
-        si longitud(rg_rc.errores) > 0 o longitud(ctx_rc.errores) > 0 o hay_err_mir:
-            retornar 1
-        retornar 0
-    si cmd == "layout":
-        si n < 1:
-            mostrar "Uso: zen layout <tipo1> [tipo2...] [--packed]"
-            retornar 1
-        sea es_pk: booleano = falso
-        sea tipos_lay: lista = []
-        sea li_l: entero = 0
-        mientras li_l < n:
-            sea al_item: texto = args[li_l]
-            si al_item == "--packed":
-                es_pk = verdadero
-            sino:
-                agregar_elemento(tipos_lay, al_item)
-                sea send_tag: texto = "no"
-                si es_enviable_send(al_item):
-                    send_tag = "si"
-                mostrar "  " + al_item + " -> LLVM " + tipo_zen_a_llvm(al_item) + " (" + entero_a_cadena(tamano_tipo_bytes_ir(al_item)) + "B, align " + entero_a_cadena(alineacion_tipo_bytes_ir(al_item)) + "B, Send=" + send_tag + ")"
-            li_l = li_l + 1
-        si longitud(tipos_lay) > 0:
-            mostrar "Struct layout: " + calcular_layout_struct_ir(tipos_lay, es_pk)
-        retornar 0
     si cmd == "rt-strings-ir":
         mostrar emitir_rt_strings_ir()
         retornar 0
@@ -183,138 +106,6 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         retornar 0
     si cmd == "collections-ir":
         mostrar emitir_collections_ir()
-        retornar 0
-    si cmd == "smart-ptrs-ir":
-        mostrar emitir_smart_ptrs_ir()
-        retornar 0
-    si cmd == "async-ir":
-        mostrar emitir_futex_linux_x64_ir() + "\n" + emitir_async_executor_ir()
-        retornar 0
-    si cmd == "epoll-ir":
-        mostrar emitir_epoll_linux_x64_ir() + "\n" + emitir_thread_linux_x64_ir() + "\n" + emitir_channel_mpsc_ir()
-        retornar 0
-    si cmd == "sync-ir":
-        mostrar emitir_futex_linux_x64_ir() + "\n" + emitir_sync_primitives_ir()
-        retornar 0
-    si cmd == "arith-ir":
-        mostrar emitir_checked_arith_helpers_ir()
-        retornar 0
-    si cmd == "reactor-ir":
-        mostrar emitir_futex_linux_x64_ir() + "\n" + emitir_epoll_linux_x64_ir() + "\n" + emitir_thread_linux_x64_ir() + "\n" + emitir_async_executor_ir() + "\n" + emitir_thread_pool_and_reactor_ir()
-        retornar 0
-    si cmd == "mir-ir":
-        si n < 1:
-            mostrar "Uso: zen mir-ir <archivo.zen>"
-            retornar 1
-        sea f_mi: texto = args[0]
-        si no existe_archivo(f_mi):
-            mostrar "Error: no existe " + f_mi
-            retornar 1
-        sea res_mi: ResultadoPipelineZen = ejecutar_pipeline_unificado_zen(f_mi, leer_archivo(f_mi))
-        mostrar res_mi.llvm_ir
-        si res_mi.errores_total > 0:
-            retornar 1
-        retornar 0
-    si cmd == "raii-ir":
-        si n < 1:
-            mostrar "Uso: zen raii-ir <archivo.zen>"
-            retornar 1
-        sea f_rir: texto = args[0]
-        si no existe_archivo(f_rir):
-            mostrar "Error: no existe " + f_rir
-            retornar 1
-        mostrar emitir_raii_ir_desde_codigo_cli(leer_archivo(f_rir))
-        retornar 0
-    si cmd == "lsp-symbols":
-        si n < 1:
-            mostrar "Uso: zen lsp-symbols <archivo.zen>"
-            retornar 1
-        sea f_sym: texto = args[0]
-        si no existe_archivo(f_sym):
-            mostrar "[]"
-            retornar 1
-        mostrar construir_symbols_json_lsp_cli(leer_archivo(f_sym))
-        retornar 0
-    si cmd == "lsp-hover":
-        si n < 2:
-            mostrar "Uso: zen lsp-hover <archivo.zen> <simbolo>"
-            retornar 1
-        sea f_lh: texto = args[0]
-        si no existe_archivo(f_lh):
-            mostrar "null"
-            retornar 1
-        mostrar construir_hover_json_lsp_cli(leer_archivo(f_lh), args[1])
-        retornar 0
-    si cmd == "lsp-def":
-        si n < 2:
-            mostrar "Uso: zen lsp-def <archivo.zen> <simbolo>"
-            retornar 1
-        sea f_ld: texto = args[0]
-        si no existe_archivo(f_ld):
-            mostrar "null"
-            retornar 1
-        mostrar construir_def_json_lsp_cli("file://" + f_ld, leer_archivo(f_ld), args[1])
-        retornar 0
-    si cmd == "lsp-complete":
-        si n < 1:
-            mostrar "Uso: zen lsp-complete <archivo.zen> [prefijo]"
-            retornar 1
-        sea f_lc: texto = args[0]
-        si no existe_archivo(f_lc):
-            mostrar "[]"
-            retornar 1
-        sea pref_lc: texto = arg_o_defecto_cli(args, 1, "")
-        mostrar construir_completion_json_lsp_cli(leer_archivo(f_lc), pref_lc)
-        retornar 0
-    si cmd == "lsp-fmt":
-        si n < 1:
-            mostrar "Uso: zen lsp-fmt <archivo.zen>"
-            retornar 1
-        sea f_lf: texto = args[0]
-        si no existe_archivo(f_lf):
-            mostrar "[]"
-            retornar 1
-        mostrar construir_formatting_json_lsp_cli(leer_archivo(f_lf))
-        retornar 0
-    si cmd == "lsp-actions":
-        si n < 2:
-            mostrar "Uso: zen lsp-actions <archivo.zen> <linea_0>"
-            retornar 1
-        sea f_la: texto = args[0]
-        si no existe_archivo(f_la):
-            mostrar "[]"
-            retornar 1
-        mostrar construir_code_actions_json_lsp_cli("file://" + f_la, leer_archivo(f_la), convertir_entero(args[1]))
-        retornar 0
-    si cmd == "lsp-stdio":
-        retornar ejecutar_lsp_stdio_cli()
-    si cmd == "lsp-check":
-        si n < 1:
-            mostrar "Uso: zen lsp-check <archivo.zen>"
-            retornar 1
-        sea f_lsp: texto = args[0]
-        si no existe_archivo(f_lsp):
-            mostrar "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file://" + escapar_json_lsp_cli(f_lsp) + "\",\"diagnostics\":[]}}"
-            retornar 1
-        sea src_lsp: texto = leer_archivo(f_lsp)
-        sea rg_lsp: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_lsp)
-        sea cb_lsp: ContextoOwnership = verificar_borrow_codigo(src_lsp)
-        sea rr_lsp: ReporteRAII = analizar_raii_codigo(src_lsp)
-        sea diags: lista = []
-        emitir_diag_json_lsp_cli(rg_lsp.errores, 1, "zen-generics", diags)
-        emitir_diag_json_lsp_cli(cb_lsp.errores, 1, "zen-borrow", diags)
-        emitir_diag_json_lsp_cli(cb_lsp.avisos, 2, "zen-mir", diags)
-        emitir_diag_json_lsp_cli(rr_lsp.avisos, 2, "zen-raii", diags)
-        sea joined_d: texto = ""
-        sea di_j: entero = 0
-        mientras di_j < longitud(diags):
-            si di_j > 0:
-                joined_d = joined_d + ","
-            joined_d = joined_d + diags[di_j]
-            di_j = di_j + 1
-        mostrar "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file://" + escapar_json_lsp_cli(f_lsp) + "\",\"diagnostics\":[" + joined_d + "]}}"
-        si longitud(rg_lsp.errores) > 0 o longitud(cb_lsp.errores) > 0:
-            retornar 1
         retornar 0
     si cmd == "panics-ir":
         mostrar emitir_panics_ir()
@@ -409,31 +200,4 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         sea tgt_ei: texto = arg_o_defecto_cli(args, 0, "linux-x86_64")
         sea obj_ei: texto = arg_o_defecto_cli(args, 1, "out.o")
         retornar cli_linker_cmd(tgt_ei, obj_ei, "app_zen")
-    si cmd == "arena-ir" o cmd == "leak-ir":
-        mostrar emitir_arena_y_leaks_ir()
-        retornar 0
-    si cmd == "async-sm-ir":
-        si n >= 1 y existe_archivo(args[0]):
-            mostrar bajar_fuente_async_sm_ir(leer_archivo(args[0]))
-        sino:
-            mostrar emitir_async_sm_runtime_ir()
-        retornar 0
-    si cmd == "worksteal-ir":
-        mostrar emitir_worksteal_pool_ir()
-        retornar 0
-    si cmd == "sync-futex-ir":
-        mostrar emitir_sync_futex_ir()
-        retornar 0
-    si cmd == "io-uring-ir":
-        mostrar emitir_io_uring_linux_ir()
-        retornar 0
-    si cmd == "iocp-ir":
-        mostrar emitir_iocp_windows_ir()
-        retornar 0
-    si cmd == "kqueue-ir":
-        mostrar emitir_kqueue_macos_ir()
-        retornar 0
-    sea rc_pipe: entero = despachar_pipeline_cli(cmd, args)
-    si rc_pipe >= 0:
-        retornar rc_pipe
     retornar -1

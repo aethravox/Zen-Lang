@@ -106,55 +106,26 @@ funcion ejecutar_translate_cmd_cli(args: lista) -> entero:
         retornar 1
 
     si es_directorio(ruta_in):
-        sea in_norm: texto = normalizar_ruta_fs(ruta_in)
-        sea out_norm: texto = normalizar_ruta_fs(ruta_out)
-        si no en_lugar y longitud_cadena(ruta_out) == 0:
-            mostrar texto_rojo("error:") + " Para carpetas indica `-w` (--in-place) o `--out <carpeta_salida>`."
-            retornar 2
-        si no en_lugar y out_norm == in_norm:
-            mostrar texto_rojo("error:") + " La carpeta de salida no puede ser igual a la de entrada sin `-w`."
-            retornar 2
-        sea todos_tr: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta_in))
-        sea archivos: lista = []
-        sea ti_f: entero = 0
-        mientras ti_f < longitud(todos_tr):
-            sea cand_tr: texto = normalizar_ruta_fs(todos_tr[ti_f])
-            sea dentro_out: booleano = falso
-            si no en_lugar y longitud_cadena(out_norm) > 0 y out_norm != ".":
-                si cand_tr == out_norm o empieza_con(cand_tr, out_norm + "/"):
-                    dentro_out = verdadero
-            si no dentro_out:
-                agregar_elemento(archivos, todos_tr[ti_f])
-            ti_f = ti_f + 1
+        sea archivos: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta_in))
         sea total: entero = longitud(archivos)
         si total == 0:
             mostrar texto_amarillo("aviso:") + " No se encontraron archivos .zen en " + ruta_in
             retornar 0
+        si no en_lugar y longitud_cadena(ruta_out) == 0:
+            mostrar texto_rojo("error:") + " Para carpetas indica `-w` (--in-place) o `--out <carpeta_salida>`."
+            retornar 2
         sea fi: entero = 0
         sea errs: entero = 0
         mientras fi < total:
             sea arch: texto = archivos[fi]
             sea dest_f: texto = arch
             si no en_lugar:
-                sea rel: texto = ruta_relativa_tr_cli(in_norm, normalizar_ruta_fs(arch))
+                sea rel: texto = ruta_relativa_tr_cli(normalizar_ruta_fs(ruta_in), normalizar_ruta_fs(arch))
                 dest_f = unir_ruta(ruta_out, rel)
             sea rc_f: entero = traducir_un_archivo_cli(arch, dest_f, destino_en, en_lugar, falso)
             si rc_f != 0:
                 errs = errs + 1
             fi = fi + 1
-        si no en_lugar:
-            sea mf_cands: lista = ["Make.mz", "Zen.mz", "Manifest.zm"]
-            sea mi_c: entero = 0
-            mientras mi_c < longitud(mf_cands):
-                sea mf_nom: texto = mf_cands[mi_c]
-                sea src_mf: texto = unir_ruta(ruta_in, mf_nom)
-                si existe_archivo(src_mf) y no es_directorio(src_mf):
-                    sea dst_mf: texto = unir_ruta(ruta_out, mf_nom)
-                    asegurar_dir_recursivo_fs(ruta_out)
-                    escribir_archivo(dst_mf, leer_archivo(src_mf))
-                mi_c = mi_c + 1
-            si (in_norm == "." o empieza_con(out_norm, in_norm + "/")) y existe_archivo(unir_ruta(ruta_in, "Make.mz")):
-                mostrar texto_amarillo("aviso:") + " Tradujiste dentro de una carpeta con Make.mz. Para compilar sin colisiones usa una salida externa (p.ej. ../" + nombre_archivo_ruta(out_norm) + ")."
         si errs > 0:
             retornar 1
         mostrar texto_verde("  Terminado") + " · " + entero_a_cadena(total) + " archivo(s) traducido(s)"

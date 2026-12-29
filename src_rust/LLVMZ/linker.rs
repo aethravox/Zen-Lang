@@ -119,7 +119,9 @@ pub(super) fn link_target(
 
             let mut cmd = Command::new(&lld_link);
             apply_llvm_lib_env(&mut cmd, &lld_link);
-            cmd.arg("/subsystem:console").arg("/entry:mainCRTStartup");
+            cmd.arg("/subsystem:console")
+                .arg("/entry:mainCRTStartup")
+                .arg("/stack:67108864");
             for obj in obj_paths {
                 cmd.arg(obj);
             }

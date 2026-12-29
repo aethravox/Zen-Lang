@@ -1,0 +1,212 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "ZenFZBvh"
+
+importar "../3DZ/math_core.zen"
+
+# ZenFZBvh — Árbol BVH iterativo sobre triángulos 3D portado de forja3d-physics/src/bvh.rs.
+
+estructura Triangle3D:
+    va: Vec3
+    vb: Vec3
+    vc: Vec3
+
+estructura BvhNode:
+    bounds: Aabb
+    first: entero
+    count: entero
+
+estructura MeshBvh:
+    nodes: lista
+    tri_indices: lista
+    tri_count: entero
+
+estructura BvhTask:
+    node_idx: entero
+    start_idx: entero
+    end_idx: entero
+
+funcion bvh_tri_aabb(tri: Triangle3D) -> Aabb:
+    sea bx_min: decimal = z3d_min(tri.va.x, z3d_min(tri.vb.x, tri.vc.x))
+    sea by_min: decimal = z3d_min(tri.va.y, z3d_min(tri.vb.y, tri.vc.y))
+    sea bz_min: decimal = z3d_min(tri.va.z, z3d_min(tri.vb.z, tri.vc.z))
+    sea bx_max: decimal = z3d_max(tri.va.x, z3d_max(tri.vb.x, tri.vc.x))
+    sea by_max: decimal = z3d_max(tri.va.y, z3d_max(tri.vb.y, tri.vc.y))
+    sea bz_max: decimal = z3d_max(tri.va.z, z3d_max(tri.vb.z, tri.vc.z))
+    retornar Aabb(Vec3(bx_min, by_min, bz_min), Vec3(bx_max, by_max, bz_max))
+
+funcion bvh_tri_centroid_axis(tri: Triangle3D, axis: entero) -> decimal:
+    si axis == 0:
+        retornar (tri.va.x + tri.vb.x + tri.vc.x) / 3.0
+    si axis == 1:
+        retornar (tri.va.y + tri.vb.y + tri.vc.y) / 3.0
+    retornar (tri.va.z + tri.vb.z + tri.vc.z) / 3.0
+
+funcion bvh_ray_intersects_aabb(orig: Vec3, dir: Vec3, box: Aabb, max_dist: decimal) -> booleano:
+    sea tmin: decimal = 0.0
+    sea tmax: decimal = max_dist
+    sea axis: entero = 0
+    mientras axis < 3:
+        sea dc: decimal = dir.x
+        sea oc: decimal = orig.x
+        sea mn: decimal = box.min.x
+        sea mx: decimal = box.max.x
+        si axis == 1:
+            dc = dir.y
+            oc = orig.y
+            mn = box.min.y
+            mx = box.max.y
+        sino si axis == 2:
+            dc = dir.z
+            oc = orig.z
+            mn = box.min.z
+            mx = box.max.z
+        si z3d_abs(dc) < 1.0e-8:
+            si oc < mn o oc > mx:
+                retornar falso
+        sino:
+            sea inv: decimal = 1.0 / dc
+            sea t1: decimal = (mn - oc) * inv
+            sea t2: decimal = (mx - oc) * inv
+            si t1 > t2:
+                sea tmp: decimal = t1
+                t1 = t2
+                t2 = tmp
+            si t1 > tmin:
+                tmin = t1
+            si t2 < tmax:
+                tmax = t2
+            si tmin > tmax:
+                retornar falso
+        axis = axis + 1
+    retornar verdadero
+
+funcion bvh_particionar_por_punto_medio(tris: lista, indices: lista, start_i: entero, end_i: entero, axis: entero, pivote: decimal) -> entero:
+    sea izq: entero = start_i
+    sea der: entero = end_i - 1
+    mientras izq <= der:
+        sea t_izq: Triangle3D = tris[indices[izq]]
+        si bvh_tri_centroid_axis(t_izq, axis) <= pivote:
+            izq = izq + 1
+        sino:
+            sea tmp: entero = indices[izq]
+            indices[izq] = indices[der]
+            indices[der] = tmp
+            der = der - 1
+    si izq <= start_i o izq >= end_i:
+        retornar start_i + (end_i - start_i) / 2
+    retornar izq
+
+funcion mesh_bvh_build(tris: lista) -> MeshBvh:
+    sea n_tris: entero = longitud(tris)
+    si n_tris == 0:
+        retornar MeshBvh([], [], 0)
+    sea tri_indices: lista = []
+    sea idx: entero = 0
+    mientras idx < n_tris:
+        agregar_elemento(tri_indices, idx)
+        idx = idx + 1
+
+    sea nodes: lista = [BvhNode(aabb_empty(), 0, n_tris)]
+    sea stack: lista = [BvhTask(0, 0, n_tris)]
+    mientras longitud(stack) > 0:
+        sea task: BvhTask = sacar_elemento(stack)
+        sea cnt: entero = task.end_idx - task.start_idx
+        sea node_bounds: Aabb = aabb_empty()
+        sea cmin_x: decimal = 1.0e30
+        sea cmin_y: decimal = 1.0e30
+        sea cmin_z: decimal = 1.0e30
+        sea cmax_x: decimal = -1.0e30
+        sea cmax_y: decimal = -1.0e30
+        sea cmax_z: decimal = -1.0e30
+
+        sea k: entero = task.start_idx
+        mientras k < task.end_idx:
+            sea ti: entero = tri_indices[k]
+            sea tri_k: Triangle3D = tris[ti]
+            node_bounds = aabb_merge(node_bounds, bvh_tri_aabb(tri_k))
+            sea cx: decimal = bvh_tri_centroid_axis(tri_k, 0)
+            sea cy: decimal = bvh_tri_centroid_axis(tri_k, 1)
+            sea cz: decimal = bvh_tri_centroid_axis(tri_k, 2)
+            cmin_x = z3d_min(cmin_x, cx)
+            cmin_y = z3d_min(cmin_y, cy)
+            cmin_z = z3d_min(cmin_z, cz)
+            cmax_x = z3d_max(cmax_x, cx)
+            cmax_y = z3d_max(cmax_y, cy)
+            cmax_z = z3d_max(cmax_z, cz)
+            k = k + 1
+
+        si cnt <= 4:
+            nodes[task.node_idx] = BvhNode(node_bounds, task.start_idx, cnt)
+            continuar
+
+        sea ex: decimal = cmax_x - cmin_x
+        sea ey: decimal = cmax_y - cmin_y
+        sea ez: decimal = cmax_z - cmin_z
+        sea axis: entero = 0
+        sea max_ext: decimal = ex
+        sea piv: decimal = (cmin_x + cmax_x) * 0.5
+        si ey > ex y ey >= ez:
+            axis = 1
+            max_ext = ey
+            piv = (cmin_y + cmax_y) * 0.5
+        sino si ez > ex y ez > ey:
+            axis = 2
+            max_ext = ez
+            piv = (cmin_z + cmax_z) * 0.5
+
+        si max_ext <= 1.0e-6:
+            nodes[task.node_idx] = BvhNode(node_bounds, task.start_idx, cnt)
+            continuar
+
+        sea mid: entero = bvh_particionar_por_punto_medio(tris, tri_indices, task.start_idx, task.end_idx, axis, piv)
+        sea left_idx: entero = longitud(nodes)
+        agregar_elemento(nodes, BvhNode(aabb_empty(), 0, 0))
+        agregar_elemento(nodes, BvhNode(aabb_empty(), 0, 0))
+        nodes[task.node_idx] = BvhNode(node_bounds, left_idx, 0)
+        agregar_elemento(stack, BvhTask(left_idx + 1, mid, task.end_idx))
+        agregar_elemento(stack, BvhTask(left_idx, task.start_idx, mid))
+
+    retornar MeshBvh(nodes, tri_indices, n_tris)
+
+funcion mesh_bvh_query_aabb(bvh: MeshBvh, qbounds: Aabb) -> lista:
+    sea out: lista = []
+    si longitud(bvh.nodes) == 0 o no aabb_is_valid(qbounds):
+        retornar out
+    sea stack: lista = [0]
+    mientras longitud(stack) > 0:
+        sea ni: entero = sacar_elemento(stack)
+        sea nod: BvhNode = bvh.nodes[ni]
+        si no aabb_overlaps(nod.bounds, qbounds):
+            continuar
+        si nod.count > 0:
+            sea j: entero = nod.first
+            sea lim: entero = nod.first + nod.count
+            mientras j < lim:
+                agregar_elemento(out, bvh.tri_indices[j])
+                j = j + 1
+        sino:
+            agregar_elemento(stack, nod.first)
+            agregar_elemento(stack, nod.first + 1)
+    retornar out
+
+funcion mesh_bvh_query_ray(bvh: MeshBvh, orig: Vec3, dir: Vec3, max_dist: decimal) -> lista:
+    sea out: lista = []
+    si longitud(bvh.nodes) == 0 o max_dist < 0.0:
+        retornar out
+    sea stack: lista = [0]
+    mientras longitud(stack) > 0:
+        sea ni: entero = sacar_elemento(stack)
+        sea nod: BvhNode = bvh.nodes[ni]
+        si no bvh_ray_intersects_aabb(orig, dir, nod.bounds, max_dist):
+            continuar
+        si nod.count > 0:
+            sea j: entero = nod.first
+            sea lim: entero = nod.first + nod.count
+            mientras j < lim:
+                agregar_elemento(out, bvh.tri_indices[j])
+                j = j + 1
+        sino:
+            agregar_elemento(stack, nod.first)
+            agregar_elemento(stack, nod.first + 1)
+    retornar out

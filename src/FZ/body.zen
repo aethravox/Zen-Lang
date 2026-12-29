@@ -1,0 +1,103 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "ZenFZBody"
+
+importar "../3DZ/math_core.zen"
+
+# ZenFZBody — Cuerpos rígidos 3D y formas de colisión (port de forja3d-physics/src/physics_body.rs).
+# Tipos de cuerpo (body_kind): 0 = Static, 1 = Dynamic, 2 = Kinematic
+# Formas de colisión (shape_kind): 0 = Sphere (radius=extents.x), 1 = Box (half=extents), 2 = Capsule (radius=extents.x, half_h=extents.y)
+
+estructura Collider3D:
+    shape_kind: entero
+    offset: Vec3
+    extents: Vec3
+
+estructura RigidBody3D:
+    nombre: texto
+    body_kind: entero
+    position: Vec3
+    orientation: Quat
+    velocity: Vec3
+    angular_velocity: Vec3
+    force_accum: Vec3
+    mass: decimal
+    inv_mass: decimal
+    friction: decimal
+    restitution: decimal
+    linear_damping: decimal
+    gravity_scale: decimal
+    collider: Collider3D
+    on_ground: booleano
+    sleeping: booleano
+
+estructura Contact3D:
+    body_a: entero
+    body_b: entero
+    point: Vec3
+    normal: Vec3
+    penetration: decimal
+
+estructura CollisionEvent3D:
+    body_a: entero
+    body_b: entero
+    is_ground: booleano
+    normal: Vec3
+    penetration: decimal
+    contact_point: Vec3
+    normal_impulse: decimal
+
+estructura RaycastHit3D:
+    hit: booleano
+    body_idx: entero
+    distance: decimal
+    point: Vec3
+    normal: Vec3
+
+funcion collider_sphere(rad: decimal) -> Collider3D:
+    retornar Collider3D(0, vec3_zero(), Vec3(z3d_max(rad, 0.001), rad, rad))
+
+funcion collider_box(half: Vec3) -> Collider3D:
+    retornar Collider3D(1, vec3_zero(), half)
+
+funcion collider_capsule(rad: decimal, half_h: decimal) -> Collider3D:
+    retornar Collider3D(2, vec3_zero(), Vec3(z3d_max(rad, 0.001), z3d_max(half_h, 0.0), rad))
+
+funcion rigid_body_dynamic_sphere(nom: texto, pos: Vec3, rad: decimal, mass_in: decimal) -> RigidBody3D:
+    sea m: decimal = z3d_max(mass_in, 0.001)
+    retornar RigidBody3D(nom, 1, pos, quat_identity(), vec3_zero(), vec3_zero(), vec3_zero(), m, 1.0 / m, 0.5, 0.25, 0.02, 1.0, collider_sphere(rad), falso, falso)
+
+funcion rigid_body_dynamic_box(nom: texto, pos: Vec3, half: Vec3, mass_in: decimal) -> RigidBody3D:
+    sea m: decimal = z3d_max(mass_in, 0.001)
+    retornar RigidBody3D(nom, 1, pos, quat_identity(), vec3_zero(), vec3_zero(), vec3_zero(), m, 1.0 / m, 0.55, 0.2, 0.02, 1.0, collider_box(half), falso, falso)
+
+funcion rigid_body_static_box(nom: texto, pos: Vec3, half: Vec3) -> RigidBody3D:
+    retornar RigidBody3D(nom, 0, pos, quat_identity(), vec3_zero(), vec3_zero(), vec3_zero(), 0.0, 0.0, 0.6, 0.2, 0.0, 0.0, collider_box(half), verdadero, falso)
+
+funcion body_world_center(bd: RigidBody3D) -> Vec3:
+    retornar vec3_add(bd.position, quat_rotate_vec3(bd.orientation, bd.collider.offset))
+
+funcion body_bounding_radius(bd: RigidBody3D) -> decimal:
+    sea sk: entero = bd.collider.shape_kind
+    sea ex: Vec3 = bd.collider.extents
+    si sk == 0:
+        retornar ex.x
+    si sk == 2:
+        retornar ex.x + ex.y
+    retornar vec3_length(ex)
+
+funcion body_world_aabb(bd: RigidBody3D) -> Aabb:
+    sea ctr: Vec3 = body_world_center(bd)
+    sea sk: entero = bd.collider.shape_kind
+    sea ex: Vec3 = bd.collider.extents
+    si sk == 0:
+        retornar aabb_from_center_half(ctr, Vec3(ex.x, ex.x, ex.x))
+    si sk == 2:
+        sea r_ext: Vec3 = Vec3(ex.x, ex.x + ex.y, ex.x)
+        retornar aabb_from_center_half(ctr, r_ext)
+    # Caja rotada: envolvente conservadora usando matriz absoluta de rotación
+    sea mm: Mat4 = mat4_from_trs_quat(vec3_zero(), bd.orientation, vec3_one())
+    sea hx: decimal = z3d_abs(mm.c0.x) * ex.x + z3d_abs(mm.c1.x) * ex.y + z3d_abs(mm.c2.x) * ex.z
+    sea hy: decimal = z3d_abs(mm.c0.y) * ex.x + z3d_abs(mm.c1.y) * ex.y + z3d_abs(mm.c2.y) * ex.z
+    sea hz: decimal = z3d_abs(mm.c0.z) * ex.x + z3d_abs(mm.c1.z) * ex.y + z3d_abs(mm.c2.z) * ex.z
+    retornar aabb_from_center_half(ctr, Vec3(hx, hy, hz))

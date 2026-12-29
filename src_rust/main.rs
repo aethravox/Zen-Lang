@@ -5,10 +5,23 @@ use std::process;
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
-    if let Err(err) = cli::dispatch(&args) {
-        let color = zen_lang::core::color::stderr_color();
-        eprintln!("{}", zen_lang::core::color::cargo_err(&err, color));
-        process::exit(1);
+    let builder = std::thread::Builder::new()
+        .name("zen-main".to_string())
+        .stack_size(64 * 1024 * 1024);
+    let handle = builder.spawn(move || {
+        if let Err(err) = cli::dispatch(&args) {
+            let color = zen_lang::core::color::stderr_color();
+            eprintln!("{}", zen_lang::core::color::cargo_err(&err, color));
+            process::exit(1);
+        }
+    });
+    match handle {
+        Ok(h) => {
+            if h.join().is_err() {
+                process::exit(101);
+            }
+        }
+        Err(_) => process::exit(1),
     }
 }
 

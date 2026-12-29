@@ -120,20 +120,123 @@ importar "ZenParserDeclsTypes"
 importar "ZenParserInfer"
 importar "ZenParserMatchStmt"
 importar "ZenParserSubstVars"
-importar "ZenMIR"
-importar "ZenAutoFix"
-importar "ZenHIR"
-importar "ZenTHIR"
-importar "ZenPipeline"
-importar "ZenSafetyPass"
-importar "ZenRTArenaAsync"
-importar "ZenRTWorkstealIO"
 
 # CLI principal de Zen escrito en Zen (src/cli/Main.zen).
 # Agrupa el compilador (src/core/), la VM (src/VMZ/), el backend (src/LLVMZ/),
 # las herramientas integradas (src/tools/) y Zen Studio IDE (src/ide/).
 
-importar "Main_p1.zen"
+funcion zen_ayuda() -> entero:
+    mostrar "Zen Lang (versión modular escrita en Zen) — CLI"
+    mostrar "Uso:"
+    mostrar "  zen build|compilar [entrada] [-r|--release] [--target t|all] [-j N] [--bootstrap]"
+    mostrar "  zen check|revisar [archivo.zen | carpeta]      Sintaxis + semántica + borrow + RAII"
+    mostrar "  zen test|probar [ruta] [--llvm] [--filtro k]   Ejecuta suite de pruebas (*_test.zen, tests/)"
+    mostrar "  zen fmt|formatear [ruta] [--check]             Formatea código fuente .zen"
+    mostrar "  zen llvm <entrada.zen> [salida.ll] [mod...]    Genera LLVM IR (autodescubre módulos)"
+    mostrar "  zen vm|run|ejecutar <entrada.zen> [-- args...] Ejecuta en ZenVM (o binario con --compilar)"
+    mostrar "  zen studio|ide [dir] [archivo] [out.ppm] [-i]  Renderiza o abre bucle interactivo VGZ"
+    mostrar "  zen apk [Main.zen] [--keystore ruta]           Empaqueta APK Android (src/tools/apk.zen)"
+    mostrar "  zen czl [ruta] [-f] [-e dir]                   Contador de Líneas multilenguaje"
+    mostrar "  zen traduct|traducir <es|español|spanish|en|ingles|english> <in> [out|-w]  Traduce ES <-> EN"
+    mostrar "  zen target|targets [alias]                     Lista o resuelve targets LLVMZ"
+    mostrar "  zen raii-check | borrow-check | desugar <f>    Análisis estático y desugaring"
+    mostrar "  zen build-plan | audit-build | target-ir       Planificación y auditoría multi-target"
+    mostrar "  zen rt-emit | vgz-demo | shader | manifest-emit | apk-build | apk-plan | ir-verify"
+    mostrar "  zen doctor | system | version                  (Proyectos y paquetes: usa `mazen`)"
+    retornar 0
+
+funcion es_modo_mazen_cli() -> booleano:
+    retornar obtener_env("ZEN_MAZEN") == "1"
+
+funcion recolectar_subargs_cli(inicio: entero, total: entero) -> lista:
+    sea out: lista = []
+    sea i: entero = inicio
+    mientras i < total:
+        agregar_elemento(out, obtener_arg(i))
+        i = i + 1
+    retornar out
+
+funcion resolver_entrada_cli(posible: texto) -> texto:
+    si longitud_cadena(posible) > 0:
+        si es_directorio(posible):
+            si es_modo_mazen_cli():
+                sea mz_dir: texto = unir_ruta(posible, "Make.mz")
+                si existe_archivo(mz_dir):
+                    sea cfg_dir: ConfigMakeMz = parsear_make_mz(mz_dir)
+                    sea ent_dir: texto = unir_ruta(posible, cfg_dir.entrada)
+                    si existe_archivo(ent_dir):
+                        retornar ent_dir
+            sea main_dir: texto = unir_ruta(posible, "Main.zen")
+            si existe_archivo(main_dir):
+                retornar main_dir
+        si no existe_archivo(posible) y empieza_con(posible, "src/"):
+            sea sin_src: texto = subcadena(posible, 4, longitud_cadena(posible))
+            si existe_archivo(sin_src):
+                retornar sin_src
+            si es_directorio(sin_src) y es_modo_mazen_cli():
+                sea mz_sin: texto = unir_ruta(sin_src, "Make.mz")
+                si existe_archivo(mz_sin):
+                    sea cfg_sin: ConfigMakeMz = parsear_make_mz(mz_sin)
+                    sea ent_sin: texto = unir_ruta(sin_src, cfg_sin.entrada)
+                    si existe_archivo(ent_sin):
+                        retornar ent_sin
+        retornar posible
+    si es_modo_mazen_cli() y existe_archivo("Make.mz"):
+        sea cfg: ConfigMakeMz = parsear_make_mz("Make.mz")
+        si existe_archivo(cfg.entrada):
+            retornar cfg.entrada
+    si existe_archivo("Main.zen"):
+        retornar "Main.zen"
+    si existe_archivo("main.zen"):
+        retornar "main.zen"
+    retornar "Main.zen"
+
+funcion revisar_archivo_completo_cli(ruta: texto) -> entero:
+    sea rc_vm: entero = revisar_archivo_vm(ruta)
+    si rc_vm != 0:
+        retornar rc_vm
+    retornar verificar_seguridad_archivo_cli(ruta, falso)
+
+funcion revisar_ruta_cli(ruta: texto) -> entero:
+    si no existe_archivo(ruta):
+        mostrar texto_rojo("[ZenCLI] No existe la ruta:") + " " + ruta
+        retornar 1
+    si no es_directorio(ruta):
+        mostrar texto_verde(" Verificando") + " " + ruta
+        retornar revisar_archivo_completo_cli(ruta)
+    si es_modo_mazen_cli():
+        sea mz_ruta: texto = unir_ruta(ruta, "Make.mz")
+        si existe_archivo(mz_ruta):
+            sea cfg_chk: ConfigMakeMz = parsear_make_mz(mz_ruta)
+            sea ent_mz: texto = unir_ruta(ruta, cfg_chk.entrada)
+            si existe_archivo(ent_mz):
+                mostrar texto_cian("=== HZ · Check: " + cfg_chk.nombre + " v" + cfg_chk.version + " (" + mz_ruta + ") ===")
+                mostrar texto_verde(" Verificando") + " " + cfg_chk.nombre + " v" + cfg_chk.version + " " + texto_tenue("(" + ent_mz + ")")
+                retornar revisar_archivo_completo_cli(ent_mz)
+    sea main_ruta: texto = unir_ruta(ruta, "Main.zen")
+    si existe_archivo(main_ruta):
+        mostrar texto_verde(" Verificando") + " " + main_ruta
+        retornar revisar_archivo_completo_cli(main_ruta)
+    sea archivos: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta))
+    sea n: entero = longitud(archivos)
+    si n == 0:
+        mostrar texto_rojo("[ZenCLI] No se encontraron archivos .zen en") + " " + ruta
+        retornar 1
+    sea t_dir_ini: entero = tiempo_ms()
+    sea errores: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        sea arch: texto = archivos[i]
+        mostrar texto_verde(" Verificando") + " " + arch
+        sea rc: entero = revisar_archivo_completo_cli(arch)
+        si rc != 0:
+            errores = errores + 1
+        i = i + 1
+    sea dt_dir: entero = tiempo_ms() - t_dir_ini
+    si errores > 0:
+        retornar 2
+    mostrar texto_verde("   Terminado") + " `check` · " + entero_a_cadena(n) + " objetivo(s) + Borrow/RAII en " + formatear_duracion_ms(dt_dir)
+    retornar 0
 
 funcion principal() -> entero:
     sea total: entero = cantidad_args()
@@ -158,8 +261,6 @@ funcion principal() -> entero:
         retornar ejecutar_test_cmd_cli(sub_args)
     si cmd == "fmt" o cmd == "formatear":
         retornar ejecutar_fmt_cmd_cli(sub_args)
-    si cmd == "fix" o cmd == "corregir" o cmd == "autofix":
-        retornar ejecutar_fix_cmd_cli(sub_args)
 
     si cmd == "czl" o cmd == "contar":
         sea ruta_czl: texto = "."
@@ -240,13 +341,11 @@ funcion principal() -> entero:
         si no es_modo_mazen_cli():
             mostrar texto_rojo("error:") + " Los archivos .mz son gestionados exclusivamente por 'mazen'. Usa: mazen build / mazen run / mazen check"
             retornar 1
-        sea mf_ruta: texto = buscar_make_mz_en_dir(".")
+        sea mf_ruta: texto = "Make.mz"
         si total >= 3:
             mf_ruta = obtener_arg(2)
-        si longitud_cadena(mf_ruta) == 0:
-            mf_ruta = "Make.mz"
         sea cfg: ConfigMakeMz = parsear_make_mz(mf_ruta)
-        mostrar "[Make.mz] " + cfg.nombre + " v" + cfg.version + " | licencia: " + cfg.licencia + " | entrada: " + cfg.entrada + " | debug: " + cfg.plataformas_debug + " | release: " + cfg.plataformas_release + " | plataformas: " + cfg.plataformas
+        mostrar "[Make.mz] " + cfg.nombre + " v" + cfg.version + " | entrada: " + cfg.entrada + " | plataformas: " + cfg.plataformas
         retornar 0
 
     si cmd == "doctor" o cmd == "diagnostico":
@@ -272,26 +371,12 @@ funcion principal() -> entero:
 
     si cmd == "new" o cmd == "nuevo":
         si no es_modo_mazen_cli():
-            mostrar texto_rojo("error:") + " El comando '" + cmd + "' pertenece exclusivamente a 'mazen'. Usa: mazen new <carpeta> [--lib] [--license <SPDX>]"
+            mostrar texto_rojo("error:") + " El comando '" + cmd + "' pertenece exclusivamente a 'mazen'. Usa: mazen new <carpeta>"
             retornar 1
         si total < 3:
-            mostrar "Uso: mazen new <carpeta> [--lib] [--license <MIT|Apache-2.0|GPL-3.0|...>]"
+            mostrar "Uso: mazen new <carpeta>"
             retornar 2
-        sea new_carp: texto = ""
-        sea new_es_lib: booleano = falso
-        sea new_lic: texto = "MIT"
-        sea ni_a: entero = 2
-        mientras ni_a < total:
-            sea na_arg: texto = obtener_arg(ni_a)
-            si na_arg == "--lib" o na_arg == "--libreria":
-                new_es_lib = verdadero
-            sino si (na_arg == "--license" o na_arg == "--licencia" o na_arg == "-l") y ni_a + 1 < total:
-                new_lic = obtener_arg(ni_a + 1)
-                ni_a = ni_a + 1
-            sino si longitud_cadena(new_carp) == 0 y no empieza_con(na_arg, "-"):
-                new_carp = na_arg
-            ni_a = ni_a + 1
-        retornar crear_proyecto_con_opciones_zen(new_carp, new_es_lib, new_lic)
+        retornar crear_proyecto_zen(obtener_arg(2))
 
     si cmd == "clean" o cmd == "limpiar":
         si no es_modo_mazen_cli():
@@ -305,7 +390,6 @@ funcion principal() -> entero:
     si cmd == "apk":
         sea entrada_apk: texto = ""
         sea ks: texto = ""
-        sea ks_pass: texto = ""
         sea ai: entero = 2
         mientras ai < total:
             sea a_apk: texto = obtener_arg(ai)
@@ -313,15 +397,11 @@ funcion principal() -> entero:
                 ks = obtener_arg(ai + 1)
                 ai = ai + 2
                 continuar
-            si (a_apk == "--keystore-pass" o a_apk == "--pass") y ai + 1 < total:
-                ks_pass = obtener_arg(ai + 1)
-                ai = ai + 2
-                continuar
             si longitud_cadena(entrada_apk) == 0 y no empieza_con(a_apk, "-"):
                 entrada_apk = a_apk
             ai = ai + 1
         entrada_apk = resolver_entrada_cli(entrada_apk)
-        retornar ejecutar_apk_con_clave_zen(entrada_apk, ks, ks_pass)
+        retornar ejecutar_apk_zen(entrada_apk, ks)
 
     si cmd == "llvm":
         si total < 3:
@@ -345,7 +425,6 @@ funcion principal() -> entero:
         sea entrada_vm: texto = ""
         sea args_vm: lista = []
         sea usar_compilar: booleano = falso
-        sea usar_release: booleano = falso
         sea en_prog_args: booleano = falso
         sea vi: entero = 2
         mientras vi < total:
@@ -356,8 +435,6 @@ funcion principal() -> entero:
                 en_prog_args = verdadero
             sino si av == "--compilar" o av == "--build":
                 usar_compilar = verdadero
-            sino si av == "--release" o av == "-r":
-                usar_release = verdadero
             sino si longitud_cadena(entrada_vm) == 0 y no empieza_con(av, "-"):
                 entrada_vm = av
             sino:
@@ -365,7 +442,7 @@ funcion principal() -> entero:
             vi = vi + 1
         entrada_vm = resolver_entrada_cli(entrada_vm)
         si usar_compilar:
-            retornar ejecutar_build_completo_cli(entrada_vm, "", 0, usar_release, falso, verdadero, "")
+            retornar ejecutar_build_completo_cli(entrada_vm, "", 0, falso, falso, verdadero, "")
         retornar ejecutar_archivo_vm(entrada_vm, args_vm)
 
     si cmd == "build" o cmd == "compilar":
@@ -383,7 +460,7 @@ funcion principal() -> entero:
                 extra = extra + escapar_sh_simple(arg_p)
             pi_b = pi_b + 1
         entrada_b = resolver_entrada_cli(entrada_b)
-        retornar ejecutar_build_completo_cli(entrada_b, fl_b.target, fl_b.jobs, fl_b.release, fl_b.bootstrap, fl_b.run_after, extra)
+        retornar ejecutar_build_completo_cli(entrada_b, fl_b.target, fl_b.jobs, fl_b.release, fl_b.bootstrap, falso, extra)
 
     sea rc_ir_cmd: entero = despachar_comando_ir_cli(cmd, sub_args)
     si rc_ir_cmd >= 0:

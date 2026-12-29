@@ -8,13 +8,8 @@ importar "../LLVMZ/ir_verifier.zen"
 importar "../core/progress.zen"
 importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
-importar "../core/frontend/generics.zen"
-importar "../core/pipeline/mod.zen"
 importar "../tools/fs.zen"
-importar "../tools/loader.zen"
-importar "../tools/loader_p1.zen"
 importar "../tools/mz_parse.zen"
-importar "../tools/autofix.zen"
 
 # ZenCLIBuild — Orquestador de build multi-target, --bootstrap y auditoría RAII/Borrow para `zen`.
 # Port extendido de src_rust/cli/build.rs.
@@ -23,20 +18,13 @@ funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) ->
     si no existe_archivo(ruta) o es_directorio(ruta):
         retornar 0
     sea src: texto = leer_archivo(ruta)
-    sea rg: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src)
-    si longitud(rg.errores) > 0:
-        mostrar formatear_reporte_genericos(rg)
-        retornar 2
     sea ctx_b: ContextoOwnership = verificar_borrow_codigo(src)
     si longitud(ctx_b.errores) > 0:
         mostrar formatear_reporte_borrow(ctx_b)
         retornar 2
     sea rr: ReporteRAII = analizar_raii_codigo(src)
     si rr.posibles_fugas > 0 o longitud(rr.avisos) > 0:
-        si color_habilitado():
-            mostrar texto_amarillo("advertencia") + " (RAII) " + ruta + ": " + entero_a_cadena(rr.posibles_fugas) + " posible(s) fuga(s)"
-        sino:
-            mostrar "warning: " + ruta + ": " + entero_a_cadena(rr.posibles_fugas) + " possible leak(s)"
+        mostrar texto_amarillo("[ZenRAII]") + " " + ruta + ": " + entero_a_cadena(rr.posibles_fugas) + " posible(s) fuga(s)"
         sea i: entero = 0
         mientras i < longitud(rr.avisos):
             sea av: texto = rr.avisos[i]
@@ -44,120 +32,28 @@ funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) ->
             i = i + 1
         si estricto_raii:
             retornar 2
-    sea res_pipe: ResultadoPipelineZen = ejecutar_pipeline_unificado_zen(ruta, src)
-    si res_pipe.errores_total > 0:
-        mostrar formatear_resumen_pipeline_zen(res_pipe)
-        retornar 2
-    sea r_fix: ReporteAvisosFix = analizar_avisos_seguros_zen(ruta, src)
-    si r_fix.total_seguros > 0:
-        mostrar formatear_reporte_avisos_fix(r_fix, src)
-    retornar 0
-
-funcion buscar_mz_para_build_cli(entrada: texto) -> texto:
-    sea cur: texto = normalizar_ruta_fs(directorio_padre(entrada))
-    sea paso: entero = 0
-    mientras paso < 8:
-        sea cand: texto = buscar_make_mz_en_dir(cur)
-        si longitud_cadena(cand) > 0:
-            retornar cand
-        sea anc: texto = subir_directorio(cur)
-        si anc == cur o anc == "/":
-            romper
-        cur = anc
-        paso = paso + 1
-    retornar buscar_make_mz_en_dir(".")
-
-funcion resolver_targets_desde_mz_cli(entrada: texto, es_release: booleano) -> texto:
-    sea mz_ruta: texto = buscar_mz_para_build_cli(entrada)
-    si longitud_cadena(mz_ruta) == 0:
-        retornar ""
-    sea cfg: ConfigCompletaMZ = parsear_make_mz_completo(mz_ruta)
-    si no cfg.valida:
-        retornar ""
-    si es_release:
-        si longitud_cadena(recortar_espacios(cfg.plataformas_release_txt)) > 0:
-            retornar cfg.plataformas_release_txt
-        retornar cfg.plataformas_txt
-    si longitud_cadena(recortar_espacios(cfg.plataformas_debug_txt)) > 0:
-        retornar cfg.plataformas_debug_txt
-    retornar ""
-
-funcion verificar_seguridad_proyecto_cli(entrada: texto, estricto_raii: booleano) -> entero:
-    sea rc_ent: entero = verificar_seguridad_archivo_cli(entrada, estricto_raii)
-    si rc_ent != 0:
-        retornar rc_ent
-    sea mods: lista = descubrir_modulos_proyecto(entrada)
-    sea norm_ent: texto = normalizar_ruta_fs(entrada)
-    sea vistos: lista = [norm_ent]
-    sea i: entero = 0
-    mientras i < longitud(mods):
-        sea m_ruta: texto = mods[i]
-        sea m_norm: texto = normalizar_ruta_fs(m_ruta)
-        sea ya: booleano = falso
-        sea j: entero = 0
-        mientras j < longitud(vistos):
-            si vistos[j] == m_norm:
-                ya = verdadero
-                romper
-            j = j + 1
-        si no ya y existe_archivo(m_ruta) y no es_directorio(m_ruta):
-            agregar_elemento(vistos, m_norm)
-            sea rc_m: entero = verificar_seguridad_archivo_cli(m_ruta, estricto_raii)
-            si rc_m != 0:
-                retornar rc_m
-        i = i + 1
     retornar 0
 
 funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
-    sea es_mz: booleano = color_habilitado()
     si no existe_archivo(entrada):
-        si es_mz:
-            mostrar texto_rojo("error:") + " no existe la entrada: " + entrada
-        sino:
-            mostrar "error: input not found: " + entrada
         retornar 1
 
-    # Soporte para compilación de workspace si `entrada` apunta a un Make.mz con miembros_ws
-    si termina_en(entrada, ".mz"):
-        sea cfg_ws: ConfigCompletaMZ = parsear_make_mz_completo(entrada)
-        si cfg_ws.valida y longitud(cfg_ws.miembros_ws) > 0:
-            sea base_ws: texto = directorio_padre(entrada)
-            sea tot_ws: entero = longitud(cfg_ws.miembros_ws)
-            sea t_ws_ini: entero = tiempo_ms()
-            sea wi: entero = 0
-            mientras wi < tot_ws:
-                sea m_rel: texto = cfg_ws.miembros_ws[wi]
-                sea m_dir: texto = unir_ruta(base_ws, m_rel)
-                sea m_mz: texto = buscar_make_mz_en_dir(m_dir)
-                sea m_ent: texto = unir_ruta(m_dir, "Main.zen")
-                si longitud_cadena(m_mz) > 0:
-                    sea m_cfg: ConfigCompletaMZ = parsear_make_mz_completo(m_mz)
-                    si m_cfg.valida y existe_archivo(m_cfg.ruta_entrada):
-                        m_ent = m_cfg.ruta_entrada
-                si es_mz:
-                    dibujar_progreso_workspace(wi, tot_ws, m_rel)
-                sino:
-                    mostrar "zen: workspace " + entero_a_cadena(wi + 1) + "/" + entero_a_cadena(tot_ws) + " " + m_rel
-                sea rc_m: entero = ejecutar_build_completo_cli(m_ent, target_spec, jobs, es_release, es_bootstrap, falso, "")
-                si rc_m != 0:
-                    retornar rc_m
-                wi = wi + 1
-            sea dt_ws: entero = tiempo_ms() - t_ws_ini
-            si es_mz:
-                sea p_lbl: texto = "dev (sin optimizar)"
-                si es_release:
-                    p_lbl = "release (optimizado -O3)"
-                mostrar estado_cargo("Terminado", "`" + p_lbl + "` workspace (" + entero_a_cadena(tot_ws) + " miembro(s)) en " + formatear_duracion_ms(dt_ws))
-            sino:
-                mostrar "zen: workspace done (" + entero_a_cadena(tot_ws) + ")"
+    sea dir_base: texto = directorio_padre(entrada)
+    sea mz_p: texto = buscar_make_mz_en_dir(dir_base)
+    si longitud_cadena(mz_p) == 0:
+        mz_p = buscar_make_mz_en_dir(".")
+    si existe_archivo(mz_p):
+        sea cfg_mz: ConfigCompletaMZ = parsear_make_mz_completo(mz_p)
+        si cfg_mz.valida y no cfg_mz.ejecutar_vm:
+            sea dest_ll: texto = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
+            crear_dir("zentarget")
+            sea rc_ir: entero = compilar_proyecto_ir(entrada, dest_ll, [])
+            si rc_ir != 0:
+                retornar rc_ir
+            mostrar texto_verde("[ZenBuild] Listo ") + cfg_mz.nombre + " v" + cfg_mz.version + " -> Librería (sin binario ejecutable) [" + dest_ll + "]"
             retornar 0
 
-    sea err_dep_b: texto = verificar_deps_permitidas_loader(entrada)
-    si longitud_cadena(err_dep_b) > 0:
-        mostrar err_dep_b
-        retornar 1
-
-    sea rc_seg: entero = verificar_seguridad_proyecto_cli(entrada, falso)
+    sea rc_seg: entero = verificar_seguridad_archivo_cli(entrada, falso)
     si rc_seg != 0:
         retornar rc_seg
 
@@ -166,20 +62,6 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
         j_eff = detectar_nucleos_host_zen()
 
     sea tgt: texto = recortar_espacios(target_spec)
-    sea host_tgt: texto = detectar_target_host_fs()
-    si longitud_cadena(tgt) == 0 y no ejecutar_despues:
-        tgt = recortar_espacios(resolver_targets_desde_mz_cli(entrada, es_release))
-        si longitud_cadena(tgt) > 0:
-            sea lista_mz: lista = dividir_targets_csv_zen(tgt)
-            si longitud(lista_mz) == 1:
-                sea t_unico: texto = normalizar_alias_target(lista_mz[0])
-                si t_unico == "linux-x86_64" y host_tgt == "linux-x86_64" y no es_bootstrap:
-                    tgt = ""
-                sino:
-                    tgt = t_unico
-        sino si host_tgt != "linux-x86_64":
-            tgt = host_tgt
-
     si longitud_cadena(tgt) > 0:
         si buscar_cadena(tgt, ",", 0) >= 0 o buscar_cadena(tgt, ";", 0) >= 0 o tgt == "all" o tgt == "todos":
             retornar compilar_targets_multi_llvmz(entrada, tgt, j_eff, es_release, es_bootstrap)
@@ -188,8 +70,8 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
         retornar ejecutar_plan_compilacion_llvmz(pc_t, dest_t, ejecutar_despues, extra_args)
 
     si es_bootstrap:
-        sea pc_b: PlanCompilacion = construir_plan_compilacion(entrada, host_tgt, j_eff, es_release, verdadero)
-        retornar ejecutar_plan_compilacion_llvmz(pc_b, unir_ruta("zentarget", host_tgt), ejecutar_despues, extra_args)
+        sea pc_b: PlanCompilacion = construir_plan_compilacion(entrada, "linux-x86_64", j_eff, es_release, verdadero)
+        retornar ejecutar_plan_compilacion_llvmz(pc_b, "zentarget/linux-x86_64", ejecutar_despues, extra_args)
 
     retornar compilar_binario_llvmz(entrada, es_release, ejecutar_despues, extra_args)
 
@@ -219,15 +101,13 @@ funcion ejecutar_auditoria_build(ruta_in: texto, target_spec: texto, jobs: enter
     prog = dibujar_progreso_build(prog)
     si existe_archivo(arch_entrada):
         sea src_a: texto = leer_archivo(arch_entrada)
-        sea rg_a: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_a)
         sea rr: ReporteRAII = analizar_raii_codigo(src_a)
         sea cb: ContextoOwnership = verificar_borrow_codigo(src_a)
         prog = completar_archivo_progreso(prog, 0, falso)
         prog = finalizar_progreso_build(prog, pc.target)
-        mostrar formatear_reporte_genericos(rg_a)
         mostrar formatear_reporte_raii(rr)
         mostrar formatear_reporte_borrow(cb)
-        si longitud(rg_a.errores) > 0 o longitud(cb.errores) > 0:
+        si longitud(cb.errores) > 0:
             retornar 1
         retornar 0
     prog = completar_archivo_progreso(prog, 0, falso)

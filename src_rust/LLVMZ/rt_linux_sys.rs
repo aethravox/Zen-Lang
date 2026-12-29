@@ -245,7 +245,7 @@ entry:
 }
 
 define void @_start() #0 {
-  call void asm sideeffect "movq (%rsp), %rdi\0Aleaq 8(%rsp), %rsi\0Aandq $-16, %rsp\0Acall zen_rt_init_args\0Acall main\0Amovq %rax, %rdi\0Amovq $60, %rax\0Asyscall", ""()
+  call void asm sideeffect "movq (%rsp), %rdi\0Aleaq 8(%rsp), %rsi\0Aandq $$-16, %rsp\0Acall zen_rt_init_args\0Acall main\0Amovq %rax, %rdi\0Amovq $$60, %rax\0Asyscall", ""()
   unreachable
 }
 

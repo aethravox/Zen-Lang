@@ -1,0 +1,259 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "ZenFZJoints"
+
+importar "../3DZ/math_core.zen"
+importar "body.zen"
+
+# ZenFZJoints — Articulaciones 3D y solver iterativo (port de physics_joints.rs + physics_joints_solver.rs).
+# Tipos de articulación (joint_kind): 0 = Fixed, 1 = DistanceSpring, 2 = BallSocket, 3 = Hinge
+
+estructura Joint3D:
+    joint_kind: entero
+    body_a: entero
+    body_b: entero
+    anchor_a: Vec3
+    anchor_b: Vec3
+    rel_orientation: Quat
+    rest_length: decimal
+    stiffness: decimal
+    damping: decimal
+    axis_a: Vec3
+    axis_b: Vec3
+    enable_limits: booleano
+    min_angle: decimal
+    max_angle: decimal
+    motor_speed: decimal
+    max_motor_torque: decimal
+    break_impulse: decimal
+    broken: booleano
+
+funcion joint_fixed(body_a: entero, body_b: entero, anchor_a: Vec3, anchor_b: Vec3, rel_q: Quat) -> Joint3D:
+    retornar Joint3D(0, body_a, body_b, anchor_a, anchor_b, quat_normalize(rel_q), 0.0, 0.0, 0.0, Vec3(0.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0), falso, -3.14159, 3.14159, 0.0, 0.0, -1.0, falso)
+
+funcion joint_ball_socket(body_a: entero, body_b: entero, anchor_a: Vec3, anchor_b: Vec3) -> Joint3D:
+    retornar Joint3D(2, body_a, body_b, anchor_a, anchor_b, quat_identity(), 0.0, 0.0, 0.0, Vec3(0.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0), falso, -3.14159, 3.14159, 0.0, 0.0, -1.0, falso)
+
+funcion joint_distance_spring(body_a: entero, body_b: entero, anchor_a: Vec3, anchor_b: Vec3, rest_len: decimal, stiff: decimal, damp: decimal) -> Joint3D:
+    retornar Joint3D(1, body_a, body_b, anchor_a, anchor_b, quat_identity(), z3d_max(rest_len, 0.0), z3d_max(stiff, 0.0), z3d_max(damp, 0.0), Vec3(0.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0), falso, -3.14159, 3.14159, 0.0, 0.0, -1.0, falso)
+
+funcion joint_hinge(body_a: entero, body_b: entero, anchor_a: Vec3, anchor_b: Vec3, ax_a: Vec3, ax_b: Vec3) -> Joint3D:
+    retornar Joint3D(3, body_a, body_b, anchor_a, anchor_b, quat_identity(), 0.0, 0.0, 0.0, vec3_normalized(ax_a), vec3_normalized(ax_b), falso, -3.14159, 3.14159, 0.0, 0.0, -1.0, falso)
+
+funcion fz_body_inv_inertia_scalar(bd: RigidBody3D) -> decimal:
+    si bd.inv_mass <= 0.0:
+        retornar 0.0
+    sea r: decimal = z3d_max(body_bounding_radius(bd), 0.15)
+    retornar bd.inv_mass / (0.4 * r * r)
+
+funcion fz_point_velocity(bd: RigidBody3D, world_pt: Vec3) -> Vec3:
+    sea rv: Vec3 = vec3_sub(world_pt, bd.position)
+    retornar vec3_add(bd.velocity, vec3_cross(bd.angular_velocity, rv))
+
+funcion fz_integrate_quat_step(q: Quat, w: Vec3, dt: decimal) -> Quat:
+    sea half_dt: decimal = 0.5 * dt
+    sea dq: Quat = Quat(w.x * half_dt, w.y * half_dt, w.z * half_dt, 0.0)
+    sea dqw: Quat = quat_mul(dq, q)
+    sea nx: decimal = q.x + dqw.x
+    sea ny: decimal = q.y + dqw.y
+    sea nz: decimal = q.z + dqw.z
+    sea nw: decimal = q.w + dqw.w
+    retornar quat_normalize(Quat(nx, ny, nz, nw))
+
+funcion fz_apply_impulse_at_anchors(bodies: lista, ai: entero, bi: entero, ra: Vec3, rb: Vec3, imp: Vec3) -> entero:
+    sea ba: RigidBody3D = bodies[ai]
+    sea bb: RigidBody3D = bodies[bi]
+    si ba.body_kind == 1 y ba.inv_mass > 0.0:
+        ba.sleeping = falso
+        ba.velocity = vec3_sub(ba.velocity, vec3_scale_s(imp, ba.inv_mass))
+        sea i_a: decimal = fz_body_inv_inertia_scalar(ba)
+        ba.angular_velocity = vec3_sub(ba.angular_velocity, vec3_scale_s(vec3_cross(ra, imp), i_a))
+        bodies[ai] = ba
+    si bb.body_kind == 1 y bb.inv_mass > 0.0:
+        bb.sleeping = falso
+        bb.velocity = vec3_add(bb.velocity, vec3_scale_s(imp, bb.inv_mass))
+        sea i_b: decimal = fz_body_inv_inertia_scalar(bb)
+        bb.angular_velocity = vec3_add(bb.angular_velocity, vec3_scale_s(vec3_cross(rb, imp), i_b))
+        bodies[bi] = bb
+    retornar 0
+
+funcion fz_apply_ang_impulse_pair(bodies: lista, ai: entero, bi: entero, ang_imp: Vec3) -> entero:
+    sea ba: RigidBody3D = bodies[ai]
+    sea bb: RigidBody3D = bodies[bi]
+    si ba.body_kind == 1 y ba.inv_mass > 0.0:
+        sea i_a: decimal = fz_body_inv_inertia_scalar(ba)
+        ba.angular_velocity = vec3_sub(ba.angular_velocity, vec3_scale_s(ang_imp, i_a))
+        bodies[ai] = ba
+    si bb.body_kind == 1 y bb.inv_mass > 0.0:
+        sea i_b: decimal = fz_body_inv_inertia_scalar(bb)
+        bb.angular_velocity = vec3_add(bb.angular_velocity, vec3_scale_s(ang_imp, i_b))
+        bodies[bi] = bb
+    retornar 0
+
+funcion fz_solve_distance_springs(bodies: lista, joints: lista, dt: decimal) -> entero:
+    sea nb: entero = longitud(bodies)
+    sea ji: entero = 0
+    mientras ji < longitud(joints):
+        sea j: Joint3D = joints[ji]
+        si no j.broken y j.joint_kind == 1 y j.body_a >= 0 y j.body_b >= 0 y j.body_a < nb y j.body_b < nb y j.body_a != j.body_b:
+            sea ba: RigidBody3D = bodies[j.body_a]
+            sea bb: RigidBody3D = bodies[j.body_b]
+            si ba.inv_mass + bb.inv_mass > 1e-8:
+                sea ra: Vec3 = quat_rotate_vec3(ba.orientation, j.anchor_a)
+                sea rb: Vec3 = quat_rotate_vec3(bb.orientation, j.anchor_b)
+                sea wa: Vec3 = vec3_add(ba.position, ra)
+                sea wb: Vec3 = vec3_add(bb.position, rb)
+                sea diff: Vec3 = vec3_sub(wb, wa)
+                sea dist: decimal = vec3_length(diff)
+                si dist > 1e-6:
+                    sea dir: Vec3 = vec3_scale_s(diff, 1.0 / dist)
+                    sea va: Vec3 = fz_point_velocity(ba, wa)
+                    sea vb: Vec3 = fz_point_velocity(bb, wb)
+                    sea rel_vn: decimal = vec3_dot(vec3_sub(vb, va), dir)
+                    sea spring_f: decimal = j.stiffness * (dist - j.rest_length) + j.damping * rel_vn
+                    sea j_mag: decimal = z3d_clamp(-spring_f * dt, -25.0, 25.0)
+                    si j.break_impulse > 0.0 y z3d_abs(j_mag) > j.break_impulse:
+                        j.broken = verdadero
+                        joints[ji] = j
+                    sino:
+                        fz_apply_impulse_at_anchors(bodies, j.body_a, j.body_b, ra, rb, vec3_scale_s(dir, j_mag))
+        ji = ji + 1
+    retornar 0
+
+funcion fz_stabilize_joints_positions(bodies: lista, joints: lista) -> entero:
+    sea nb: entero = longitud(bodies)
+    sea pit: entero = 0
+    mientras pit < 4:
+        sea ji: entero = 0
+        mientras ji < longitud(joints):
+            sea j: Joint3D = joints[ji]
+            si no j.broken y j.joint_kind != 1 y j.body_a >= 0 y j.body_b >= 0 y j.body_a < nb y j.body_b < nb y j.body_a != j.body_b:
+                sea ba: RigidBody3D = bodies[j.body_a]
+                sea bb: RigidBody3D = bodies[j.body_b]
+                sea inv_sum: decimal = ba.inv_mass + bb.inv_mass
+                si inv_sum > 1e-8:
+                    sea ra: Vec3 = quat_rotate_vec3(ba.orientation, j.anchor_a)
+                    sea rb: Vec3 = quat_rotate_vec3(bb.orientation, j.anchor_b)
+                    sea pos_err: Vec3 = vec3_sub(vec3_add(bb.position, rb), vec3_add(ba.position, ra))
+                    sea err_len: decimal = vec3_length(pos_err)
+                    si err_len > 0.0005:
+                        sea n_dir: Vec3 = vec3_scale_s(pos_err, 1.0 / err_len)
+                        sea corr_mag: decimal = z3d_min((err_len - 0.0005) * 0.48, 0.25)
+                        sea imp_p: Vec3 = vec3_scale_s(n_dir, corr_mag / inv_sum)
+                        si ba.body_kind == 1 y ba.inv_mass > 0.0:
+                            ba.position = vec3_add(ba.position, vec3_scale_s(imp_p, ba.inv_mass))
+                        si bb.body_kind == 1 y bb.inv_mass > 0.0:
+                            bb.position = vec3_sub(bb.position, vec3_scale_s(imp_p, bb.inv_mass))
+                        bodies[j.body_a] = ba
+                        bodies[j.body_b] = bb
+            ji = ji + 1
+        pit = pit + 1
+    retornar 0
+
+funcion fz_solve_joints(bodies: lista, joints: lista, dt: decimal) -> entero:
+    si longitud(joints) == 0 o dt <= 1e-6:
+        retornar 0
+    sea nb: entero = longitud(bodies)
+    sea inv_dt: decimal = 1.0 / dt
+    fz_solve_distance_springs(bodies, joints, dt)
+
+    sea acc_lin: lista = []
+    sea acc_ang: lista = []
+    sea init_i: entero = 0
+    mientras init_i < longitud(joints):
+        agregar_elemento(acc_lin, vec3_zero())
+        agregar_elemento(acc_ang, vec3_zero())
+        init_i = init_i + 1
+
+    sea it: entero = 0
+    mientras it < 10:
+        sea ji: entero = 0
+        mientras ji < longitud(joints):
+            sea j: Joint3D = joints[ji]
+            si no j.broken y j.joint_kind != 1 y j.body_a >= 0 y j.body_b >= 0 y j.body_a < nb y j.body_b < nb y j.body_a != j.body_b:
+                sea ba: RigidBody3D = bodies[j.body_a]
+                sea bb: RigidBody3D = bodies[j.body_b]
+                sea inv_ma: decimal = ba.inv_mass
+                sea inv_mb: decimal = bb.inv_mass
+                si inv_ma + inv_mb > 1e-8:
+                    sea ra: Vec3 = quat_rotate_vec3(ba.orientation, j.anchor_a)
+                    sea rb: Vec3 = quat_rotate_vec3(bb.orientation, j.anchor_b)
+                    sea wa: Vec3 = vec3_add(ba.position, ra)
+                    sea wb: Vec3 = vec3_add(bb.position, rb)
+                    sea pos_err: Vec3 = vec3_sub(wb, wa)
+                    sea i_a: decimal = fz_body_inv_inertia_scalar(ba)
+                    sea i_b: decimal = fz_body_inv_inertia_scalar(bb)
+
+                    sea axes: lista = [Vec3(1.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0), Vec3(0.0, 0.0, 1.0)]
+                    sea ai_ax: entero = 0
+                    mientras ai_ax < 3:
+                        sea axis: Vec3 = axes[ai_ax]
+                        sea ba_cur: RigidBody3D = bodies[j.body_a]
+                        sea bb_cur: RigidBody3D = bodies[j.body_b]
+                        sea rel_v: decimal = vec3_dot(vec3_sub(fz_point_velocity(bb_cur, wb), fz_point_velocity(ba_cur, wa)), axis)
+                        sea rax: Vec3 = vec3_cross(ra, axis)
+                        sea rbx: Vec3 = vec3_cross(rb, axis)
+                        sea ang_term: decimal = i_a * vec3_dot(rax, rax) + i_b * vec3_dot(rbx, rbx)
+                        sea eff_m: decimal = inv_ma + inv_mb + ang_term
+                        si eff_m > 1e-8:
+                            sea bias: decimal = 0.14 * inv_dt * vec3_dot(pos_err, axis)
+                            sea jv: decimal = -(rel_v + bias) / eff_m
+                            sea imp: Vec3 = vec3_scale_s(axis, jv)
+                            sea cur_acc: Vec3 = acc_lin[ji]
+                            acc_lin[ji] = vec3_add(cur_acc, imp)
+                            fz_apply_impulse_at_anchors(bodies, j.body_a, j.body_b, ra, rb, imp)
+                        ai_ax = ai_ax + 1
+
+                    # Restricción angular para Fixed (0) y Hinge (3)
+                    si j.joint_kind == 0:
+                        sea ba2: RigidBody3D = bodies[j.body_a]
+                        sea bb2: RigidBody3D = bodies[j.body_b]
+                        sea tq: Quat = quat_normalize(quat_mul(ba2.orientation, j.rel_orientation))
+                        sea qerr: Quat = quat_mul(tq, quat_conjugate(bb2.orientation))
+                        si qerr.w < 0.0:
+                            qerr = Quat(-qerr.x, -qerr.y, -qerr.z, -qerr.w)
+                        sea r_err: Vec3 = Vec3(qerr.x * 2.0, qerr.y * 2.0, qerr.z * 2.0)
+                        sea rel_w: Vec3 = vec3_sub(bb2.angular_velocity, ba2.angular_velocity)
+                        sea eff_ang: decimal = i_a + i_b
+                        si eff_ang > 1e-8:
+                            sea imp_f: Vec3 = vec3_scale_s(vec3_add(rel_w, vec3_scale_s(r_err, -0.14 * inv_dt)), -1.0 / eff_ang)
+                            sea cur_ang: Vec3 = acc_ang[ji]
+                            acc_ang[ji] = vec3_add(cur_ang, imp_f)
+                            fz_apply_ang_impulse_pair(bodies, j.body_a, j.body_b, imp_f)
+                    sino si j.joint_kind == 3:
+                        sea ba3: RigidBody3D = bodies[j.body_a]
+                        sea bb3: RigidBody3D = bodies[j.body_b]
+                        sea ax_aw: Vec3 = vec3_normalized(quat_rotate_vec3(ba3.orientation, j.axis_a))
+                        sea ax_bw: Vec3 = vec3_normalized(quat_rotate_vec3(bb3.orientation, j.axis_b))
+                        sea align_err: Vec3 = vec3_cross(ax_bw, ax_aw)
+                        sea rel_wh: Vec3 = vec3_sub(bb3.angular_velocity, ba3.angular_velocity)
+                        sea eff_h: decimal = i_a + i_b
+                        si eff_h > 1e-8:
+                            sea imp_h: Vec3 = vec3_scale_s(vec3_add(rel_wh, vec3_scale_s(align_err, -0.14 * inv_dt)), -1.0 / eff_h)
+                            sea spin_proj: decimal = vec3_dot(imp_h, ax_aw)
+                            sea perp_imp: Vec3 = vec3_sub(imp_h, vec3_scale_s(ax_aw, spin_proj))
+                            si j.max_motor_torque > 0.0:
+                                sea rel_spin: decimal = vec3_dot(rel_wh, ax_aw)
+                                sea motor_imp: decimal = z3d_clamp((j.motor_speed - rel_spin) / eff_h, -j.max_motor_torque * dt, j.max_motor_torque * dt)
+                                perp_imp = vec3_add(perp_imp, vec3_scale_s(ax_aw, motor_imp))
+                            sea cur_ah: Vec3 = acc_ang[ji]
+                            acc_ang[ji] = vec3_add(cur_ah, perp_imp)
+                            fz_apply_ang_impulse_pair(bodies, j.body_a, j.body_b, perp_imp)
+            ji = ji + 1
+        it = it + 1
+
+    # Ruptura por exceso de impulso
+    sea bi_chk: entero = 0
+    mientras bi_chk < longitud(joints):
+        sea jc: Joint3D = joints[bi_chk]
+        si jc.break_impulse > 0.0 y no jc.broken:
+            sea alv: Vec3 = acc_lin[bi_chk]
+            sea aav: Vec3 = acc_ang[bi_chk]
+            sea peak: decimal = z3d_max(vec3_length(alv), vec3_length(aav))
+            si peak > jc.break_impulse:
+                jc.broken = verdadero
+                joints[bi_chk] = jc
+        bi_chk = bi_chk + 1
+
+    fz_stabilize_joints_positions(bodies, joints)
+    retornar 0

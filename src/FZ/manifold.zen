@@ -1,0 +1,143 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "ZenFZManifold"
+
+importar "../3DZ/math_core.zen"
+importar "body.zen"
+
+# ZenFZManifold — Manifolds de contacto persistentes y warm-starting (port de forja3d-physics/src/manifold.rs).
+# En body_a = -1 representa el plano de suelo infinito.
+
+estructura ManifoldKey:
+    body_a: entero
+    body_b: entero
+
+estructura CachedContactPoint:
+    local_a: Vec3
+    local_b: Vec3
+    normal: Vec3
+    normal_impulse: decimal
+    tangent_impulse: Vec3
+
+estructura PersistentManifold:
+    key: ManifoldKey
+    points: lista
+    age: entero
+
+estructura WarmStartImpulse:
+    normal_impulse: decimal
+    tangent_impulse: Vec3
+
+funcion manifold_key_new(body_a: entero, body_b: entero) -> ManifoldKey:
+    si body_a >= 0 y body_a > body_b:
+        retornar ManifoldKey(body_b, body_a)
+    retornar ManifoldKey(body_a, body_b)
+
+funcion manifold_keys_equal(ka: ManifoldKey, kb: ManifoldKey) -> booleano:
+    retornar ka.body_a == kb.body_a y ka.body_b == kb.body_b
+
+funcion mf_world_to_local(bd: RigidBody3D, world_pt: Vec3) -> Vec3:
+    retornar quat_inv_rotate(bd.orientation, vec3_sub(world_pt, bd.position))
+
+funcion mf_buscar_manifold(manifolds: lista, key: ManifoldKey) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(manifolds):
+        sea mf: PersistentManifold = manifolds[i]
+        si manifold_keys_equal(mf.key, key):
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion warm_start_lookup(manifolds: lista, bodies: lista, contact: Contact3D) -> WarmStartImpulse:
+    sea zero_imp: WarmStartImpulse = WarmStartImpulse(0.0, vec3_zero())
+    sea key: ManifoldKey = manifold_key_new(contact.body_a, contact.body_b)
+    sea m_idx: entero = mf_buscar_manifold(manifolds, key)
+    si m_idx < 0:
+        retornar zero_imp
+
+    sea mf: PersistentManifold = manifolds[m_idx]
+    sea body_b_obj: RigidBody3D = bodies[contact.body_b]
+    sea local_b: Vec3 = mf_world_to_local(body_b_obj, contact.point)
+    sea local_a: Vec3 = contact.point
+    si contact.body_a >= 0:
+        sea body_a_obj: RigidBody3D = bodies[contact.body_a]
+        local_a = mf_world_to_local(body_a_obj, contact.point)
+
+    sea best_dist_sq: decimal = 0.08 * 0.08
+    sea best_jn: decimal = 0.0
+    sea best_jt: Vec3 = vec3_zero()
+    sea warm_scale: decimal = 0.85
+
+    sea i: entero = 0
+    mientras i < longitud(mf.points):
+        sea pt: CachedContactPoint = mf.points[i]
+        si vec3_dot(pt.normal, contact.normal) >= 0.85:
+            sea db: Vec3 = vec3_sub(pt.local_b, local_b)
+            sea da: Vec3 = vec3_sub(pt.local_a, local_a)
+            sea d_sq: decimal = z3d_max(vec3_dot(db, db), vec3_dot(da, da))
+            si d_sq <= best_dist_sq:
+                best_dist_sq = d_sq
+                best_jn = pt.normal_impulse * warm_scale
+                best_jt = vec3_scale_s(pt.tangent_impulse, warm_scale)
+        i = i + 1
+    retornar WarmStartImpulse(best_jn, best_jt)
+
+funcion update_manifolds(manifolds: lista, contacts: lista, bodies: lista, acc_imp: lista) -> lista:
+    sea next_mfs: lista = []
+    sea ci: entero = 0
+    mientras ci < longitud(contacts):
+        sea ct: Contact3D = contacts[ci]
+        sea imp: WarmStartImpulse = acc_imp[ci]
+        sea jn: decimal = imp.normal_impulse
+        sea jt: Vec3 = imp.tangent_impulse
+        si jn > 1.0e-6 o vec3_dot(jt, jt) > 1.0e-10:
+            sea key: ManifoldKey = manifold_key_new(ct.body_a, ct.body_b)
+            sea body_b_obj: RigidBody3D = bodies[ct.body_b]
+            sea local_b: Vec3 = mf_world_to_local(body_b_obj, ct.point)
+            sea local_a: Vec3 = ct.point
+            si ct.body_a >= 0:
+                sea body_a_obj: RigidBody3D = bodies[ct.body_a]
+                local_a = mf_world_to_local(body_a_obj, ct.point)
+            sea cp: CachedContactPoint = CachedContactPoint(local_a, local_b, ct.normal, jn, jt)
+
+            sea ex_idx: entero = mf_buscar_manifold(next_mfs, key)
+            si ex_idx >= 0:
+                sea mf_cur: PersistentManifold = next_mfs[ex_idx]
+                sea matched: entero = -1
+                sea pi: entero = 0
+                mientras pi < longitud(mf_cur.points):
+                    sea old_cp: CachedContactPoint = mf_cur.points[pi]
+                    sea diff_b: Vec3 = vec3_sub(old_cp.local_b, local_b)
+                    si vec3_dot(diff_b, diff_b) < 1.0e-4 y vec3_dot(old_cp.normal, ct.normal) > 0.92:
+                        matched = pi
+                        romper
+                    pi = pi + 1
+                si matched >= 0:
+                    sea m_cp: CachedContactPoint = mf_cur.points[matched]
+                    si jn > m_cp.normal_impulse:
+                        mf_cur.points[matched] = cp
+                sino si longitud(mf_cur.points) < 8:
+                    agregar_elemento(mf_cur.points, cp)
+                sino:
+                    sea min_i: entero = 0
+                    sea first_cp: CachedContactPoint = mf_cur.points[0]
+                    sea min_jn: decimal = first_cp.normal_impulse
+                    sea mi: entero = 1
+                    mientras mi < longitud(mf_cur.points):
+                        sea cand_cp: CachedContactPoint = mf_cur.points[mi]
+                        si cand_cp.normal_impulse < min_jn:
+                            min_jn = cand_cp.normal_impulse
+                            min_i = mi
+                        mi = mi + 1
+                    si jn > min_jn:
+                        mf_cur.points[min_i] = cp
+            sino:
+                sea old_idx: entero = mf_buscar_manifold(manifolds, key)
+                sea prev_age: entero = 0
+                si old_idx >= 0:
+                    sea old_mf: PersistentManifold = manifolds[old_idx]
+                    prev_age = old_mf.age + 1
+                sea pts: lista = [cp]
+                agregar_elemento(next_mfs, PersistentManifold(key, pts, prev_age))
+        ci = ci + 1
+    retornar next_mfs

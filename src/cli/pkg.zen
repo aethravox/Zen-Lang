@@ -5,7 +5,6 @@ importar "../tools/registry.zen"
 importar "../tools/registry_client.zen"
 importar "../tools/registry_install.zen"
 importar "../tools/deps.zen"
-importar "../tools/manifest.zen"
 
 # ZenCLIPkg — Comandos de gestión de paquetes para `zen`:
 # add, install, uninstall, list, search, login, logout, publish.
@@ -15,8 +14,7 @@ funcion cli_pkg_list() -> entero:
     mostrar "[zen list] Dependencias del proyecto y módulos globales:"
     sea info: InfoManifiestoDeps = leer_manifiesto_deps_zen(".")
     si longitud_cadena(info.ruta_archivo) > 0:
-        sea cfg_lic: ConfigMakeMz = parsear_make_mz(info.ruta_archivo)
-        mostrar "  Manifiesto: " + info.ruta_archivo + " (" + info.nombre + " v" + info.version + " | licencia: " + cfg_lic.licencia + ")"
+        mostrar "  Manifiesto: " + info.ruta_archivo + " (" + info.nombre + " v" + info.version + ")"
         si longitud(info.deps) == 0:
             mostrar "  (sin dependencias declaradas en Make.mz)"
         sino:
@@ -81,13 +79,6 @@ funcion cli_pkg_install(paquete: texto, version: texto, forzar: booleano, base_u
             mostrar texto_rojo("[zen install]") + " `zen install` solo instala targets (`target-*`) y herramientas oficiales de Zen (mazen)."
             mostrar "  Para instalar '" + p_nom + "' usa: `mazen install " + p_nom + "`"
             retornar 1
-        si es_directorio(p_nom):
-            sea nom_dir: texto = nombre_archivo_ruta(normalizar_ruta_fs(p_nom))
-            si no es_paquete_binario_instalable_zen(p_nom, nom_dir):
-                mostrar texto_rojo("[mazen install] Error: ") + mensaje_error_no_binario_inst(nom_dir)
-                retornar 1
-            mostrar "[mazen install] Paquete ejecutable verificado localmente: " + p_nom
-            retornar 0
         sea ver: texto = recortar_espacios(version)
         si longitud_cadena(ver) == 0:
             ver = "latest"
@@ -160,37 +151,26 @@ funcion cli_pkg_logout() -> entero:
     mostrar "[mazen logout] Sesión de registro cerrada."
     retornar 0
 
-funcion cli_pkg_publish_con_licencia(nombre: texto, version: texto, git_url: texto, licencia_in: texto, base_url: texto) -> entero:
+funcion cli_pkg_publish(nombre: texto, version: texto, git_url: texto, base_url: texto) -> entero:
     si longitud_cadena(recortar_espacios(nombre)) == 0 o longitud_cadena(recortar_espacios(git_url)) == 0:
-        mostrar "uso: mazen publish <nombre> <version> <git_url> [--license <SPDX>]"
+        mostrar "uso: mazen publish <nombre> <version> <git_url>"
         retornar 1
     sea pub_ok: texto = validar_nombre_publicable_reg(nombre)
     si longitud_cadena(pub_ok) == 0:
         mostrar texto_rojo("[mazen publish]") + " El nombre '" + nombre + "' es inválido o está reservado para módulos oficiales."
         retornar 1
-    sea lic_pub: texto = recortar_espacios(licencia_in)
-    si longitud_cadena(lic_pub) == 0:
-        si existe_archivo("Make.mz"):
-            sea cfg_pub: ConfigMakeMz = parsear_make_mz("Make.mz")
-            lic_pub = cfg_pub.licencia
-    si longitud_cadena(lic_pub) == 0:
-        lic_pub = "MIT"
-    sea pkg: InfoPaqueteRegistro = InfoPaqueteRegistro(pub_ok, version, git_url, "main", lic_pub)
+    sea pkg: InfoPaqueteRegistro = InfoPaqueteRegistro(pub_ok, version, git_url, "main")
     sea url: texto = construir_url_publicacion(base_url)
     sea payload: texto = construir_payload_publicacion(pkg)
     sea tok: texto = obtener_env("ZEN_REGISTRY_TOKEN")
     si longitud_cadena(recortar_espacios(tok)) == 0:
         mostrar "[mazen publish] Plan generado (define ZEN_REGISTRY_TOKEN para enviar):"
         mostrar "  URL: " + url
-        mostrar "  Licencia librería: " + lic_pub
         mostrar "  Payload: " + payload
         retornar 0
     sea res: ResultadoRegistroHTTP = http_post_json_registro(url, payload, tok)
     si no res.ok:
         mostrar texto_rojo("[mazen publish] ") + res.error
         retornar 1
-    mostrar "[mazen publish] Publicado correctamente: " + pub_ok + " v" + version + " [" + lic_pub + "]"
+    mostrar "[mazen publish] Publicado correctamente: " + pub_ok + " v" + version
     retornar 0
-
-funcion cli_pkg_publish(nombre: texto, version: texto, git_url: texto, base_url: texto) -> entero:
-    retornar cli_pkg_publish_con_licencia(nombre, version, git_url, "", base_url)

@@ -1,7 +1,7 @@
 Lenguaje "español"
 Registrar "ZenIDELoop"
 
-importar "../../Zelibrs/VGZ/mod.zen"
+importar "../VGZ/mod.zen"
 importar "../tools/fs.zen"
 importar "state.zen"
 importar "actions.zen"

@@ -1,0 +1,261 @@
+Lenguaje "español"
+Plataforma "Linux, Windows, Android, MacOS, WebAssembly"
+Registrar "ZenFZSphFluid"
+
+importar "../3DZ/math_core.zen"
+
+# ZenFZSphFluid — Solver de fluidos 3D SPH (#![no_std] compatible, port de fluid_sph.rs + fluid_sph_step.rs).
+
+estructura SphParticle:
+    pos: Vec3
+    vel: Vec3
+    accel: Vec3
+    density: decimal
+    pressure: decimal
+    foam: decimal
+
+estructura SphParams:
+    smoothing_radius: decimal
+    particle_mass: decimal
+    rest_density: decimal
+    stiffness: decimal
+    viscosity: decimal
+    surface_tension: decimal
+    xsph_factor: decimal
+    gravity: Vec3
+    restitution: decimal
+    boundary_damping: decimal
+
+estructura SphFluidWorld:
+    particles: lista
+    params: SphParams
+    domain_min: Vec3
+    domain_max: Vec3
+
+funcion sph_params_default() -> SphParams:
+    retornar SphParams(0.28, 1.0, 120.0, 18.0, 0.25, 0.08, 0.06, Vec3(0.0, -9.81, 0.0), 0.2, 0.92)
+
+funcion sph_world_new(bmin: Vec3, bmax: Vec3) -> SphFluidWorld:
+    retornar SphFluidWorld([], sph_params_default(), bmin, bmax)
+
+funcion sph_spawn_block(world: SphFluidWorld, bmin: Vec3, nx: entero, ny: entero, nz: entero, spacing: decimal) -> entero:
+    sea sp: decimal = z3d_max(spacing, 0.02)
+    sea iz: entero = 0
+    mientras iz < nz:
+        sea iy: entero = 0
+        mientras iy < ny:
+            sea ix: entero = 0
+            mientras ix < nx:
+                sea jit: decimal = ((ix * 73 + iy * 31 + iz * 19) % 11) * 0.001
+                sea px: decimal = bmin.x + (ix * 1.0) * sp + jit
+                sea py: decimal = bmin.y + (iy * 1.0) * sp
+                sea pz: decimal = bmin.z + (iz * 1.0) * sp + jit * 0.7
+                agregar_elemento(world.particles, SphParticle(Vec3(px, py, pz), vec3_zero(), vec3_zero(), 0.0, 0.0, 0.0))
+                ix = ix + 1
+            iy = iy + 1
+        iz = iz + 1
+    retornar longitud(world.particles)
+
+funcion sph_enforce_box_domain(p: SphParticle, bmin: Vec3, bmax: Vec3, rest: decimal, damp: decimal) -> SphParticle:
+    sea e: decimal = z3d_clamp(rest, 0.0, 0.95)
+    sea d: decimal = z3d_clamp(damp, 0.5, 1.0)
+    sea px: decimal = p.pos.x
+    sea py: decimal = p.pos.y
+    sea pz: decimal = p.pos.z
+    sea vx: decimal = p.vel.x
+    sea vy: decimal = p.vel.y
+    sea vz: decimal = p.vel.z
+
+    si px < bmin.x:
+        px = bmin.x
+        si vx < 0.0:
+            vx = -vx * e
+            vy = vy * d
+            vz = vz * d
+    sino si px > bmax.x:
+        px = bmax.x
+        si vx > 0.0:
+            vx = -vx * e
+            vy = vy * d
+            vz = vz * d
+
+    si py < bmin.y:
+        py = bmin.y
+        si vy < 0.0:
+            vy = -vy * e
+            vx = vx * d
+            vz = vz * d
+    sino si py > bmax.y:
+        py = bmax.y
+        si vy > 0.0:
+            vy = -vy * e
+            vx = vx * d
+            vz = vz * d
+
+    si pz < bmin.z:
+        pz = bmin.z
+        si vz < 0.0:
+            vz = -vz * e
+            vx = vx * d
+            vy = vy * d
+    sino si pz > bmax.z:
+        pz = bmax.z
+        si vz > 0.0:
+            vz = -vz * e
+            vx = vx * d
+            vy = vy * d
+
+    p.pos = Vec3(px, py, pz)
+    p.vel = Vec3(vx, vy, vz)
+    retornar p
+
+funcion sph_hash(ix: entero, iy: entero, iz: entero, nb: entero) -> entero:
+    sea hv: entero = ix * 73856093 + iy * 19349663 + iz * 83492791
+    si hv < 0:
+        hv = -hv
+    retornar hv % nb
+
+funcion sph_world_step(world: SphFluidWorld, dt_in: decimal) -> entero:
+    sea dt: decimal = z3d_clamp(dt_in, 0.0, 0.02)
+    sea np: entero = longitud(world.particles)
+    si dt <= 0.0 o np == 0:
+        retornar 0
+
+    sea h: decimal = z3d_max(world.params.smoothing_radius, 0.05)
+    sea h2: decimal = h * h
+    sea inv_h: decimal = 1.0 / h
+    sea m: decimal = z3d_max(world.params.particle_mass, 0.01)
+    sea pi: decimal = z3d_pi()
+    sea h6: decimal = h2 * h2 * h2
+    sea h9: decimal = h6 * h2 * h
+    sea poly6: decimal = 315.0 / (64.0 * pi * h9)
+    sea spiky_grad: decimal = -45.0 / (pi * h6)
+    sea visc_lap: decimal = 45.0 / (pi * h6)
+
+    # Reconstruir grilla hash espacial
+    sea nb: entero = 128
+    sea buckets: lista = []
+    sea bi: entero = 0
+    mientras bi < nb:
+        sea b_empty: lista = []
+        agregar_elemento(buckets, b_empty)
+        bi = bi + 1
+
+    sea i: entero = 0
+    mientras i < np:
+        sea pt_i: SphParticle = world.particles[i]
+        sea cx: entero = z3d_floor(pt_i.pos.x * inv_h)
+        sea cy: entero = z3d_floor(pt_i.pos.y * inv_h)
+        sea cz: entero = z3d_floor(pt_i.pos.z * inv_h)
+        sea hk: entero = sph_hash(cx, cy, cz, nb)
+        sea bkt: lista = buckets[hk]
+        agregar_elemento(bkt, i)
+        i = i + 1
+
+    # Paso 1: Densidad y presión
+    i = 0
+    mientras i < np:
+        sea p_i: SphParticle = world.particles[i]
+        sea cx_i: entero = z3d_floor(p_i.pos.x * inv_h)
+        sea cy_i: entero = z3d_floor(p_i.pos.y * inv_h)
+        sea cz_i: entero = z3d_floor(p_i.pos.z * inv_h)
+        sea rho: decimal = 0.0
+        sea dz: entero = -1
+        mientras dz <= 1:
+            sea dy: entero = -1
+            mientras dy <= 1:
+                sea dx: entero = -1
+                mientras dx <= 1:
+                    sea hk_n: entero = sph_hash(cx_i + dx, cy_i + dy, cz_i + dz, nb)
+                    sea bkt_n: lista = buckets[hk_n]
+                    sea ki: entero = 0
+                    mientras ki < longitud(bkt_n):
+                        sea j: entero = bkt_n[ki]
+                        sea p_j: SphParticle = world.particles[j]
+                        sea dv: Vec3 = vec3_sub(p_i.pos, p_j.pos)
+                        sea r2: decimal = vec3_dot(dv, dv)
+                        si r2 < h2:
+                            sea diff: decimal = h2 - r2
+                            rho = rho + m * poly6 * diff * diff * diff
+                        ki = ki + 1
+                    dx = dx + 1
+                dy = dy + 1
+            dz = dz + 1
+        sea dens: decimal = z3d_max(rho, world.params.rest_density * 0.25)
+        p_i.density = dens
+        p_i.pressure = z3d_max(world.params.stiffness * (dens - world.params.rest_density), 0.0)
+        world.particles[i] = p_i
+        i = i + 1
+
+    # Paso 2: Fuerzas de presión, viscosidad, cohesión y corrección XSPH
+    sea xsph_dv: lista = []
+    i = 0
+    mientras i < np:
+        sea p_a: SphParticle = world.particles[i]
+        sea cx_a: entero = z3d_floor(p_a.pos.x * inv_h)
+        sea cy_a: entero = z3d_floor(p_a.pos.y * inv_h)
+        sea cz_a: entero = z3d_floor(p_a.pos.z * inv_h)
+        sea f_press: Vec3 = vec3_zero()
+        sea f_visc: Vec3 = vec3_zero()
+        sea f_coh: Vec3 = vec3_zero()
+        sea corr_v: Vec3 = vec3_zero()
+
+        sea dz2: entero = -1
+        mientras dz2 <= 1:
+            sea dy2: entero = -1
+            mientras dy2 <= 1:
+                sea dx2: entero = -1
+                mientras dx2 <= 1:
+                    sea hk_n2: entero = sph_hash(cx_a + dx2, cy_a + dy2, cz_a + dz2, nb)
+                    sea bkt_n2: lista = buckets[hk_n2]
+                    sea ki2: entero = 0
+                    mientras ki2 < longitud(bkt_n2):
+                        sea j2: entero = bkt_n2[ki2]
+                        si j2 != i:
+                            sea p_b: SphParticle = world.particles[j2]
+                            sea dv2: Vec3 = vec3_sub(p_a.pos, p_b.pos)
+                            sea r2_2: decimal = vec3_dot(dv2, dv2)
+                            si r2_2 < h2 y r2_2 >= 1e-10:
+                                sea r_v: decimal = z3d_sqrt(r2_2)
+                                sea hr: decimal = h - r_v
+                                sea dir_v: Vec3 = vec3_scale_s(dv2, 1.0 / r_v)
+                                sea p_term: decimal = -m * (p_a.pressure + p_b.pressure) / (2.0 * p_b.density) * spiky_grad * hr * hr
+                                f_press = vec3_add(f_press, vec3_scale_s(dir_v, p_term))
+                                sea v_diff: Vec3 = vec3_sub(p_b.vel, p_a.vel)
+                                sea v_term: decimal = world.params.viscosity * m / p_b.density * visc_lap * hr
+                                f_visc = vec3_add(f_visc, vec3_scale_s(v_diff, v_term))
+                                si world.params.surface_tension > 0.0:
+                                    sea c_term: decimal = -world.params.surface_tension * m * (1.0 - r_v * inv_h)
+                                    f_coh = vec3_add(f_coh, vec3_scale_s(dir_v, c_term))
+                                sea d2w: decimal = h2 - r2_2
+                                sea w_ij: decimal = poly6 * d2w * d2w * d2w
+                                corr_v = vec3_add(corr_v, vec3_scale_s(v_diff, (m / p_b.density) * w_ij))
+                        ki2 = ki2 + 1
+                    dx2 = dx2 + 1
+                dy2 = dy2 + 1
+            dz2 = dz2 + 1
+
+        sea inv_rho: decimal = 1.0 / z3d_max(p_a.density, 1.0e-3)
+        sea total_f: Vec3 = vec3_add(f_press, vec3_add(f_visc, f_coh))
+        p_a.accel = vec3_add(vec3_scale_s(total_f, inv_rho), world.params.gravity)
+        world.particles[i] = p_a
+        agregar_elemento(xsph_dv, vec3_scale_s(corr_v, world.params.xsph_factor))
+        i = i + 1
+
+    # Paso 3: Integración y bordes del dominio
+    i = 0
+    mientras i < np:
+        sea p_u: SphParticle = world.particles[i]
+        sea dv_x: Vec3 = xsph_dv[i]
+        p_u.vel = vec3_add(p_u.vel, vec3_add(vec3_scale_s(p_u.accel, dt), dv_x))
+        sea spd: decimal = vec3_length(p_u.vel)
+        si spd > 18.0:
+            p_u.vel = vec3_scale_s(p_u.vel, 18.0 / spd)
+        p_u.pos = vec3_add(p_u.pos, vec3_scale_s(p_u.vel, dt))
+        p_u = sph_enforce_box_domain(p_u, world.domain_min, world.domain_max, world.params.restitution, world.params.boundary_damping)
+        sea spd_norm: decimal = z3d_clamp(vec3_length(p_u.vel) / 6.0, 0.0, 1.0)
+        sea surf_fac: decimal = z3d_clamp(1.0 - p_u.density / world.params.rest_density, 0.0, 1.0)
+        p_u.foam = z3d_clamp(spd_norm * 0.65 + surf_fac * 0.55, 0.0, 1.0)
+        world.particles[i] = p_u
+        i = i + 1
+    retornar np

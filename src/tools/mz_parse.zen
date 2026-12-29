@@ -19,36 +19,19 @@ estructura ConfigCompletaMZ:
     plataformas_txt: texto
     nucleos: entero
     ejecutar_vm: booleano
-    czl_eliminado: booleano
+    contar_czl: booleano
     emitir_shaders: booleano
     keystore_ruta: texto
     dependencias: lista
     miembros_ws: lista
     valida: booleano
-    licencia: texto
-    autor: texto
-    repositorio: texto
-    plataformas_debug_txt: texto
-    plataformas_release_txt: texto
-
-funcion es_licencia_spdx_abierta_mz(lic: texto) -> booleano:
-    sea l: texto = a_minusculas_mz(recortar_espacios(lic))
-    si l == "mit" o l == "apache-2.0" o l == "gpl-3.0" o l == "lgpl-3.0" o l == "mpl-2.0":
-        retornar verdadero
-    si l == "bsd-2-clause" o l == "bsd-3-clause" o l == "isc" o l == "zlib" o l == "unlicense" o l == "cc0-1.0":
-        retornar verdadero
-    si buscar_cadena(l, "mit", 0) >= 0 y buscar_cadena(l, "apache", 0) >= 0:
-        retornar verdadero
-    retornar falso
 
 funcion buscar_make_mz_en_dir(dir_base: texto) -> texto:
     sea cands: lista = []
     agregar_elemento(cands, "Make.mz")
     agregar_elemento(cands, "Zen.mz")
-    agregar_elemento(cands, "Main.mz")
     agregar_elemento(cands, "make.mz")
     agregar_elemento(cands, "zen.mz")
-    agregar_elemento(cands, "main.mz")
     sea i: entero = 0
     mientras i < longitud(cands):
         sea p: texto = unir_ruta(dir_base, cands[i])
@@ -108,7 +91,7 @@ funcion agregar_miembros_ws_mz(dst: lista, raw_lista: texto) -> entero:
 
 funcion parsear_make_mz_completo(ruta: texto) -> ConfigCompletaMZ:
     si no existe_archivo(ruta):
-        retornar ConfigCompletaMZ("", "0.1.0", "", "", 0, falso, falso, falso, "", [], [], falso, "MIT", "", "", "", "")
+        retornar ConfigCompletaMZ("", "0.1.0", "", "", 0, falso, verdadero, falso, "", [], [], falso)
     sea contenido: texto = leer_archivo(ruta)
     sea base_dir: texto = directorio_padre(ruta)
     sea nom: texto = nombre_archivo_ruta(base_dir)
@@ -117,20 +100,15 @@ funcion parsear_make_mz_completo(ruta: texto) -> ConfigCompletaMZ:
     sea ver: texto = "0.1.0"
     sea ent: texto = unir_ruta(base_dir, "Main.zen")
     sea plats: texto = ""
-    sea plats_dbg: texto = ""
-    sea plats_rel: texto = ""
     sea nuc: entero = 0
+    sea ej_vm: booleano = falso
+    sea czl_ok: booleano = verdadero
     sea sh_ok: booleano = falso
     sea ks: texto = ""
-    sea lic_mz: texto = "MIT"
-    sea aut_mz: texto = ""
-    sea rep_mz: texto = ""
     sea deps: lista = []
     sea ws_m: lista = []
     sea en_deps: booleano = falso
     sea en_ws: booleano = falso
-    sea en_dbg: booleano = falso
-    sea en_rel: booleano = falso
 
     sea n: entero = longitud_cadena(contenido)
     sea ini: entero = 0
@@ -148,8 +126,6 @@ funcion parsear_make_mz_completo(ruta: texto) -> ConfigCompletaMZ:
                     sea sec: texto = a_minusculas_mz(recortar_espacios(subcadena(ln, 1, longitud_cadena(ln) - 1)))
                     en_deps = (sec == "dependencias" o sec == "dependencies" o sec == "deps")
                     en_ws = (sec == "workspace" o sec == "espacio" o sec == "miembros" o sec == "members")
-                    en_dbg = (sec == "debug")
-                    en_rel = (sec == "release")
                 sino:
                     sea lw: texto = a_minusculas_mz(ln)
                     si empieza_con(lw, "dep ") o empieza_con(lw, "dependencia ") o empieza_con(lw, "dependency "):
@@ -182,46 +158,34 @@ funcion parsear_make_mz_completo(ruta: texto) -> ConfigCompletaMZ:
                                 ver = vclean
                         sino si kl == "entrada" o kl == "entry":
                             ent = unir_ruta(base_dir, vclean)
-                        sino si kl == "plataforma_debug" o kl == "plataformas_debug" o kl == "platform_debug" o kl == "platforms_debug" o kl == "debug_plataforma" o kl == "debug_plataformas":
-                            plats_dbg = vclean
-                        sino si kl == "plataforma_release" o kl == "plataformas_release" o kl == "platform_release" o kl == "platforms_release" o kl == "release_plataforma" o kl == "release_plataformas":
-                            plats_rel = vclean
                         sino si kl == "plataforma" o kl == "plataformas" o kl == "platform" o kl == "platforms":
-                            si en_dbg:
-                                plats_dbg = vclean
-                            sino si en_rel:
-                                plats_rel = vclean
-                            sino:
-                                plats = vclean
+                            plats = vclean
                         sino si kl == "nucleos" o kl == "jobs" o kl == "j":
                             nuc = convertir_entero(vclean)
+                        sino si kl == "ejecutar" o kl == "run" o kl == "vm":
+                            sea vl_m: texto = a_minusculas_mz(vclean)
+                            ej_vm = (vl_m == "" o vl_m == "si" o vl_m == "true" o vl_m == "vm" o vl_m == "s")
+                        sino si kl == "tipo" o kl == "type":
+                            sea vt_m: texto = a_minusculas_mz(vclean)
+                            si vt_m == "lib" o vt_m == "biblioteca" o vt_m == "staticlib" o vt_m == "library":
+                                ej_vm = falso
+                            sino si vt_m == "bin" o vt_m == "ejecutable" o vt_m == "application" o vt_m == "app":
+                                ej_vm = verdadero
+                        sino si kl == "biblioteca" o kl == "lib":
+                            sea vb_m: texto = a_minusculas_mz(vclean)
+                            si vb_m == "si" o vb_m == "true" o vb_m == "1":
+                                ej_vm = falso
+                            sino si vb_m == "no" o vb_m == "false" o vb_m == "0":
+                                ej_vm = verdadero
+                        sino si kl == "czl" o kl == "contar":
+                            sea vc_m: texto = a_minusculas_mz(vclean)
+                            czl_ok = (vc_m != "no" y vc_m != "false")
                         sino si kl == "shaders" o kl == "sz":
                             sea vs_m: texto = a_minusculas_mz(vclean)
                             sh_ok = (vs_m == "si" o vs_m == "true")
                         sino si kl == "keystore" o kl == "jks":
                             ks = vclean
-                        sino si kl == "licencia" o kl == "license":
-                            si longitud_cadena(vclean) > 0:
-                                lic_mz = vclean
-                        sino si kl == "autor" o kl == "author":
-                            aut_mz = vclean
-                        sino si kl == "repositorio" o kl == "repository" o kl == "repo":
-                            rep_mz = vclean
                         sino si kl == "workspace" o kl == "miembros" o kl == "members":
                             agregar_miembros_ws_mz(ws_m, vclean)
         i = i + 1
-    retornar ConfigCompletaMZ(nom, ver, ent, plats, nuc, falso, falso, sh_ok, ks, deps, ws_m, verdadero, lic_mz, aut_mz, rep_mz, plats_dbg, plats_rel)
-
-funcion leer_keystore_pass_mz(ruta: texto) -> texto:
-    si no existe_archivo(ruta):
-        retornar ""
-    sea lineas: lista = dividir_lineas_fs(leer_archivo(ruta))
-    sea i: entero = 0
-    mientras i < longitud(lineas):
-        sea dir_kv: DirectivaMZ = parsear_linea_mz(lineas[i])
-        si dir_kv.valida:
-            sea kl: texto = a_minusculas_mz(dir_kv.clave)
-            si kl == "keystore_pass" o kl == "clave_keystore" o kl == "keystore_password":
-                retornar dir_kv.valor
-        i = i + 1
-    retornar ""
+    retornar ConfigCompletaMZ(nom, ver, ent, plats, nuc, ej_vm, czl_ok, sh_ok, ks, deps, ws_m, verdadero)
