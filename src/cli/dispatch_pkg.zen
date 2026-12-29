@@ -7,8 +7,8 @@ importar "../tools/registry.zen"
 importar "../tools/manifest.zen"
 importar "../tools/apk_builder.zen"
 importar "../tools/apk_dex_axml.zen"
-importar "../SZ/mod.zen"
-importar "../VGZ/mod.zen"
+importar "../../Zelibrs/SZ/mod.zen"
+importar "../../Zelibrs/VGZ/mod.zen"
 importar "../core/color.zen"
 importar "pkg.zen"
 importar "registry_cmds.zen"
@@ -164,8 +164,26 @@ funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
     si cmd == "publish" o cmd == "publicar":
         si no es_modo_mazen_pkg_cli():
             retornar error_solo_mazen_pkg(cmd)
-        sea pn: texto = arg_pkg_cli(args, 0, "")
-        sea pv: texto = arg_pkg_cli(args, 1, "0.1.0")
-        sea pg: texto = arg_pkg_cli(args, 2, "")
-        retornar cli_pkg_publish(pn, pv, pg, url_registro_defecto())
+        sea pn: texto = ""
+        sea pv: texto = "0.1.0"
+        sea pg: texto = ""
+        sea plic: texto = ""
+        sea pi_pos: entero = 0
+        sea pi_p: entero = 0
+        mientras pi_p < longitud(args):
+            sea pa: texto = args[pi_p]
+            si (pa == "--license" o pa == "--licencia" o pa == "-l") y pi_p + 1 < longitud(args):
+                plic = args[pi_p + 1]
+                pi_p = pi_p + 2
+                continuar
+            si no empieza_con(pa, "-"):
+                si pi_pos == 0:
+                    pn = pa
+                sino si pi_pos == 1:
+                    pv = pa
+                sino si pi_pos == 2:
+                    pg = pa
+                pi_pos = pi_pos + 1
+            pi_p = pi_p + 1
+        retornar cli_pkg_publish_con_licencia(pn, pv, pg, plic, url_registro_defecto())
     retornar -1

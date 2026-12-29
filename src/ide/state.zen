@@ -68,7 +68,7 @@ funcion detectar_dir_proyecto_ide() -> texto:
     retornar "."
 
 funcion buscar_std_root_ide(dir_proy: texto) -> texto:
-    si es_directorio("src") y es_directorio("src/3DZ"):
+    si es_directorio("src") y es_directorio("Zelibrs/3DZ"):
         retornar "src"
     sea p1: texto = unir_ruta(dir_proy, "../src")
     si es_directorio(p1):
