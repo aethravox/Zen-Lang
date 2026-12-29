@@ -81,6 +81,13 @@ funcion cli_pkg_install(paquete: texto, version: texto, forzar: booleano, base_u
             mostrar texto_rojo("[zen install]") + " `zen install` solo instala targets (`target-*`) y herramientas oficiales de Zen (mazen)."
             mostrar "  Para instalar '" + p_nom + "' usa: `mazen install " + p_nom + "`"
             retornar 1
+        si es_directorio(p_nom):
+            sea nom_dir: texto = nombre_archivo_ruta(normalizar_ruta_fs(p_nom))
+            si no es_paquete_binario_instalable_zen(p_nom, nom_dir):
+                mostrar texto_rojo("[mazen install] Error: ") + mensaje_error_no_binario_inst(nom_dir)
+                retornar 1
+            mostrar "[mazen install] Paquete ejecutable verificado localmente: " + p_nom
+            retornar 0
         sea ver: texto = recortar_espacios(version)
         si longitud_cadena(ver) == 0:
             ver = "latest"

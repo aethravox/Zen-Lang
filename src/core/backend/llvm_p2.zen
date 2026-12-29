@@ -1,0 +1,429 @@
+Lenguaje "español"
+Registrar "ZenLLVMP2"
+importar "ZenSemantic"
+importar "../frontend/desugar.zen"
+importar "mir_bridge.zen"
+
+funcion preparar_indice_busqueda_llvm(programa: lista) -> lista:
+    sea ultimo: entero = longitud(programa) - 1
+    si ultimo >= 0 y programa[ultimo].tipo == 34 y programa[ultimo].valor == "zen_lookup_index":
+        retornar programa
+    sea inicio_indice: entero = longitud(programa)
+    para i en 0..inicio_indice:
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 16:
+            agregar_elemento(programa, NodoAST(32, nodo.valor, i, -1, nodo.linea, "", -1))
+        sino si nodo.tipo == 27:
+            agregar_elemento(programa, NodoAST(33, nodo.valor, i, -1, nodo.linea, "", -1))
+    sea inicio_listas: entero = longitud(programa)
+    agregar_elemento(programa, NodoAST(34, "zen_lookup_index", inicio_indice, inicio_listas, 0, "", -1))
+
+    sea todos_campos: lista = []
+    sea tipos_listas: lista = []
+    para i en 0..inicio_indice:
+        agregar_elemento(tipos_listas, -1)
+        si programa[i].tipo == 28:
+            agregar_elemento(todos_campos, i)
+
+    sea campos_unicos: lista = []
+    sea n_campos: entero = longitud(todos_campos)
+    sea cap_campos: entero = 16
+    mientras cap_campos < n_campos * 2 + 16:
+        cap_campos = cap_campos * 2
+    sea h_campo_rep: lista = []
+    sea h_campo_cnt: lista = []
+    sea hci: entero = 0
+    mientras hci < cap_campos:
+        agregar_elemento(h_campo_rep, -1)
+        agregar_elemento(h_campo_cnt, 0)
+        hci = hci + 1
+    para ci en 0..n_campos:
+        sea idx_c: entero = todos_campos[ci]
+        sea nombre_c: texto = programa[idx_c].valor
+        sea hc: entero = hash_nombre_llvm(nombre_c)
+        sea pc: entero = 0
+        mientras pc < cap_campos:
+            sea sc: entero = (hc + pc) % cap_campos
+            sea rep: entero = h_campo_rep[sc]
+            si rep < 0:
+                h_campo_rep[sc] = idx_c
+                h_campo_cnt[sc] = 1
+                romper
+            si programa[rep].valor == nombre_c:
+                h_campo_cnt[sc] = h_campo_cnt[sc] + 1
+                romper
+            pc = pc + 1
+    para ci en 0..n_campos:
+        sea idx_u: entero = todos_campos[ci]
+        sea nombre_u: texto = programa[idx_u].valor
+        sea hu: entero = hash_nombre_llvm(nombre_u)
+        sea pu: entero = 0
+        mientras pu < cap_campos:
+            sea su: entero = (hu + pu) % cap_campos
+            sea rep_u: entero = h_campo_rep[su]
+            si rep_u < 0:
+                romper
+            si programa[rep_u].valor == nombre_u:
+                si h_campo_cnt[su] == 1:
+                    agregar_elemento(campos_unicos, idx_u)
+                romper
+            pu = pu + 1
+
+    para paso en 0..6:
+        sea cambios: entero = 0
+        sea funcion_actual: entero = -1
+        sea vars_nombre: lista = []
+        sea vars_indice: lista = []
+        para i en 0..inicio_indice:
+            sea nodo: NodoAST = programa[i]
+            si nodo.tipo == 16:
+                funcion_actual = i
+                vars_nombre = []
+                vars_indice = []
+                sea p_idx: entero = i - 1
+                mientras p_idx >= 0 y programa[p_idx].tipo == 20 y programa[p_idx].padre == i:
+                    agregar_elemento(vars_nombre, programa[p_idx].valor)
+                    agregar_elemento(vars_indice, p_idx)
+                    p_idx = p_idx - 1
+                continuar
+            si nodo.tipo == 18:
+                agregar_elemento(vars_nombre, nodo.valor)
+                agregar_elemento(vars_indice, i)
+                continuar
+            si nodo.tipo == 10:
+                si nodo.detalle != "":
+                    agregar_elemento(vars_nombre, nodo.valor)
+                    agregar_elemento(vars_indice, i)
+                    si tipo_canonico(nodo.detalle) == "lista" y tipos_listas[i] == -1 y nodo.izquierda >= 0:
+                        sea inf_e: entero = inferir_codigo_elem_lista_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, nodo.izquierda, 0)
+                        si inf_e != -1:
+                            tipos_listas[i] = inf_e
+                            cambios = cambios + 1
+                    sino si nodo.detalle != "inferir" y tipo_canonico(nodo.detalle) != "lista" y nodo.izquierda >= 0:
+                        sea code_decl: entero = texto_a_codigo_tipo_llvm(programa, nodo.detalle)
+                        si code_decl != -1 y nodo.izquierda < inicio_indice:
+                            sea rhs: NodoAST = programa[nodo.izquierda]
+                            si rhs.tipo == 25 y rhs.izquierda >= 0 y rhs.izquierda < inicio_indice y programa[rhs.izquierda].tipo == 2:
+                                sea d_rhs: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, programa[rhs.izquierda].valor)
+                                si d_rhs >= 0 y tipos_listas[d_rhs] == -1:
+                                    tipos_listas[d_rhs] = code_decl
+                                    cambios = cambios + 1
+                            sino si rhs.tipo == 6:
+                                sea c_rhs: texto = nombre_llamada_ast_llvm(programa, rhs)
+                                si (c_rhs == "sacar_elemento" o c_rhs == "list_pop") y rhs.derecha >= 0 y rhs.derecha < inicio_indice:
+                                    sea a0_pop: NodoAST = programa[rhs.derecha]
+                                    si a0_pop.izquierda >= 0 y a0_pop.izquierda < inicio_indice y programa[a0_pop.izquierda].tipo == 2:
+                                        sea d_pop: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, programa[a0_pop.izquierda].valor)
+                                        si d_pop >= 0 y tipos_listas[d_pop] == -1:
+                                            tipos_listas[d_pop] = code_decl
+                                            cambios = cambios + 1
+                sino si nodo.izquierda >= 0:
+                    sea d_asig: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, nodo.valor)
+                    si d_asig >= 0 y tipo_canonico(programa[d_asig].detalle) == "lista" y tipos_listas[d_asig] == -1:
+                        sea inf_a: entero = inferir_codigo_elem_lista_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, nodo.izquierda, 0)
+                        si inf_a != -1:
+                            tipos_listas[d_asig] = inf_a
+                            cambios = cambios + 1
+            sino si nodo.tipo == 12:
+                si funcion_actual >= 0 y tipo_canonico(programa[funcion_actual].detalle) == "lista" y tipos_listas[funcion_actual] == -1 y nodo.izquierda >= 0:
+                    sea inf_r: entero = inferir_codigo_elem_lista_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, nodo.izquierda, 0)
+                    si inf_r != -1:
+                        tipos_listas[funcion_actual] = inf_r
+                        cambios = cambios + 1
+            sino si nodo.tipo == 29:
+                si nodo.izquierda >= 0 y nodo.izquierda < inicio_indice:
+                    sea obj_acc: NodoAST = programa[nodo.izquierda]
+                    si obj_acc.tipo == 25 y obj_acc.izquierda >= 0 y obj_acc.izquierda < inicio_indice:
+                        sea base_acc: NodoAST = programa[obj_acc.izquierda]
+                        si base_acc.tipo == 2:
+                            sea d_acc: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, base_acc.valor)
+                            si d_acc >= 0 y tipos_listas[d_acc] == -1:
+                                sea u_struct: entero = buscar_campo_unico_lista_llvm(programa, campos_unicos, nodo.valor)
+                                si u_struct >= 0:
+                                    tipos_listas[d_acc] = u_struct
+                                    cambios = cambios + 1
+            sino si nodo.tipo == 6:
+                sea callee: texto = nombre_llamada_ast_llvm(programa, nodo)
+                si callee == "agregar_elemento" o callee == "list_push":
+                    si nodo.derecha >= 0 y nodo.derecha < inicio_indice:
+                        sea arg_link0: NodoAST = programa[nodo.derecha]
+                        si arg_link0.izquierda >= 0 y arg_link0.izquierda < inicio_indice y programa[arg_link0.izquierda].tipo == 2 y arg_link0.derecha >= 0 y arg_link0.derecha < inicio_indice:
+                            sea arg_link1: NodoAST = programa[arg_link0.derecha]
+                            sea d_push: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, programa[arg_link0.izquierda].valor)
+                            si d_push >= 0 y tipos_listas[d_push] == -1:
+                                sea elem_push: entero = inferir_codigo_tipo_expr_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, arg_link1.izquierda, 0)
+                                si elem_push != -1:
+                                    tipos_listas[d_push] = elem_push
+                                    cambios = cambios + 1
+                sino:
+                    sea fn_dest: entero = buscar_funcion_llvm(programa, callee)
+                    si fn_dest >= 0:
+                        sea arg_act: entero = nodo.derecha
+                        sea p_cursor: entero = fn_dest - 1
+                        sea p_lista: lista = []
+                        mientras p_cursor >= 0 y programa[p_cursor].tipo == 20 y programa[p_cursor].padre == fn_dest:
+                            agregar_elemento(p_lista, p_cursor)
+                            p_cursor = p_cursor - 1
+                        sea p_pos: entero = longitud(p_lista) - 1
+                        mientras arg_act >= 0 y arg_act < inicio_indice y p_pos >= 0:
+                            sea arg_n: NodoAST = programa[arg_act]
+                            sea param_idx: entero = p_lista[p_pos]
+                            si tipo_canonico(programa[param_idx].detalle) == "lista":
+                                si tipos_listas[param_idx] == -1:
+                                    sea arg_elem: entero = inferir_codigo_elem_lista_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, arg_n.izquierda, 0)
+                                    si arg_elem != -1:
+                                        tipos_listas[param_idx] = arg_elem
+                                        cambios = cambios + 1
+                                sino si arg_n.izquierda >= 0 y arg_n.izquierda < inicio_indice y programa[arg_n.izquierda].tipo == 2:
+                                    sea d_arg: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, programa[arg_n.izquierda].valor)
+                                    si d_arg >= 0 y tipos_listas[d_arg] == -1:
+                                        tipos_listas[d_arg] = tipos_listas[param_idx]
+                                        cambios = cambios + 1
+                            arg_act = arg_n.derecha
+                            p_pos = p_pos - 1
+        si cambios == 0:
+            romper
+
+    sea temp_lookup: NodoAST = sacar_elemento(programa)
+    para i en 0..inicio_indice:
+        si tipos_listas[i] != -1:
+            sea t_nodo: entero = programa[i].tipo
+            si t_nodo == 10 o t_nodo == 20 o t_nodo == 16:
+                sea nombre_elem: texto = codigo_tipo_lista_a_texto_llvm(programa, tipos_listas[i])
+                si nombre_elem != "":
+                    agregar_elemento(programa, NodoAST(35, nombre_elem, i, tipos_listas[i], 0, "", -1))
+
+    sea n_fn_idx: entero = 0
+    sea n_est_idx: entero = 0
+    sea k_cnt: entero = inicio_indice
+    mientras k_cnt < inicio_listas:
+        sea t_ent: entero = programa[k_cnt].tipo
+        si t_ent == 32:
+            n_fn_idx = n_fn_idx + 1
+        sino si t_ent == 33:
+            n_est_idx = n_est_idx + 1
+        k_cnt = k_cnt + 1
+
+    sea cap_fn: entero = 16
+    mientras cap_fn < n_fn_idx * 2 + 16:
+        cap_fn = cap_fn * 2
+    sea inicio_hash_fn: entero = longitud(programa)
+    para hi en 0..cap_fn:
+        agregar_elemento(programa, NodoAST(37, "", -1, -1, 0, "", -1))
+
+    sea cap_est: entero = 16
+    mientras cap_est < n_est_idx * 2 + 16:
+        cap_est = cap_est * 2
+    sea inicio_hash_est: entero = longitud(programa)
+    para hi en 0..cap_est:
+        agregar_elemento(programa, NodoAST(38, "", -1, -1, 0, "", -1))
+
+    sea k_ins: entero = inicio_indice
+    mientras k_ins < inicio_listas:
+        sea ent_ins: NodoAST = programa[k_ins]
+        si ent_ins.tipo == 32:
+            sea h_fn: entero = hash_nombre_llvm(ent_ins.valor)
+            sea p_fn: entero = 0
+            mientras p_fn < cap_fn:
+                sea s_fn: entero = inicio_hash_fn + ((h_fn + p_fn) % cap_fn)
+                si programa[s_fn].izquierda < 0:
+                    programa[s_fn] = NodoAST(37, ent_ins.valor, ent_ins.izquierda, -1, 0, "", -1)
+                    romper
+                si programa[s_fn].valor == ent_ins.valor:
+                    romper
+                p_fn = p_fn + 1
+        sino si ent_ins.tipo == 33:
+            sea h_est: entero = hash_nombre_llvm(ent_ins.valor)
+            sea p_est: entero = 0
+            mientras p_est < cap_est:
+                sea s_est: entero = inicio_hash_est + ((h_est + p_est) % cap_est)
+                si programa[s_est].izquierda < 0:
+                    programa[s_est] = NodoAST(38, ent_ins.valor, ent_ins.izquierda, -1, 0, "", -1)
+                    romper
+                si programa[s_est].valor == ent_ins.valor:
+                    romper
+                p_est = p_est + 1
+        k_ins = k_ins + 1
+
+    sea n_str_idx: entero = 0
+    para si_cnt en 0..inicio_indice:
+        si programa[si_cnt].tipo == 3 y programa[si_cnt].valor != "":
+            n_str_idx = n_str_idx + 1
+    sea cap_str: entero = 16
+    mientras cap_str < n_str_idx * 2 + 16:
+        cap_str = cap_str * 2
+    sea inicio_hash_str: entero = longitud(programa)
+    para hi en 0..cap_str:
+        agregar_elemento(programa, NodoAST(40, "", -1, -1, 0, "", -1))
+    para si_ins en 0..inicio_indice:
+        sea s_nodo: NodoAST = programa[si_ins]
+        si s_nodo.tipo == 3 y s_nodo.valor != "":
+            sea h_str: entero = hash_nombre_llvm(s_nodo.valor)
+            sea p_str: entero = 0
+            mientras p_str < cap_str:
+                sea slot_str: entero = inicio_hash_str + ((h_str + p_str) % cap_str)
+                sea bucket_str: NodoAST = programa[slot_str]
+                si bucket_str.izquierda < 0:
+                    programa[slot_str] = NodoAST(40, s_nodo.valor, si_ins, -1, 0, "", -1)
+                    romper
+                si bucket_str.valor == s_nodo.valor:
+                    romper
+                p_str = p_str + 1
+
+    agregar_elemento(programa, NodoAST(41, "zen_str_meta", inicio_hash_str, cap_str, 0, "", -1))
+    agregar_elemento(programa, NodoAST(39, "zen_hash_meta", inicio_hash_fn, cap_fn, cap_est, "", inicio_hash_est))
+    agregar_elemento(programa, NodoAST(34, "zen_lookup_index", inicio_indice, inicio_listas, 0, "", -1))
+    retornar programa
+
+funcion tipo_llvm_estructura(programa: lista, indice_estructura: entero) -> texto:
+    retornar "%zen_struct_" + entero_a_cadena(indice_estructura)
+
+funcion tipo_llvm_campo(detalle: texto) -> texto:
+    sea tipo: texto = tipo_canonico(detalle)
+    si tipo == "flotante":
+        retornar "double"
+    si tipo == "texto" o tipo == "lista" o tipo == "puntero":
+        retornar "ptr"
+    si tipo == "" o tipo == "entero" o tipo == "booleano" o tipo == "vacio":
+        retornar "i64"
+    retornar "ptr"
+
+funcion buscar_campo_estructura_llvm(programa: lista, indice_estructura: entero, nombre: texto) -> entero:
+    si indice_estructura < 0 o indice_estructura >= longitud(programa):
+        retornar -1
+    sea posicion: entero = 0
+    sea i: entero = indice_estructura + 1
+    mientras i < longitud(programa):
+        sea campo: NodoAST = programa[i]
+        si campo.tipo != 28 o campo.padre != indice_estructura:
+            retornar -1
+        si campo.valor == nombre:
+            retornar posicion
+        posicion = posicion + 1
+        i = i + 1
+    retornar -1
+
+funcion declaracion_es_estructura_llvm(programa: lista, indice: entero, funcion_actual: entero) -> booleano:
+    si indice < 0 o indice >= longitud(programa):
+        retornar falso
+    sea nodo: NodoAST = programa[indice]
+    si (nodo.tipo == 10 o nodo.tipo == 20) y buscar_estructura_llvm(programa, nodo.detalle) >= 0:
+        retornar verdadero
+    si nodo.tipo == 10 y nodo.detalle == "inferir":
+        retornar expresion_es_estructura_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice) != ""
+    retornar falso
+
+funcion expresion_es_estructura_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> texto:
+    si indice < 0 o indice >= longitud(programa):
+        retornar ""
+    sea nodo: NodoAST = programa[indice]
+    si nodo.tipo == 25:
+        sea tipo_elemento: texto = tipo_elemento_lista_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        si buscar_estructura_llvm(programa, tipo_elemento) >= 0:
+            retornar tipo_elemento
+        sea lista_base: NodoAST = programa[nodo.izquierda]
+        si lista_base.tipo == 2:
+            si lista_base.valor == "tokens" o lista_base.valor == "tokens_linea":
+                retornar "Token"
+            si lista_base.valor == "programa" o lista_base.valor == "nodos":
+                retornar "NodoAST"
+            si lista_base.valor == "resultado":
+                sea declaracion_lista: entero = buscar_declaracion_llvm(programa, lista_base.valor, funcion_actual, ambito_actual, limite)
+                si declaracion_lista >= 0:
+                    sea declaracion_ast: NodoAST = programa[declaracion_lista]
+                    si declaracion_ast.tipo == 10 y declaracion_ast.izquierda >= 0:
+                        sea inicializador_lista: NodoAST = programa[declaracion_ast.izquierda]
+                        si inicializador_lista.tipo == 6:
+                            sea callee_init: texto = nombre_llamada_ast_llvm(programa, inicializador_lista)
+                            si callee_init == "error_llvm" o callee_init == "parsear_sentencias" o callee_init == "analizar_semantica" o callee_init == "compilar_ast_llvm_interno" o callee_init == "compilar_proyecto_llvm_interno" o callee_init == "compilar_proyecto_llvm" o callee_init == "compilar_archivos_proyecto_llvm" o callee_init == "compilar_archivos_bootstrap_llvm" o callee_init == "ensamblar_ast_modulos_llvm" o callee_init == "preparar_codegen_llvm" o callee_init == "emitir_rango_funciones_llvm":
+                                retornar "NodoAST"
+    si nodo.tipo == 6:
+        sea nombre_llamada: texto = nombre_llamada_ast_llvm(programa, nodo)
+        si buscar_estructura_llvm(programa, nombre_llamada) >= 0:
+            retornar nombre_llamada
+        si (nombre_llamada == "sacar_elemento" o nombre_llamada == "list_pop") y nodo.derecha >= 0 y nodo.derecha < longitud(programa):
+            sea arg0: NodoAST = programa[nodo.derecha]
+            sea tipo_pop: texto = tipo_elemento_lista_llvm(programa, arg0.izquierda, funcion_actual, ambito_actual, limite)
+            si buscar_estructura_llvm(programa, tipo_pop) >= 0:
+                retornar tipo_pop
+        sea funcion_llamada: entero = buscar_funcion_llvm(programa, nombre_llamada)
+        si funcion_llamada >= 0 y buscar_estructura_llvm(programa, programa[funcion_llamada].detalle) >= 0:
+            retornar programa[funcion_llamada].detalle
+    si nodo.tipo == 2:
+        sea declaracion: entero = buscar_declaracion_llvm(programa, nodo.valor, funcion_actual, ambito_actual, limite)
+        si declaracion >= 0:
+            sea declaracion_ast: NodoAST = programa[declaracion]
+            si declaracion_ast.tipo == 10 o declaracion_ast.tipo == 20:
+                si buscar_estructura_llvm(programa, declaracion_ast.detalle) >= 0:
+                    retornar declaracion_ast.detalle
+                si declaracion_ast.detalle == "inferir":
+                    retornar expresion_es_estructura_llvm(programa, declaracion_ast.izquierda, funcion_actual, declaracion_ast.padre, declaracion)
+    si nodo.tipo == 29:
+        sea nombre_est_obj: texto = expresion_es_estructura_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea idx_est_obj: entero = buscar_estructura_llvm(programa, nombre_est_obj)
+        sea pos_campo_obj: entero = buscar_campo_estructura_llvm(programa, idx_est_obj, nodo.valor)
+        sea idx_campo_obj: entero = campo_estructura_por_posicion_llvm(programa, idx_est_obj, pos_campo_obj)
+        si idx_campo_obj >= 0:
+            sea det_campo_obj: texto = programa[idx_campo_obj].detalle
+            si buscar_estructura_llvm(programa, det_campo_obj) >= 0:
+                retornar det_campo_obj
+        retornar ""
+    si nodo.tipo == 43:
+        si buscar_estructura_llvm(programa, nodo.valor) >= 0:
+            retornar nodo.valor
+        retornar ""
+    retornar ""
+
+funcion campo_estructura_por_posicion_llvm(programa: lista, indice_estructura: entero, posicion: entero) -> entero:
+    si indice_estructura < 0 o indice_estructura >= longitud(programa) o posicion < 0:
+        retornar -1
+    sea actual: entero = 0
+    sea i: entero = indice_estructura + 1
+    mientras i < longitud(programa):
+        sea campo: NodoAST = programa[i]
+        si campo.tipo != 28 o campo.padre != indice_estructura:
+            retornar -1
+        si actual == posicion:
+            retornar i
+        actual = actual + 1
+        i = i + 1
+    retornar -1
+
+funcion emitir_tipos_estructuras_llvm(programa: lista) -> texto:
+    sea partes: lista = []
+    sea total: entero = longitud(programa)
+    para i en 0..total:
+        sea declaracion_estructura: NodoAST = programa[i]
+        si declaracion_estructura.tipo == 27:
+            sea campos_lista: lista = []
+            sea cantidad: entero = 0
+            sea j: entero = i + 1
+            mientras j < total:
+                sea campo: NodoAST = programa[j]
+                si campo.tipo != 28 o campo.padre != i:
+                    romper
+                si cantidad > 0:
+                    agregar_elemento(campos_lista, ", ")
+                agregar_elemento(campos_lista, tipo_llvm_campo(campo.detalle))
+                cantidad = cantidad + 1
+                j = j + 1
+            agregar_elemento(partes, tipo_llvm_estructura(programa, i))
+            agregar_elemento(partes, " = type { ")
+            agregar_elemento(partes, unir_textos(campos_lista))
+            agregar_elemento(partes, " }\n")
+    retornar unir_textos(partes)
+
+funcion es_builtin_runtime_llvm(nombre: texto) -> booleano:
+    sea cadena: booleano = nombre == "longitud_cadena" o nombre == "string_len" o nombre == "caracter_en" o nombre == "char_at" o nombre == "subcadena" o nombre == "substring"
+    cadena = cadena o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "decimal_a_cadena" o nombre == "float_to_str" o nombre == "unir_textos" o nombre == "str_join"
+    cadena = cadena o nombre == "convertir_entero" o nombre == "parse_int" o nombre == "convertir_decimal" o nombre == "parse_float" o nombre == "buscar_cadena" o nombre == "str_find"
+    sea archivos: booleano = nombre == "leer_archivo" o nombre == "read_file" o nombre == "escribir_archivo" o nombre == "write_file"
+    archivos = archivos o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir"
+    archivos = archivos o nombre == "listar_dir" o nombre == "list_dir" o nombre == "crear_dir" o nombre == "create_dir"
+    archivos = archivos o nombre == "borrar_archivo" o nombre == "delete_file" o nombre == "ejecutar_comando" o nombre == "run_command"
+    sea cli: booleano = nombre == "cantidad_args" o nombre == "argc" o nombre == "obtener_arg" o nombre == "argv" o nombre == "salir" o nombre == "exit_process" o nombre == "tiempo_ms" o nombre == "now_ms" o nombre == "obtener_env" o nombre == "get_env" o nombre == "leer_linea" o nombre == "read_line" o nombre == "mostrar_error" o nombre == "eprint" o nombre == "llvm_compilar_ir_objeto" o nombre == "llvm_version_nativa"
+    sea listas: booleano = nombre == "longitud" o nombre == "len" o nombre == "agregar_elemento" o nombre == "list_push"
+    listas = listas o nombre == "sacar_elemento" o nombre == "list_pop"
+    sea vgz: booleano = nombre == "abrir_ventana" o nombre == "open_window" o nombre == "limpiar_ventana" o nombre == "clear_window" o nombre == "dibujar_rect" o nombre == "draw_rect" o nombre == "dibujar_texto" o nombre == "draw_text" o nombre == "renderizar_ventana" o nombre == "render_window"
+    retornar cadena o archivos o cli o listas o vgz
+

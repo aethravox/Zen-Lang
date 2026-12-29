@@ -1,0 +1,390 @@
+Lenguaje "español"
+Registrar "ZenDesugarP3"
+importar "../../tools/fs.zen"
+
+funcion elevar_lambdas_simples(codigo: texto) -> texto:
+    si buscar_cadena(codigo, "= |", 0) < 0:
+        retornar codigo
+    sea lineas: lista = dividir_lineas_zen(codigo)
+    sea out: lista = []
+    sea extra: lista = []
+    sea lam_noms: lista = []
+    sea lam_caps: lista = []
+    sea fn_vars: lista = []
+    sea fn_tipos: lista = []
+    sea fn_ind: entero = 0
+    sea en_fn: booleano = falso
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea lin: texto = lineas[i]
+        sea t: texto = recortar_espacios(lin)
+        sea ind: entero = contar_indent_linea(lin)
+        sea pref: texto = espacios_indent(ind)
+        si (empieza_con(t, "funcion ") o empieza_con(t, "fn ")) y termina_en(t, ":"):
+            en_fn = verdadero
+            fn_ind = ind
+            fn_vars = []
+            fn_tipos = []
+            registrar_vars_cabecera_fn_ds(t, fn_vars, fn_tipos)
+            agregar_elemento(out, lin)
+            i = i + 1
+            continuar
+        si en_fn y longitud_cadena(t) > 0 y ind <= fn_ind y no empieza_con(t, "#"):
+            en_fn = falso
+            fn_vars = []
+            fn_tipos = []
+
+        sea p_eq: entero = buscar_cadena(t, "= |", 0)
+        si empieza_con(t, "sea ") y p_eq > 4:
+            sea p_bar2: entero = buscar_cadena(t, "|", p_eq + 3)
+            si p_bar2 > (p_eq + 3):
+                sea vnom: texto = recortar_espacios(subcadena(t, 4, p_eq))
+                sea p_col: entero = buscar_cadena(vnom, ":", 0)
+                si p_col > 0:
+                    vnom = recortar_espacios(subcadena(vnom, 0, p_col))
+                sea pars: texto = recortar_espacios(subcadena(t, p_eq + 3, p_bar2))
+                sea cuerpo: texto = recortar_espacios(subcadena(t, p_bar2 + 1, longitud_cadena(t)))
+                si empieza_con(cuerpo, "=>"):
+                    cuerpo = recortar_espacios(subcadena(cuerpo, 2, longitud_cadena(cuerpo)))
+                sea pars_tipados: texto = pars
+                si buscar_cadena(pars_tipados, ":", 0) < 0:
+                    pars_tipados = pars_tipados + ": entero"
+
+                sea caps: lista = []
+                sea pars_full: texto = pars_tipados
+                sea vi: entero = 0
+                mientras vi < longitud(fn_vars):
+                    sea cand_v: texto = fn_vars[vi]
+                    sea cand_t: texto = fn_tipos[vi]
+                    si no existe_ident_en_texto_ds(pars, cand_v) y existe_ident_en_texto_ds(cuerpo, cand_v):
+                        agregar_elemento(caps, cand_v)
+                        si longitud_cadena(pars_full) > 0:
+                            pars_full = pars_full + ", "
+                        pars_full = pars_full + cand_v + ": " + cand_t
+                    vi = vi + 1
+
+                sea fn_lam: texto = "__lam_" + vnom
+                agregar_elemento(extra, "funcion " + fn_lam + "(" + pars_full + ") -> entero:\n    retornar " + cuerpo)
+                agregar_elemento(lam_noms, vnom)
+                agregar_elemento(lam_caps, caps)
+                agregar_elemento(out, pref + "# lambda " + vnom + " -> " + fn_lam)
+                i = i + 1
+                continuar
+
+        si en_fn y empieza_con(t, "sea "):
+            sea p_eqv: entero = buscar_cadena(t, "=", 4)
+            si p_eqv > 4:
+                sea decl_lhs: texto = recortar_espacios(subcadena(t, 4, p_eqv))
+                sea pc_v: entero = buscar_cadena(decl_lhs, ":", 0)
+                si pc_v > 0:
+                    agregar_elemento(fn_vars, recortar_espacios(subcadena(decl_lhs, 0, pc_v)))
+                    agregar_elemento(fn_tipos, recortar_espacios(subcadena(decl_lhs, pc_v + 1, longitud_cadena(decl_lhs))))
+                sino:
+                    agregar_elemento(fn_vars, decl_lhs)
+                    agregar_elemento(fn_tipos, "entero")
+
+        agregar_elemento(out, lin)
+        i = i + 1
+
+    sea res_lineas: lista = []
+    sea k: entero = 0
+    mientras k < longitud(out):
+        sea ln_l: texto = out[k]
+        sea li: entero = 0
+        mientras li < longitud(lam_noms):
+            sea lnom: texto = lam_noms[li]
+            sea lcaps: lista = lam_caps[li]
+            ln_l = reescribir_llamadas_closure_ds(ln_l, lnom, "__lam_" + lnom, lcaps)
+            li = li + 1
+        agregar_elemento(res_lineas, ln_l)
+        k = k + 1
+    sea res: texto = unir_lineas_ds(res_lineas)
+    sea ei: entero = 0
+    mientras ei < longitud(extra):
+        res = res + "\n" + extra[ei]
+        ei = ei + 1
+    retornar res
+
+funcion es_letra_ident_ds(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95
+
+funcion limpiar_lifetimes_firma_ds(linea: texto) -> texto:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(linea)
+    sea i: entero = 0
+    sea en_com: booleano = falso
+    mientras i < n:
+        sea ch: entero = caracter_en(linea, i)
+        si ch == 34:
+            en_com = no en_com
+            agregar_elemento(out, subcadena(linea, i, i + 1))
+            i = i + 1
+            continuar
+        si no en_com y ch == 39:
+            sea j: entero = i + 1
+            mientras j < n y es_char_ident_ds(caracter_en(linea, j)):
+                j = j + 1
+            si j > i + 1:
+                si j < n y caracter_en(linea, j) == 32:
+                    j = j + 1
+                i = j
+                continuar
+        agregar_elemento(out, subcadena(linea, i, i + 1))
+        i = i + 1
+    sea res: texto = unir_textos(out)
+    res = reemplazar_token_fuente(res, "<>", "")
+    res = reemplazar_token_fuente(res, "<, ", "<")
+    res = reemplazar_token_fuente(res, ", >", ">")
+    retornar res
+
+funcion limpiar_refs_en_tipo_ds(seg: texto) -> texto:
+    sea t: texto = recortar_espacios(seg)
+    si empieza_con(t, "&mut "):
+        retornar recortar_espacios(subcadena(t, 5, longitud_cadena(t)))
+    si longitud_cadena(t) > 1 y subcadena(t, 0, 1) == "&" y es_letra_ident_ds(caracter_en(t, 1)):
+        retornar subcadena(t, 1, longitud_cadena(t))
+    retornar t
+
+funcion reemplazar_param_refs_ds(linea: texto) -> texto:
+    sea out: texto = limpiar_lifetimes_firma_ds(linea)
+    sea p_ret: entero = buscar_cadena(out, "->", 0)
+    si p_ret > 0:
+        sea izq_r: texto = subcadena(out, 0, p_ret + 2)
+        sea der_r: texto = recortar_espacios(subcadena(out, p_ret + 2, longitud_cadena(out)))
+        sea col_c: texto = ""
+        si termina_en(der_r, ":"):
+            der_r = recortar_espacios(subcadena(der_r, 0, longitud_cadena(der_r) - 1))
+            col_c = ":"
+        out = izq_r + " " + limpiar_refs_en_tipo_ds(der_r) + col_c
+    sea p_mut: entero = buscar_cadena(out, ": &mut ", 0)
+    mientras p_mut >= 0:
+        out = subcadena(out, 0, p_mut + 2) + subcadena(out, p_mut + 7, longitud_cadena(out))
+        p_mut = buscar_cadena(out, ": &mut ", 0)
+    sea p_imm: entero = buscar_cadena(out, ": &", 0)
+    mientras p_imm >= 0:
+        out = subcadena(out, 0, p_imm + 2) + subcadena(out, p_imm + 3, longitud_cadena(out))
+        p_imm = buscar_cadena(out, ": &", 0)
+    retornar out
+
+funcion dividir_args_macro_ds(seg: texto) -> lista:
+    sea out: lista = []
+    sea t: texto = recortar_espacios(seg)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar out
+    sea ini: entero = 0
+    sea d_par: entero = 0
+    sea d_brk: entero = 0
+    sea en_com: booleano = falso
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
+            sea c: entero = caracter_en(t, i)
+            si c == 34:
+                en_com = no en_com
+            sino si no en_com:
+                si c == 40:
+                    d_par = d_par + 1
+                sino si c == 41 y d_par > 0:
+                    d_par = d_par - 1
+                sino si c == 91:
+                    d_brk = d_brk + 1
+                sino si c == 93 y d_brk > 0:
+                    d_brk = d_brk - 1
+                sino si c == 44 y d_par == 0 y d_brk == 0:
+                    es_fin = verdadero
+        si es_fin:
+            sea item: texto = recortar_espacios(subcadena(t, ini, i))
+            si longitud_cadena(item) > 0:
+                agregar_elemento(out, item)
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion limpiar_tipo_fragmento_macro_ds(pat_item: texto) -> texto:
+    sea s: texto = recortar_espacios(pat_item)
+    si empieza_con(s, "$"):
+        s = subcadena(s, 1, longitud_cadena(s))
+    sea p_col: entero = buscar_cadena(s, ":", 0)
+    si p_col > 0:
+        s = recortar_espacios(subcadena(s, 0, p_col))
+    retornar s
+
+funcion expandir_cuerpo_macro_ds(pat_raw: texto, body_raw: texto, args_raw: texto) -> texto:
+    sea p_trim: texto = recortar_espacios(pat_raw)
+    sea args: lista = dividir_args_macro_ds(args_raw)
+    sea res: texto = body_raw
+
+    # Caso repetición: $($x),* / $($x),+
+    si empieza_con(p_trim, "$(") y (buscar_cadena(p_trim, ")*", 0) >= 0 o buscar_cadena(p_trim, ")+", 0) >= 0 o buscar_cadena(p_trim, "),*", 0) >= 0 o buscar_cadena(p_trim, "),+", 0) >= 0):
+        sea p_cls_r: entero = buscar_cadena(p_trim, ")", 2)
+        si p_cls_r > 2:
+            sea elem_pat: texto = limpiar_tipo_fragmento_macro_ds(subcadena(p_trim, 2, p_cls_r))
+            sea es_plus: booleano = (buscar_cadena(p_trim, "+", p_cls_r) >= 0)
+            si es_plus y longitud(args) == 0:
+                retornar ""
+            # Expandir bloques $( ... )sep* o $( ... )sep+ en el cuerpo
+            sea p_rep: entero = buscar_cadena(res, "$(", 0)
+            mientras p_rep >= 0:
+                sea p_rep_end: entero = buscar_cadena(res, ")", p_rep + 2)
+                si p_rep_end < 0:
+                    romper
+                sea tail_pos: entero = p_rep_end + 1
+                sea sep_rep: texto = ""
+                sea es_rep_ok: booleano = falso
+                sea k_r: entero = tail_pos
+                mientras k_r < longitud_cadena(res) y k_r <= tail_pos + 2:
+                    sea ck: entero = caracter_en(res, k_r)
+                    si ck == 42 o ck == 43:
+                        sep_rep = subcadena(res, tail_pos, k_r)
+                        tail_pos = k_r + 1
+                        es_rep_ok = verdadero
+                        romper
+                    k_r = k_r + 1
+                si es_rep_ok:
+                    sea tpl_rep: texto = subcadena(res, p_rep + 2, p_rep_end)
+                    sea items_exp: lista = []
+                    sea ai_r: entero = 0
+                    mientras ai_r < longitud(args):
+                        sea part_r: texto = reemplazar_ident_exacto_ds(tpl_rep, "$" + elem_pat, args[ai_r], falso)
+                        part_r = reemplazar_ident_exacto_ds(part_r, elem_pat, args[ai_r], falso)
+                        agregar_elemento(items_exp, part_r)
+                        ai_r = ai_r + 1
+                    sea joined_r: texto = ""
+                    sea ji_r: entero = 0
+                    mientras ji_r < longitud(items_exp):
+                        si ji_r > 0:
+                            joined_r = joined_r + sep_rep
+                        joined_r = joined_r + items_exp[ji_r]
+                        ji_r = ji_r + 1
+                    res = subcadena(res, 0, p_rep) + joined_r + subcadena(res, tail_pos, longitud_cadena(res))
+                    p_rep = buscar_cadena(res, "$(", p_rep + longitud_cadena(joined_r))
+                sino:
+                    p_rep = buscar_cadena(res, "$(", p_rep_end + 1)
+            retornar res
+        retornar ""
+
+    # Caso parámetros posicionales múltiples ($a, $b, ...)
+    sea pats: lista = dividir_args_macro_ds(p_trim)
+    si longitud(pats) != longitud(args):
+        retornar ""
+    sea pi_m: entero = 0
+    mientras pi_m < longitud(pats):
+        sea p_nom: texto = limpiar_tipo_fragmento_macro_ds(pats[pi_m])
+        sea a_val: texto = args[pi_m]
+        si longitud_cadena(p_nom) > 0:
+            res = reemplazar_ident_exacto_ds(res, "$" + p_nom, a_val, falso)
+            res = reemplazar_ident_exacto_ds(res, p_nom, a_val, falso)
+        pi_m = pi_m + 1
+    retornar res
+
+funcion buscar_cierre_paren_macro_ds(s: texto, start_pos: entero) -> entero:
+    sea n: entero = longitud_cadena(s)
+    sea depth: entero = 1
+    sea en_com: booleano = falso
+    sea i: entero = start_pos
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 34:
+            en_com = no en_com
+        sino si no en_com:
+            si c == 40:
+                depth = depth + 1
+            sino si c == 41:
+                depth = depth - 1
+                si depth == 0:
+                    retornar i
+        i = i + 1
+    retornar -1
+
+funcion es_tipo_entero_derive_ds(ct: texto) -> booleano:
+    retornar ct == "entero" o ct == "int" o ct == "i8" o ct == "i16" o ct == "i32" o ct == "i64" o ct == "i128" o ct == "u8" o ct == "u16" o ct == "u32" o ct == "u64" o ct == "u128" o ct == "isize" o ct == "usize" o ct == "byte"
+
+funcion es_tipo_float_derive_ds(ct: texto) -> booleano:
+    retornar ct == "flotante" o ct == "decimal" o ct == "float" o ct == "f32" o ct == "f64"
+
+funcion emitir_derives_struct_ds(der_pend: texto, st_nom_d: texto, st_campos_n: lista, st_campos_t: lista, extra_fns: lista) -> entero:
+    si buscar_cadena(der_pend, "Mostrar", 0) >= 0 o buscar_cadena(der_pend, "Debug", 0) >= 0:
+        sea fn_sh: lista = []
+        agregar_elemento(fn_sh, "funcion " + st_nom_d + "__mostrar(yo: " + st_nom_d + ") -> texto:\n")
+        agregar_elemento(fn_sh, "    sea res_d: texto = \"" + st_nom_d + "(\"\n")
+        sea fi_d: entero = 0
+        mientras fi_d < longitud(st_campos_n):
+            sea cn_d: texto = st_campos_n[fi_d]
+            sea ct_d: texto = st_campos_t[fi_d]
+            si fi_d > 0:
+                agregar_elemento(fn_sh, "    res_d = res_d + \", \"\n")
+            si es_tipo_entero_derive_ds(ct_d):
+                agregar_elemento(fn_sh, "    res_d = res_d + \"" + cn_d + "=\" + entero_a_cadena(yo." + cn_d + ")\n")
+            sino si es_tipo_float_derive_ds(ct_d):
+                agregar_elemento(fn_sh, "    res_d = res_d + \"" + cn_d + "=\" + decimal_a_cadena(yo." + cn_d + ")\n")
+            sino si ct_d == "booleano" o ct_d == "bool":
+                agregar_elemento(fn_sh, "    si yo." + cn_d + ":\n        res_d = res_d + \"" + cn_d + "=verdadero\"\n    sino:\n        res_d = res_d + \"" + cn_d + "=falso\"\n")
+            sino:
+                agregar_elemento(fn_sh, "    res_d = res_d + \"" + cn_d + "=\" + yo." + cn_d + "\n")
+            fi_d = fi_d + 1
+        agregar_elemento(fn_sh, "    retornar res_d + \")\"")
+        agregar_elemento(extra_fns, unir_textos(fn_sh))
+    si buscar_cadena(der_pend, "Igualdad", 0) >= 0 o buscar_cadena(der_pend, "PartialEq", 0) >= 0:
+        sea fn_eq: lista = []
+        agregar_elemento(fn_eq, "funcion " + st_nom_d + "__igual(yo: " + st_nom_d + ", otro: " + st_nom_d + ") -> booleano:\n")
+        sea fi_e: entero = 0
+        mientras fi_e < longitud(st_campos_n):
+            sea cn_e: texto = st_campos_n[fi_e]
+            agregar_elemento(fn_eq, "    si yo." + cn_e + " != otro." + cn_e + ":\n        retornar falso\n")
+            fi_e = fi_e + 1
+        agregar_elemento(fn_eq, "    retornar verdadero")
+        agregar_elemento(extra_fns, unir_textos(fn_eq))
+    si buscar_cadena(der_pend, "Orden", 0) >= 0 o buscar_cadena(der_pend, "Ord", 0) >= 0 o buscar_cadena(der_pend, "PartialOrd", 0) >= 0:
+        sea fn_ord: lista = []
+        agregar_elemento(fn_ord, "funcion " + st_nom_d + "__comparar(yo: " + st_nom_d + ", otro: " + st_nom_d + ") -> entero:\n")
+        sea fi_o: entero = 0
+        mientras fi_o < longitud(st_campos_n):
+            sea cn_o: texto = st_campos_n[fi_o]
+            sea ct_o: texto = st_campos_t[fi_o]
+            si es_tipo_entero_derive_ds(ct_o) o es_tipo_float_derive_ds(ct_o):
+                agregar_elemento(fn_ord, "    si yo." + cn_o + " < otro." + cn_o + ":\n        retornar -1\n")
+                agregar_elemento(fn_ord, "    si yo." + cn_o + " > otro." + cn_o + ":\n        retornar 1\n")
+            fi_o = fi_o + 1
+        agregar_elemento(fn_ord, "    retornar 0")
+        agregar_elemento(extra_fns, unir_textos(fn_ord))
+    si buscar_cadena(der_pend, "Clonar", 0) >= 0 o buscar_cadena(der_pend, "Clone", 0) >= 0:
+        sea fn_cl: lista = []
+        sea args_cl: texto = ""
+        sea fi_c: entero = 0
+        mientras fi_c < longitud(st_campos_n):
+            sea cn_c: texto = st_campos_n[fi_c]
+            si fi_c > 0:
+                args_cl = args_cl + ", "
+            args_cl = args_cl + "yo." + cn_c
+            fi_c = fi_c + 1
+        agregar_elemento(fn_cl, "funcion " + st_nom_d + "__clonar(yo: " + st_nom_d + ") -> " + st_nom_d + ":\n")
+        agregar_elemento(fn_cl, "    retornar " + st_nom_d + "(" + args_cl + ")")
+        agregar_elemento(extra_fns, unir_textos(fn_cl))
+    si buscar_cadena(der_pend, "Defecto", 0) >= 0 o buscar_cadena(der_pend, "Default", 0) >= 0:
+        sea fn_df: lista = []
+        sea args_df: texto = ""
+        sea fi_df: entero = 0
+        mientras fi_df < longitud(st_campos_n):
+            sea ct_df: texto = st_campos_t[fi_df]
+            si fi_df > 0:
+                args_df = args_df + ", "
+            si es_tipo_entero_derive_ds(ct_df):
+                args_df = args_df + "0"
+            sino si es_tipo_float_derive_ds(ct_df):
+                args_df = args_df + "0.0"
+            sino si ct_df == "booleano" o ct_df == "bool":
+                args_df = args_df + "falso"
+            sino si ct_df == "texto" o ct_df == "str" o ct_df == "string":
+                args_df = args_df + "\"\""
+            sino si ct_df == "lista" o ct_df == "list":
+                args_df = args_df + "[]"
+            sino:
+                args_df = args_df + "0"
+            fi_df = fi_df + 1
+        agregar_elemento(fn_df, "funcion " + st_nom_d + "__defecto() -> " + st_nom_d + ":\n")
+        agregar_elemento(fn_df, "    retornar " + st_nom_d + "(" + args_df + ")")
+        agregar_elemento(extra_fns, unir_textos(fn_df))
+    retornar 0
+

@@ -1,0 +1,448 @@
+Lenguaje "español"
+Registrar "ZenLLVMP8"
+importar "ZenSemantic"
+importar "../frontend/desugar.zen"
+importar "mir_bridge.zen"
+
+funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) -> texto:
+    si no checked_arith:
+        retornar ir_code
+    sea lineas: lista = dividir_lineas_ir_llvm(ir_code)
+    sea out: lista = []
+    sea dentro_fn: booleano = falso
+    sea lbl_orig: texto = "entry"
+    sea map_orig: lista = []
+    sea map_curr: lista = []
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = lineas[i]
+        sea len_ln: entero = longitud_cadena(ln)
+        si len_ln >= 7 y subcadena(ln, 0, 7) == "define ":
+            dentro_fn = verdadero
+            lbl_orig = "entry"
+            map_orig = []
+            map_curr = []
+            agregar_elemento(out, ln + "\n")
+            i = i + 1
+            continuar
+        si dentro_fn y ln == "}":
+            dentro_fn = falso
+            map_orig = []
+            map_curr = []
+            agregar_elemento(out, ln + "\n")
+            i = i + 1
+            continuar
+        si dentro_fn y len_ln > 1 y caracter_en(ln, 0) != 32 y caracter_en(ln, len_ln - 1) == 58:
+            lbl_orig = subcadena(ln, 0, len_ln - 1)
+            agregar_elemento(out, ln + "\n")
+            i = i + 1
+            continuar
+        si dentro_fn y buscar_cadena(ln, " = phi ", 0) >= 0:
+            agregar_elemento(out, remapear_phi_labels_ir(ln, map_orig, map_curr) + "\n")
+            i = i + 1
+            continuar
+        si dentro_fn y len_ln > 12 y subcadena(ln, 0, 9) == "  %value_":
+            sea eq_pos: entero = buscar_cadena(ln, " = ", 0)
+            si eq_pos > 9:
+                sea reg_dest: texto = subcadena(ln, 2, eq_pos)
+                sea id_tok: texto = subcadena(ln, 9, eq_pos)
+                sea resto: texto = subcadena(ln, eq_pos + 3, len_ln)
+                sea intrin: texto = ""
+                sea op_len: entero = 0
+                sea es_div: booleano = falso
+                sea div_op: texto = ""
+                si longitud_cadena(resto) > 8 y subcadena(resto, 0, 8) == "add i64 ":
+                    intrin = "@llvm.sadd.with.overflow.i64"
+                    op_len = 8
+                sino si longitud_cadena(resto) > 8 y subcadena(resto, 0, 8) == "sub i64 ":
+                    intrin = "@llvm.ssub.with.overflow.i64"
+                    op_len = 8
+                sino si longitud_cadena(resto) > 8 y subcadena(resto, 0, 8) == "mul i64 ":
+                    intrin = "@llvm.smul.with.overflow.i64"
+                    op_len = 8
+                sino si longitud_cadena(resto) > 9 y subcadena(resto, 0, 9) == "sdiv i64 ":
+                    es_div = verdadero
+                    div_op = "sdiv"
+                    op_len = 9
+                sino si longitud_cadena(resto) > 9 y subcadena(resto, 0, 9) == "srem i64 ":
+                    es_div = verdadero
+                    div_op = "srem"
+                    op_len = 9
+                si op_len > 0:
+                    sea args_str: texto = subcadena(resto, op_len, longitud_cadena(resto))
+                    sea coma: entero = buscar_cadena(args_str, ", ", 0)
+                    si coma > 0:
+                        sea lhs: texto = subcadena(args_str, 0, coma)
+                        sea rhs: texto = subcadena(args_str, coma + 2, longitud_cadena(args_str))
+                        si longitud_cadena(intrin) > 0:
+                            sea lbl_trap: texto = "ovf_trap_" + id_tok
+                            sea lbl_ok: texto = "ovf_ok_" + id_tok
+                            agregar_elemento(out, "  " + reg_dest + "_ovf = call { i64, i1 } " + intrin + "(i64 " + lhs + ", i64 " + rhs + ")\n")
+                            agregar_elemento(out, "  " + reg_dest + " = extractvalue { i64, i1 } " + reg_dest + "_ovf, 0\n")
+                            agregar_elemento(out, "  " + reg_dest + "_err = extractvalue { i64, i1 } " + reg_dest + "_ovf, 1\n")
+                            agregar_elemento(out, "  br i1 " + reg_dest + "_err, label %" + lbl_trap + ", label %" + lbl_ok + "\n")
+                            agregar_elemento(out, lbl_trap + ":\n")
+                            agregar_elemento(out, "  call void @zen_rt_panic_overflow()\n")
+                            agregar_elemento(out, "  unreachable\n")
+                            agregar_elemento(out, lbl_ok + ":\n")
+                            registrar_mapa_lbl_ir(map_orig, map_curr, lbl_orig, lbl_ok)
+                            i = i + 1
+                            continuar
+                        si es_div:
+                            sea lbl_dz_t: texto = "dz_trap_" + id_tok
+                            sea lbl_dz_ok: texto = "dz_ok_" + id_tok
+                            agregar_elemento(out, "  " + reg_dest + "_dz = icmp eq i64 " + rhs + ", 0\n")
+                            agregar_elemento(out, "  br i1 " + reg_dest + "_dz, label %" + lbl_dz_t + ", label %" + lbl_dz_ok + "\n")
+                            agregar_elemento(out, lbl_dz_t + ":\n")
+                            agregar_elemento(out, "  call void @zen_rt_panic_div_zero()\n")
+                            agregar_elemento(out, "  unreachable\n")
+                            agregar_elemento(out, lbl_dz_ok + ":\n")
+                            agregar_elemento(out, "  " + reg_dest + " = " + div_op + " i64 " + lhs + ", " + rhs + "\n")
+                            registrar_mapa_lbl_ir(map_orig, map_curr, lbl_orig, lbl_dz_ok)
+                            i = i + 1
+                            continuar
+        agregar_elemento(out, ln + "\n")
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) -> lista:
+    si longitud(programa) == 0:
+        retornar error_llvm("no se puede generar LLVM desde un AST vacío")
+    si validar_semantica:
+        sea errores_semanticos: lista = analizar_semantica(programa)
+        si longitud(errores_semanticos) > 0:
+            retornar errores_semanticos
+
+    sea prep: lista = preparar_codegen_llvm(programa)
+    si longitud(prep) > 0:
+        sea nd_prep0: NodoAST = prep[0]
+        si nd_prep0.tipo == 0:
+            retornar prep
+    programa = prep
+
+    sea partes_ir: lista = []
+    agregar_elemento(partes_ir, emitir_cabecera_ir_llvm(programa))
+    sea rango_res: lista = emitir_rango_funciones_llvm(programa, 0, longitud(programa))
+    si longitud(rango_res) > 0:
+        sea nd_rr0: NodoAST = rango_res[0]
+        si nd_rr0.tipo == 0:
+            retornar rango_res
+        agregar_elemento(partes_ir, nd_rr0.valor)
+    agregar_elemento(partes_ir, emitir_pie_main_llvm(programa))
+
+    sea codigo: texto = unir_textos(partes_ir)
+    sea resultado: lista = []
+    agregar_elemento(resultado, NodoAST(21, codigo, -1, -1, 0, "", -1))
+    retornar resultado
+
+funcion compilar_ast_llvm(programa: lista) -> lista:
+    retornar compilar_ast_llvm_interno(programa, verdadero)
+funcion compilar_fuente_llvm(fuente: texto) -> lista:
+    sea programa: lista = parsear_sentencias(tokenizar(preprocesar_fuente_zen(fuente)))
+    si longitud(programa) > 0:
+        si programa[0].tipo == 0:
+            retornar programa
+    retornar compilar_ast_llvm(programa)
+
+funcion parsear_modulo_llvm(fuente: texto) -> lista:
+    retornar parsear_sentencias(tokenizar(preprocesar_fuente_zen(fuente)))
+
+funcion es_directiva_registrar_llvm(nodo: NodoAST) -> booleano:
+    retornar nodo.tipo == 22 y (nodo.valor == "Registrar" o nodo.valor == "registrar" o nodo.valor == "Register" o nodo.valor == "register")
+
+funcion alias_registrado_llvm(programa: lista) -> texto:
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si es_directiva_registrar_llvm(nodo):
+            retornar nodo.detalle
+    retornar ""
+
+funcion normalizar_ruta_llvm(ruta: texto) -> texto:
+    sea n: entero = longitud_cadena(ruta)
+    si n == 0:
+        retornar "."
+    sea es_abs: booleano = (caracter_en(ruta, 0) == 47 o caracter_en(ruta, 0) == 92)
+    sea segs: lista = []
+    sea inicio: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_sep: booleano = (i == n)
+        si i < n:
+            sea c: entero = caracter_en(ruta, i)
+            si c == 47 o c == 92:
+                es_sep = verdadero
+        si es_sep:
+            si i > inicio:
+                sea seg: texto = subcadena(ruta, inicio, i)
+                si seg != ".":
+                    si seg == "..":
+                        sea n_segs: entero = longitud(segs)
+                        sea puede_subir: booleano = falso
+                        si n_segs > 0:
+                            sea ult_seg: texto = segs[n_segs - 1]
+                            si ult_seg != "..":
+                                puede_subir = verdadero
+                        si puede_subir:
+                            sea copia: lista = []
+                            sea k: entero = 0
+                            mientras k < n_segs - 1:
+                                agregar_elemento(copia, segs[k])
+                                k = k + 1
+                            segs = copia
+                        sino si no es_abs:
+                            agregar_elemento(segs, "..")
+                    sino:
+                        agregar_elemento(segs, seg)
+            inicio = i + 1
+        i = i + 1
+    sea total: entero = longitud(segs)
+    si total == 0:
+        si es_abs:
+            retornar "/"
+        retornar "."
+    sea partes: lista = []
+    si es_abs:
+        agregar_elemento(partes, "/")
+    sea j: entero = 0
+    mientras j < total:
+        si j > 0:
+            agregar_elemento(partes, "/")
+        agregar_elemento(partes, segs[j])
+        j = j + 1
+    retornar unir_textos(partes)
+
+funcion dir_padre_llvm(ruta: texto) -> texto:
+    sea limpia: texto = normalizar_ruta_llvm(ruta)
+    si limpia == "." o limpia == "/":
+        retornar limpia
+    sea i: entero = longitud_cadena(limpia) - 1
+    mientras i >= 0:
+        sea c: entero = caracter_en(limpia, i)
+        si c == 47 o c == 92:
+            si i == 0:
+                retornar "/"
+            retornar subcadena(limpia, 0, i)
+        i = i - 1
+    retornar "."
+
+funcion unir_ruta_llvm(base: texto, hijo: texto) -> texto:
+    sea nb: entero = longitud_cadena(base)
+    si nb == 0 o base == ".":
+        retornar normalizar_ruta_llvm(hijo)
+    si caracter_en(base, nb - 1) == 47:
+        retornar normalizar_ruta_llvm(base + hijo)
+    retornar normalizar_ruta_llvm(base + "/" + hijo)
+
+funcion buscar_alias_modulo_llvm(aliases: lista, alias: texto) -> entero:
+    si alias == "":
+        retornar -1
+    para i en 0..longitud(aliases):
+        si aliases[i] == alias:
+            retornar i
+    retornar -1
+
+funcion buscar_indice_entero_llvm(items: lista, objetivo: entero) -> entero:
+    para i en 0..longitud(items):
+        si items[i] == objetivo:
+            retornar i
+    retornar -1
+
+funcion buscar_modulo_por_ruta_llvm(rutas_modulos: lista, dir_actual: texto, spec: texto) -> entero:
+    sea c1: texto = unir_ruta_llvm(dir_actual, spec)
+    sea c2: texto = unir_ruta_llvm(dir_actual, spec + ".zen")
+    sea c3: texto = unir_ruta_llvm(dir_actual, spec + "/mod.zen")
+    sea c4: texto = normalizar_ruta_llvm(spec)
+    sea c5: texto = normalizar_ruta_llvm(spec + ".zen")
+    para i en 0..longitud(rutas_modulos):
+        sea r: texto = rutas_modulos[i]
+        si r != "":
+            si r == c1 o r == c2 o r == c3 o r == c4 o r == c5:
+                retornar i
+    retornar -1
+
+funcion agregar_imports_pendientes_con_dir_llvm(programa: lista, dir_origen: texto, pend_specs: lista, pend_dirs: lista) -> lista:
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 23:
+            agregar_elemento(pend_specs, nodo.valor)
+            agregar_elemento(pend_dirs, dir_origen)
+    retornar pend_specs
+
+funcion agregar_imports_pendientes_llvm(programa: lista, pendientes: lista) -> lista:
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 23:
+            agregar_elemento(pendientes, nodo.valor)
+    retornar pendientes
+
+funcion agregar_ast_modulo_llvm(destino: lista, modulo: lista) -> lista:
+    sea indices_nuevos: lista = []
+    sea siguiente_indice: entero = longitud(destino)
+    para i en 0..longitud(modulo):
+        sea nodo: NodoAST = modulo[i]
+        si nodo.tipo == 23 o es_directiva_registrar_llvm(nodo):
+            agregar_elemento(indices_nuevos, -1)
+            continuar
+        agregar_elemento(indices_nuevos, siguiente_indice)
+        siguiente_indice = siguiente_indice + 1
+    para i en 0..longitud(modulo):
+        sea nodo: NodoAST = modulo[i]
+        si nodo.tipo == 23 o es_directiva_registrar_llvm(nodo):
+            continuar
+        si nodo.izquierda >= 0:
+            nodo.izquierda = indices_nuevos[nodo.izquierda]
+        si nodo.derecha >= 0:
+            nodo.derecha = indices_nuevos[nodo.derecha]
+        si nodo.padre >= 0:
+            nodo.padre = indices_nuevos[nodo.padre]
+        agregar_elemento(destino, nodo)
+    retornar destino
+
+funcion ensamblar_ast_modulos_llvm(ruta_principal: texto, programa_principal: lista, rutas_modulos: lista, fuentes_modulos: lista, programas_modulos: lista, alias_modulos: lista, exigir_alias: booleano) -> lista:
+    sea ruta_princ_norm: texto = ""
+    sea dir_principal: texto = "."
+    si ruta_principal != "":
+        ruta_princ_norm = normalizar_ruta_llvm(ruta_principal)
+        dir_principal = dir_padre_llvm(ruta_princ_norm)
+
+    sea programa_total: lista = []
+    sea span_rutas: lista = []
+    sea span_inis: lista = []
+    sea span_fins: lista = []
+    sea alias_principal: texto = alias_registrado_llvm(programa_principal)
+    sea visitados_idx: lista = []
+    sea ini_princ: entero = longitud(programa_total)
+    agregar_ast_modulo_llvm(programa_total, programa_principal)
+    sea fin_princ: entero = longitud(programa_total)
+    si ruta_princ_norm != "":
+        agregar_elemento(span_rutas, ruta_princ_norm)
+        agregar_elemento(span_inis, ini_princ)
+        agregar_elemento(span_fins, fin_princ)
+
+    sea pend_specs: lista = []
+    sea pend_dirs: lista = []
+    agregar_imports_pendientes_con_dir_llvm(programa_principal, dir_principal, pend_specs, pend_dirs)
+    sea cursor: entero = 0
+    mientras cursor < longitud(pend_specs):
+        sea spec_importado: texto = pend_specs[cursor]
+        sea dir_origen: texto = pend_dirs[cursor]
+        cursor = cursor + 1
+        si alias_principal != "" y spec_importado == alias_principal:
+            continuar
+        si ruta_princ_norm != "":
+            sea cand_princ: texto = unir_ruta_llvm(dir_origen, spec_importado)
+            si cand_princ == ruta_princ_norm:
+                continuar
+        sea indice_modulo: entero = buscar_alias_modulo_llvm(alias_modulos, spec_importado)
+        si indice_modulo < 0:
+            indice_modulo = buscar_modulo_por_ruta_llvm(rutas_modulos, dir_origen, spec_importado)
+        si indice_modulo < 0:
+            retornar error_llvm("no se encontró una fuente con Registrar para el alias importado: " + spec_importado)
+        si buscar_indice_entero_llvm(visitados_idx, indice_modulo) >= 0:
+            continuar
+        agregar_elemento(visitados_idx, indice_modulo)
+        sea programa_modulo: lista = programas_modulos[indice_modulo]
+        sea ini_mod: entero = longitud(programa_total)
+        agregar_ast_modulo_llvm(programa_total, programa_modulo)
+        sea fin_mod: entero = longitud(programa_total)
+        si rutas_modulos[indice_modulo] != "":
+            agregar_elemento(span_rutas, rutas_modulos[indice_modulo])
+            agregar_elemento(span_inis, ini_mod)
+            agregar_elemento(span_fins, fin_mod)
+        sea dir_mod: texto = dir_principal
+        si rutas_modulos[indice_modulo] != "":
+            dir_mod = dir_padre_llvm(rutas_modulos[indice_modulo])
+        agregar_imports_pendientes_con_dir_llvm(programa_modulo, dir_mod, pend_specs, pend_dirs)
+
+    sea sp_idx: entero = 0
+    mientras sp_idx < longitud(span_rutas):
+        agregar_elemento(programa_total, NodoAST(42, span_rutas[sp_idx], span_inis[sp_idx], span_fins[sp_idx], 0, "zen_file_span", -1))
+        sp_idx = sp_idx + 1
+
+    retornar programa_total
+
+funcion compilar_proyecto_con_rutas_llvm(ruta_principal: texto, fuente_principal: texto, rutas_registradas: lista, fuentes_registradas: lista, validar_semantica: booleano, exigir_alias: booleano) -> lista:
+    sea ruta_princ_norm: texto = ""
+    si ruta_principal != "":
+        ruta_princ_norm = normalizar_ruta_llvm(ruta_principal)
+
+    sea errores_parseo: lista = []
+    sea programa_principal: lista = parsear_sentencias(tokenizar(fuente_principal))
+    si longitud(programa_principal) > 0:
+        sea ep_err: NodoAST = programa_principal[0]
+        si ep_err.tipo == 0:
+            si ruta_princ_norm != "":
+                ep_err.detalle = "[" + ruta_princ_norm + "] " + ep_err.detalle
+            agregar_elemento(errores_parseo, ep_err)
+
+    sea alias_modulos: lista = []
+    sea rutas_modulos: lista = []
+    sea fuentes_modulos: lista = []
+    sea programas_modulos: lista = []
+    para i en 0..longitud(fuentes_registradas):
+        sea fuente_mod_actual: texto = fuentes_registradas[i]
+        sea ruta_mod_actual: texto = ""
+        si i < longitud(rutas_registradas) y rutas_registradas[i] != "":
+            ruta_mod_actual = normalizar_ruta_llvm(rutas_registradas[i])
+        si ruta_princ_norm != "" y ruta_mod_actual == ruta_princ_norm:
+            continuar
+        sea programa_modulo: lista = parsear_sentencias(tokenizar(fuente_mod_actual))
+        sea err_mod_ast: booleano = falso
+        si longitud(programa_modulo) > 0:
+            sea em_err: NodoAST = programa_modulo[0]
+            si em_err.tipo == 0:
+                si ruta_mod_actual != "":
+                    em_err.detalle = "[" + ruta_mod_actual + "] " + em_err.detalle
+                agregar_elemento(errores_parseo, em_err)
+                err_mod_ast = verdadero
+        si err_mod_ast:
+            continuar
+        sea alias: texto = alias_registrado_llvm(programa_modulo)
+        si alias == "" y exigir_alias:
+            agregar_elemento(errores_parseo, NodoAST(0, ruta_mod_actual, -1, -1, 0, "cada módulo importable debe declarar Registrar con un alias", -1))
+            continuar
+        si alias != "":
+            sea idx_dup: entero = buscar_alias_modulo_llvm(alias_modulos, alias)
+            si idx_dup >= 0:
+                si fuentes_modulos[idx_dup] == fuente_mod_actual:
+                    continuar
+                agregar_elemento(errores_parseo, NodoAST(0, alias, -1, -1, 0, "alias de módulo duplicado: " + alias, -1))
+                continuar
+        agregar_elemento(alias_modulos, alias)
+        agregar_elemento(rutas_modulos, ruta_mod_actual)
+        agregar_elemento(fuentes_modulos, fuente_mod_actual)
+        agregar_elemento(programas_modulos, programa_modulo)
+
+    si longitud(errores_parseo) > 0:
+        retornar errores_parseo
+
+    sea programa_total: lista = ensamblar_ast_modulos_llvm(ruta_principal, programa_principal, rutas_modulos, fuentes_modulos, programas_modulos, alias_modulos, exigir_alias)
+    si longitud(programa_total) > 0:
+        sea pt_err: NodoAST = programa_total[0]
+        si pt_err.tipo == 0:
+            retornar programa_total
+
+    retornar compilar_ast_llvm_interno(programa_total, validar_semantica)
+
+funcion compilar_proyecto_llvm_interno(fuente_principal: texto, fuentes_registradas: lista, validar_semantica: booleano) -> lista:
+    sea rutas_vacias: lista = []
+    retornar compilar_proyecto_con_rutas_llvm("", fuente_principal, rutas_vacias, fuentes_registradas, validar_semantica, verdadero)
+
+funcion compilar_proyecto_llvm(fuente_principal: texto, fuentes_registradas: lista) -> lista:
+    retornar compilar_proyecto_llvm_interno(fuente_principal, fuentes_registradas, verdadero)
+
+funcion compilar_archivos_proyecto_llvm(archivo_principal: texto, archivos_modulos: lista) -> lista:
+    si no existe_archivo(archivo_principal):
+        retornar error_llvm("el archivo principal no existe o no está accesible: " + archivo_principal)
+    sea fuente_principal: texto = preprocesar_fuente_zen(leer_archivo(archivo_principal))
+    sea rutas_registradas: lista = []
+    sea fuentes_registradas: lista = []
+    para i en 0..longitud(archivos_modulos):
+        sea arch_mod: texto = archivos_modulos[i]
+        sea ruta_modulo: texto = normalizar_ruta_llvm(arch_mod)
+        si no existe_archivo(ruta_modulo):
+            retornar error_llvm("el archivo de módulo no existe o no está accesible: " + ruta_modulo)
+        agregar_elemento(rutas_registradas, ruta_modulo)
+        agregar_elemento(fuentes_registradas, preprocesar_fuente_zen(leer_archivo(ruta_modulo)))
+    retornar compilar_proyecto_con_rutas_llvm(archivo_principal, fuente_principal, rutas_registradas, fuentes_registradas, verdadero, falso)
+

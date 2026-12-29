@@ -257,7 +257,6 @@ funcion mostrar_ayuda_mazen() -> entero:
     mostrar "  mazen check [ruta]"
     mostrar "  mazen traduct|traducir <es|español|spanish|en|ingles|english> <ruta> [salida|-w]"
     mostrar "  mazen apk [Main.zen] [--keystore <ruta>]"
-    mostrar "  mazen czl [ruta] [-f] [-e dir]"
     mostrar "  mazen new <carpeta> | add | install | uninstall | list | clean"
     mostrar "  mazen target <list|install|remove> <X>"
     mostrar "  mazen system [--user|--global|--remove]  Instala `mazen` en ~/.zen/bin (sin sudo)"
@@ -272,7 +271,7 @@ funcion es_comando_valido(cmd: texto) -> booleano:
         retornar verdadero
     si cmd == "traduct" o cmd == "traducir" o cmd == "translate":
         retornar verdadero
-    si cmd == "apk" o cmd == "vm" o cmd == "czl" o cmd == "contar" o cmd == "shader" o cmd == "sz" o cmd == "mz" o cmd == "make" o cmd == "check-mz" o cmd == "manifest" o cmd == "manifest-emit" o cmd == "llvm-zen" o cmd == "backend-zen":
+    si cmd == "apk" o cmd == "vm" o cmd == "shader" o cmd == "sz" o cmd == "mz" o cmd == "make" o cmd == "check-mz" o cmd == "manifest" o cmd == "manifest-emit" o cmd == "llvm-zen" o cmd == "backend-zen":
         retornar verdadero
     si cmd == "new" o cmd == "nuevo" o cmd == "add" o cmd == "agregar":
         retornar verdadero

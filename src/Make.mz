@@ -10,11 +10,11 @@ czl no
 core
 VMZ
 LLVMZ
-VGZ
-3DZ
-FZ
-RZ
-SZ
+../Zelibrs/VGZ
+../Zelibrs/3DZ
+../Zelibrs/FZ
+../Zelibrs/RZ
+../Zelibrs/SZ
 tools
 cli
 ide

@@ -1,0 +1,56 @@
+Lenguaje "español"
+Registrar "ZenMirBridge"
+importar "../../tools/fs.zen"
+
+# ZenMirBridge — Puente de tipos de ancho exacto y drop flags entre MIR y el emisor LLVM.
+# Unifica la representación i8..u128 / f32 / f64 y la emisión de %__drop_flag_* sin duplicar lógica.
+
+funcion tipo_llvm_exacto_de_zen(tipo_zen: texto) -> texto:
+    sea k: texto = recortar_espacios(tipo_zen)
+    si k == "i8" o k == "u8" o k == "byte" o k == "entero8" o k == "nat8":
+        retornar "i8"
+    si k == "i16" o k == "u16" o k == "entero16" o k == "nat16":
+        retornar "i16"
+    si k == "i32" o k == "u32" o k == "char" o k == "caracter" o k == "entero32" o k == "nat32":
+        retornar "i32"
+    si k == "i128" o k == "u128" o k == "entero128" o k == "nat128":
+        retornar "i128"
+    si k == "f32" o k == "flotante32":
+        retornar "float"
+    si k == "f64" o k == "flotante" o k == "flotante64" o k == "float" o k == "decimal":
+        retornar "double"
+    si k == "booleano" o k == "bool":
+        retornar "i1"
+    si k == "vacio" o k == "void":
+        retornar "void"
+    si k == "texto" o k == "str" o k == "string" o k == "puntero" o k == "ptr" o k == "lista" o k == "list":
+        retornar "ptr"
+    si empieza_con(k, "&") o empieza_con(k, "Lista<") o empieza_con(k, "List<") o empieza_con(k, "Mapa<") o empieza_con(k, "Map<"):
+        retornar "ptr"
+    retornar "i64"
+
+funcion alineacion_llvm_tipo_exacto(tipo_zen: texto) -> entero:
+    sea ll: texto = tipo_llvm_exacto_de_zen(tipo_zen)
+    si ll == "i1" o ll == "i8":
+        retornar 1
+    si ll == "i16":
+        retornar 2
+    si ll == "i32" o ll == "float":
+        retornar 4
+    si ll == "i128":
+        retornar 16
+    retornar 8
+
+funcion es_tipo_sin_signo_backend(tipo_zen: texto) -> booleano:
+    sea k: texto = recortar_espacios(tipo_zen)
+    retornar k == "u8" o k == "u16" o k == "u32" o k == "u64" o k == "u128" o k == "usize" o k == "byte" o k == "char"
+
+funcion emitir_drop_flag_init_ir(var_nom: texto) -> texto:
+    retornar "  %__drop_flag_" + var_nom + " = alloca i1, align 1\n  store i1 true, ptr %__drop_flag_" + var_nom + ", align 1\n"
+
+funcion emitir_drop_flag_clear_ir(var_nom: texto) -> texto:
+    retornar "  store i1 false, ptr %__drop_flag_" + var_nom + ", align 1\n"
+
+funcion emitir_drop_flag_guard_ir(var_nom: texto, reg_id: texto, lbl_drop: texto, lbl_skip: texto) -> texto:
+    sea flag: texto = "%__df_chk_" + reg_id
+    retornar "  " + flag + " = load i1, ptr %__drop_flag_" + var_nom + ", align 1\n  br i1 " + flag + ", label %" + lbl_drop + ", label %" + lbl_skip + "\n"

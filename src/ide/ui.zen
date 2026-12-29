@@ -1,7 +1,7 @@
 Lenguaje "español"
 Registrar "ZenIDEUi"
 
-importar "../VGZ/mod.zen"
+importar "../../Zelibrs/VGZ/mod.zen"
 importar "state.zen"
 importar "actions.zen"
 importar "panels.zen"

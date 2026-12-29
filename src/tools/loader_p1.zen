@@ -1,0 +1,445 @@
+Lenguaje "español"
+Registrar "ZenLoaderP1"
+importar "fs.zen"
+importar "deps.zen"
+importar "registry.zen"
+importar "../core/frontend/lexer.zen"
+importar "../core/frontend/parser.zen"
+importar "../core/frontend/desugar.zen"
+
+funcion indice_texto_en_lista(items: lista, objetivo: texto) -> entero:
+    sea n: entero = longitud(items)
+    sea i: entero = 0
+    mientras i < n:
+        sea cur: texto = items[i]
+        si cur == objetivo:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion agregar_texto_unico(items: lista, valor: texto) -> entero:
+    si indice_texto_en_lista(items, valor) >= 0:
+        retornar 0
+    agregar_elemento(items, valor)
+    retornar 1
+
+funcion extraer_comillas_linea(texto_restante: texto) -> texto:
+    sea t: texto = recortar_espacios(texto_restante)
+    sea n: entero = longitud_cadena(t)
+    si n < 2:
+        retornar ""
+    sea q: entero = caracter_en(t, 0)
+    si q != 34 y q != 39:
+        retornar ""
+    sea i: entero = 1
+    mientras i < n:
+        sea ch: entero = caracter_en(t, i)
+        si ch == 92 y i + 1 < n:
+            i = i + 2
+            continuar
+        si ch == q:
+            retornar subcadena(t, 1, i)
+        i = i + 1
+    retornar ""
+
+funcion coincide_directiva(linea: texto, prefijo: texto) -> texto:
+    sea np: entero = longitud_cadena(prefijo)
+    sea nl: entero = longitud_cadena(linea)
+    si nl <= np:
+        retornar ""
+    si subcadena(linea, 0, np) != prefijo:
+        retornar ""
+    sea sig: entero = caracter_en(linea, np)
+    si sig != 32 y sig != 9 y sig != 34 y sig != 39:
+        retornar ""
+    retornar extraer_comillas_linea(subcadena(linea, np, nl))
+
+funcion es_cabecera_archivo_loader(linea: texto) -> booleano:
+    si longitud_cadena(coincide_directiva(linea, "Lenguaje")) > 0 o longitud_cadena(coincide_directiva(linea, "lenguaje")) > 0 o longitud_cadena(coincide_directiva(linea, "Language")) > 0 o longitud_cadena(coincide_directiva(linea, "language")) > 0:
+        retornar verdadero
+    si longitud_cadena(coincide_directiva(linea, "Plataforma")) > 0 o longitud_cadena(coincide_directiva(linea, "plataforma")) > 0 o longitud_cadena(coincide_directiva(linea, "Platform")) > 0 o longitud_cadena(coincide_directiva(linea, "platform")) > 0:
+        retornar verdadero
+    si longitud_cadena(coincide_directiva(linea, "Memoria")) > 0 o longitud_cadena(coincide_directiva(linea, "memoria")) > 0 o longitud_cadena(coincide_directiva(linea, "Memory")) > 0 o longitud_cadena(coincide_directiva(linea, "memory")) > 0:
+        retornar verdadero
+    si longitud_cadena(coincide_directiva(linea, "Registrar")) > 0 o longitud_cadena(coincide_directiva(linea, "registrar")) > 0 o longitud_cadena(coincide_directiva(linea, "Register")) > 0 o longitud_cadena(coincide_directiva(linea, "register")) > 0:
+        retornar verdadero
+    si longitud_cadena(coincide_directiva(linea, "importar")) > 0 o longitud_cadena(coincide_directiva(linea, "import")) > 0 o longitud_cadena(coincide_directiva(linea, "incluye")) > 0 o longitud_cadena(coincide_directiva(linea, "incluir")) > 0 o longitud_cadena(coincide_directiva(linea, "include")) > 0:
+        retornar verdadero
+    retornar falso
+
+funcion leer_alias_registrado_fuente(fuente: texto) -> texto:
+    sea n: entero = longitud_cadena(fuente)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea limite: entero = ini
+        mientras limite < n y caracter_en(fuente, limite) != 10:
+            limite = limite + 1
+        sea linea: texto = recortar_espacios(subcadena(fuente, ini, limite))
+        ini = limite + 1
+        si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
+            continuar
+        sea r1: texto = coincide_directiva(linea, "Registrar")
+        si longitud_cadena(r1) > 0:
+            retornar r1
+        sea r2: texto = coincide_directiva(linea, "registrar")
+        si longitud_cadena(r2) > 0:
+            retornar r2
+        sea r3: texto = coincide_directiva(linea, "Register")
+        si longitud_cadena(r3) > 0:
+            retornar r3
+        sea r4: texto = coincide_directiva(linea, "register")
+        si longitud_cadena(r4) > 0:
+            retornar r4
+        si no es_cabecera_archivo_loader(linea):
+            romper
+    retornar ""
+
+funcion extraer_imports_fuente(fuente: texto) -> lista:
+    sea imports: lista = []
+    sea n: entero = longitud_cadena(fuente)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea limite: entero = ini
+        mientras limite < n y caracter_en(fuente, limite) != 10:
+            limite = limite + 1
+        sea linea: texto = recortar_espacios(subcadena(fuente, ini, limite))
+        ini = limite + 1
+        si longitud_cadena(linea) == 0 o empieza_con(linea, "#") o empieza_con(linea, "//"):
+            continuar
+        sea imp: texto = coincide_directiva(linea, "importar")
+        si longitud_cadena(imp) == 0:
+            imp = coincide_directiva(linea, "import")
+        si longitud_cadena(imp) == 0:
+            imp = coincide_directiva(linea, "incluye")
+        si longitud_cadena(imp) == 0:
+            imp = coincide_directiva(linea, "incluir")
+        si longitud_cadena(imp) == 0:
+            imp = coincide_directiva(linea, "include")
+        si longitud_cadena(imp) > 0:
+            si indice_texto_en_lista(imports, imp) < 0:
+                agregar_elemento(imports, imp)
+        sino si no es_cabecera_archivo_loader(linea):
+            romper
+    retornar imports
+
+funcion recolectar_zen_en_dir(raiz: texto) -> lista:
+    sea salida: lista = []
+    si no es_directorio(raiz):
+        retornar salida
+    sea nombres: lista = ordenar_textos_asc_fs(listar_dir(raiz))
+    sea n: entero = longitud(nombres)
+    sea i: entero = 0
+    mientras i < n:
+        sea nom: texto = nombres[i]
+        si no es_carpeta_omitida_fs(nom):
+            sea subruta: texto = unir_ruta(raiz, nom)
+            si es_directorio(subruta):
+                sea es_sub_proyecto_completo: booleano = (nom != "core" y es_directorio(unir_ruta(subruta, "core")))
+                si no es_sub_proyecto_completo:
+                    sea sub: lista = recolectar_zen_en_dir(subruta)
+                    sea m: entero = longitud(sub)
+                    sea j: entero = 0
+                    mientras j < m:
+                        sea item: texto = sub[j]
+                        agregar_elemento(salida, item)
+                        j = j + 1
+            sino si terminar_con_zen(nom):
+                agregar_elemento(salida, subruta)
+        i = i + 1
+    retornar salida
+
+funcion es_workspace_mz_ldr(ruta_mz: texto) -> booleano:
+    si no existe_archivo(ruta_mz) o es_directorio(ruta_mz):
+        retornar falso
+    sea txt: texto = leer_archivo(ruta_mz)
+    sea n: entero = longitud_cadena(txt)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea lim: entero = ini
+        mientras lim < n y caracter_en(txt, lim) != 10:
+            lim = lim + 1
+        sea ln: texto = a_minusculas_ascii_fs(recortar_espacios(subcadena(txt, ini, lim)))
+        ini = lim + 1
+        si ln == "[workspace]" o ln == "[espacio]" o ln == "[miembros]" o ln == "[members]":
+            retornar verdadero
+    retornar falso
+
+funcion encontrar_raiz_proyecto_principal_ldr(entrada: texto) -> texto:
+    sea dir_entrada: texto = normalizar_ruta_fs(directorio_padre(entrada))
+    sea raiz_encontrada: texto = ""
+    sea cur: texto = dir_entrada
+    sea paso: entero = 0
+    mientras paso < 12:
+        sea mf: texto = buscar_archivo_manifiesto_deps(cur)
+        si longitud_cadena(mf) > 0:
+            si longitud_cadena(raiz_encontrada) == 0:
+                raiz_encontrada = cur
+                si es_workspace_mz_ldr(mf):
+                    retornar cur
+            sino si es_workspace_mz_ldr(mf):
+                retornar cur
+        sea anc: texto = subir_directorio(cur)
+        si anc == cur o anc == "/":
+            romper
+        cur = anc
+        paso = paso + 1
+    si longitud_cadena(raiz_encontrada) > 0:
+        retornar raiz_encontrada
+    retornar dir_entrada
+
+funcion es_solo_subidas_ldr(ruta: texto) -> booleano:
+    sea r: texto = normalizar_ruta_fs(ruta)
+    si r == "." o r == "..":
+        retornar verdadero
+    sea n: entero = longitud_cadena(r)
+    sea i: entero = 0
+    mientras i <= n:
+        sea sep: entero = buscar_cadena(r, "/", i)
+        sea pos_fin: entero = sep
+        si pos_fin < 0:
+            pos_fin = n
+        sea seg: texto = subcadena(r, i, pos_fin)
+        si seg != "..":
+            retornar falso
+        si sep < 0:
+            romper
+        i = sep + 1
+    retornar verdadero
+
+funcion contar_subidas_ldr(ruta: texto) -> entero:
+    sea r: texto = normalizar_ruta_fs(ruta)
+    si r == "." o empieza_con(r, "/"):
+        retornar 0
+    sea count: entero = 0
+    sea n: entero = longitud_cadena(r)
+    sea i: entero = 0
+    mientras i <= n:
+        sea sep: entero = buscar_cadena(r, "/", i)
+        sea pos_fin: entero = sep
+        si pos_fin < 0:
+            pos_fin = n
+        sea seg: texto = subcadena(r, i, pos_fin)
+        si seg == "..":
+            count = count + 1
+        sino:
+            romper
+        si sep < 0:
+            romper
+        i = sep + 1
+    retornar count
+
+funcion esta_dentro_de_raiz_ldr(ruta: texto, raiz: texto) -> booleano:
+    sea r: texto = normalizar_ruta_fs(ruta)
+    sea root: texto = normalizar_ruta_fs(raiz)
+    si longitud_cadena(root) == 0:
+        retornar falso
+    si root == "/":
+        retornar empieza_con(r, "/")
+    si es_solo_subidas_ldr(root):
+        si empieza_con(r, "/"):
+            retornar falso
+        retornar contar_subidas_ldr(r) <= contar_subidas_ldr(root)
+    si r == root:
+        retornar verdadero
+    retornar empieza_con(r, root + "/")
+
+funcion es_ruta_directa_ldr(spec: texto) -> booleano:
+    si empieza_con(spec, "/"):
+        retornar verdadero
+    si longitud_cadena(spec) >= 3:
+        sea c0: entero = caracter_en(spec, 0)
+        sea c1: entero = caracter_en(spec, 1)
+        sea c2: entero = caracter_en(spec, 2)
+        sea es_letra: booleano = (c0 >= 65 y c0 <= 90) o (c0 >= 97 y c0 <= 122)
+        si es_letra y c1 == 58 y (c2 == 47 o c2 == 92):
+            retornar verdadero
+    retornar falso
+
+funcion resolver_ruta_directa_ldr(spec: texto) -> texto:
+    si no es_ruta_directa_ldr(spec):
+        retornar ""
+    sea c1: texto = normalizar_ruta_fs(spec)
+    si existe_archivo(c1) y no es_directorio(c1):
+        retornar c1
+    sea c2: texto = normalizar_ruta_fs(spec + ".zen")
+    si existe_archivo(c2) y no es_directorio(c2):
+        retornar c2
+    sea c3: texto = unir_ruta(c1, "mod.zen")
+    si existe_archivo(c3) y no es_directorio(c3):
+        retornar c3
+    retornar ""
+
+funcion recolectar_raices_busqueda(entrada: texto) -> lista:
+    sea raices: lista = []
+    sea raiz_principal: texto = encontrar_raiz_proyecto_principal_ldr(entrada)
+    agregar_elemento(raices, raiz_principal)
+    sea dir_entrada: texto = normalizar_ruta_fs(directorio_padre(entrada))
+    si no esta_dentro_de_raiz_ldr(dir_entrada, raiz_principal):
+        agregar_elemento(raices, dir_entrada)
+    retornar raices
+
+funcion buscar_dir_proyecto_loader(entrada: texto) -> texto:
+    sea cur: texto = normalizar_ruta_fs(directorio_padre(entrada))
+    sea paso: entero = 0
+    mientras paso < 12:
+        si longitud_cadena(buscar_archivo_manifiesto_deps(cur)) > 0:
+            retornar cur
+        sea anc: texto = subir_directorio(cur)
+        si anc == cur o anc == "/":
+            romper
+        cur = anc
+        paso = paso + 1
+    retornar ""
+
+funcion cargar_raices_deps_loader(entrada: texto, dep_nombres: lista, dep_rutas: lista) -> entero:
+    sea dir_proy: texto = buscar_dir_proyecto_loader(entrada)
+    si longitud_cadena(dir_proy) == 0:
+        retornar 0
+    sea info: InfoManifiestoDeps = leer_manifiesto_deps_zen(dir_proy)
+    si longitud(info.deps) == 0:
+        retornar 0
+    sea res_deps: lista = resolver_dependencias_proyecto_zen(dir_proy, unir_ruta(dir_proy, "zentarget"), falso)
+    sea i: entero = 0
+    mientras i < longitud(res_deps):
+        sea d: DepProyectoResuelta = res_deps[i]
+        si longitud_cadena(d.ruta_raiz) > 0 y es_directorio(d.ruta_raiz):
+            si indice_texto_en_lista(dep_nombres, d.nombre) < 0:
+                agregar_elemento(dep_nombres, d.nombre)
+                agregar_elemento(dep_rutas, d.ruta_raiz)
+        i = i + 1
+    retornar longitud(dep_nombres)
+
+funcion resolver_ruta_relativa(base_dir: texto, spec: texto) -> texto:
+    si es_ruta_directa_ldr(spec):
+        retornar ""
+    sea c1: texto = unir_ruta(base_dir, spec)
+    si existe_archivo(c1) y no es_directorio(c1):
+        retornar c1
+    sea c2: texto = unir_ruta(base_dir, spec + ".zen")
+    si existe_archivo(c2) y no es_directorio(c2):
+        retornar c2
+    sea c3: texto = unir_ruta(unir_ruta(base_dir, spec), "mod.zen")
+    si existe_archivo(c3) y no es_directorio(c3):
+        retornar c3
+    retornar ""
+
+funcion resolver_en_raiz_paquete_loader(dir_pkg: texto, sub_path: texto, nombre_pkg: texto) -> texto:
+    si not_vacio_ldr(sub_path):
+        sea r1: texto = resolver_ruta_relativa(dir_pkg, sub_path)
+        si longitud_cadena(r1) > 0 y esta_dentro_de_raiz_ldr(r1, dir_pkg):
+            retornar r1
+        sea dir_src: texto = unir_ruta(dir_pkg, "src")
+        si es_directorio(dir_src):
+            sea r2: texto = resolver_ruta_relativa(dir_src, sub_path)
+            si longitud_cadena(r2) > 0 y esta_dentro_de_raiz_ldr(r2, dir_pkg):
+                retornar r2
+        retornar ""
+    sea cands: lista = ["mod.zen", "lib.zen", "src/mod.zen", "src/lib.zen", "Main.zen", nombre_pkg + ".zen", "src/" + nombre_pkg + ".zen"]
+    sea i: entero = 0
+    mientras i < longitud(cands):
+        sea p: texto = unir_ruta(dir_pkg, cands[i])
+        si existe_archivo(p) y no es_directorio(p):
+            retornar p
+        i = i + 1
+    retornar ""
+
+funcion not_vacio_ldr(s: texto) -> booleano:
+    retornar longitud_cadena(s) > 0
+
+funcion resolver_en_subcarpetas_proyecto_ldr(spec: texto, todos_zen: lista, raiz_proy: texto) -> texto:
+    si es_ruta_directa_ldr(spec) o empieza_con(spec, "..") o spec == "." o longitud_cadena(spec) == 0:
+        retornar ""
+    si spec == "mod" o spec == "mod.zen" o spec == "Main" o spec == "Main.zen" o spec == "main" o spec == "main.zen":
+        retornar ""
+    sea spec_n: texto = normalizar_ruta_fs(spec)
+    si empieza_con(spec_n, ".."):
+        retornar ""
+    sea coincidencias: lista = []
+    sea n: entero = longitud(todos_zen)
+    sea i: entero = 0
+    mientras i < n:
+        sea arch: texto = normalizar_ruta_fs(todos_zen[i])
+        si esta_dentro_de_raiz_ldr(arch, raiz_proy):
+            sea coincide: booleano = (arch == spec_n o arch == spec_n + ".zen" o arch == spec_n + "/mod.zen")
+            si no coincide:
+                coincide = termina_en(arch, "/" + spec_n) o termina_en(arch, "/" + spec_n + ".zen") o termina_en(arch, "/" + spec_n + "/mod.zen")
+            si coincide:
+                agregar_texto_unico(coincidencias, arch)
+        i = i + 1
+    si longitud(coincidencias) == 1:
+        retornar coincidencias[0]
+    si longitud(coincidencias) > 1:
+        mostrar texto_amarillo("advertencia:") + " módulo '" + spec + "' ambiguo en varias subcarpetas de '" + raiz_proy + "'; usa `Registrar` o ruta desde la raíz .mz"
+    retornar ""
+
+funcion limite_raiz_para_archivo_ldr(archivo: texto, raiz_proy: texto, dep_rutas: lista) -> texto:
+    si esta_dentro_de_raiz_ldr(archivo, raiz_proy):
+        retornar raiz_proy
+    sea i: entero = 0
+    mientras i < longitud(dep_rutas):
+        si esta_dentro_de_raiz_ldr(archivo, dep_rutas[i]):
+            retornar normalizar_ruta_fs(dep_rutas[i])
+        i = i + 1
+    retornar normalizar_ruta_fs(directorio_padre(archivo))
+
+funcion resolver_import_con_deps_ext(spec: texto, dir_actual: texto, raices: lista, alias_reg: lista, rutas_reg: lista, dep_nombres: lista, dep_rutas: lista, todos_zen: lista, limite_raiz: texto) -> texto:
+    si es_ruta_directa_ldr(spec):
+        retornar resolver_ruta_directa_ldr(spec)
+    sea local: texto = resolver_ruta_relativa(dir_actual, spec)
+    si longitud_cadena(local) > 0:
+        si esta_dentro_de_raiz_ldr(local, limite_raiz):
+            retornar local
+        mostrar texto_rojo("error de módulo:") + " '" + spec + "' sale fuera de la carpeta del .mz principal ('" + limite_raiz + "') sin usar ruta directa"
+        retornar ""
+    sea idx_reg: entero = indice_texto_en_lista(alias_reg, spec)
+    si idx_reg >= 0:
+        sea r_reg: texto = rutas_reg[idx_reg]
+        retornar r_reg
+    sea p_slash: entero = buscar_cadena(spec, "/", 0)
+    sea pkg_nom: texto = spec
+    sea sub_nom: texto = ""
+    si p_slash > 0:
+        pkg_nom = subcadena(spec, 0, p_slash)
+        sub_nom = subcadena(spec, p_slash + 1, longitud_cadena(spec))
+    sea idx_dep: entero = indice_texto_en_lista(dep_nombres, pkg_nom)
+    si idx_dep >= 0:
+        sea en_dep: texto = resolver_en_raiz_paquete_loader(dep_rutas[idx_dep], sub_nom, pkg_nom)
+        si longitud_cadena(en_dep) > 0:
+            retornar en_dep
+    sea global_mods: texto = modulos_globales_dir_reg()
+    sea global_pkg: texto = unir_ruta(global_mods, pkg_nom)
+    si es_directorio(global_pkg):
+        sea en_gl: texto = resolver_en_raiz_paquete_loader(global_pkg, sub_nom, pkg_nom)
+        si longitud_cadena(en_gl) > 0:
+            retornar en_gl
+    sea env_std: texto = obtener_env("ZEN_STD_PATH")
+    si longitud_cadena(recortar_espacios(env_std)) > 0 y es_directorio(env_std):
+        sea en_std: texto = resolver_ruta_relativa(env_std, spec)
+        si longitud_cadena(en_std) > 0:
+            retornar en_std
+    sea nr: entero = longitud(raices)
+    sea i: entero = 0
+    mientras i < nr:
+        sea root: texto = raices[i]
+        sea rel_r: texto = resolver_ruta_relativa(root, spec)
+        si longitud_cadena(rel_r) > 0 y esta_dentro_de_raiz_ldr(rel_r, root):
+            retornar rel_r
+        i = i + 1
+    si nr > 0 y longitud(todos_zen) > 0:
+        sea en_sub: texto = resolver_en_subcarpetas_proyecto_ldr(spec, todos_zen, raices[0])
+        si longitud_cadena(en_sub) > 0:
+            retornar en_sub
+    retornar ""
+
+funcion resolver_import_con_deps(spec: texto, dir_actual: texto, raices: lista, alias_reg: lista, rutas_reg: lista, dep_nombres: lista, dep_rutas: lista) -> texto:
+    sea limite: texto = normalizar_ruta_fs(dir_actual)
+    si longitud(raices) > 0:
+        limite = normalizar_ruta_fs(raices[0])
+    sea vacio_z: lista = []
+    retornar resolver_import_con_deps_ext(spec, dir_actual, raices, alias_reg, rutas_reg, dep_nombres, dep_rutas, vacio_z, limite)
+
+funcion resolver_especificacion_import(spec: texto, dir_actual: texto, raices: lista, alias_reg: lista, rutas_reg: lista) -> texto:
+    sea vacio_n: lista = []
+    sea vacio_r: lista = []
+    retornar resolver_import_con_deps(spec, dir_actual, raices, alias_reg, rutas_reg, vacio_n, vacio_r)
+

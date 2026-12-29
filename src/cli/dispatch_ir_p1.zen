@@ -1,0 +1,446 @@
+Lenguaje "español"
+Registrar "ZenCLIDispatchIRP1"
+importar "../LLVMZ/mod.zen"
+importar "../LLVMZ/platform.zen"
+importar "../LLVMZ/rt_linux.zen"
+importar "../LLVMZ/rt_windows.zen"
+importar "../LLVMZ/rt_windows_io.zen"
+importar "../LLVMZ/rt_portable.zen"
+importar "../LLVMZ/rt_strings_ir.zen"
+importar "../LLVMZ/rt_lists_ir.zen"
+importar "../LLVMZ/rt_maps_ir.zen"
+importar "../LLVMZ/closures_ir.zen"
+importar "../LLVMZ/collections_ir.zen"
+importar "../LLVMZ/vgz_ir.zen"
+importar "../LLVMZ/llvm_so.zen"
+importar "../LLVMZ/ir_verifier.zen"
+importar "../LLVMZ/ir_types.zen"
+importar "../LLVMZ/emit_module.zen"
+importar "../LLVMZ/emit_expr.zen"
+importar "../LLVMZ/emit_call.zen"
+importar "../LLVMZ/panics_ir.zen"
+importar "../LLVMZ/floats_ir.zen"
+importar "../LLVMZ/driver.zen"
+importar "../core/frontend/desugar.zen"
+importar "../core/tokens.zen"
+importar "../core/mir.zen"
+importar "../core/checker/expr.zen"
+importar "../core/frontend/raii.zen"
+importar "../core/frontend/borrow.zen"
+importar "../core/frontend/generics.zen"
+importar "../tools/fs.zen"
+importar "flags.zen"
+importar "system_cmd.zen"
+importar "build_cmd.zen"
+
+funcion arg_o_defecto_cli(args: lista, idx: entero, def_val: texto) -> texto:
+    si idx >= 0 y idx < longitud(args):
+        retornar args[idx]
+    retornar def_val
+
+funcion escapar_json_lsp_cli(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 34:
+            agregar_elemento(out, "\\\"")
+        sino si c == 92:
+            agregar_elemento(out, "\\\\")
+        sino si c == 10:
+            agregar_elemento(out, "\\n")
+        sino si c == 13:
+            agregar_elemento(out, "\\r")
+        sino si c == 9:
+            agregar_elemento(out, "\\t")
+        sino:
+            agregar_elemento(out, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion extraer_linea_diag_lsp_cli(msg: texto) -> entero:
+    sea p: entero = buscar_cadena(msg, "Línea ", 0)
+    si p < 0:
+        retornar 0
+    sea ini: entero = p + 6
+    sea n: entero = longitud_cadena(msg)
+    sea i: entero = ini
+    mientras i < n:
+        sea c: entero = caracter_en(msg, i)
+        si c < 48 o c > 57:
+            romper
+        i = i + 1
+    si i == ini:
+        retornar 0
+    sea ln: entero = convertir_entero(subcadena(msg, ini, i))
+    si ln > 0:
+        retornar ln - 1
+    retornar 0
+
+funcion emitir_diag_json_lsp_cli(msgs: lista, sev: entero, src_tag: texto, arr_out: lista) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(msgs):
+        sea m: texto = msgs[i]
+        sea ln0: entero = extraer_linea_diag_lsp_cli(m)
+        sea item: texto = "{\"range\":{\"start\":{\"line\":" + entero_a_cadena(ln0) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(ln0) + ",\"character\":1}},\"severity\":" + entero_a_cadena(sev) + ",\"source\":\"" + src_tag + "\",\"message\":\"" + escapar_json_lsp_cli(m) + "\"}"
+        agregar_elemento(arr_out, item)
+        i = i + 1
+    retornar longitud(msgs)
+
+funcion extraer_valor_json_lsp_cli(linea: texto, clave: texto) -> texto:
+    sea aguja: texto = "\"" + clave + "\":"
+    sea p: entero = buscar_cadena(linea, aguja, 0)
+    si p < 0:
+        retornar ""
+    sea i: entero = p + longitud_cadena(aguja)
+    sea n: entero = longitud_cadena(linea)
+    mientras i < n y (caracter_en(linea, i) == 32 o caracter_en(linea, i) == 9):
+        i = i + 1
+    si i >= n:
+        retornar ""
+    si caracter_en(linea, i) == 34:
+        sea ini: entero = i + 1
+        sea j: entero = ini
+        mientras j < n:
+            sea c: entero = caracter_en(linea, j)
+            si c == 92 y j + 1 < n:
+                j = j + 2
+                continuar
+            si c == 34:
+                retornar subcadena(linea, ini, j)
+            j = j + 1
+        retornar ""
+    sea ini_n: entero = i
+    mientras i < n:
+        sea ch: entero = caracter_en(linea, i)
+        si ch == 44 o ch == 125 o ch == 32 o ch == 13 o ch == 10:
+            romper
+        i = i + 1
+    retornar subcadena(linea, ini_n, i)
+
+funcion extraer_token_simbolo_lsp_cli(s: texto, inicio: entero) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = inicio
+    mientras i < n y (caracter_en(s, i) == 32 o caracter_en(s, i) == 9):
+        i = i + 1
+    sea s0: entero = i
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        sea ok: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+        si no ok:
+            romper
+        i = i + 1
+    retornar subcadena(s, s0, i)
+
+funcion construir_symbols_json_lsp_cli(src: texto) -> texto:
+    sea items: lista = []
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea num_ln: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(src, i) == 10:
+            sea ln: texto = recortar_espacios(subcadena(src, ini, i))
+            sea kind: entero = 0
+            sea nom: texto = ""
+            si empieza_con(ln, "funcion "):
+                kind = 12
+                nom = extraer_token_simbolo_lsp_cli(ln, 8)
+            sino si empieza_con(ln, "fn "):
+                kind = 12
+                nom = extraer_token_simbolo_lsp_cli(ln, 3)
+            sino si empieza_con(ln, "estructura "):
+                kind = 23
+                nom = extraer_token_simbolo_lsp_cli(ln, 11)
+            sino si empieza_con(ln, "struct "):
+                kind = 23
+                nom = extraer_token_simbolo_lsp_cli(ln, 7)
+            sino si empieza_con(ln, "enumeracion "):
+                kind = 10
+                nom = extraer_token_simbolo_lsp_cli(ln, 12)
+            sino si empieza_con(ln, "enum "):
+                kind = 10
+                nom = extraer_token_simbolo_lsp_cli(ln, 5)
+            sino si empieza_con(ln, "rasgo "):
+                kind = 11
+                nom = extraer_token_simbolo_lsp_cli(ln, 6)
+            sino si empieza_con(ln, "trait "):
+                kind = 11
+                nom = extraer_token_simbolo_lsp_cli(ln, 6)
+            sino si empieza_con(ln, "implementar "):
+                kind = 19
+                nom = extraer_token_simbolo_lsp_cli(ln, 12)
+            sino si empieza_con(ln, "impl "):
+                kind = 19
+                nom = extraer_token_simbolo_lsp_cli(ln, 5)
+            si kind > 0 y longitud_cadena(nom) > 0:
+                sea sym: texto = "{\"name\":\"" + escapar_json_lsp_cli(nom) + "\",\"kind\":" + entero_a_cadena(kind) + ",\"range\":{\"start\":{\"line\":" + entero_a_cadena(num_ln) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(num_ln) + ",\"character\":" + entero_a_cadena(longitud_cadena(ln)) + "}},\"selectionRange\":{\"start\":{\"line\":" + entero_a_cadena(num_ln) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(num_ln) + ",\"character\":" + entero_a_cadena(longitud_cadena(nom)) + "}}}"
+                agregar_elemento(items, sym)
+            ini = i + 1
+            num_ln = num_ln + 1
+        i = i + 1
+    sea out: texto = "["
+    sea k: entero = 0
+    mientras k < longitud(items):
+        si k > 0:
+            out = out + ","
+        out = out + items[k]
+        k = k + 1
+    retornar out + "]"
+
+funcion construir_diags_json_lsp_cli(src: texto) -> texto:
+    sea rg_l: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src)
+    sea cb_l: ContextoOwnership = verificar_borrow_codigo(src)
+    sea rr_l: ReporteRAII = analizar_raii_codigo(src)
+    sea diags: lista = []
+    emitir_diag_json_lsp_cli(rg_l.errores, 1, "zen-generics", diags)
+    emitir_diag_json_lsp_cli(cb_l.errores, 1, "zen-borrow", diags)
+    emitir_diag_json_lsp_cli(cb_l.avisos, 2, "zen-mir", diags)
+    emitir_diag_json_lsp_cli(rr_l.avisos, 2, "zen-raii", diags)
+    sea joined: texto = ""
+    sea j: entero = 0
+    mientras j < longitud(diags):
+        si j > 0:
+            joined = joined + ","
+        joined = joined + diags[j]
+        j = j + 1
+    retornar "[" + joined + "]"
+
+funcion normalizar_ruta_uri_lsp_cli(uri: texto) -> texto:
+    si empieza_con(uri, "file://"):
+        retornar subcadena(uri, 7, longitud_cadena(uri))
+    retornar uri
+
+funcion emitir_raii_ir_desde_codigo_cli(src: texto) -> texto:
+    sea rep: ReporteRAII = analizar_raii_codigo(src)
+    sea out: lista = []
+    agregar_elemento(out, "; Zen Lang RAII Drop Flags & Guards IR\n")
+    agregar_elemento(out, "declare void @zen_rt_free(ptr)\n")
+    agregar_elemento(out, "define void @zen_raii_drop_plan_demo(ptr %p0) {\nentry:\n")
+    sea i: entero = 0
+    sea total_d: entero = longitud(rep.drops_sugeridos)
+    mientras i < total_d:
+        sea item: texto = rep.drops_sugeridos[i]
+        sea v_nom: texto = "var_" + entero_a_cadena(i)
+        sea sp_p: entero = buscar_cadena(item, " ", 0)
+        si sp_p > 0:
+            sea cand: texto = extraer_token_simbolo_lsp_cli(item, 0)
+            si longitud_cadena(cand) > 0:
+                v_nom = cand
+        agregar_elemento(out, "  ; drop[" + entero_a_cadena(i) + "]: " + item + "\n")
+        agregar_elemento(out, emitir_drop_flag_init_ir(v_nom + "_" + entero_a_cadena(i), verdadero))
+        i = i + 1
+    sea j: entero = total_d - 1
+    mientras j >= 0:
+        sea item_g: texto = rep.drops_sugeridos[j]
+        sea vg_nom: texto = "var_" + entero_a_cadena(j)
+        sea cand_g: texto = extraer_token_simbolo_lsp_cli(item_g, 0)
+        si longitud_cadena(cand_g) > 0:
+            vg_nom = cand_g
+        agregar_elemento(out, emitir_drop_guard_ir(vg_nom + "_" + entero_a_cadena(j), "%p0", "zen_rt_free", entero_a_cadena(j)))
+        j = j - 1
+    agregar_elemento(out, "  ret void\n}\n")
+    retornar unir_textos(out)
+
+funcion desescapar_json_lsp_cli(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 92 y i + 1 < n:
+            sea sig: entero = caracter_en(s, i + 1)
+            si sig == 110:
+                agregar_elemento(out, "\n")
+                i = i + 2
+                continuar
+            si sig == 114:
+                agregar_elemento(out, "\r")
+                i = i + 2
+                continuar
+            si sig == 116:
+                agregar_elemento(out, "\t")
+                i = i + 2
+                continuar
+            si sig == 34:
+                agregar_elemento(out, "\"")
+                i = i + 2
+                continuar
+            si sig == 92:
+                agregar_elemento(out, "\\")
+                i = i + 2
+                continuar
+        agregar_elemento(out, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion buscar_doc_cache_lsp_cli(uris: lista, uri: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(uris):
+        si uris[i] == uri:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion guardar_doc_cache_lsp_cli(uris: lista, texts: lista, uri: texto, texto_doc: texto) -> entero:
+    sea idx: entero = buscar_doc_cache_lsp_cli(uris, uri)
+    si idx >= 0:
+        texts[idx] = texto_doc
+        retornar idx
+    agregar_elemento(uris, uri)
+    agregar_elemento(texts, texto_doc)
+    retornar longitud(uris) - 1
+
+funcion obtener_fuente_doc_lsp_cli(uris: lista, texts: lista, uri: texto) -> texto:
+    sea idx: entero = buscar_doc_cache_lsp_cli(uris, uri)
+    si idx >= 0:
+        retornar texts[idx]
+    sea path: texto = normalizar_ruta_uri_lsp_cli(uri)
+    si existe_archivo(path):
+        retornar leer_archivo(path)
+    retornar ""
+
+funcion obtener_linea_en_texto_lsp_cli(src: texto, linea_obj: entero) -> texto:
+    si linea_obj < 0:
+        retornar ""
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea cur: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(src, i) == 10:
+            si cur == linea_obj:
+                retornar subcadena(src, ini, i)
+            cur = cur + 1
+            ini = i + 1
+        i = i + 1
+    retornar ""
+
+funcion es_char_ident_lsp_cli(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+
+funcion extraer_ident_en_col_lsp_cli(linea: texto, col: entero) -> texto:
+    sea n: entero = longitud_cadena(linea)
+    si n == 0:
+        retornar ""
+    sea p: entero = col
+    si p >= n:
+        p = n - 1
+    si p < 0:
+        p = 0
+    si no es_char_ident_lsp_cli(caracter_en(linea, p)) y p > 0 y es_char_ident_lsp_cli(caracter_en(linea, p - 1)):
+        p = p - 1
+    si no es_char_ident_lsp_cli(caracter_en(linea, p)):
+        retornar ""
+    sea ini: entero = p
+    mientras ini > 0 y es_char_ident_lsp_cli(caracter_en(linea, ini - 1)):
+        ini = ini - 1
+    sea pos_fin: entero = p
+    mientras pos_fin < n y es_char_ident_lsp_cli(caracter_en(linea, pos_fin)):
+        pos_fin = pos_fin + 1
+    retornar subcadena(linea, ini, pos_fin)
+
+funcion nombre_declarado_en_linea_lsp_cli(ln: texto) -> texto:
+    sea t: texto = recortar_espacios(ln)
+    si empieza_con(t, "funcion "):
+        retornar extraer_token_simbolo_lsp_cli(t, 8)
+    si empieza_con(t, "fn "):
+        retornar extraer_token_simbolo_lsp_cli(t, 3)
+    si empieza_con(t, "estructura "):
+        retornar extraer_token_simbolo_lsp_cli(t, 11)
+    si empieza_con(t, "struct "):
+        retornar extraer_token_simbolo_lsp_cli(t, 7)
+    si empieza_con(t, "enumeracion "):
+        retornar extraer_token_simbolo_lsp_cli(t, 12)
+    si empieza_con(t, "enum "):
+        retornar extraer_token_simbolo_lsp_cli(t, 5)
+    si empieza_con(t, "rasgo "):
+        retornar extraer_token_simbolo_lsp_cli(t, 6)
+    si empieza_con(t, "trait "):
+        retornar extraer_token_simbolo_lsp_cli(t, 6)
+    si empieza_con(t, "constante "):
+        retornar extraer_token_simbolo_lsp_cli(t, 10)
+    si empieza_con(t, "const "):
+        retornar extraer_token_simbolo_lsp_cli(t, 6)
+    retornar ""
+
+funcion buscar_declaracion_simbolo_lsp_cli(src: texto, simbolo: texto) -> entero:
+    si longitud_cadena(simbolo) == 0:
+        retornar -1
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea num_ln: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(src, i) == 10:
+            sea ln: texto = subcadena(src, ini, i)
+            si nombre_declarado_en_linea_lsp_cli(ln) == simbolo:
+                retornar num_ln
+            ini = i + 1
+            num_ln = num_ln + 1
+        i = i + 1
+    retornar -1
+
+funcion construir_hover_json_lsp_cli(src: texto, simbolo: texto) -> texto:
+    sea ln_idx: entero = buscar_declaracion_simbolo_lsp_cli(src, simbolo)
+    si ln_idx < 0:
+        retornar "null"
+    sea firma: texto = recortar_espacios(obtener_linea_en_texto_lsp_cli(src, ln_idx))
+    sea md: texto = "```zen\n" + firma + "\n```\nDefinido en línea " + entero_a_cadena(ln_idx + 1)
+    retornar "{\"contents\":{\"kind\":\"markdown\",\"value\":\"" + escapar_json_lsp_cli(md) + "\"}}"
+
+funcion construir_def_json_lsp_cli(uri: texto, src: texto, simbolo: texto) -> texto:
+    sea ln_idx: entero = buscar_declaracion_simbolo_lsp_cli(src, simbolo)
+    si ln_idx < 0:
+        retornar "null"
+    sea fin_c: entero = longitud_cadena(simbolo)
+    retornar "{\"uri\":\"" + escapar_json_lsp_cli(uri) + "\",\"range\":{\"start\":{\"line\":" + entero_a_cadena(ln_idx) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(ln_idx) + ",\"character\":" + entero_a_cadena(fin_c) + "}}}"
+
+funcion construir_completion_json_lsp_cli(src: texto, prefijo: texto) -> texto:
+    sea kws: lista = ["funcion", "fn", "estructura", "struct", "enumeracion", "enum", "rasgo", "trait", "implementar", "impl", "sea", "let", "constante", "const", "si", "if", "sino", "else", "mientras", "while", "para", "for", "retornar", "return", "coincidir", "match", "inseguro", "unsafe", "asincrono", "async", "esperar", "await", "regla_macro", "macro_rules", "verdadero", "falso", "no", "y", "o"]
+    sea items: lista = []
+    sea vistos: lista = []
+    sea pref_len: entero = longitud_cadena(prefijo)
+    sea ki: entero = 0
+    mientras ki < longitud(kws):
+        sea kw: texto = kws[ki]
+        si pref_len == 0 o empieza_con(kw, prefijo):
+            agregar_elemento(items, "{\"label\":\"" + escapar_json_lsp_cli(kw) + "\",\"kind\":14}")
+            agregar_elemento(vistos, kw)
+        ki = ki + 1
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(src, i) == 10:
+            sea sym: texto = nombre_declarado_en_linea_lsp_cli(subcadena(src, ini, i))
+            si longitud_cadena(sym) > 0 y (pref_len == 0 o empieza_con(sym, prefijo)):
+                sea ya: booleano = falso
+                sea vi: entero = 0
+                mientras vi < longitud(vistos):
+                    si vistos[vi] == sym:
+                        ya = verdadero
+                    vi = vi + 1
+                si no ya:
+                    agregar_elemento(vistos, sym)
+                    agregar_elemento(items, "{\"label\":\"" + escapar_json_lsp_cli(sym) + "\",\"kind\":3}")
+            ini = i + 1
+        i = i + 1
+    sea out: texto = "["
+    sea oi: entero = 0
+    mientras oi < longitud(items):
+        si oi > 0:
+            out = out + ","
+        out = out + items[oi]
+        oi = oi + 1
+    retornar out + "]"
+
+funcion emitir_respuesta_lsp_cli(json_body: texto, usar_framing: booleano) -> entero:
+    si usar_framing:
+        sea clen: entero = longitud_cadena(json_body)
+        mostrar "Content-Length: " + entero_a_cadena(clen) + "\r\n\r\n" + json_body
+    sino:
+        mostrar json_body
+    retornar 0
+

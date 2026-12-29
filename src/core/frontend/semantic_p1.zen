@@ -1,0 +1,421 @@
+Lenguaje "español"
+Registrar "ZenSemanticP1"
+importar "ZenParser"
+importar "../checker/expr.zen"
+
+estructura FirmaZen:
+    nombre: texto
+    parametros: lista
+    retorno: texto
+
+estructura SimboloZen:
+    nombre: texto
+    tipo: texto
+    ambito: entero
+
+funcion buscar_firma(firmas: lista, nombre: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(firmas):
+        sea firma: FirmaZen = firmas[i]
+        si firma.nombre == nombre:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion hash_nombre_sem(nombre: texto) -> entero:
+    sea h: entero = 5381
+    sea n: entero = longitud_cadena(nombre)
+    sea i: entero = 0
+    mientras i < n:
+        h = (h * 31 + caracter_en(nombre, i)) % 1073741789
+        i = i + 1
+    si h < 0:
+        h = 0 - h
+    retornar h
+
+funcion crear_tabla_hash_sem(min_cap: entero) -> lista:
+    sea cap: entero = 16
+    mientras cap < min_cap:
+        cap = cap * 2
+    sea tabla: lista = []
+    sea i: entero = 0
+    mientras i < cap:
+        agregar_elemento(tabla, -1)
+        i = i + 1
+    retornar tabla
+
+funcion insertar_firma_hash_sem(firmas: lista, tabla_firmas: lista, indice: entero, nombre: texto) -> entero:
+    sea cap: entero = longitud(tabla_firmas)
+    si cap <= 0:
+        retornar -1
+    sea h: entero = hash_nombre_sem(nombre)
+    sea pasos: entero = 0
+    mientras pasos < cap:
+        sea slot: entero = (h + pasos) % cap
+        sea actual: entero = tabla_firmas[slot]
+        si actual < 0:
+            tabla_firmas[slot] = indice
+            retornar slot
+        sea f: FirmaZen = firmas[actual]
+        si f.nombre == nombre:
+            retornar slot
+        pasos = pasos + 1
+    retornar -1
+
+funcion buscar_firma_rapida(firmas: lista, tabla_firmas: lista, nombre: texto) -> entero:
+    sea cap: entero = longitud(tabla_firmas)
+    si cap > 0:
+        sea h: entero = hash_nombre_sem(nombre)
+        sea pasos: entero = 0
+        mientras pasos < cap:
+            sea slot: entero = (h + pasos) % cap
+            sea actual: entero = tabla_firmas[slot]
+            si actual < 0:
+                retornar -1
+            sea f: FirmaZen = firmas[actual]
+            si f.nombre == nombre:
+                retornar actual
+            pasos = pasos + 1
+        retornar -1
+    retornar buscar_firma(firmas, nombre)
+
+funcion insertar_estructura_hash_sem(struct_nombres: lista, tabla_structs: lista, indice: entero, nombre: texto) -> entero:
+    sea cap: entero = longitud(tabla_structs)
+    si cap <= 0:
+        retornar -1
+    sea h: entero = hash_nombre_sem(nombre)
+    sea pasos: entero = 0
+    mientras pasos < cap:
+        sea slot: entero = (h + pasos) % cap
+        sea actual: entero = tabla_structs[slot]
+        si actual < 0:
+            tabla_structs[slot] = indice
+            retornar slot
+        sea snom: texto = struct_nombres[actual]
+        si snom == nombre:
+            retornar slot
+        pasos = pasos + 1
+    retornar -1
+
+funcion buscar_estructura_pos_sem(struct_nombres: lista, tabla_structs: lista, nombre: texto) -> entero:
+    sea cap: entero = longitud(tabla_structs)
+    si cap > 0:
+        sea h: entero = hash_nombre_sem(nombre)
+        sea pasos: entero = 0
+        mientras pasos < cap:
+            sea slot: entero = (h + pasos) % cap
+            sea actual: entero = tabla_structs[slot]
+            si actual < 0:
+                retornar -1
+            sea snom: texto = struct_nombres[actual]
+            si snom == nombre:
+                retornar actual
+            pasos = pasos + 1
+        retornar -1
+    retornar indice_texto_en_lista_sem(struct_nombres, nombre)
+
+funcion obtener_tipos_parametros(programa: lista, indice_funcion: entero) -> lista:
+    sea tipos: lista = []
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 20 y nodo.padre == indice_funcion:
+            sea tipo_parametro: texto = nodo.detalle
+            si tipo_parametro == "":
+                tipo_parametro = "entero"
+            agregar_elemento(tipos, tipo_canonico(tipo_parametro))
+    retornar tipos
+
+funcion obtener_tipos_parametros_rapido(programa: lista, indice_funcion: entero) -> lista:
+    sea rev: lista = []
+    sea p: entero = indice_funcion - 1
+    mientras p >= 0:
+        sea nodo: NodoAST = programa[p]
+        si nodo.tipo != 20 o nodo.padre != indice_funcion:
+            romper
+        sea tp: texto = nodo.detalle
+        si tp == "":
+            tp = "entero"
+        agregar_elemento(rev, tipo_canonico(tp))
+        p = p - 1
+    sea tipos: lista = []
+    sea k: entero = longitud(rev) - 1
+    mientras k >= 0:
+        sea item_tp: texto = rev[k]
+        agregar_elemento(tipos, item_tp)
+        k = k - 1
+    retornar tipos
+
+funcion buscar_estructura_semantica(programa: lista, nombre: texto) -> entero:
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 27 y nodo.valor == nombre:
+            retornar i
+    retornar -1
+
+funcion buscar_estructura_indice(struct_nombres: lista, struct_indices: lista, tabla_structs: lista, nombre: texto) -> entero:
+    sea pos: entero = buscar_estructura_pos_sem(struct_nombres, tabla_structs, nombre)
+    si pos >= 0:
+        retornar struct_indices[pos]
+    retornar -1
+
+funcion indice_texto_en_lista_sem(items: lista, nombre: texto) -> entero:
+    sea i: entero = 0
+    sea total: entero = longitud(items)
+    mientras i < total:
+        sea cur: texto = items[i]
+        si cur == nombre:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion obtener_tipos_campos(programa: lista, indice_estructura: entero) -> lista:
+    sea tipos: lista = []
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 28 y nodo.padre == indice_estructura:
+            agregar_elemento(tipos, tipo_canonico(nodo.detalle))
+    retornar tipos
+
+funcion es_literal_booleano(nombre: texto) -> booleano:
+    retornar nombre == "verdadero" o nombre == "falso" o nombre == "true" o nombre == "false"
+
+funcion tipo_canonico(tipo: texto) -> texto:
+    si tipo == "int" o tipo == "i8" o tipo == "i16" o tipo == "i32" o tipo == "i64" o tipo == "isize" o tipo == "u8" o tipo == "u16" o tipo == "u32" o tipo == "u64" o tipo == "usize" o tipo == "byte" o tipo == "entero":
+        retornar "entero"
+    si tipo == "float" o tipo == "f32" o tipo == "f64" o tipo == "decimal":
+        retornar "flotante"
+    si tipo == "bool" o tipo == "booleano":
+        retornar "booleano"
+    si tipo == "str" o tipo == "string" o tipo == "char" o tipo == "texto":
+        retornar "texto"
+    si tipo == "list" o tipo == "lista":
+        retornar "lista"
+    si tipo == "ptr" o tipo == "puntero":
+        retornar "puntero"
+    si tipo == "void" o tipo == "vacio" o tipo == "vacío":
+        retornar "vacio"
+    retornar tipo
+
+funcion codificar_tipo_sem(tipo: texto, struct_nombres: lista, tabla_structs: lista) -> entero:
+    si tipo == "desconocido":
+        retornar -1
+    si tipo == "entero":
+        retornar 1
+    si tipo == "flotante":
+        retornar 2
+    si tipo == "booleano":
+        retornar 3
+    si tipo == "texto":
+        retornar 4
+    si tipo == "lista":
+        retornar 5
+    si tipo == "puntero":
+        retornar 6
+    si tipo == "vacio":
+        retornar 7
+    sea idx_st: entero = buscar_estructura_pos_sem(struct_nombres, tabla_structs, tipo)
+    si idx_st >= 0:
+        retornar 100 + idx_st
+    retornar -1
+
+funcion decodificar_tipo_sem(codigo: entero, struct_nombres: lista) -> texto:
+    si codigo == 1:
+        retornar "entero"
+    si codigo == 2:
+        retornar "flotante"
+    si codigo == 3:
+        retornar "booleano"
+    si codigo == 4:
+        retornar "texto"
+    si codigo == 5:
+        retornar "lista"
+    si codigo == 6:
+        retornar "puntero"
+    si codigo == 7:
+        retornar "vacio"
+    si codigo >= 100:
+        sea idx_st: entero = codigo - 100
+        si idx_st < longitud(struct_nombres):
+            sea s_nom: texto = struct_nombres[idx_st]
+            retornar s_nom
+    retornar "desconocido"
+
+funcion ambito_visible(programa: lista, declarado: entero, actual: entero) -> booleano:
+    si declarado == -1:
+        retornar verdadero
+    sea cursor: entero = actual
+    sea n: entero = longitud(programa)
+    mientras cursor >= 0:
+        si cursor == declarado:
+            retornar verdadero
+        si cursor >= n:
+            retornar falso
+        sea nodo: NodoAST = programa[cursor]
+        si nodo.tipo == 17:
+            si nodo.padre < 0 o nodo.padre >= n:
+                retornar falso
+            sea padre_condicional: NodoAST = programa[nodo.padre]
+            cursor = padre_condicional.padre
+        sino:
+            cursor = nodo.padre
+    retornar falso
+
+funcion obtener_fn_raiz(programa: lista, fn_raiz: lista, indice: entero) -> entero:
+    sea n: entero = longitud(programa)
+    si indice < 0 o indice >= n:
+        retornar -1
+    sea cached: entero = fn_raiz[indice]
+    si cached != -2:
+        retornar cached
+    sea cursor: entero = indice
+    sea pasos: entero = 0
+    sea res: entero = -1
+    mientras cursor >= 0 y cursor < n y pasos < 256:
+        sea cval: entero = fn_raiz[cursor]
+        si cval != -2:
+            res = cval
+            romper
+        sea nodo: NodoAST = programa[cursor]
+        si nodo.tipo == 16:
+            res = cursor
+            romper
+        si nodo.tipo == 17:
+            si nodo.padre < 0 o nodo.padre >= n:
+                res = -1
+                romper
+            sea padre_cond: NodoAST = programa[nodo.padre]
+            cursor = padre_cond.padre
+        sino:
+            cursor = nodo.padre
+        pasos = pasos + 1
+    fn_raiz[indice] = res
+    retornar res
+
+funcion buscar_simbolo(programa: lista, simbolos: lista, nombre: texto, ambito: entero) -> entero:
+    sea i: entero = longitud(simbolos) - 1
+    mientras i >= 0:
+        sea simbolo: SimboloZen = simbolos[i]
+        si simbolo.nombre == nombre y ambito_visible(programa, simbolo.ambito, ambito):
+            retornar i
+        i = i - 1
+    retornar -1
+
+funcion buscar_simbolo_local(simbolos: lista, nombre: texto, ambito: entero) -> entero:
+    sea i: entero = longitud(simbolos) - 1
+    mientras i >= 0:
+        sea simbolo: SimboloZen = simbolos[i]
+        si simbolo.nombre == nombre y simbolo.ambito == ambito:
+            retornar i
+        i = i - 1
+    retornar -1
+
+funcion buscar_tipo_simbolo_scope(programa: lista, simbolos_fn: lista, simbolos_glob: lista, nombre: texto, ambito: entero, ambito_en_cur_fn: booleano) -> texto:
+    si ambito_en_cur_fn:
+        sea i: entero = longitud(simbolos_fn) - 1
+        mientras i >= 0:
+            sea s_fn: SimboloZen = simbolos_fn[i]
+            si s_fn.nombre == nombre y ambito_visible(programa, s_fn.ambito, ambito):
+                retornar s_fn.tipo
+            i = i - 1
+    sea j: entero = longitud(simbolos_glob) - 1
+    mientras j >= 0:
+        sea s_gl: SimboloZen = simbolos_glob[j]
+        si s_gl.nombre == nombre:
+            retornar s_gl.tipo
+        j = j - 1
+    retornar ""
+
+funcion existe_simbolo_scope(programa: lista, simbolos_fn: lista, simbolos_glob: lista, nombre: texto, ambito: entero, ambito_en_cur_fn: booleano) -> booleano:
+    sea tipo_enc: texto = buscar_tipo_simbolo_scope(programa, simbolos_fn, simbolos_glob, nombre, ambito, ambito_en_cur_fn)
+    retornar tipo_enc != ""
+
+funcion es_literal_flotante_sem(valor: texto) -> booleano:
+    sea lv: entero = longitud_cadena(valor)
+    si lv == 0:
+        retornar falso
+    si lv >= 2 y caracter_en(valor, 0) == 48:
+        sea p1: entero = caracter_en(valor, 1)
+        si p1 == 120 o p1 == 88 o p1 == 98 o p1 == 66 o p1 == 111 o p1 == 79:
+            retornar falso
+    sea i: entero = 0
+    mientras i < lv:
+        sea c: entero = caracter_en(valor, i)
+        si c == 46 o c == 101 o c == 69:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion inferir_tipo(programa: lista, indice: entero, ambito: entero, simbolos: lista, firmas: lista) -> texto:
+    si indice < 0 o indice >= longitud(programa):
+        retornar "desconocido"
+    sea nodo: NodoAST = programa[indice]
+    si nodo.tipo == 1:
+        si es_literal_flotante_sem(nodo.valor):
+            retornar "flotante"
+        retornar "entero"
+    si nodo.tipo == 2:
+        si es_literal_booleano(nodo.valor):
+            retornar "booleano"
+        sea simbolo: entero = buscar_simbolo(programa, simbolos, nodo.valor, ambito)
+        si simbolo >= 0:
+            sea encontrado: SimboloZen = simbolos[simbolo]
+            retornar encontrado.tipo
+        retornar "desconocido"
+    si nodo.tipo == 3:
+        retornar "texto"
+    si nodo.tipo == 24:
+        retornar "lista"
+    si nodo.tipo == 25:
+        sea objetivo: NodoAST = programa[nodo.izquierda]
+        si objetivo.tipo == 24 y objetivo.izquierda >= 0:
+            sea elemento: NodoAST = programa[objetivo.izquierda]
+            retornar inferir_tipo(programa, elemento.izquierda, ambito, simbolos, firmas)
+        retornar "desconocido"
+    si nodo.tipo == 29:
+        sea tipo_objeto: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
+        sea indice_estructura: entero = buscar_estructura_semantica(programa, tipo_objeto)
+        si indice_estructura >= 0:
+            para i en 0..longitud(programa):
+                sea campo: NodoAST = programa[i]
+                si campo.tipo == 28 y campo.padre == indice_estructura y campo.valor == nodo.valor:
+                    retornar tipo_canonico(campo.detalle)
+        retornar "desconocido"
+    si nodo.tipo == 43:
+        retornar tipo_canonico(nodo.valor)
+    si nodo.tipo == 4:
+        si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=":
+            retornar "booleano"
+        si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "&&" o nodo.valor == "||":
+            retornar "booleano"
+        si nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "^" o nodo.valor == "<<" o nodo.valor == ">>":
+            retornar "entero"
+        sea tipo_izquierdo: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
+        sea tipo_derecho: texto = inferir_tipo(programa, nodo.derecha, ambito, simbolos, firmas)
+        si nodo.valor == "+" y (tipo_izquierdo == "texto" o tipo_derecho == "texto"):
+            retornar "texto"
+        si tipo_izquierdo == "flotante" o tipo_derecho == "flotante":
+            retornar "flotante"
+        si tipo_izquierdo == "entero" y tipo_derecho == "entero":
+            retornar "entero"
+        retornar "desconocido"
+    si nodo.tipo == 5:
+        si nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!":
+            retornar "booleano"
+        retornar inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
+    si nodo.tipo == 6:
+        sea indice_firma: entero = buscar_firma(firmas, nodo.valor)
+        si indice_firma >= 0:
+            sea firma: FirmaZen = firmas[indice_firma]
+            retornar firma.retorno
+        si nodo.valor == "existe_archivo" o nodo.valor == "file_exists" o nodo.valor == "es_directorio" o nodo.valor == "is_dir":
+            retornar "booleano"
+        si nodo.valor == "listar_dir" o nodo.valor == "list_dir":
+            retornar "lista"
+        si nodo.valor == "unir_textos" o nodo.valor == "str_join" o nodo.valor == "entero_a_cadena" o nodo.valor == "int_to_str" o nodo.valor == "decimal_a_cadena" o nodo.valor == "float_to_str" o nodo.valor == "codigo_a_cadena" o nodo.valor == "from_char_code" o nodo.valor == "subcadena" o nodo.valor == "substring" o nodo.valor == "leer_archivo" o nodo.valor == "read_file" o nodo.valor == "obtener_arg" o nodo.valor == "argv" o nodo.valor == "obtener_env" o nodo.valor == "get_env" o nodo.valor == "leer_linea" o nodo.valor == "read_line" o nodo.valor == "llvm_version_nativa" o nodo.valor == "shader_basico":
+            retornar "texto"
+        si nodo.valor == "convertir_decimal" o nodo.valor == "parse_float":
+            retornar "flotante"
+        si nodo.valor == "crear_dir" o nodo.valor == "create_dir" o nodo.valor == "borrar_archivo" o nodo.valor == "delete_file" o nodo.valor == "tiempo_ms" o nodo.valor == "now_ms" o nodo.valor == "convertir_entero" o nodo.valor == "parse_int" o nodo.valor == "buscar_cadena" o nodo.valor == "str_find" o nodo.valor == "longitud" o nodo.valor == "len" o nodo.valor == "longitud_cadena" o nodo.valor == "string_len" o nodo.valor == "caracter_en" o nodo.valor == "char_at" o nodo.valor == "llvm_compilar_ir_objeto" o nodo.valor == "escribir_archivo" o nodo.valor == "write_file" o nodo.valor == "ejecutar_comando" o nodo.valor == "run_command" o nodo.valor == "salir" o nodo.valor == "exit_process" o nodo.valor == "cantidad_args" o nodo.valor == "argc" o nodo.valor == "mostrar_error" o nodo.valor == "eprint" o nodo.valor == "abrir_ventana" o nodo.valor == "open_window" o nodo.valor == "limpiar_ventana" o nodo.valor == "clear_window" o nodo.valor == "dibujar_rect" o nodo.valor == "draw_rect" o nodo.valor == "dibujar_texto" o nodo.valor == "draw_text" o nodo.valor == "renderizar_ventana" o nodo.valor == "render_window" o nodo.valor == "crear_escena" o nodo.valor == "spawn_cube" o nodo.valor == "paso_fisica" o nodo.valor == "check_aabb" o nodo.valor == "conectar_servidor":
+            retornar "entero"
+    retornar "desconocido"
+

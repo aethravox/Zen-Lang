@@ -1,0 +1,216 @@
+Lenguaje "español"
+Registrar "ZenVMP1"
+importar "ZenLexer"
+importar "ZenParser"
+importar "ZenSemantic"
+importar "ZenLoader"
+importar "ZenFS"
+importar "ZenVMEstado"
+
+funcion info_vm() -> entero:
+    mostrar "[VMZ] Máquina Virtual de Zen operativa"
+    retornar 1
+
+funcion evaluar_nodo_entero(nodos: lista, idx: entero) -> entero:
+    si idx < 0 o idx >= longitud(nodos):
+        retornar 0
+    sea nodo: NodoAST = nodos[idx]
+    si nodo.tipo == 1:
+        retornar convertir_entero(nodo.valor)
+    si nodo.tipo == 2:
+        si nodo.valor == "verdadero" o nodo.valor == "true":
+            retornar 1
+        retornar 0
+    si nodo.tipo == 5:
+        sea hijo: entero = evaluar_nodo_entero(nodos, nodo.izquierda)
+        si nodo.valor == "u-":
+            retornar 0 - hijo
+        si nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!":
+            si hijo == 0:
+                retornar 1
+            retornar 0
+        retornar hijo
+    si nodo.tipo == 4:
+        sea izq: entero = evaluar_nodo_entero(nodos, nodo.izquierda)
+        sea der: entero = evaluar_nodo_entero(nodos, nodo.derecha)
+        si nodo.valor == "+":
+            retornar izq + der
+        si nodo.valor == "-":
+            retornar izq - der
+        si nodo.valor == "*":
+            retornar izq * der
+        si nodo.valor == "/":
+            si der == 0:
+                retornar 0
+            retornar izq / der
+        si nodo.valor == "%":
+            si der == 0:
+                retornar 0
+            retornar izq % der
+        si nodo.valor == "==":
+            si izq == der:
+                retornar 1
+            retornar 0
+        si nodo.valor == "!=":
+            si izq != der:
+                retornar 1
+            retornar 0
+        si nodo.valor == "<":
+            si izq < der:
+                retornar 1
+            retornar 0
+        si nodo.valor == "<=":
+            si izq <= der:
+                retornar 1
+            retornar 0
+        si nodo.valor == ">":
+            si izq > der:
+                retornar 1
+            retornar 0
+        si nodo.valor == ">=":
+            si izq >= der:
+                retornar 1
+            retornar 0
+        si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "&&":
+            si izq != 0 y der != 0:
+                retornar 1
+            retornar 0
+        si nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "||":
+            si izq != 0 o der != 0:
+                retornar 1
+            retornar 0
+    retornar 0
+
+funcion revisar_archivo_vm(ruta: texto) -> entero:
+    si no existe_archivo(ruta):
+        mostrar texto_rojo("[VMZ] Error:") + " no existe el archivo: " + ruta
+        retornar 1
+    sea t_ini: entero = tiempo_ms()
+    sea mods: lista = descubrir_modulos_proyecto(ruta)
+    sea ast: lista = cargar_programa_desde_modulos(ruta, mods)
+    si longitud(ast) > 0 y ast[0].tipo == 0:
+        sea err_sin: NodoAST = ast[0]
+        mostrar texto_rojo("[VMZ] Error de sintaxis en línea " + entero_a_cadena(err_sin.linea) + ":") + " " + err_sin.detalle
+        retornar 2
+    sea errores: lista = analizar_semantica(ast)
+    si longitud(errores) > 0:
+        sea err: NodoAST = errores[0]
+        mostrar texto_rojo("[VMZ] Error semántico en línea " + entero_a_cadena(err.linea) + ":") + " " + err.detalle
+        retornar 2
+
+    sea funciones: entero = 0
+    sea estructuras: entero = 0
+    sea i: entero = 0
+    mientras i < longitud(ast):
+        sea n: NodoAST = ast[i]
+        si n.tipo == 16:
+            funciones = funciones + 1
+        sino si n.tipo == 27:
+            estructuras = estructuras + 1
+        i = i + 1
+
+    sea nm: entero = longitud(mods)
+    sea mi: entero = 0
+    mientras mi < nm:
+        sea mp: texto = mods[mi]
+        mostrar "  " + texto_verde("[OK]") + " " + mp
+        mi = mi + 1
+    mostrar "  " + texto_verde("[OK]") + " " + ruta
+
+    sea dt: entero = tiempo_ms() - t_ini
+    mostrar texto_verde("   Terminado") + " `check` · " + entero_a_cadena(nm + 1) + " archivo(s) (" + entero_a_cadena(funciones) + " función(es), " + entero_a_cadena(estructuras) + " estructura(s)) en " + formatear_duracion_ms(dt)
+    retornar 0
+
+funcion vm_buscar_funcion(ast: lista, nombre: texto) -> entero:
+    sea n: entero = longitud(ast)
+    sea i: entero = 0
+    mientras i < n:
+        sea nodo: NodoAST = ast[i]
+        si nodo.tipo == 16 y nodo.valor == nombre:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion vm_buscar_estructura(ast: lista, nombre: texto) -> entero:
+    sea n: entero = longitud(ast)
+    sea i: entero = 0
+    mientras i < n:
+        sea nodo: NodoAST = ast[i]
+        si nodo.tipo == 27 y nodo.valor == nombre:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion vm_nombre_llamada(ast: lista, nodo: NodoAST) -> texto:
+    si nodo.izquierda >= 0 y nodo.izquierda < longitud(ast):
+        sea dest: NodoAST = ast[nodo.izquierda]
+        si dest.tipo == 2:
+            retornar dest.valor
+    retornar nodo.valor
+
+funcion vm_decodificar_escapes(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: texto = ""
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        sea ch: entero = caracter_en(s, i)
+        si ch == 92 y i + 1 < n:
+            sea sig: entero = caracter_en(s, i + 1)
+            sea rep: texto = ""
+            sea valido: booleano = verdadero
+            si sig == 110:
+                rep = codigo_a_cadena(10)
+            sino si sig == 116:
+                rep = codigo_a_cadena(9)
+            sino si sig == 114:
+                rep = codigo_a_cadena(13)
+            sino si sig == 92 o sig == 34 o sig == 39:
+                rep = codigo_a_cadena(sig)
+            sino:
+                valido = falso
+            si valido:
+                si i > ini:
+                    out = out + subcadena(s, ini, i)
+                out = out + rep
+                i = i + 2
+                ini = i
+                continuar
+        i = i + 1
+    si ini == 0:
+        retornar s
+    si ini < n:
+        out = out + subcadena(s, ini, n)
+    retornar out
+
+funcion vm_es_literal_flotante(s: texto) -> booleano:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n:
+        sea ch: entero = caracter_en(s, i)
+        si ch == 46 o ch == 101 o ch == 69:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion vm_es_builtin(nombre: texto) -> booleano:
+    si nombre == "longitud" o nombre == "len" o nombre == "agregar_elemento" o nombre == "list_push" o nombre == "sacar_elemento" o nombre == "list_pop":
+        retornar verdadero
+    si nombre == "longitud_cadena" o nombre == "string_len" o nombre == "caracter_en" o nombre == "char_at" o nombre == "subcadena" o nombre == "substring" o nombre == "unir_textos" o nombre == "str_join":
+        retornar verdadero
+    si nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "convertir_entero" o nombre == "parse_int" o nombre == "decimal_a_cadena" o nombre == "float_to_str" o nombre == "convertir_decimal" o nombre == "parse_float":
+        retornar verdadero
+    si nombre == "buscar_cadena" o nombre == "str_find" o nombre == "leer_archivo" o nombre == "read_file" o nombre == "escribir_archivo" o nombre == "write_file":
+        retornar verdadero
+    si nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir" o nombre == "listar_dir" o nombre == "list_dir":
+        retornar verdadero
+    si nombre == "crear_dir" o nombre == "create_dir" o nombre == "borrar_archivo" o nombre == "delete_file":
+        retornar verdadero
+    si nombre == "cantidad_args" o nombre == "argc" o nombre == "obtener_arg" o nombre == "argv" o nombre == "obtener_env" o nombre == "get_env" o nombre == "leer_linea" o nombre == "read_line" o nombre == "mostrar_error" o nombre == "eprint" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "salir" o nombre == "exit_process" o nombre == "tiempo_ms" o nombre == "now_ms" o nombre == "llvm_compilar_ir_objeto" o nombre == "llvm_version_nativa":
+        retornar verdadero
+    si nombre == "abrir_ventana" o nombre == "open_window" o nombre == "limpiar_ventana" o nombre == "clear_window" o nombre == "dibujar_rect" o nombre == "draw_rect" o nombre == "dibujar_texto" o nombre == "draw_text" o nombre == "renderizar_ventana" o nombre == "render_window":
+        retornar verdadero
+    si nombre == "crear_escena" o nombre == "spawn_cube" o nombre == "paso_fisica" o nombre == "check_aabb" o nombre == "shader_basico" o nombre == "conectar_servidor":
+        retornar verdadero
+    retornar falso
+

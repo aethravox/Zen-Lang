@@ -1,0 +1,382 @@
+Lenguaje "español"
+Registrar "ZenMIRP3"
+importar "frontend/lexer.zen"
+importar "frontend/parser.zen"
+
+funcion calcular_ultima_linea_uso_mir_desde(fn_mir: FuncionMIR, nombre_var: texto, linea_inicio: entero) -> entero:
+    sea ultima: entero = -1
+    sea bi: entero = 0
+    mientras bi < longitud(fn_mir.bloques):
+        sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
+        si blk.alcanzable:
+            sea ii: entero = 0
+            mientras ii < longitud(blk.instrucciones):
+                sea ins: InstruccionMIR = blk.instrucciones[ii]
+                si ins.op != "borrow_shared" y ins.op != "borrow_mut":
+                    si contiene_ident_mir(ins.origen_izq, nombre_var) o contiene_ident_mir(ins.origen_der, nombre_var):
+                        si ins.linea > ultima:
+                            ultima = ins.linea
+                    si ins.destino != nombre_var y contiene_ident_mir(ins.destino, nombre_var):
+                        si ins.linea > ultima:
+                            ultima = ins.linea
+                ii = ii + 1
+        bi = bi + 1
+    si ultima >= 0 y linea_inicio >= 0:
+        ultima = max_linea_en_bucle_para_uso_mir(fn_mir, ultima, linea_inicio)
+    retornar ultima
+
+funcion calcular_ultima_linea_uso_mir(fn_mir: FuncionMIR, nombre_var: texto) -> entero:
+    retornar calcular_ultima_linea_uso_mir_desde(fn_mir, nombre_var, 0)
+
+funcion recolectar_movimientos_rama_mir(fn_mir: FuncionMIR, start_id: entero, stop_prefix: texto) -> lista:
+    sea movs: lista = []
+    si start_id < 0:
+        retornar movs
+    sea cola: lista = [start_id]
+    sea vis: lista = []
+    sea qi: entero = 0
+    mientras qi < longitud(cola):
+        sea cid: entero = cola[qi]
+        si no contiene_entero_lista_mir(vis, cid):
+            agregar_elemento(vis, cid)
+            sea cidx: entero = buscar_idx_bloque_por_id_mir(fn_mir, cid)
+            si cidx >= 0:
+                sea cb: BloqueBasicoMIR = fn_mir.bloques[cidx]
+                si no empieza_con(cb.etiqueta, stop_prefix):
+                    sea ii: entero = 0
+                    mientras ii < longitud(cb.instrucciones):
+                        sea ins: InstruccionMIR = cb.instrucciones[ii]
+                        si ins.op == "move" y longitud_cadena(ins.origen_izq) > 0:
+                            si no contiene_texto_lista_mir(movs, ins.origen_izq):
+                                agregar_elemento(movs, ins.origen_izq)
+                        ii = ii + 1
+                    si cb.sucesor_a >= 0 y no contiene_entero_lista_mir(vis, cb.sucesor_a):
+                        agregar_elemento(cola, cb.sucesor_a)
+                    si cb.sucesor_b >= 0 y no contiene_entero_lista_mir(vis, cb.sucesor_b):
+                        agregar_elemento(cola, cb.sucesor_b)
+        qi = qi + 1
+    retornar movs
+
+funcion detectar_movimientos_condicionales_mir(fn_mir: FuncionMIR) -> lista:
+    sea resultado: lista = []
+    sea bi: entero = 0
+    mientras bi < longitud(fn_mir.bloques):
+        sea hdr: BloqueBasicoMIR = fn_mir.bloques[bi]
+        si hdr.terminador == "switchInt" y no empieza_con(hdr.etiqueta, "bb_loop_hdr_") y hdr.sucesor_a >= 0 y hdr.sucesor_b >= 0:
+            sea m_then: lista = recolectar_movimientos_rama_mir(fn_mir, hdr.sucesor_a, "bb_merge_")
+            sea m_else: lista = []
+            sea idx_b: entero = buscar_idx_bloque_por_id_mir(fn_mir, hdr.sucesor_b)
+            si idx_b >= 0:
+                sea blk_b: BloqueBasicoMIR = fn_mir.bloques[idx_b]
+                si no empieza_con(blk_b.etiqueta, "bb_merge_"):
+                    m_else = recolectar_movimientos_rama_mir(fn_mir, hdr.sucesor_b, "bb_merge_")
+            sea ti: entero = 0
+            mientras ti < longitud(m_then):
+                sea v_t: texto = m_then[ti]
+                si no contiene_texto_lista_mir(m_else, v_t) y no contiene_texto_lista_mir(resultado, v_t):
+                    agregar_elemento(resultado, v_t)
+                ti = ti + 1
+            sea ei: entero = 0
+            mientras ei < longitud(m_else):
+                sea v_e: texto = m_else[ei]
+                si no contiene_texto_lista_mir(m_then, v_e) y no contiene_texto_lista_mir(resultado, v_e):
+                    agregar_elemento(resultado, v_e)
+                ei = ei + 1
+        bi = bi + 1
+    retornar resultado
+
+funcion formatear_mir_programa(prog: ProgramaMIR) -> texto:
+    sea out: lista = []
+    agregar_elemento(out, "[ZenMIR] " + entero_a_cadena(longitud(prog.funciones)) + " función(es) en CFG:\n")
+    sea fi: entero = 0
+    mientras fi < longitud(prog.funciones):
+        sea fn_m: FuncionMIR = prog.funciones[fi]
+        sea tag_m: texto = ""
+        si fn_m.es_insegura:
+            tag_m = tag_m + "unsafe "
+        si fn_m.es_asincrona:
+            tag_m = tag_m + "async "
+        agregar_elemento(out, "fn " + tag_m + fn_m.nombre + "() -> " + fn_m.retorno + " {\n")
+        sea bi: entero = 0
+        mientras bi < longitud(fn_m.bloques):
+            sea blk: BloqueBasicoMIR = fn_m.bloques[bi]
+            sea dead_tag: texto = ""
+            si no blk.alcanzable:
+                dead_tag = " [inalcanzable]"
+            agregar_elemento(out, "  " + blk.etiqueta + dead_tag + ":\n")
+            sea ii: entero = 0
+            mientras ii < longitud(blk.instrucciones):
+                sea ins: InstruccionMIR = blk.instrucciones[ii]
+                agregar_elemento(out, "    L" + entero_a_cadena(ins.linea) + " [" + ins.op + "] " + ins.destino + " <- " + ins.origen_izq + "\n")
+                ii = ii + 1
+            agregar_elemento(out, "    -> " + blk.terminador)
+            si blk.sucesor_a >= 0:
+                agregar_elemento(out, " bb" + entero_a_cadena(blk.sucesor_a))
+            si blk.sucesor_b >= 0:
+                agregar_elemento(out, " / bb" + entero_a_cadena(blk.sucesor_b))
+            agregar_elemento(out, "\n")
+            bi = bi + 1
+        agregar_elemento(out, "}\n")
+        fi = fi + 1
+    sea ai_w: entero = 0
+    mientras ai_w < longitud(prog.avisos):
+        sea av_m: texto = prog.avisos[ai_w]
+        agregar_elemento(out, "  aviso CFG: " + av_m + "\n")
+        ai_w = ai_w + 1
+    retornar unir_textos(out)
+
+funcion sanitizar_ssa_mir(nombre: texto) -> texto:
+    sea n: entero = longitud_cadena(nombre)
+    si n == 0:
+        retornar "tmp"
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(nombre, i)
+        sea ok: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+        si ok:
+            agregar_elemento(out, subcadena(nombre, i, i + 1))
+        sino:
+            agregar_elemento(out, "_")
+        i = i + 1
+    sea res: texto = unir_textos(out)
+    si longitud_cadena(res) == 0:
+        retornar "tmp"
+    sea c0: entero = caracter_en(res, 0)
+    si c0 >= 48 y c0 <= 57:
+        retornar "v_" + res
+    retornar res
+
+funcion tipo_mir_a_llvm(t: texto) -> texto:
+    sea k: texto = recortar_espacios(t)
+    si longitud_cadena(k) == 0 o k == "vacio" o k == "void" o k == "()":
+        retornar "void"
+    si k == "i8" o k == "u8" o k == "entero8" o k == "nat8":
+        retornar "i8"
+    si k == "i16" o k == "u16" o k == "entero16" o k == "nat16":
+        retornar "i16"
+    si k == "i32" o k == "u32" o k == "entero32" o k == "nat32" o k == "char" o k == "caracter":
+        retornar "i32"
+    si k == "i128" o k == "u128" o k == "entero128" o k == "nat128":
+        retornar "i128"
+    si k == "f32" o k == "flotante32":
+        retornar "float"
+    si k == "f64" o k == "flotante" o k == "float":
+        retornar "double"
+    si k == "bool" o k == "booleano":
+        retornar "i1"
+    si k == "texto" o k == "cadena" o k == "str" o k == "String" o k == "ptr" o k == "lista" o k == "mapa" o empieza_con(k, "&") o empieza_con(k, "*"):
+        retornar "ptr"
+    retornar "i64"
+
+funcion valor_cero_llvm_mir(t_ll: texto) -> texto:
+    si t_ll == "ptr":
+        retornar "null"
+    si t_ll == "double" o t_ll == "float":
+        retornar "0.0"
+    si t_ll == "i1":
+        retornar "false"
+    retornar "0"
+
+funcion es_literal_entero_mir(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar falso
+    sea i: entero = 0
+    si caracter_en(t, 0) == 45:
+        si n == 1:
+            retornar falso
+        i = 1
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c < 48 o c > 57:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion es_literal_flotante_mir(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n < 3:
+        retornar falso
+    sea i: entero = 0
+    si caracter_en(t, 0) == 45:
+        i = 1
+    sea vio_punto: booleano = falso
+    sea vio_digito: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c == 46:
+            si vio_punto:
+                retornar falso
+            vio_punto = verdadero
+        sino si c >= 48 y c <= 57:
+            vio_digito = verdadero
+        sino:
+            retornar falso
+        i = i + 1
+    retornar vio_punto y vio_digito
+
+funcion es_local_en_lista_mir(locals: lista, nombre: texto) -> booleano:
+    retornar contiene_texto_lista_mir(locals, nombre)
+
+funcion etiqueta_bloque_por_id_mir(fn_mir: FuncionMIR, id_obj: entero) -> texto:
+    sea idx: entero = buscar_idx_bloque_por_id_mir(fn_mir, id_obj)
+    si idx >= 0:
+        sea blk: BloqueBasicoMIR = fn_mir.bloques[idx]
+        retornar sanitizar_ssa_mir(blk.etiqueta)
+    retornar "bb_exit"
+
+funcion cargar_operando_mir_llvm(expr: texto, t_ll: texto, sid: texto, locals: lista, out: lista) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    si es_literal_entero_mir(t):
+        si t_ll == "double" o t_ll == "float":
+            retornar t + ".0"
+        si t_ll == "ptr":
+            retornar "null"
+        si t_ll == "i1":
+            si t == "0":
+                retornar "false"
+            retornar "true"
+        retornar t
+    si es_literal_flotante_mir(t):
+        si t_ll == "double" o t_ll == "float":
+            retornar t
+        retornar valor_cero_llvm_mir(t_ll)
+    si t == "verdadero" o t == "true":
+        si t_ll == "i1":
+            retornar "true"
+        retornar "1"
+    si t == "falso" o t == "false":
+        si t_ll == "i1":
+            retornar "false"
+        retornar "0"
+    sea s_nm: texto = sanitizar_ssa_mir(t)
+    si longitud_cadena(t) > 0 y es_local_en_lista_mir(locals, s_nm):
+        sea reg: texto = "%op_" + sid
+        agregar_elemento(out, "  " + reg + " = load " + t_ll + ", ptr %" + s_nm + "_slot, align 8\n")
+        retornar reg
+    retornar valor_cero_llvm_mir(t_ll)
+
+funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, sid: texto, locals: lista, out: lista) -> texto:
+    sea ops: lista = [" + ", " - ", " * ", " / "]
+    sea ll_int: lista = ["add", "sub", "mul", "sdiv"]
+    sea ll_flt: lista = ["fadd", "fsub", "fmul", "fdiv"]
+    sea oi: entero = 0
+    mientras oi < longitud(ops):
+        sea sep: texto = ops[oi]
+        sea p: entero = buscar_cadena(izq, sep, 0)
+        si p > 0:
+            sea lhs_s: texto = subcadena(izq, 0, p)
+            sea rhs_s: texto = subcadena(izq, p + 3, longitud_cadena(izq))
+            sea op_a: texto = cargar_operando_mir_llvm(lhs_s, t_ll, sid + "_a", locals, out)
+            sea op_b: texto = cargar_operando_mir_llvm(rhs_s, t_ll, sid + "_b", locals, out)
+            sea inst: texto = ll_int[oi]
+            si t_ll == "float" o t_ll == "double":
+                inst = ll_flt[oi]
+            sea res_reg: texto = "%bin_" + sid
+            agregar_elemento(out, "  " + res_reg + " = " + inst + " " + t_ll + " " + op_a + ", " + op_b + "\n")
+            retornar res_reg
+        oi = oi + 1
+    retornar ""
+
+funcion emitir_chequeo_limites_slice_ir(idx_reg: texto, len_reg: texto, sid: texto, out: lista) -> entero:
+    agregar_elemento(out, "  %bc_neg_" + sid + " = icmp slt i64 " + idx_reg + ", 0\n")
+    agregar_elemento(out, "  %bc_hi_" + sid + " = icmp sge i64 " + idx_reg + ", " + len_reg + "\n")
+    agregar_elemento(out, "  %bc_oob_" + sid + " = or i1 %bc_neg_" + sid + ", %bc_hi_" + sid + "\n")
+    agregar_elemento(out, "  br i1 %bc_oob_" + sid + ", label %bc_trap_" + sid + ", label %bc_ok_" + sid + "\n")
+    agregar_elemento(out, "bc_trap_" + sid + ":\n")
+    agregar_elemento(out, "  call void @zen_rt_panic_bounds(i64 " + idx_reg + ", i64 " + len_reg + ")\n")
+    agregar_elemento(out, "  unreachable\n")
+    agregar_elemento(out, "bc_ok_" + sid + ":\n")
+    retornar 0
+
+funcion registrar_dbg_linea_mir(dbg_lines: lista, linea: entero) -> texto:
+    sea ln: entero = linea
+    si ln < 1:
+        ln = 1
+    sea ln_txt: texto = entero_a_cadena(ln)
+    sea i: entero = 0
+    mientras i < longitud(dbg_lines):
+        si dbg_lines[i] == ln_txt:
+            retornar ", !dbg !" + entero_a_cadena(6 + i)
+        i = i + 1
+    agregar_elemento(dbg_lines, ln_txt)
+    retornar ", !dbg !" + entero_a_cadena(6 + longitud(dbg_lines) - 1)
+
+funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, locals: lista, drop_flags: lista, ret_ll: texto, dbg_lines: lista, out: lista) -> entero:
+    sea op: texto = ins.op
+    sea dst_raw: texto = recortar_espacios(ins.destino)
+    sea dst: texto = sanitizar_ssa_mir(dst_raw)
+    sea izq: texto = recortar_espacios(ins.origen_izq)
+    sea der: texto = recortar_espacios(ins.origen_der)
+    sea t_ll: texto = tipo_mir_a_llvm(ins.tipo_dest)
+    si t_ll == "void":
+        t_ll = "i64"
+    sea sid: texto = entero_a_cadena(idx_ins)
+    sea dbg_tag: texto = registrar_dbg_linea_mir(dbg_lines, ins.linea)
+    agregar_elemento(out, "  ; MIR L" + entero_a_cadena(ins.linea) + " [" + op + "] " + dst_raw + " <- " + izq + "\n")
+    si op == "drop":
+        sea d_tgt: texto = dst
+        si longitud_cadena(izq) > 0 y es_local_en_lista_mir(locals, sanitizar_ssa_mir(izq)):
+            d_tgt = sanitizar_ssa_mir(izq)
+        si longitud_cadena(d_tgt) > 0 y es_local_en_lista_mir(locals, d_tgt):
+            si contiene_texto_lista_mir(drop_flags, d_tgt):
+                agregar_elemento(out, "  %df_c_" + sid + " = load i1, ptr %__drop_flag_" + d_tgt + ", align 1" + dbg_tag + "\n")
+                agregar_elemento(out, "  br i1 %df_c_" + sid + ", label %df_do_" + sid + ", label %df_skip_" + sid + dbg_tag + "\n")
+                agregar_elemento(out, "df_do_" + sid + ":\n")
+                agregar_elemento(out, "  call void @zen_rt_drop_value(ptr %" + d_tgt + "_slot)" + dbg_tag + "\n")
+                agregar_elemento(out, "  store i1 false, ptr %__drop_flag_" + d_tgt + ", align 1" + dbg_tag + "\n")
+                agregar_elemento(out, "  br label %df_skip_" + sid + dbg_tag + "\n")
+                agregar_elemento(out, "df_skip_" + sid + ":\n")
+            sino:
+                agregar_elemento(out, "  call void @zen_rt_drop_value(ptr %" + d_tgt + "_slot)" + dbg_tag + "\n")
+        retornar 0
+    si op == "borrow_shared" o op == "borrow_mut":
+        si longitud_cadena(dst_raw) > 0 y es_local_en_lista_mir(locals, dst):
+            si longitud_cadena(izq) > 0 y es_local_en_lista_mir(locals, sanitizar_ssa_mir(izq)):
+                agregar_elemento(out, "  store ptr %" + sanitizar_ssa_mir(izq) + "_slot, ptr %" + dst + "_slot, align 8" + dbg_tag + "\n")
+            sino:
+                agregar_elemento(out, "  store ptr null, ptr %" + dst + "_slot, align 8" + dbg_tag + "\n")
+        retornar 0
+    si op == "deref_read":
+        si longitud_cadena(dst_raw) > 0 y es_local_en_lista_mir(locals, dst) y longitud_cadena(izq) > 0 y es_local_en_lista_mir(locals, sanitizar_ssa_mir(izq)):
+            agregar_elemento(out, "  %dr_p_" + sid + " = load ptr, ptr %" + sanitizar_ssa_mir(izq) + "_slot, align 8" + dbg_tag + "\n")
+            agregar_elemento(out, "  %dr_n_" + sid + " = icmp eq ptr %dr_p_" + sid + ", null" + dbg_tag + "\n")
+            agregar_elemento(out, "  %dr_v_" + sid + " = select i1 %dr_n_" + sid + ", " + t_ll + " " + valor_cero_llvm_mir(t_ll) + ", " + t_ll + " " + valor_cero_llvm_mir(t_ll) + dbg_tag + "\n")
+            agregar_elemento(out, "  store " + t_ll + " %dr_v_" + sid + ", ptr %" + dst + "_slot, align 8" + dbg_tag + "\n")
+        retornar 0
+    si op == "call":
+        si longitud_cadena(der) > 0 y es_local_en_lista_mir(locals, dst):
+            agregar_elemento(out, "  store " + t_ll + " " + valor_cero_llvm_mir(t_ll) + ", ptr %" + dst + "_slot, align 8" + dbg_tag + "\n")
+        retornar 0
+    si op == "return_val":
+        si ret_ll != "void" y longitud_cadena(izq) > 0:
+            sea rv_bin: texto = emitir_binaria_mir_si_aplica(izq, ret_ll, sid + "_r", locals, out)
+            si longitud_cadena(rv_bin) > 0:
+                agregar_elemento(out, "  store " + ret_ll + " " + rv_bin + ", ptr %__zen_ret_slot, align 8" + dbg_tag + "\n")
+            sino:
+                sea rv_val: texto = cargar_operando_mir_llvm(izq, ret_ll, sid + "_rv", locals, out)
+                agregar_elemento(out, "  store " + ret_ll + " " + rv_val + ", ptr %__zen_ret_slot, align 8" + dbg_tag + "\n")
+        retornar 0
+    si op == "assign" o op == "move" o op == "clone":
+        si op == "move" y longitud_cadena(izq) > 0:
+            sea izq_s: texto = sanitizar_ssa_mir(izq)
+            si contiene_texto_lista_mir(drop_flags, izq_s):
+                agregar_elemento(out, "  store i1 false, ptr %__drop_flag_" + izq_s + ", align 1" + dbg_tag + "\n")
+        si longitud_cadena(dst_raw) == 0 o no es_local_en_lista_mir(locals, dst):
+            retornar 0
+        si contiene_texto_lista_mir(drop_flags, dst):
+            agregar_elemento(out, "  store i1 true, ptr %__drop_flag_" + dst + ", align 1" + dbg_tag + "\n")
+        sea bin_reg: texto = emitir_binaria_mir_si_aplica(izq, t_ll, sid, locals, out)
+        si longitud_cadena(bin_reg) > 0:
+            agregar_elemento(out, "  store " + t_ll + " " + bin_reg + ", ptr %" + dst + "_slot, align 8" + dbg_tag + "\n")
+            retornar 0
+        sea op_val: texto = cargar_operando_mir_llvm(izq, t_ll, sid + "_mv", locals, out)
+        si t_ll == "i1":
+            agregar_elemento(out, "  store i1 " + op_val + ", ptr %" + dst + "_slot, align 1" + dbg_tag + "\n")
+        sino:
+            agregar_elemento(out, "  store " + t_ll + " " + op_val + ", ptr %" + dst + "_slot, align 8" + dbg_tag + "\n")
+    retornar 0
+

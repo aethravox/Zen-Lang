@@ -5,7 +5,7 @@ importar "deps.zen"
 importar "registry.zen"
 importar "registry_client.zen"
 
-# ZenRegistryInstall — Instalador global de módulos (~/.zen/modules/), caché,
+# ZenRegistryInstall — Instalador global de binarios (~/.zen/modules/), caché,
 # desinstalación y planificador local. Port de src_rust/HZ/registry/install.rs.
 
 estructura PlanInstalacion:
@@ -25,6 +25,158 @@ estructura ResultadoInstallGlobal:
     git_ref: texto
     cacheado: booleano
     error: texto
+
+funcion extraer_kv_mz_inst(linea: texto, clave: texto) -> texto:
+    sea t: texto = recortar_espacios(linea)
+    sea cl_l: texto = a_minusculas_ascii_fs(clave)
+    sea t_l: texto = a_minusculas_ascii_fs(t)
+    sea p_eq: entero = buscar_cadena(t, "=", 0)
+    si p_eq > 0:
+        sea k_eq: texto = recortar_espacios(subcadena(t_l, 0, p_eq))
+        si k_eq == cl_l:
+            retornar quitar_comillas(recortar_espacios(subcadena(t, p_eq + 1, longitud_cadena(t))))
+    sea pref: texto = cl_l + " "
+    si empieza_con(t_l, pref):
+        retornar quitar_comillas(recortar_espacios(subcadena(t, longitud_cadena(pref), longitud_cadena(t))))
+    retornar ""
+
+funcion es_archivo_fuente_o_doc_inst(nombre: texto) -> booleano:
+    sea low: texto = a_minusculas_ascii_fs(nombre)
+    si termina_en(low, ".zen") o termina_en(low, ".mz") o termina_en(low, ".zm"):
+        retornar verdadero
+    si termina_en(low, ".md") o termina_en(low, ".txt") o termina_en(low, ".lock"):
+        retornar verdadero
+    si termina_en(low, ".toml") o termina_en(low, ".json") o termina_en(low, ".yml") o termina_en(low, ".yaml"):
+        retornar verdadero
+    si termina_en(low, ".rs") o termina_en(low, ".c") o termina_en(low, ".h") o termina_en(low, ".gitignore"):
+        retornar verdadero
+    retornar falso
+
+funcion dir_tiene_binario_inst(ruta_dir: texto) -> booleano:
+    si no es_directorio(ruta_dir):
+        retornar falso
+    sea entradas: lista = listar_dir(ruta_dir)
+    sea i: entero = 0
+    mientras i < longitud(entradas):
+        sea nom: texto = entradas[i]
+        si nom != "." y nom != ".." y no empieza_con(nom, "."):
+            sea p: texto = unir_ruta(ruta_dir, nom)
+            si no es_directorio(p) y no es_archivo_fuente_o_doc_inst(nom):
+                retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion archivo_declara_entrypoint_zen(ruta_arch: texto) -> booleano:
+    si no existe_archivo(ruta_arch) o es_directorio(ruta_arch):
+        retornar falso
+    sea lineas: lista = dividir_lineas_fs(leer_archivo(ruta_arch))
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = recortar_espacios(lineas[i])
+        si longitud_cadena(ln) > 0 y no empieza_con(ln, "#") y no empieza_con(ln, "//"):
+            sea low: texto = a_minusculas_ascii_fs(ln)
+            si empieza_con(low, "funcion principal(") o empieza_con(low, "funcion principal ("):
+                retornar verdadero
+            si empieza_con(low, "funcion main(") o empieza_con(low, "funcion main ("):
+                retornar verdadero
+            si empieza_con(low, "fn main(") o empieza_con(low, "fn main ("):
+                retornar verdadero
+            si empieza_con(low, "fn principal(") o empieza_con(low, "fn principal ("):
+                retornar verdadero
+            si empieza_con(low, "pub funcion principal(") o empieza_con(low, "pub fn main("):
+                retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion buscar_manifiesto_paquete_inst(dir_pkg: texto) -> texto:
+    sea c1: texto = unir_ruta(dir_pkg, "Make.mz")
+    si existe_archivo(c1) y no es_directorio(c1):
+        retornar c1
+    sea c2: texto = unir_ruta(dir_pkg, "Zen.mz")
+    si existe_archivo(c2) y no es_directorio(c2):
+        retornar c2
+    sea c3: texto = unir_ruta(dir_pkg, "make.mz")
+    si existe_archivo(c3) y no es_directorio(c3):
+        retornar c3
+    sea c4: texto = unir_ruta(dir_pkg, "zen.mz")
+    si existe_archivo(c4) y no es_directorio(c4):
+        retornar c4
+    retornar ""
+
+funcion es_paquete_binario_instalable_zen(dir_pkg: texto, nombre_pkg: texto) -> booleano:
+    si no es_directorio(dir_pkg):
+        retornar falso
+    sea safe: texto = sanitizar_nombre_paquete_reg(nombre_pkg)
+    # 1. Artefactos binarios precompilados (bin/, raíz o carpetas de release)
+    si dir_tiene_binario_inst(unir_ruta(dir_pkg, "bin")):
+        retornar verdadero
+    si longitud_cadena(safe) > 0:
+        sea b_root: texto = unir_ruta(dir_pkg, safe)
+        si existe_archivo(b_root) y no es_directorio(b_root):
+            retornar verdadero
+        sea b_exe: texto = unir_ruta(dir_pkg, safe + ".exe")
+        si existe_archivo(b_exe) y no es_directorio(b_exe):
+            retornar verdadero
+        sea b_rel1: texto = unir_ruta(unir_ruta(dir_pkg, "target/release"), safe)
+        si existe_archivo(b_rel1) y no es_directorio(b_rel1):
+            retornar verdadero
+        sea b_rel2: texto = unir_ruta(unir_ruta(dir_pkg, "zentarget/release"), safe)
+        si existe_archivo(b_rel2) y no es_directorio(b_rel2):
+            retornar verdadero
+    # 2. Metadatos de Make.mz / Zen.mz
+    sea mf: texto = buscar_manifiesto_paquete_inst(dir_pkg)
+    sea entrada_rel: texto = ""
+    sea tiene_entrada_explicit: booleano = falso
+    sea tipo_es_lib: booleano = falso
+    sea lineas_mf: lista = []
+    si longitud_cadena(mf) > 0:
+        lineas_mf = dividir_lineas_fs(leer_archivo(mf))
+        sea i: entero = 0
+        mientras i < longitud(lineas_mf):
+            sea ln: texto = recortar_espacios(lineas_mf[i])
+            i = i + 1
+            si longitud_cadena(ln) == 0 o empieza_con(ln, "#") o empieza_con(ln, "//"):
+                continuar
+            si empieza_con(ln, "["):
+                romper
+            sea v_ej: texto = a_minusculas_ascii_fs(extraer_kv_mz_inst(ln, "ejecutar"))
+            si v_ej == "si" o v_ej == "sí" o v_ej == "true" o v_ej == "1":
+                retornar verdadero
+            sea v_bin: texto = extraer_kv_mz_inst(ln, "bin")
+            si longitud_cadena(v_bin) == 0:
+                v_bin = extraer_kv_mz_inst(ln, "binario")
+            si longitud_cadena(v_bin) == 0:
+                v_bin = extraer_kv_mz_inst(ln, "binary")
+            si longitud_cadena(v_bin) > 0:
+                sea vb_low: texto = a_minusculas_ascii_fs(v_bin)
+                si vb_low != "no" y vb_low != "false" y vb_low != "0":
+                    retornar verdadero
+            sea v_tipo: texto = a_minusculas_ascii_fs(extraer_kv_mz_inst(ln, "tipo"))
+            si longitud_cadena(v_tipo) == 0:
+                v_tipo = a_minusculas_ascii_fs(extraer_kv_mz_inst(ln, "type"))
+            si v_tipo == "bin" o v_tipo == "binario" o v_tipo == "binary" o v_tipo == "app" o v_tipo == "cli" o v_tipo == "ejecutable" o v_tipo == "executable":
+                retornar verdadero
+            si v_tipo == "lib" o v_tipo == "libreria" o v_tipo == "librería" o v_tipo == "library" o v_tipo == "zelibrs" o v_tipo == "biblioteca":
+                tipo_es_lib = verdadero
+            sea v_ent: texto = extraer_kv_mz_inst(ln, "entrada")
+            si longitud_cadena(v_ent) == 0:
+                v_ent = extraer_kv_mz_inst(ln, "entry")
+            si longitud_cadena(v_ent) > 0:
+                entrada_rel = v_ent
+                tiene_entrada_explicit = verdadero
+    si tipo_es_lib:
+        retornar falso
+    # 3. Punto de entrada ejecutable (`principal` / `main`)
+    si tiene_entrada_explicit:
+        retornar archivo_declara_entrypoint_zen(unir_ruta(dir_pkg, entrada_rel))
+    si archivo_declara_entrypoint_zen(unir_ruta(dir_pkg, "Main.zen")):
+        retornar verdadero
+    si archivo_declara_entrypoint_zen(unir_ruta(dir_pkg, "main.zen")):
+        retornar verdadero
+    retornar falso
+
+funcion mensaje_error_no_binario_inst(nombre: texto) -> texto:
+    retornar "El paquete '" + nombre + "' es una librería (Zelibrs) sin binario ni punto de entrada ejecutable (principal/main). Para usar librerías en un proyecto usa: mazen add " + nombre + " <ruta|url_git|version>"
 
 funcion planear_instalacion_paquete(nombre: texto, version: texto, git_url: texto, git_ref: texto) -> PlanInstalacion:
     sea dest: texto = ruta_cache_paquete(nombre, version)
@@ -48,6 +200,8 @@ funcion instalar_paquete_global_zen(nombre: texto, version: texto, base_url: tex
     si no forzar y es_directorio(dest) y existe_archivo(marker):
         sea v_act: texto = recortar_espacios(leer_archivo(marker))
         si v_act == ver_req o (ver_req == "latest" y longitud_cadena(v_act) > 0):
+            si no es_paquete_binario_instalable_zen(dest, safe):
+                retornar ResultadoInstallGlobal(falso, safe, v_act, dest, "", "", verdadero, mensaje_error_no_binario_inst(safe))
             retornar ResultadoInstallGlobal(verdadero, safe, v_act, dest, "", "", verdadero, "")
     sea rr: ResultadoResolucionRegistro = resolver_paquete_registro(safe, ver_req, base_url)
     si no rr.ok:
@@ -57,6 +211,9 @@ funcion instalar_paquete_global_zen(nombre: texto, version: texto, base_url: tex
     sea res_cl: ResultadoComandoFS = clonar_repo_git_reg(rr.info.git_url, rr.info.git_ref, dest)
     si res_cl.codigo != 0:
         retornar ResultadoInstallGlobal(falso, safe, rr.info.version, dest, rr.info.git_url, rr.info.git_ref, falso, res_cl.salida)
+    si no es_paquete_binario_instalable_zen(dest, safe):
+        limpiar_directorio_recursivo(dest)
+        retornar ResultadoInstallGlobal(falso, safe, rr.info.version, dest, rr.info.git_url, rr.info.git_ref, falso, mensaje_error_no_binario_inst(safe))
     escribir_archivo(marker, rr.info.version + codigo_a_cadena(10))
     retornar ResultadoInstallGlobal(verdadero, safe, rr.info.version, dest, rr.info.git_url, rr.info.git_ref, falso, "")
 

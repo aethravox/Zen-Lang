@@ -1,0 +1,386 @@
+Lenguaje "español"
+Registrar "ZenParserP1"
+importar "ZenLexer"
+
+estructura NodoAST:
+    tipo: entero
+    valor: texto
+    izquierda: entero
+    derecha: entero
+    linea: entero
+    detalle: texto
+    padre: entero
+
+funcion prioridad_operador(operador: texto) -> entero:
+    si operador == "o" o operador == "or" o operador == "||":
+        retornar 1
+    si operador == "y" o operador == "and" o operador == "&&":
+        retornar 2
+    si operador == "==" o operador == "!=" o operador == "<" o operador == "<=" o operador == ">" o operador == ">=":
+        retornar 3
+    si operador == "|":
+        retornar 4
+    si operador == "&":
+        retornar 5
+    si operador == "<<" o operador == ">>":
+        retornar 6
+    si operador == "+" o operador == "-":
+        retornar 7
+    si operador == "*" o operador == "/" o operador == "%":
+        retornar 8
+    si operador == "u-" o operador == "u+" o operador == "u&" o operador == "u*" o operador == "no" o operador == "not" o operador == "~" o operador == "!":
+        retornar 9
+    si operador == "^":
+        retornar 10
+    retornar 0
+
+funcion es_operador(token: Token) -> booleano:
+    sea resultado: booleano = token.tipo == 4 o token.lexema == "y"
+    resultado = resultado o token.lexema == "o" o token.lexema == "and"
+    resultado = resultado o token.lexema == "or" o token.lexema == "no" o token.lexema == "not"
+    retornar resultado
+
+funcion es_asociativo_derecha(operador: texto) -> booleano:
+    retornar operador == "^" o operador == "u-" o operador == "u+" o operador == "u&" o operador == "u*" o operador == "no" o operador == "not" o operador == "~" o operador == "!"
+
+funcion crear_error_ast() -> lista:
+    sea nodos: lista = []
+    agregar_elemento(nodos, NodoAST(0, "error_sintaxis", -1, -1, 0, "expresión inválida", -1))
+    retornar nodos
+
+funcion crear_error_en(token: Token, motivo: texto) -> lista:
+    sea nodos: lista = []
+    agregar_elemento(nodos, NodoAST(0, token.lexema, token.columna, -1, token.linea, motivo, -1))
+    retornar nodos
+
+funcion crear_error_nodo(nodo: NodoAST, motivo: texto) -> lista:
+    sea nodos: lista = []
+    agregar_elemento(nodos, NodoAST(0, nodo.valor, -1, -1, nodo.linea, motivo, -1))
+    retornar nodos
+
+funcion parsear_expresion(tokens: lista) -> lista:
+    sea salida: lista = []
+    sea operadores: lista = []
+    sea esperando_valor: booleano = verdadero
+    sea i: entero = 0
+
+    mientras i < longitud(tokens):
+        sea token: Token = tokens[i]
+        sea es_logico_binario: booleano = token.tipo == 2 y (token.lexema == "y" o token.lexema == "o" o token.lexema == "and" o token.lexema == "or")
+        sea es_logico_unario: booleano = token.tipo == 2 y (token.lexema == "no" o token.lexema == "not")
+        sea es_logico: booleano = es_logico_unario o (es_logico_binario y no esperando_valor)
+
+        si token.tipo == 2 y (token.lexema == "como" o token.lexema == "as"):
+            si esperando_valor o i + 1 >= longitud(tokens) o tokens[i + 1].tipo != 2:
+                retornar crear_error_en(token, "se esperaba un tipo después de 'como'")
+            agregar_elemento(salida, Token(11, tokens[i + 1].lexema, token.linea, token.columna, 0))
+            i = i + 2
+            continuar
+
+        si (token.tipo == 1 o token.tipo == 2 o token.tipo == 3) y no es_logico:
+            si no esperando_valor:
+                retornar crear_error_en(token, "falta un operador antes de este token")
+            si token.tipo == 2 y i + 1 < longitud(tokens) y tokens[i + 1].lexema == "(":
+                sea llamada: Token = Token(6, token.lexema, token.linea, token.columna, 0)
+                agregar_elemento(operadores, llamada)
+                agregar_elemento(operadores, Token(4, "(", token.linea, token.columna, token.indentacion))
+                i = i + 2
+                continuar
+            agregar_elemento(salida, token)
+            esperando_valor = falso
+            i = i + 1
+            continuar
+
+        si token.lexema == "[":
+            sea tipo_apertura: entero = 8
+            si no esperando_valor:
+                tipo_apertura = 9
+            agregar_elemento(operadores, Token(tipo_apertura, "[", token.linea, token.columna, 0))
+            esperando_valor = verdadero
+            i = i + 1
+            continuar
+
+        si token.lexema == ".":
+            si esperando_valor o i + 1 >= longitud(tokens) o tokens[i + 1].tipo != 2:
+                retornar crear_error_en(token, "se esperaba un campo después de '.'")
+            agregar_elemento(salida, Token(10, tokens[i + 1].lexema, token.linea, token.columna, 0))
+            i = i + 2
+            continuar
+
+        si token.lexema == "(":
+            si no esperando_valor:
+                retornar crear_error_en(token, "falta un operador antes del paréntesis")
+            agregar_elemento(operadores, token)
+            i = i + 1
+            continuar
+
+        si token.lexema == ")":
+            si longitud(operadores) == 0:
+                retornar crear_error_en(token, "paréntesis de cierre sin apertura")
+            sea indice_apertura: entero = longitud(operadores) - 1
+            mientras indice_apertura >= 0 y operadores[indice_apertura].lexema != "(":
+                indice_apertura = indice_apertura - 1
+            si indice_apertura < 0:
+                retornar crear_error_en(token, "paréntesis de cierre sin apertura")
+            sea es_llamada: booleano = indice_apertura > 0
+            si es_llamada:
+                sea antes_apertura: Token = operadores[indice_apertura - 1]
+                es_llamada = antes_apertura.tipo == 6
+            si esperando_valor y no es_llamada:
+                retornar crear_error_en(token, "falta una expresión antes del paréntesis")
+            si esperando_valor y es_llamada:
+                sea marcador_vacio: Token = operadores[indice_apertura - 1]
+                si marcador_vacio.indentacion > 0:
+                    retornar crear_error_en(token, "falta un argumento después de la coma")
+            sea encontro_apertura: booleano = falso
+            mientras longitud(operadores) > 0 y no encontro_apertura:
+                sea ultimo: Token = operadores[longitud(operadores) - 1]
+                si ultimo.lexema == "(":
+                    sea apertura: Token = sacar_elemento(operadores)
+                    encontro_apertura = verdadero
+                sino:
+                    sea operador_salida: Token = sacar_elemento(operadores)
+                    agregar_elemento(salida, operador_salida)
+            si no encontro_apertura:
+                retornar crear_error_en(token, "paréntesis de cierre sin apertura")
+            si es_llamada:
+                sea marcador: Token = sacar_elemento(operadores)
+                sea cantidad_argumentos: entero = marcador.indentacion
+                si no esperando_valor:
+                    cantidad_argumentos = cantidad_argumentos + 1
+                sea llamada_postfija: Token = Token(6, marcador.lexema, marcador.linea, marcador.columna, cantidad_argumentos)
+                agregar_elemento(salida, llamada_postfija)
+            esperando_valor = falso
+            i = i + 1
+            continuar
+
+        si token.lexema == "]":
+            si longitud(operadores) == 0:
+                retornar crear_error_en(token, "corchete de cierre sin apertura")
+            sea indice_apertura_lista: entero = longitud(operadores) - 1
+            mientras indice_apertura_lista >= 0 y operadores[indice_apertura_lista].lexema != "[":
+                indice_apertura_lista = indice_apertura_lista - 1
+            si indice_apertura_lista < 0:
+                retornar crear_error_en(token, "corchete de cierre sin apertura")
+            sea apertura_lista: Token = operadores[indice_apertura_lista]
+            si apertura_lista.tipo == 9 y esperando_valor:
+                retornar crear_error_en(token, "falta el índice de la lista")
+            si apertura_lista.tipo == 8 y esperando_valor y apertura_lista.indentacion > 0:
+                retornar crear_error_en(token, "falta un elemento después de la coma")
+            sea encontro_apertura_lista: booleano = falso
+            mientras longitud(operadores) > 0 y no encontro_apertura_lista:
+                sea ultimo_lista: Token = operadores[longitud(operadores) - 1]
+                si ultimo_lista.lexema == "[":
+                    sea quitada_lista: Token = sacar_elemento(operadores)
+                    encontro_apertura_lista = verdadero
+                sino:
+                    sea operador_lista: Token = sacar_elemento(operadores)
+                    agregar_elemento(salida, operador_lista)
+            si no encontro_apertura_lista:
+                retornar crear_error_en(token, "corchete de cierre sin apertura")
+            sea cantidad_lista: entero = apertura_lista.indentacion
+            si apertura_lista.tipo == 8:
+                si no esperando_valor:
+                    cantidad_lista = cantidad_lista + 1
+                agregar_elemento(salida, Token(8, "lista", token.linea, token.columna, cantidad_lista))
+            sino:
+                agregar_elemento(salida, Token(9, "indice", token.linea, token.columna, 0))
+            esperando_valor = falso
+            i = i + 1
+            continuar
+
+        si token.lexema == ",":
+            si esperando_valor:
+                retornar crear_error_en(token, "falta un argumento antes de la coma")
+            sea encontro_apertura_coma: booleano = falso
+            mientras longitud(operadores) > 0 y no encontro_apertura_coma:
+                sea ultimo_coma: Token = operadores[longitud(operadores) - 1]
+                si ultimo_coma.lexema == "(" o ultimo_coma.lexema == "[":
+                    encontro_apertura_coma = verdadero
+                sino:
+                    sea operador_coma: Token = sacar_elemento(operadores)
+                    agregar_elemento(salida, operador_coma)
+            si no encontro_apertura_coma:
+                retornar crear_error_en(token, "coma fuera de los argumentos de una llamada")
+            sea indice_apertura_coma: entero = longitud(operadores) - 1
+            mientras indice_apertura_coma >= 0 y operadores[indice_apertura_coma].lexema != "(" y operadores[indice_apertura_coma].lexema != "[":
+                indice_apertura_coma = indice_apertura_coma - 1
+            si indice_apertura_coma < 0:
+                retornar crear_error_en(token, "coma fuera de una lista o llamada")
+            sea apertura_coma: Token = operadores[indice_apertura_coma]
+            si apertura_coma.lexema == "[":
+                si apertura_coma.tipo != 8:
+                    retornar crear_error_en(token, "los índices de lista solo admiten una expresión")
+                apertura_coma.indentacion = apertura_coma.indentacion + 1
+                operadores[indice_apertura_coma] = apertura_coma
+            sino:
+                si indice_apertura_coma == 0:
+                    retornar crear_error_en(token, "coma fuera de los argumentos de una llamada")
+                sea indice_marcador: entero = indice_apertura_coma - 1
+                sea marcador_coma: Token = operadores[indice_marcador]
+                si marcador_coma.tipo != 6:
+                    retornar crear_error_en(token, "coma fuera de los argumentos de una llamada")
+                marcador_coma.indentacion = marcador_coma.indentacion + 1
+                operadores[indice_marcador] = marcador_coma
+            esperando_valor = verdadero
+            i = i + 1
+            continuar
+
+        si es_operador(token):
+            sea operador: texto = token.lexema
+            si esperando_valor:
+                si operador == "-":
+                    operador = "u-"
+                sino si operador == "+":
+                    operador = "u+"
+                sino si operador == "&":
+                    operador = "u&"
+                sino si operador == "*":
+                    operador = "u*"
+                sino si operador != "no" y operador != "not" y operador != "~" y operador != "!":
+                    retornar crear_error_en(token, "operador '" + token.lexema + "' sin operando izquierdo")
+            sino si operador == "no" o operador == "not" o operador == "~" o operador == "!":
+                retornar crear_error_en(token, "operador unario '" + token.lexema + "' en posición inválida")
+
+            sea nuevo_operador: Token = Token(4, operador, token.linea, token.columna, token.indentacion)
+            sea prioridad_nueva: entero = prioridad_operador(operador)
+            sea derecha: booleano = es_asociativo_derecha(operador)
+            sea buscar_mas: booleano = verdadero
+            mientras longitud(operadores) > 0 y buscar_mas:
+                sea ultimo: Token = operadores[longitud(operadores) - 1]
+                si ultimo.lexema == "(" o ultimo.lexema == "[":
+                    buscar_mas = falso
+                sino:
+                    sea prioridad_ultima: entero = prioridad_operador(ultimo.lexema)
+                    sea debe_sacar: booleano = prioridad_ultima > prioridad_nueva
+                    debe_sacar = debe_sacar o (prioridad_ultima == prioridad_nueva y no derecha)
+                    si debe_sacar:
+                        sea operador_salida: Token = sacar_elemento(operadores)
+                        agregar_elemento(salida, operador_salida)
+                    sino:
+                        buscar_mas = falso
+            agregar_elemento(operadores, nuevo_operador)
+            esperando_valor = verdadero
+            i = i + 1
+            continuar
+
+        retornar crear_error_en(token, "token inesperado en la expresión")
+
+    si esperando_valor:
+        si longitud(tokens) > 0:
+            sea ultimo_token: Token = tokens[longitud(tokens) - 1]
+            retornar crear_error_en(ultimo_token, "falta un operando después del operador")
+        retornar crear_error_ast()
+
+    mientras longitud(operadores) > 0:
+        sea operador_salida: Token = sacar_elemento(operadores)
+        si operador_salida.lexema == "(" o operador_salida.lexema == "[":
+            retornar crear_error_en(operador_salida, "paréntesis o corchete de apertura sin cierre")
+        agregar_elemento(salida, operador_salida)
+
+    sea nodos: lista = []
+    sea pila: lista = []
+    para j en 0..longitud(salida):
+        sea actual: Token = salida[j]
+        si actual.tipo == 6:
+            si actual.indentacion > longitud(pila):
+                retornar crear_error_en(actual, "faltan argumentos para completar la llamada")
+            sea argumentos: lista = []
+            sea cantidad: entero = 0
+            mientras cantidad < actual.indentacion:
+                sea argumento: entero = pila[longitud(pila) - 1]
+                sea quitar_argumento: entero = sacar_elemento(pila)
+                agregar_elemento(argumentos, argumento)
+                cantidad = cantidad + 1
+            sea cabeza_argumentos: entero = -1
+            sea posicion_argumento: entero = 0
+            mientras posicion_argumento < longitud(argumentos):
+                sea raiz_argumento: entero = argumentos[posicion_argumento]
+                sea indice_argumento: entero = longitud(nodos)
+                agregar_elemento(nodos, NodoAST(7, "argumento", raiz_argumento, cabeza_argumentos, actual.linea, "", -1))
+                cabeza_argumentos = indice_argumento
+                posicion_argumento = posicion_argumento + 1
+            sea indice_nombre: entero = longitud(nodos)
+            agregar_elemento(nodos, NodoAST(2, actual.lexema, -1, -1, actual.linea, "", -1))
+            sea indice_llamada: entero = longitud(nodos)
+            agregar_elemento(nodos, NodoAST(6, actual.lexema, indice_nombre, cabeza_argumentos, actual.linea, "", -1))
+            agregar_elemento(pila, indice_llamada)
+        sino si actual.tipo == 8:
+            si actual.indentacion > longitud(pila):
+                retornar crear_error_en(actual, "faltan elementos para completar la lista")
+            sea elementos: lista = []
+            sea cantidad_elementos: entero = 0
+            mientras cantidad_elementos < actual.indentacion:
+                sea elemento: entero = pila[longitud(pila) - 1]
+                sea quitar_elemento_lista: entero = sacar_elemento(pila)
+                agregar_elemento(elementos, elemento)
+                cantidad_elementos = cantidad_elementos + 1
+            sea cabeza_elementos: entero = -1
+            sea posicion_elemento: entero = 0
+            mientras posicion_elemento < longitud(elementos):
+                sea raiz_elemento: entero = elementos[posicion_elemento]
+                sea indice_elemento: entero = longitud(nodos)
+                agregar_elemento(nodos, NodoAST(7, "elemento", raiz_elemento, cabeza_elementos, actual.linea, "", -1))
+                cabeza_elementos = indice_elemento
+                posicion_elemento = posicion_elemento + 1
+            sea indice_lista: entero = longitud(nodos)
+            agregar_elemento(nodos, NodoAST(24, "lista", cabeza_elementos, -1, actual.linea, "", -1))
+            agregar_elemento(pila, indice_lista)
+        sino si actual.tipo == 9:
+            si longitud(pila) < 2:
+                retornar crear_error_en(actual, "faltan la lista o el índice")
+            sea raiz_indice: entero = pila[longitud(pila) - 1]
+            sea quitar_indice: entero = sacar_elemento(pila)
+            sea raiz_lista: entero = pila[longitud(pila) - 1]
+            sea quitar_lista: entero = sacar_elemento(pila)
+            sea indice_acceso: entero = longitud(nodos)
+            agregar_elemento(nodos, NodoAST(25, "indice", raiz_lista, raiz_indice, actual.linea, "", -1))
+            agregar_elemento(pila, indice_acceso)
+        sino si actual.tipo == 10:
+            si longitud(pila) < 1:
+                retornar crear_error_en(actual, "falta el objeto antes del acceso al campo")
+            sea raiz_objeto: entero = pila[longitud(pila) - 1]
+            sea quitar_objeto: entero = sacar_elemento(pila)
+            sea indice_campo: entero = longitud(nodos)
+            agregar_elemento(nodos, NodoAST(29, actual.lexema, raiz_objeto, -1, actual.linea, "", -1))
+            agregar_elemento(pila, indice_campo)
+        sino si actual.tipo == 11:
+            si longitud(pila) < 1:
+                retornar crear_error_en(actual, "falta la expresión antes de 'como'")
+            sea raiz_cast: entero = pila[longitud(pila) - 1]
+            sea quitar_cast: entero = sacar_elemento(pila)
+            sea indice_cast: entero = longitud(nodos)
+            agregar_elemento(nodos, NodoAST(43, actual.lexema, raiz_cast, -1, actual.linea, "", -1))
+            agregar_elemento(pila, indice_cast)
+        sino si actual.tipo == 4:
+            si actual.lexema == "u-" o actual.lexema == "u+" o actual.lexema == "u&" o actual.lexema == "u*" o actual.lexema == "no" o actual.lexema == "not" o actual.lexema == "~" o actual.lexema == "!":
+                si longitud(pila) < 1:
+                    retornar crear_error_en(actual, "falta un operando para el operador unario")
+                sea hijo: entero = pila[longitud(pila) - 1]
+                sea quitar_hijo: entero = sacar_elemento(pila)
+                sea indice: entero = longitud(nodos)
+                agregar_elemento(nodos, NodoAST(5, actual.lexema, hijo, -1, actual.linea, "", -1))
+                agregar_elemento(pila, indice)
+            sino:
+                si longitud(pila) < 2:
+                    retornar crear_error_en(actual, "faltan operandos para el operador")
+                sea derecho: entero = pila[longitud(pila) - 1]
+                sea quitar_derecho: entero = sacar_elemento(pila)
+                sea izquierdo: entero = pila[longitud(pila) - 1]
+                sea quitar_izquierdo: entero = sacar_elemento(pila)
+                sea indice: entero = longitud(nodos)
+                agregar_elemento(nodos, NodoAST(4, actual.lexema, izquierdo, derecho, actual.linea, "", -1))
+                agregar_elemento(pila, indice)
+        sino:
+            sea tipo_nodo: entero = actual.tipo
+            sea indice: entero = longitud(nodos)
+            agregar_elemento(nodos, NodoAST(tipo_nodo, actual.lexema, -1, -1, actual.linea, "", -1))
+            agregar_elemento(pila, indice)
+
+    si longitud(pila) != 1:
+        si longitud(tokens) > 0:
+            sea ultimo_token: Token = tokens[longitud(tokens) - 1]
+            retornar crear_error_en(ultimo_token, "la expresión no forma un árbol válido")
+        retornar crear_error_ast()
+    retornar nodos
+

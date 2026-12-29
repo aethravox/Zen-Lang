@@ -1,0 +1,417 @@
+Lenguaje "español"
+Registrar "ZenLLVMP4"
+importar "ZenSemantic"
+importar "../frontend/desugar.zen"
+importar "mir_bridge.zen"
+
+funcion expresion_es_flotante_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> booleano:
+    si indice < 0 o indice >= longitud(programa):
+        retornar falso
+    sea nodo: NodoAST = programa[indice]
+    si nodo.tipo == 1:
+        retornar es_flotante_llvm(nodo.valor)
+    si nodo.tipo == 2:
+        sea declaracion: entero = buscar_declaracion_llvm(programa, nodo.valor, funcion_actual, ambito_actual, limite)
+        si declaracion >= 0:
+            sea declaracion_ast: NodoAST = programa[declaracion]
+            si declaracion_ast.tipo == 20:
+                retornar tipo_canonico(declaracion_ast.detalle) == "flotante"
+            si declaracion_ast.tipo == 10:
+                si tipo_canonico(declaracion_ast.detalle) == "flotante":
+                    retornar verdadero
+                si declaracion_ast.detalle == "inferir":
+                    retornar expresion_es_flotante_llvm(programa, declaracion_ast.izquierda, funcion_actual, declaracion_ast.padre, declaracion)
+        retornar falso
+    si nodo.tipo == 4:
+        si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=" o nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or":
+            retornar falso
+        retornar expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite) o expresion_es_flotante_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
+    si nodo.tipo == 5:
+        si nodo.valor == "u-" o nodo.valor == "u+":
+            retornar expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        retornar falso
+    si nodo.tipo == 25:
+        retornar tipo_elemento_lista_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite) == "flotante"
+    si nodo.tipo == 6:
+        sea nombre_f: texto = nombre_llamada_ast_llvm(programa, nodo)
+        si nombre_f == "convertir_decimal" o nombre_f == "parse_float":
+            retornar verdadero
+        si (nombre_f == "sacar_elemento" o nombre_f == "list_pop") y nodo.derecha >= 0 y nodo.derecha < longitud(programa):
+            sea arg0_f: NodoAST = programa[nodo.derecha]
+            retornar tipo_elemento_lista_llvm(programa, arg0_f.izquierda, funcion_actual, ambito_actual, limite) == "flotante"
+        sea funcion_llamada: entero = buscar_funcion_llvm(programa, nombre_f)
+        si funcion_llamada >= 0:
+            retornar tipo_canonico(programa[funcion_llamada].detalle) == "flotante"
+    si nodo.tipo == 29:
+        sea nombre_estructura: texto = expresion_es_estructura_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea indice_estructura: entero = buscar_estructura_llvm(programa, nombre_estructura)
+        sea posicion_campo: entero = buscar_campo_estructura_llvm(programa, indice_estructura, nodo.valor)
+        sea indice_campo: entero = campo_estructura_por_posicion_llvm(programa, indice_estructura, posicion_campo)
+        si indice_campo >= 0:
+            retornar tipo_canonico(programa[indice_campo].detalle) == "flotante"
+    si nodo.tipo == 43:
+        retornar tipo_canonico(nodo.valor) == "flotante"
+    retornar falso
+
+funcion declaracion_es_flotante_llvm(programa: lista, indice: entero, funcion_actual: entero) -> booleano:
+    si indice < 0 o indice >= longitud(programa):
+        retornar falso
+    sea nodo: NodoAST = programa[indice]
+    si nodo.tipo == 20:
+        retornar tipo_canonico(nodo.detalle) == "flotante"
+    si nodo.tipo != 10:
+        retornar falso
+    si tipo_canonico(nodo.detalle) == "flotante":
+        retornar verdadero
+    si nodo.detalle == "inferir":
+        retornar expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+    retornar falso
+
+funcion indice_parametro_llvm(programa: lista, funcion_llamada: entero, posicion: entero) -> entero:
+    si funcion_llamada <= 0 o posicion < 0:
+        retornar -1
+    sea p: entero = funcion_llamada - 1
+    mientras p >= 0:
+        sea nodo: NodoAST = programa[p]
+        si nodo.tipo != 20 o nodo.padre != funcion_llamada:
+            romper
+        p = p - 1
+    sea inicio_params: entero = p + 1
+    sea destino: entero = inicio_params + posicion
+    si destino >= inicio_params y destino < funcion_llamada:
+        retornar destino
+    retornar -1
+
+funcion cantidad_parametros_llvm(programa: lista, funcion_llamada: entero) -> entero:
+    si funcion_llamada <= 0:
+        retornar 0
+    sea cantidad: entero = 0
+    sea p: entero = funcion_llamada - 1
+    mientras p >= 0:
+        sea nodo: NodoAST = programa[p]
+        si nodo.tipo != 20 o nodo.padre != funcion_llamada:
+            romper
+        cantidad = cantidad + 1
+        p = p - 1
+    retornar cantidad
+
+funcion emitir_argumentos_llvm(programa: lista, primero: entero, funcion_actual: entero, ambito_actual: entero, limite: entero, funcion_llamada: entero, nombre_llamada: texto) -> ValorLLVM:
+    sea partes_codigo: lista = []
+    sea partes_args: lista = []
+    sea actual: entero = primero
+    sea cantidad: entero = 0
+    sea n_prog: entero = longitud(programa)
+    mientras actual >= 0:
+        si actual >= n_prog o cantidad >= n_prog:
+            retornar ValorLLVM("", "", falso, "lista de argumentos inválida en el AST")
+        sea argumento: NodoAST = programa[actual]
+        si argumento.tipo != 7:
+            retornar ValorLLVM("", "", falso, "enlace de argumento inválido en el AST")
+        sea parametro_texto: booleano = falso
+        sea parametro_flotante: booleano = falso
+        sea parametro_lista: booleano = falso
+        sea parametro_estructura: booleano = falso
+        si funcion_llamada >= 0:
+            sea parametro: entero = indice_parametro_llvm(programa, funcion_llamada, cantidad)
+            si parametro < 0:
+                retornar ValorLLVM("", "", falso, "se recibieron demasiados argumentos para la función")
+            sea parametro_ast: NodoAST = programa[parametro]
+            sea tipo_param_can: texto = tipo_canonico(parametro_ast.detalle)
+            parametro_texto = tipo_param_can == "texto"
+            parametro_flotante = tipo_param_can == "flotante"
+            parametro_lista = tipo_param_can == "lista"
+            parametro_estructura = buscar_estructura_llvm(programa, parametro_ast.detalle) >= 0
+        sino:
+            parametro_texto = argumento_texto_builtin_cadena_llvm(nombre_llamada, cantidad)
+            parametro_flotante = (nombre_llamada == "decimal_a_cadena" o nombre_llamada == "float_to_str") y cantidad == 0
+            parametro_lista = argumento_lista_builtin_llvm(nombre_llamada, cantidad)
+        sea argumento_texto: booleano = expresion_contiene_texto_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite)
+        sea argumento_flotante: booleano = expresion_es_flotante_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite)
+        sea argumento_lista: booleano = expresion_es_lista_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite)
+        sea argumento_estructura: booleano = expresion_es_estructura_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite) != ""
+        si funcion_llamada < 0 y ((nombre_llamada == "agregar_elemento" o nombre_llamada == "list_push") y cantidad == 1) o ((nombre_llamada == "mostrar_error" o nombre_llamada == "eprint") y cantidad == 0):
+            parametro_texto = argumento_texto
+            parametro_flotante = argumento_flotante
+            parametro_lista = argumento_lista
+            parametro_estructura = argumento_estructura
+        si parametro_texto != argumento_texto o parametro_flotante != argumento_flotante o parametro_lista != argumento_lista o parametro_estructura != argumento_estructura:
+            retornar ValorLLVM("", "", falso, "el argumento " + entero_a_cadena(cantidad + 1) + " no coincide con el parámetro al llamar " + nombre_llamada)
+        sea valor: ValorLLVM = emitir_expresion_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite)
+        si no valor.correcto:
+            retornar valor
+        si valor.valor == "":
+            retornar ValorLLVM("", "", falso, "una función vacía no puede usarse como argumento")
+        si cantidad > 0:
+            agregar_elemento(partes_args, ", ")
+        sea tipo_argumento: texto = "i64"
+        sea valor_argumento: texto = valor.valor
+        si parametro_texto:
+            tipo_argumento = "ptr"
+        sino si parametro_flotante:
+            tipo_argumento = "double"
+        sino si parametro_lista:
+            tipo_argumento = "ptr"
+        sino si parametro_estructura:
+            tipo_argumento = "ptr"
+        agregar_elemento(partes_codigo, valor.codigo)
+        si (nombre_llamada == "agregar_elemento" o nombre_llamada == "list_push") y cantidad == 1:
+            si parametro_texto o parametro_lista o parametro_estructura:
+                sea valor_lista_i64: texto = "%list_item_i64_" + entero_a_cadena(argumento.izquierda)
+                agregar_elemento(partes_codigo, "  ")
+                agregar_elemento(partes_codigo, valor_lista_i64)
+                agregar_elemento(partes_codigo, " = ptrtoint ptr ")
+                agregar_elemento(partes_codigo, valor.valor)
+                agregar_elemento(partes_codigo, " to i64\n")
+                tipo_argumento = "i64"
+                valor_argumento = valor_lista_i64
+            sino si parametro_flotante:
+                sea valor_lista_f64: texto = "%list_item_f64_" + entero_a_cadena(argumento.izquierda)
+                agregar_elemento(partes_codigo, "  ")
+                agregar_elemento(partes_codigo, valor_lista_f64)
+                agregar_elemento(partes_codigo, " = bitcast double ")
+                agregar_elemento(partes_codigo, valor.valor)
+                agregar_elemento(partes_codigo, " to i64\n")
+                tipo_argumento = "i64"
+                valor_argumento = valor_lista_f64
+        agregar_elemento(partes_args, tipo_argumento)
+        agregar_elemento(partes_args, " ")
+        agregar_elemento(partes_args, valor_argumento)
+        actual = argumento.derecha
+        cantidad = cantidad + 1
+    sea cantidad_esperada: entero = 0
+    si funcion_llamada < 0:
+        cantidad_esperada = cantidad_argumentos_builtin_cadena_llvm(nombre_llamada)
+    sino:
+        cantidad_esperada = cantidad_parametros_llvm(programa, funcion_llamada)
+    si cantidad != cantidad_esperada:
+        retornar ValorLLVM("", "", falso, "la cantidad de argumentos no coincide con la función llamada")
+    retornar ValorLLVM(unir_textos(partes_codigo), unir_textos(partes_args), verdadero, "")
+
+funcion emitir_constructor_estructura_llvm(programa: lista, indice: entero, indice_estructura: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> ValorLLVM:
+    sea nodo: NodoAST = programa[indice]
+    sea nombre_est: texto = nombre_llamada_ast_llvm(programa, nodo)
+    sea n_prog: entero = longitud(programa)
+    sea cantidad_campos: entero = 0
+    sea cursor_campo: entero = indice_estructura + 1
+    mientras cursor_campo < n_prog y programa[cursor_campo].tipo == 28 y programa[cursor_campo].padre == indice_estructura:
+        cantidad_campos = cantidad_campos + 1
+        cursor_campo = cursor_campo + 1
+    sea tamano_bytes: entero = cantidad_campos * 8
+    si tamano_bytes < 8:
+        tamano_bytes = 8
+    sea id_ctor: texto = entero_a_cadena(indice)
+    sea registro_objeto: texto = "%struct_obj_" + id_ctor
+    sea tipo_est_ir: texto = tipo_llvm_estructura(programa, indice_estructura)
+    sea partes: lista = []
+    agregar_elemento(partes, "  ")
+    agregar_elemento(partes, registro_objeto)
+    agregar_elemento(partes, " = call ptr @zen_rt_alloc(i64 ")
+    agregar_elemento(partes, entero_a_cadena(tamano_bytes))
+    agregar_elemento(partes, ")\n")
+    sea argumento: entero = nodo.derecha
+    sea posicion: entero = 0
+    sea c_idx: entero = indice_estructura + 1
+    mientras c_idx < n_prog y programa[c_idx].tipo == 28 y programa[c_idx].padre == indice_estructura:
+        sea campo: NodoAST = programa[c_idx]
+        si argumento < 0 o argumento >= n_prog:
+            retornar ValorLLVM("", "", falso, "faltan argumentos para construir la estructura " + nombre_est)
+        sea nodo_argumento: NodoAST = programa[argumento]
+        si nodo_argumento.tipo != 7:
+            retornar ValorLLVM("", "", falso, "lista de argumentos inválida en el constructor " + nombre_est)
+        sea valor: ValorLLVM = emitir_expresion_llvm(programa, nodo_argumento.izquierda, funcion_actual, ambito_actual, limite)
+        si no valor.correcto:
+            retornar valor
+        sea pos_txt: texto = entero_a_cadena(posicion)
+        sea direccion_campo: texto = "%struct_field_" + id_ctor + "_" + pos_txt
+        agregar_elemento(partes, valor.codigo)
+        agregar_elemento(partes, "  ")
+        agregar_elemento(partes, direccion_campo)
+        agregar_elemento(partes, " = getelementptr inbounds ")
+        agregar_elemento(partes, tipo_est_ir)
+        agregar_elemento(partes, ", ptr ")
+        agregar_elemento(partes, registro_objeto)
+        agregar_elemento(partes, ", i32 0, i32 ")
+        agregar_elemento(partes, pos_txt)
+        agregar_elemento(partes, "\n  store ")
+        agregar_elemento(partes, tipo_llvm_campo(campo.detalle))
+        agregar_elemento(partes, " ")
+        agregar_elemento(partes, valor.valor)
+        agregar_elemento(partes, ", ptr ")
+        agregar_elemento(partes, direccion_campo)
+        agregar_elemento(partes, "\n")
+        argumento = nodo_argumento.derecha
+        posicion = posicion + 1
+        c_idx = c_idx + 1
+    si argumento >= 0:
+        retornar ValorLLVM("", "", falso, "se recibieron demasiados argumentos para construir la estructura " + nombre_est)
+    retornar ValorLLVM(unir_textos(partes), registro_objeto, verdadero, "")
+
+funcion emitir_expr_llamada_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> ValorLLVM:
+    sea nodo: NodoAST = programa[indice]
+    si nodo.izquierda < 0 o nodo.izquierda >= longitud(programa):
+        retornar ValorLLVM("", "", falso, "llamada con nombre inválido en el AST")
+    sea nombre: NodoAST = programa[nodo.izquierda]
+    si nombre.tipo != 2:
+        retornar ValorLLVM("", "", falso, "el destino de la llamada no es una función")
+    sea indice_estructura: entero = buscar_estructura_llvm(programa, nombre.valor)
+    si indice_estructura >= 0:
+        retornar emitir_constructor_estructura_llvm(programa, indice, indice_estructura, funcion_actual, ambito_actual, limite)
+    sea funcion_llamada: entero = buscar_funcion_llvm(programa, nombre.valor)
+    si funcion_llamada < 0 y no es_builtin_runtime_llvm(nombre.valor):
+        retornar ValorLLVM("", "", falso, "función no soportada por el backend LLVM: " + nombre.valor)
+    si funcion_llamada < 0 y (nombre.valor == "mostrar_error" o nombre.valor == "eprint"):
+        si nodo.derecha < 0 o nodo.derecha >= longitud(programa):
+            retornar ValorLLVM("", "", falso, "la cantidad de argumentos no coincide con la función llamada")
+        sea link_ep: NodoAST = programa[nodo.derecha]
+        si link_ep.tipo != 7 o link_ep.derecha >= 0:
+            retornar ValorLLVM("", "", falso, "la cantidad de argumentos no coincide con la función llamada")
+        sea arg_ep: entero = link_ep.izquierda
+        sea val_ep: ValorLLVM = emitir_expresion_llvm(programa, arg_ep, funcion_actual, ambito_actual, limite)
+        si no val_ep.correcto:
+            retornar val_ep
+        si val_ep.valor == "":
+            retornar ValorLLVM("", "", falso, "una función vacía no puede usarse como argumento")
+        si expresion_contiene_texto_llvm(programa, arg_ep, funcion_actual, ambito_actual, limite):
+            sea c_ep_s: texto = val_ep.codigo + "  call void @zen_rt_eprint_str(ptr " + val_ep.valor + ")\n"
+            retornar ValorLLVM(c_ep_s, "0", verdadero, "")
+        si expresion_es_flotante_llvm(programa, arg_ep, funcion_actual, ambito_actual, limite):
+            sea s_ep_f: texto = "%ep_f_" + entero_a_cadena(indice)
+            sea c_ep_f: texto = val_ep.codigo + "  " + s_ep_f + " = call ptr @zen_rt_f64_to_str(double " + val_ep.valor + ")\n"
+            c_ep_f = c_ep_f + "  call void @zen_rt_eprint_str(ptr " + s_ep_f + ")\n  call void @zen_rt_free(ptr " + s_ep_f + ")\n"
+            retornar ValorLLVM(c_ep_f, "0", verdadero, "")
+        sea c_ep_i: texto = val_ep.codigo + "  call void @zen_rt_eprint_i64(i64 " + val_ep.valor + ")\n"
+        retornar ValorLLVM(c_ep_i, "0", verdadero, "")
+    sea argumentos: ValorLLVM = emitir_argumentos_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, indice, funcion_llamada, nombre.valor)
+    si no argumentos.correcto:
+        retornar argumentos
+    sea registro_llamada: texto = "%call_" + entero_a_cadena(indice)
+    si funcion_llamada < 0:
+        sea tipo_retorno_builtin: texto = "i64"
+        sea simbolo_builtin: texto = ""
+        si nombre.valor == "longitud_cadena" o nombre.valor == "string_len":
+            simbolo_builtin = "@zen_rt_strlen"
+        sino si nombre.valor == "caracter_en" o nombre.valor == "char_at":
+            simbolo_builtin = "@zen_rt_char_at"
+        sino si nombre.valor == "subcadena" o nombre.valor == "substring":
+            simbolo_builtin = "@zen_rt_substr"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "codigo_a_cadena" o nombre.valor == "from_char_code":
+            simbolo_builtin = "@zen_rt_from_char_code"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "unir_textos" o nombre.valor == "str_join":
+            simbolo_builtin = "@zen_rt_str_join"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "entero_a_cadena" o nombre.valor == "int_to_str":
+            simbolo_builtin = "@zen_rt_int_to_str"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "convertir_entero" o nombre.valor == "parse_int":
+            simbolo_builtin = "@zen_rt_parse_int"
+        sino si nombre.valor == "decimal_a_cadena" o nombre.valor == "float_to_str":
+            simbolo_builtin = "@zen_rt_f64_to_str"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "convertir_decimal" o nombre.valor == "parse_float":
+            simbolo_builtin = "@zen_rt_parse_f64"
+            tipo_retorno_builtin = "double"
+        sino si nombre.valor == "buscar_cadena" o nombre.valor == "str_find":
+            simbolo_builtin = "@zen_rt_str_find"
+        sino si nombre.valor == "leer_archivo" o nombre.valor == "read_file":
+            simbolo_builtin = "@zen_rt_read_file"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "escribir_archivo" o nombre.valor == "write_file":
+            simbolo_builtin = "@zen_rt_write_file"
+        sino si nombre.valor == "existe_archivo" o nombre.valor == "file_exists":
+            simbolo_builtin = "@zen_rt_file_exists"
+        sino si nombre.valor == "es_directorio" o nombre.valor == "is_dir":
+            simbolo_builtin = "@zen_rt_is_dir"
+        sino si nombre.valor == "listar_dir" o nombre.valor == "list_dir":
+            simbolo_builtin = "@zen_rt_list_dir"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "crear_dir" o nombre.valor == "create_dir":
+            simbolo_builtin = "@zen_rt_create_dir"
+        sino si nombre.valor == "borrar_archivo" o nombre.valor == "delete_file":
+            simbolo_builtin = "@zen_rt_delete_file"
+        sino si nombre.valor == "cantidad_args" o nombre.valor == "argc":
+            simbolo_builtin = "@zen_rt_argc"
+        sino si nombre.valor == "obtener_arg" o nombre.valor == "argv":
+            simbolo_builtin = "@zen_rt_argv"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "obtener_env" o nombre.valor == "get_env":
+            simbolo_builtin = "@zen_rt_env_get"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "leer_linea" o nombre.valor == "read_line":
+            simbolo_builtin = "@zen_rt_read_line"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "ejecutar_comando" o nombre.valor == "run_command":
+            simbolo_builtin = "@zen_rt_run_cmd"
+        sino si nombre.valor == "salir" o nombre.valor == "exit_process":
+            simbolo_builtin = "@zen_rt_exit"
+        sino si nombre.valor == "tiempo_ms" o nombre.valor == "now_ms":
+            simbolo_builtin = "@zen_rt_time_ms"
+        sino si nombre.valor == "longitud" o nombre.valor == "len":
+            simbolo_builtin = "@zen_rt_list_len"
+        sino si nombre.valor == "agregar_elemento" o nombre.valor == "list_push":
+            simbolo_builtin = "@zen_rt_list_push"
+        sino si nombre.valor == "sacar_elemento" o nombre.valor == "list_pop":
+            simbolo_builtin = "@zen_rt_list_pop"
+        sino si nombre.valor == "llvm_compilar_ir_objeto":
+            simbolo_builtin = "@zen_rt_llvm_compile_obj"
+        sino si nombre.valor == "llvm_version_nativa":
+            simbolo_builtin = "@zen_rt_llvm_version"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "abrir_ventana" o nombre.valor == "open_window":
+            simbolo_builtin = "@vgz_abrir_ventana"
+        sino si nombre.valor == "limpiar_ventana" o nombre.valor == "clear_window":
+            simbolo_builtin = "@vgz_limpiar_ventana"
+        sino si nombre.valor == "dibujar_rect" o nombre.valor == "draw_rect":
+            simbolo_builtin = "@vgz_dibujar_rect"
+        sino si nombre.valor == "dibujar_texto" o nombre.valor == "draw_text":
+            simbolo_builtin = "@vgz_dibujar_texto"
+        sino si nombre.valor == "renderizar_ventana" o nombre.valor == "render_window":
+            simbolo_builtin = "@vgz_renderizar_ventana"
+        sea codigo_builtin: texto = argumentos.codigo + "  " + registro_llamada + " = call " + tipo_retorno_builtin + " " + simbolo_builtin + "(" + argumentos.valor + ")\n"
+        si (nombre.valor == "sacar_elemento" o nombre.valor == "list_pop") y nodo.derecha >= 0 y nodo.derecha < longitud(programa):
+            sea tipo_elem_pop: texto = tipo_elemento_lista_llvm(programa, programa[nodo.derecha].izquierda, funcion_actual, ambito_actual, indice)
+            si tipo_elem_pop == "texto" o tipo_elem_pop == "lista" o buscar_estructura_llvm(programa, tipo_elem_pop) >= 0:
+                sea registro_pop_ptr: texto = "%list_pop_ptr_" + entero_a_cadena(indice)
+                codigo_builtin = codigo_builtin + "  " + registro_pop_ptr + " = inttoptr i64 " + registro_llamada + " to ptr\n"
+                retornar ValorLLVM(codigo_builtin, registro_pop_ptr, verdadero, "")
+            si tipo_elem_pop == "flotante":
+                sea registro_pop_f64: texto = "%list_pop_f64_" + entero_a_cadena(indice)
+                codigo_builtin = codigo_builtin + "  " + registro_pop_f64 + " = bitcast i64 " + registro_llamada + " to double\n"
+                retornar ValorLLVM(codigo_builtin, registro_pop_f64, verdadero, "")
+        retornar ValorLLVM(codigo_builtin, registro_llamada, verdadero, "")
+    sea declaracion_funcion: NodoAST = programa[funcion_llamada]
+    sea simbolo: texto = "@zen_fn_" + entero_a_cadena(funcion_llamada)
+    sea estructura_retorno: entero = buscar_estructura_llvm(programa, declaracion_funcion.detalle)
+    si estructura_retorno >= 0:
+        sea tipo_retorno_estructura: texto = tipo_llvm_estructura(programa, estructura_retorno)
+        sea n_prog_sr: entero = longitud(programa)
+        sea cnt_campos_sr: entero = 0
+        sea cur_sr: entero = estructura_retorno + 1
+        mientras cur_sr < n_prog_sr y programa[cur_sr].tipo == 28 y programa[cur_sr].padre == estructura_retorno:
+            cnt_campos_sr = cnt_campos_sr + 1
+            cur_sr = cur_sr + 1
+        sea tam_sr: entero = cnt_campos_sr * 8
+        si tam_sr < 8:
+            tam_sr = 8
+        sea agregado_retorno: texto = "%call_struct_" + entero_a_cadena(indice)
+        sea slot_retorno: texto = "%call_struct_heap_" + entero_a_cadena(indice)
+        sea codigo_retorno_estructura: texto = argumentos.codigo + "  " + agregado_retorno + " = call " + tipo_retorno_estructura + " " + simbolo + "(" + argumentos.valor + ")\n"
+        codigo_retorno_estructura = codigo_retorno_estructura + "  " + slot_retorno + " = call ptr @zen_rt_alloc(i64 " + entero_a_cadena(tam_sr) + ")\n"
+        codigo_retorno_estructura = codigo_retorno_estructura + "  store " + tipo_retorno_estructura + " " + agregado_retorno + ", ptr " + slot_retorno + "\n"
+        retornar ValorLLVM(codigo_retorno_estructura, slot_retorno, verdadero, "")
+    si tipo_canonico(declaracion_funcion.detalle) == "vacio":
+        retornar ValorLLVM(argumentos.codigo + "  call void " + simbolo + "(" + argumentos.valor + ")\n", "", verdadero, "")
+    si tipo_canonico(declaracion_funcion.detalle) == "texto":
+        sea codigo_texto: texto = argumentos.codigo + "  " + registro_llamada + " = call ptr " + simbolo + "(" + argumentos.valor + ")\n"
+        retornar ValorLLVM(codigo_texto, registro_llamada, verdadero, "")
+    si tipo_canonico(declaracion_funcion.detalle) == "lista":
+        sea codigo_lista: texto = argumentos.codigo + "  " + registro_llamada + " = call ptr " + simbolo + "(" + argumentos.valor + ")\n"
+        retornar ValorLLVM(codigo_lista, registro_llamada, verdadero, "")
+    si tipo_canonico(declaracion_funcion.detalle) == "flotante":
+        sea codigo_flotante: texto = argumentos.codigo + "  " + registro_llamada + " = call double " + simbolo + "(" + argumentos.valor + ")\n"
+        retornar ValorLLVM(codigo_flotante, registro_llamada, verdadero, "")
+    sea codigo_llamada: texto = argumentos.codigo + "  " + registro_llamada + " = call i64 " + simbolo + "(" + argumentos.valor + ")\n"
+    retornar ValorLLVM(codigo_llamada, registro_llamada, verdadero, "")
+
+

@@ -1,0 +1,422 @@
+Lenguaje "español"
+Registrar "ZenParserP2"
+importar "ZenLexer"
+
+funcion parsear_sentencia_linea(tokens: lista) -> lista:
+    si longitud(tokens) == 0:
+        sea vacio: lista = []
+        retornar vacio
+
+    sea primera_lex: texto = tokens[0].lexema
+    sea es_visibilidad: booleano = primera_lex == "pub" o primera_lex == "publico" o primera_lex == "public" o primera_lex == "priv" o primera_lex == "privado" o primera_lex == "private"
+    si es_visibilidad y longitud(tokens) > 1:
+        sea segunda_lex: texto = tokens[1].lexema
+        sea es_decl: booleano = segunda_lex == "funcion" o segunda_lex == "fn" o segunda_lex == "function" o segunda_lex == "estructura" o segunda_lex == "struct" o segunda_lex == "sea" o segunda_lex == "let" o segunda_lex == "constante" o segunda_lex == "const"
+        si es_decl o (longitud(tokens) == 4 y tokens[1].tipo == 2 y tokens[2].lexema == ":" y tokens[3].tipo == 2):
+            sea tokens_sin_vis: lista = []
+            para k en 1..longitud(tokens):
+                agregar_elemento(tokens_sin_vis, tokens[k])
+            tokens = tokens_sin_vis
+
+    sea primero: Token = tokens[0]
+    si (primero.lexema == "bucle" o primero.lexema == "loop") y longitud(tokens) == 2 y (tokens[1].lexema == ":" o tokens[1].lexema == "{"):
+        sea linea_bucle: lista = []
+        agregar_elemento(linea_bucle, NodoAST(2, "verdadero", -1, -1, primero.linea, "", -1))
+        agregar_elemento(linea_bucle, NodoAST(15, primero.lexema, 0, -1, primero.linea, "", -1))
+        retornar linea_bucle
+    si (primero.lexema == "continuar" o primero.lexema == "continue") y longitud(tokens) == 1:
+        sea linea_continuar: lista = []
+        agregar_elemento(linea_continuar, NodoAST(31, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_continuar
+    si (primero.lexema == "romper" o primero.lexema == "break") y longitud(tokens) == 1:
+        sea linea_romper: lista = []
+        agregar_elemento(linea_romper, NodoAST(36, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_romper
+    si primero.lexema == "estructura" o primero.lexema == "struct":
+        si longitud(tokens) != 3 o tokens[1].tipo != 2 o (tokens[2].lexema != ":" y tokens[2].lexema != "{"):
+            retornar crear_error_en(primero, "se esperaba 'estructura Nombre:'")
+        sea linea_estructura: lista = []
+        agregar_elemento(linea_estructura, NodoAST(27, tokens[1].lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_estructura
+    si primero.tipo == 2 y longitud(tokens) == 3 y tokens[1].lexema == ":" y tokens[2].tipo == 2:
+        sea linea_campo: lista = []
+        agregar_elemento(linea_campo, NodoAST(28, primero.lexema, -1, -1, primero.linea, tokens[2].lexema, -1))
+        retornar linea_campo
+
+    si primero.tipo == 2 y longitud(tokens) >= 4 y (tokens[1].lexema == "." o tokens[1].lexema == "["):
+        sea pos_eq: entero = -1
+        sea scan_eq: entero = 1
+        sea prof_par_eq: entero = 0
+        sea prof_cor_eq: entero = 0
+        mientras scan_eq < longitud(tokens):
+            sea tok_eq: Token = tokens[scan_eq]
+            si tok_eq.lexema == "(":
+                prof_par_eq = prof_par_eq + 1
+            sino si tok_eq.lexema == ")":
+                prof_par_eq = prof_par_eq - 1
+            sino si tok_eq.lexema == "[":
+                prof_cor_eq = prof_cor_eq + 1
+            sino si tok_eq.lexema == "]":
+                prof_cor_eq = prof_cor_eq - 1
+            sino si tok_eq.lexema == "=" y prof_par_eq == 0 y prof_cor_eq == 0:
+                pos_eq = scan_eq
+                romper
+            scan_eq = scan_eq + 1
+        si pos_eq >= 2:
+            si pos_eq + 1 >= longitud(tokens):
+                retornar crear_error_en(tokens[pos_eq], "falta el valor para asignar")
+            sea tokens_obj_asig: lista = []
+            para i en 0..pos_eq:
+                agregar_elemento(tokens_obj_asig, tokens[i])
+            sea objetivo_asig: lista = parsear_expresion(tokens_obj_asig)
+            si longitud(objetivo_asig) == 0 o objetivo_asig[0].tipo == 0:
+                retornar objetivo_asig
+            sea tokens_val_asig: lista = []
+            para i en pos_eq + 1..longitud(tokens):
+                agregar_elemento(tokens_val_asig, tokens[i])
+            sea valor_asig: lista = parsear_expresion(tokens_val_asig)
+            si longitud(valor_asig) == 0 o valor_asig[0].tipo == 0:
+                retornar valor_asig
+            sea linea_asig: lista = []
+            para i en 0..longitud(objetivo_asig):
+                agregar_elemento(linea_asig, objetivo_asig[i])
+            sea base_val_asig: entero = longitud(linea_asig)
+            para i en 0..longitud(valor_asig):
+                sea nodo_val_asig: NodoAST = valor_asig[i]
+                si nodo_val_asig.izquierda >= 0:
+                    nodo_val_asig.izquierda = nodo_val_asig.izquierda + base_val_asig
+                si nodo_val_asig.derecha >= 0:
+                    nodo_val_asig.derecha = nodo_val_asig.derecha + base_val_asig
+                agregar_elemento(linea_asig, nodo_val_asig)
+            sea raiz_obj_asig: entero = base_val_asig - 1
+            sea raiz_val_asig: entero = longitud(linea_asig) - 1
+            sea tipo_lhs_asig: entero = linea_asig[raiz_obj_asig].tipo
+            si tipo_lhs_asig == 29:
+                agregar_elemento(linea_asig, NodoAST(30, "asignar_campo", raiz_obj_asig, raiz_val_asig, primero.linea, "", -1))
+                retornar linea_asig
+            si tipo_lhs_asig == 25:
+                agregar_elemento(linea_asig, NodoAST(26, "asignar_indice", raiz_obj_asig, raiz_val_asig, primero.linea, "", -1))
+                retornar linea_asig
+            retornar crear_error_en(tokens[pos_eq], "destino de asignación no válido")
+
+    sea tipo_sentencia: entero = 13
+    sea nombre: texto = ""
+    sea detalle: texto = ""
+    sea inicio_expresion: entero = 0
+
+    si primero.lexema == "Lenguaje" o primero.lexema == "lenguaje" o primero.lexema == "Language" o primero.lexema == "language":
+        si longitud(tokens) != 2 o tokens[1].tipo != 3:
+            retornar crear_error_en(primero, "la directiva de lenguaje requiere un nombre entre comillas")
+        sea linea_lenguaje: lista = []
+        agregar_elemento(linea_lenguaje, NodoAST(22, primero.lexema, -1, -1, primero.linea, tokens[1].lexema, -1))
+        retornar linea_lenguaje
+
+    si primero.lexema == "Plataforma" o primero.lexema == "plataforma" o primero.lexema == "Platform" o primero.lexema == "platform" o primero.lexema == "Memoria" o primero.lexema == "memoria" o primero.lexema == "Memory" o primero.lexema == "memory" o primero.lexema == "Registrar" o primero.lexema == "registrar" o primero.lexema == "Register" o primero.lexema == "register":
+        si longitud(tokens) != 2 o tokens[1].tipo != 3:
+            retornar crear_error_en(primero, "la directiva requiere un valor entre comillas")
+        sea linea_directiva: lista = []
+        agregar_elemento(linea_directiva, NodoAST(22, primero.lexema, -1, -1, primero.linea, tokens[1].lexema, -1))
+        retornar linea_directiva
+
+    si primero.lexema == "importar" o primero.lexema == "import" o primero.lexema == "incluye" o primero.lexema == "incluir" o primero.lexema == "include":
+        si longitud(tokens) != 2 o tokens[1].tipo != 3:
+            retornar crear_error_en(primero, "la ruta del import debe ir entre comillas")
+        sea linea_import: lista = []
+        agregar_elemento(linea_import, NodoAST(23, tokens[1].lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_import
+
+    si primero.lexema == "sino" o primero.lexema == "else":
+        si longitud(tokens) > 2 y (tokens[1].lexema == "si" o tokens[1].lexema == "if"):
+            si longitud(tokens) < 4:
+                retornar crear_error_en(primero, "falta la condición de 'sino si'")
+            sea ultimo_token: Token = tokens[longitud(tokens) - 1]
+            si ultimo_token.lexema != ":" y ultimo_token.lexema != "{":
+                retornar crear_error_en(ultimo_token, "se esperaba ':' o '{' después de la condición")
+            sea tokens_condicion: lista = []
+            para i en 2..longitud(tokens) - 1:
+                agregar_elemento(tokens_condicion, tokens[i])
+            sea condicion: lista = parsear_expresion(tokens_condicion)
+            si condicion[0].tipo == 0:
+                retornar condicion
+            sea linea_sino_si: lista = []
+            para i en 0..longitud(condicion):
+                agregar_elemento(linea_sino_si, condicion[i])
+            sea indice_si: entero = longitud(linea_sino_si)
+            sea nodo_si: NodoAST = NodoAST(14, tokens[1].lexema, indice_si - 1, -1, tokens[1].linea, "", -1)
+            agregar_elemento(linea_sino_si, nodo_si)
+            sea nodo_sino_si: NodoAST = NodoAST(17, primero.lexema, indice_si, -1, primero.linea, "sino_si", -1)
+            agregar_elemento(linea_sino_si, nodo_sino_si)
+            nodo_si.padre = indice_si + 1
+            linea_sino_si[indice_si] = nodo_si
+            retornar linea_sino_si
+        si longitud(tokens) != 2:
+            retornar crear_error_en(primero, "se esperaba 'sino:' sin una condición")
+        si tokens[1].lexema != ":" y tokens[1].lexema != "{":
+            retornar crear_error_en(tokens[1], "se esperaba ':' o '{' después de 'sino'")
+        sea linea_else: lista = []
+        sea nodo_else: NodoAST = NodoAST(17, primero.lexema, -1, -1, primero.linea, "", -1)
+        agregar_elemento(linea_else, nodo_else)
+        retornar linea_else
+
+    si primero.lexema == "funcion" o primero.lexema == "fn" o primero.lexema == "function":
+        si longitud(tokens) < 5:
+            retornar crear_error_en(primero, "firma de función incompleta")
+        si tokens[2].lexema != "(":
+            retornar crear_error_en(tokens[2], "se esperaba '(' después del nombre de función")
+        sea ultimo_token_funcion: Token = tokens[longitud(tokens) - 1]
+        si ultimo_token_funcion.lexema != ":" y ultimo_token_funcion.lexema != "{":
+            retornar crear_error_en(ultimo_token_funcion, "se esperaba ':' o '{' al final de la firma")
+        sea cierre: entero = 3
+        mientras cierre < longitud(tokens) y tokens[cierre].lexema != ")":
+            cierre = cierre + 1
+        si cierre >= longitud(tokens):
+            retornar crear_error_en(ultimo_token_funcion, "falta ')' en la firma de función")
+
+        sea linea_ast: lista = []
+        sea posicion: entero = 3
+        mientras posicion < cierre:
+            sea parametro: Token = tokens[posicion]
+            si parametro.tipo != 2:
+                retornar crear_error_en(parametro, "se esperaba el nombre de un parámetro")
+            sea tipo_parametro: texto = ""
+            posicion = posicion + 1
+            si posicion < cierre y tokens[posicion].lexema == ":":
+                si posicion + 1 >= cierre:
+                    retornar crear_error_en(tokens[posicion], "falta el tipo del parámetro")
+                tipo_parametro = tokens[posicion + 1].lexema
+                posicion = posicion + 2
+            sea nodo_parametro: NodoAST = NodoAST(20, parametro.lexema, -1, -1, parametro.linea, tipo_parametro, -1)
+            agregar_elemento(linea_ast, nodo_parametro)
+            si posicion < cierre:
+                si tokens[posicion].lexema != ",":
+                    retornar crear_error_en(tokens[posicion], "se esperaba ',' entre parámetros")
+                posicion = posicion + 1
+
+        si cierre + 1 < longitud(tokens) - 1:
+            si tokens[cierre + 1].lexema != "->":
+                retornar crear_error_en(tokens[cierre + 1], "se esperaba '->' antes del tipo de retorno")
+            si cierre + 2 != longitud(tokens) - 2:
+                retornar crear_error_en(tokens[cierre + 2], "tipo de retorno inválido o tokens sobrantes")
+            detalle = tokens[cierre + 2].lexema
+
+        sea indice_funcion: entero = longitud(linea_ast)
+        sea nodo_funcion: NodoAST = NodoAST(16, tokens[1].lexema, -1, -1, primero.linea, detalle, -1)
+        agregar_elemento(linea_ast, nodo_funcion)
+        para i en 0..indice_funcion:
+            sea parametro_ast: NodoAST = linea_ast[i]
+            parametro_ast.padre = indice_funcion
+            linea_ast[i] = parametro_ast
+        retornar linea_ast
+
+    si primero.lexema == "para" o primero.lexema == "for":
+        si longitud(tokens) < 7:
+            retornar crear_error_en(primero, "rango 'para' incompleto")
+        sea ultimo_token_para: Token = tokens[longitud(tokens) - 1]
+        si ultimo_token_para.lexema != ":" y ultimo_token_para.lexema != "{":
+            retornar crear_error_en(ultimo_token_para, "se esperaba ':' o '{' al final del rango")
+        si tokens[2].lexema != "en" y tokens[2].lexema != "in":
+            retornar crear_error_en(tokens[2], "se esperaba 'en' antes del rango")
+
+        sea separador_rango: entero = 3
+        mientras separador_rango < longitud(tokens) - 1 y tokens[separador_rango].lexema != ".." y tokens[separador_rango].lexema != "..=":
+            separador_rango = separador_rango + 1
+        si separador_rango <= 3 o separador_rango >= longitud(tokens) - 2:
+            retornar crear_error_en(tokens[separador_rango], "se esperaba '..' entre los límites del rango")
+
+        sea tokens_inicio: lista = []
+        para i en 3..separador_rango:
+            agregar_elemento(tokens_inicio, tokens[i])
+        sea expresion_inicio: lista = parsear_expresion(tokens_inicio)
+        sea nodo_inicio: NodoAST = expresion_inicio[0]
+        si nodo_inicio.tipo == 0:
+            retornar expresion_inicio
+
+        sea tokens_fin: lista = []
+        para i en separador_rango + 1..longitud(tokens) - 1:
+            agregar_elemento(tokens_fin, tokens[i])
+        sea expresion_fin: lista = parsear_expresion(tokens_fin)
+        sea nodo_fin: NodoAST = expresion_fin[0]
+        si nodo_fin.tipo == 0:
+            retornar expresion_fin
+
+        sea linea_para: lista = []
+        para i en 0..longitud(expresion_inicio):
+            agregar_elemento(linea_para, expresion_inicio[i])
+        sea base_fin: entero = longitud(linea_para)
+        para i en 0..longitud(expresion_fin):
+            sea nodo_rango: NodoAST = expresion_fin[i]
+            si nodo_rango.izquierda >= 0:
+                nodo_rango.izquierda = nodo_rango.izquierda + base_fin
+            si nodo_rango.derecha >= 0:
+                nodo_rango.derecha = nodo_rango.derecha + base_fin
+            agregar_elemento(linea_para, nodo_rango)
+
+        sea raiz_inicio: entero = base_fin - 1
+        sea raiz_fin: entero = longitud(linea_para) - 1
+        sea variable_rango: Token = tokens[1]
+        sea nodo_para: NodoAST = NodoAST(18, variable_rango.lexema, raiz_inicio, raiz_fin, primero.linea, "", -1)
+        agregar_elemento(linea_para, nodo_para)
+        retornar linea_para
+
+    si primero.lexema == "si" o primero.lexema == "if" o primero.lexema == "mientras" o primero.lexema == "while":
+        si longitud(tokens) < 3:
+            retornar crear_error_en(primero, "falta la condición de la sentencia")
+        sea ultimo_token_control: Token = tokens[longitud(tokens) - 1]
+        si ultimo_token_control.lexema != ":" y ultimo_token_control.lexema != "{":
+            retornar crear_error_en(ultimo_token_control, "se esperaba ':' o '{' después de la condición")
+        si primero.lexema == "si" o primero.lexema == "if":
+            tipo_sentencia = 14
+        sino:
+            tipo_sentencia = 15
+        nombre = primero.lexema
+        inicio_expresion = 1
+    sino si primero.lexema == "mostrar" o primero.lexema == "print":
+        tipo_sentencia = 11
+        inicio_expresion = 1
+        nombre = primero.lexema
+    sino si primero.lexema == "retornar" o primero.lexema == "return":
+        tipo_sentencia = 12
+        inicio_expresion = 1
+        nombre = primero.lexema
+        si longitud(tokens) == 1:
+            sea retorno_vacio: lista = []
+            agregar_elemento(retorno_vacio, NodoAST(12, nombre, -1, -1, primero.linea, "", -1))
+            retornar retorno_vacio
+    sino si primero.lexema == "romper" o primero.lexema == "detener" o primero.lexema == "break":
+        sea linea_break: lista = []
+        agregar_elemento(linea_break, NodoAST(37, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_break
+    sino si primero.lexema == "continuar" o primero.lexema == "seguir" o primero.lexema == "continue":
+        sea linea_continue: lista = []
+        agregar_elemento(linea_continue, NodoAST(38, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_continue
+    sino si primero.lexema == "fin" o primero.lexema == "end" o primero.lexema == "}":
+        sea linea_end: lista = []
+        agregar_elemento(linea_end, NodoAST(39, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_end
+    sino si primero.lexema == "sea" o primero.lexema == "let" o primero.lexema == "constante" o primero.lexema == "const":
+        si longitud(tokens) < 4:
+            retornar crear_error_en(primero, "declaración incompleta: se esperaba un valor")
+        tipo_sentencia = 10
+        sea variable: Token = tokens[1]
+        nombre = variable.lexema
+        sea posicion_igual: entero = 2
+        si tokens[2].lexema == ":":
+            si longitud(tokens) < 6:
+                retornar crear_error_en(tokens[3], "falta el tipo o el valor de la declaración")
+            sea tipo_declarado: Token = tokens[3]
+            detalle = tipo_declarado.lexema
+            posicion_igual = 4
+        sino:
+            detalle = "inferir"
+        mientras posicion_igual < longitud(tokens) y tokens[posicion_igual].lexema != "=":
+            posicion_igual = posicion_igual + 1
+        si posicion_igual >= longitud(tokens):
+            sea ultimo_token_declaracion: Token = tokens[longitud(tokens) - 1]
+            retornar crear_error_en(ultimo_token_declaracion, "se esperaba '=' en la declaración")
+        inicio_expresion = posicion_igual + 1
+    sino si longitud(tokens) > 1 y tokens[1].lexema == "=":
+        tipo_sentencia = 10
+        nombre = primero.lexema
+        inicio_expresion = 2
+
+    sea fin_expresion: entero = longitud(tokens)
+    si tipo_sentencia == 14 o tipo_sentencia == 15:
+        fin_expresion = fin_expresion - 1
+    si inicio_expresion >= fin_expresion:
+        sea token_sin_expresion: Token = primero
+        si fin_expresion > 0:
+            token_sin_expresion = tokens[fin_expresion - 1]
+        retornar crear_error_en(token_sin_expresion, "falta la expresión de la sentencia")
+
+    sea tokens_expresion: lista = []
+    para i en inicio_expresion..fin_expresion:
+        agregar_elemento(tokens_expresion, tokens[i])
+
+    sea expresion: lista = parsear_expresion(tokens_expresion)
+    sea primer_nodo: NodoAST = expresion[0]
+    si primer_nodo.tipo == 0:
+        retornar expresion
+
+    sea linea_ast: lista = []
+    para i en 0..longitud(expresion):
+        agregar_elemento(linea_ast, expresion[i])
+
+    sea raiz: entero = longitud(linea_ast) - 1
+    sea sentencia: NodoAST = NodoAST(tipo_sentencia, nombre, raiz, -1, primero.linea, detalle, -1)
+    agregar_elemento(linea_ast, sentencia)
+    retornar linea_ast
+
+funcion anexar_linea_ast(programa: lista, linea_ast: lista, bloques: lista, niveles: lista, indentacion: entero) -> lista:
+    si longitud(linea_ast) == 0:
+        retornar programa
+    sea primero: NodoAST = linea_ast[0]
+    si primero.tipo == 0:
+        retornar linea_ast
+
+    sea buscando_padre: booleano = verdadero
+    sea indice_local_raiz: entero = longitud(linea_ast) - 1
+    sea raiz: NodoAST = linea_ast[indice_local_raiz]
+    sea padre: entero = -1
+    sea indice_if: entero = -1
+    si (raiz.tipo == 22 o raiz.tipo == 23 o raiz.tipo == 27) y indentacion != 0:
+        retornar crear_error_nodo(raiz, "las directivas y los imports solo pueden ir al nivel superior")
+    si raiz.tipo == 17:
+        mientras longitud(bloques) > 0 y niveles[longitud(niveles) - 1] > indentacion:
+            sea bloque: entero = sacar_elemento(bloques)
+            sea nivel_quitado: entero = sacar_elemento(niveles)
+        si longitud(bloques) == 0 o niveles[longitud(niveles) - 1] != indentacion:
+            retornar crear_error_nodo(raiz, "'sino' sin un 'si' correspondiente al mismo nivel")
+        padre = bloques[longitud(bloques) - 1]
+        sea nodo_if: NodoAST = programa[padre]
+        si nodo_if.tipo != 14 o nodo_if.derecha >= 0:
+            retornar crear_error_nodo(raiz, "bloque 'sino' duplicado o asociado a una sentencia que no es 'si'")
+        indice_if = padre
+    sino:
+        mientras longitud(bloques) > 0 y buscando_padre:
+            sea nivel: entero = niveles[longitud(niveles) - 1]
+            si indentacion <= nivel:
+                sea bloque: entero = sacar_elemento(bloques)
+                sea nivel_quitado: entero = sacar_elemento(niveles)
+            sino:
+                buscando_padre = falso
+        si indentacion > 0 y longitud(bloques) == 0:
+            retornar crear_error_nodo(raiz, "bloque indentado sin una sentencia padre")
+        si longitud(bloques) > 0:
+            padre = bloques[longitud(bloques) - 1]
+
+    raiz.padre = padre
+    linea_ast[indice_local_raiz] = raiz
+    si raiz.tipo == 28:
+        si padre < 0 o programa[padre].tipo != 27:
+            retornar crear_error_nodo(raiz, "los campos solo pueden declararse dentro de una estructura")
+
+    sea base: entero = longitud(programa)
+    para i en 0..longitud(linea_ast):
+        sea nodo: NodoAST = linea_ast[i]
+        si nodo.izquierda >= 0:
+            nodo.izquierda = nodo.izquierda + base
+        si nodo.derecha >= 0:
+            nodo.derecha = nodo.derecha + base
+        si nodo.tipo == 20 o (raiz.tipo == 17 y raiz.izquierda >= 0 y nodo.tipo == 14):
+            si nodo.padre >= 0:
+                nodo.padre = nodo.padre + base
+        agregar_elemento(programa, nodo)
+
+    si raiz.tipo == 17:
+        sea nodo_if: NodoAST = programa[indice_if]
+        nodo_if.derecha = base + indice_local_raiz
+        programa[indice_if] = nodo_if
+
+    si raiz.tipo == 14 o raiz.tipo == 15 o raiz.tipo == 16 o raiz.tipo == 17 o raiz.tipo == 18 o raiz.tipo == 27:
+        agregar_elemento(bloques, base + indice_local_raiz)
+        agregar_elemento(niveles, indentacion)
+    si raiz.tipo == 17 y raiz.izquierda >= 0:
+        sea nodo_sino_si: NodoAST = programa[base + indice_local_raiz]
+        sea nodo_si_anidado: NodoAST = programa[nodo_sino_si.izquierda]
+        si nodo_si_anidado.tipo != 14:
+            retornar crear_error_nodo(nodo_sino_si, "el bloque 'sino si' no contiene una condición válida")
+        agregar_elemento(bloques, nodo_sino_si.izquierda)
+        agregar_elemento(niveles, indentacion)
+    retornar programa
+

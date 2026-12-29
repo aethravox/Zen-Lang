@@ -7,5 +7,5 @@ ejecutar no
 czl no
 
 [dependencias]
-dep zen_vgz ruta "../VGZ"
+dep zen_vgz ruta "../../Zelibrs/VGZ"
 dep zen_core ruta "../core"

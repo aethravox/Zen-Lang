@@ -1,0 +1,370 @@
+Lenguaje "español"
+Registrar "ZenLLVMP6"
+importar "ZenSemantic"
+importar "../frontend/desugar.zen"
+importar "mir_bridge.zen"
+
+funcion emitir_sentencia_llvm(programa: lista, indice: entero, funcion_actual: entero, es_vacia: booleano) -> ResultadoBloqueLLVM:
+    sea nodo: NodoAST = programa[indice]
+    si nodo.tipo == 31:
+        sea bucle: entero = nodo.padre
+        mientras bucle >= 0 y bucle < longitud(programa):
+            sea nodo_bucle: NodoAST = programa[bucle]
+            si nodo_bucle.tipo == 15:
+                retornar ResultadoBloqueLLVM("  br label %while_cond_" + entero_a_cadena(bucle) + "\n", verdadero, verdadero, "")
+            si nodo_bucle.tipo == 18:
+                retornar ResultadoBloqueLLVM("  br label %for_step_" + entero_a_cadena(bucle) + "\n", verdadero, verdadero, "")
+            bucle = nodo_bucle.padre
+        retornar ResultadoBloqueLLVM("", falso, falso, "'continuar' solo se permite dentro de un bucle")
+    si nodo.tipo == 36:
+        sea bucle_romper: entero = nodo.padre
+        mientras bucle_romper >= 0 y bucle_romper < longitud(programa):
+            sea nodo_bucle_romper: NodoAST = programa[bucle_romper]
+            si nodo_bucle_romper.tipo == 15:
+                retornar ResultadoBloqueLLVM("  br label %while_end_" + entero_a_cadena(bucle_romper) + "\n", verdadero, verdadero, "")
+            si nodo_bucle_romper.tipo == 18:
+                retornar ResultadoBloqueLLVM("  br label %for_end_" + entero_a_cadena(bucle_romper) + "\n", verdadero, verdadero, "")
+            bucle_romper = nodo_bucle_romper.padre
+        retornar ResultadoBloqueLLVM("", falso, falso, "'romper' solo se permite dentro de un bucle")
+    si nodo.tipo == 10:
+        sea declaracion: entero = indice
+        si nodo.detalle == "":
+            declaracion = buscar_declaracion_llvm(programa, nodo.valor, funcion_actual, nodo.padre, indice)
+            si declaracion < 0:
+                retornar ResultadoBloqueLLVM("", falso, falso, "asignación sin almacenamiento para: " + nodo.valor)
+        sea valor: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+        si no valor.correcto:
+            retornar ResultadoBloqueLLVM("", falso, falso, valor.motivo)
+        si valor.valor == "":
+            retornar ResultadoBloqueLLVM("", falso, falso, "una función vacía no puede asignarse a una variable")
+        sea tipo_valor: texto = tipo_slot_llvm(programa, declaracion, funcion_actual)
+        sea reg_val: texto = valor.valor
+        sea codigo_conv: texto = ""
+        si tipo_valor == "ptr" y longitud_cadena(reg_val) >= 12 y subcadena(reg_val, 0, 12) == "%list_index_":
+            sea reg_ptr: texto = "%slot_ptr_" + entero_a_cadena(indice)
+            codigo_conv = "  " + reg_ptr + " = inttoptr i64 " + reg_val + " to ptr\n"
+            reg_val = reg_ptr
+        sea codigo: texto = valor.codigo + codigo_conv + "  store " + tipo_valor + " " + reg_val + ", ptr %slot_" + entero_a_cadena(declaracion) + "\n"
+        retornar ResultadoBloqueLLVM(codigo, verdadero, falso, "")
+
+    si nodo.tipo == 26:
+        sea objetivo: NodoAST = programa[nodo.izquierda]
+        si objetivo.tipo != 25 o no expresion_es_lista_llvm(programa, objetivo.izquierda, funcion_actual, nodo.padre, indice):
+            retornar ResultadoBloqueLLVM("", falso, falso, "la asignación por índice requiere un elemento de lista")
+        si expresion_es_flotante_llvm(programa, objetivo.derecha, funcion_actual, nodo.padre, indice) o expresion_contiene_texto_llvm(programa, objetivo.derecha, funcion_actual, nodo.padre, indice) o expresion_es_lista_llvm(programa, objetivo.derecha, funcion_actual, nodo.padre, indice):
+            retornar ResultadoBloqueLLVM("", falso, falso, "el índice de lista debe ser entero")
+        sea rhs_es_ptr: booleano = expresion_contiene_texto_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) o expresion_es_lista_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) o (expresion_es_estructura_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) != "")
+        sea rhs_es_f64: booleano = expresion_es_flotante_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice)
+        sea lista_objetivo: ValorLLVM = emitir_expresion_llvm(programa, objetivo.izquierda, funcion_actual, nodo.padre, indice)
+        si no lista_objetivo.correcto:
+            retornar ResultadoBloqueLLVM("", falso, falso, lista_objetivo.motivo)
+        sea indice_lista: ValorLLVM = emitir_expresion_llvm(programa, objetivo.derecha, funcion_actual, nodo.padre, indice)
+        si no indice_lista.correcto:
+            retornar ResultadoBloqueLLVM("", falso, falso, indice_lista.motivo)
+        sea valor_elemento: ValorLLVM = emitir_expresion_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice)
+        si no valor_elemento.correcto:
+            retornar ResultadoBloqueLLVM("", falso, falso, valor_elemento.motivo)
+        sea codigo_lista: texto = lista_objetivo.codigo + indice_lista.codigo + valor_elemento.codigo
+        sea valor_i64_set: texto = valor_elemento.valor
+        si rhs_es_ptr:
+            valor_i64_set = "%list_set_i64_" + entero_a_cadena(indice)
+            codigo_lista = codigo_lista + "  " + valor_i64_set + " = ptrtoint ptr " + valor_elemento.valor + " to i64\n"
+        sino si rhs_es_f64:
+            valor_i64_set = "%list_set_f64_" + entero_a_cadena(indice)
+            codigo_lista = codigo_lista + "  " + valor_i64_set + " = bitcast double " + valor_elemento.valor + " to i64\n"
+        sea registro_lista_set: texto = "%list_set_" + entero_a_cadena(indice)
+        codigo_lista = codigo_lista + "  " + registro_lista_set + " = call i64 @zen_rt_list_set(ptr " + lista_objetivo.valor + ", i64 " + indice_lista.valor + ", i64 " + valor_i64_set + ")\n"
+        retornar ResultadoBloqueLLVM(codigo_lista, verdadero, falso, "")
+
+    si nodo.tipo == 30:
+        sea objetivo_campo: NodoAST = programa[nodo.izquierda]
+        si objetivo_campo.tipo != 29:
+            retornar ResultadoBloqueLLVM("", falso, falso, "la asignación requiere un campo de estructura")
+        sea nombre_estructura: texto = expresion_es_estructura_llvm(programa, objetivo_campo.izquierda, funcion_actual, nodo.padre, indice)
+        sea indice_estructura: entero = buscar_estructura_llvm(programa, nombre_estructura)
+        sea posicion_campo: entero = buscar_campo_estructura_llvm(programa, indice_estructura, objetivo_campo.valor)
+        sea indice_campo: entero = campo_estructura_por_posicion_llvm(programa, indice_estructura, posicion_campo)
+        si indice_estructura < 0 o indice_campo < 0:
+            retornar ResultadoBloqueLLVM("", falso, falso, "campo inexistente o estructura no soportada: " + objetivo_campo.valor)
+        sea campo: NodoAST = programa[indice_campo]
+        sea es_texto_campo: booleano = tipo_canonico(campo.detalle) == "texto"
+        sea es_flotante_campo: booleano = tipo_canonico(campo.detalle) == "flotante"
+        sea es_lista_campo: booleano = tipo_canonico(campo.detalle) == "lista"
+        si es_texto_campo != expresion_contiene_texto_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) o es_flotante_campo != expresion_es_flotante_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) o es_lista_campo != expresion_es_lista_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice):
+            retornar ResultadoBloqueLLVM("", falso, falso, "el valor no coincide con el tipo del campo")
+        sea est_campo_dest: texto = ""
+        si buscar_estructura_llvm(programa, campo.detalle) >= 0:
+            est_campo_dest = campo.detalle
+        sea est_valor_der: texto = expresion_es_estructura_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice)
+        si est_campo_dest != "" y est_valor_der != est_campo_dest:
+            retornar ResultadoBloqueLLVM("", falso, falso, "el valor no coincide con el tipo de estructura del campo")
+        si est_campo_dest == "" y no es_texto_campo y no es_lista_campo y (expresion_es_lista_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice) o est_valor_der != ""):
+            retornar ResultadoBloqueLLVM("", falso, falso, "tipo de campo no soportado por el backend LLVM")
+        sea objeto: ValorLLVM = emitir_expresion_llvm(programa, objetivo_campo.izquierda, funcion_actual, nodo.padre, indice)
+        si no objeto.correcto:
+            retornar ResultadoBloqueLLVM("", falso, falso, objeto.motivo)
+        sea valor_campo: ValorLLVM = emitir_expresion_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice)
+        si no valor_campo.correcto:
+            retornar ResultadoBloqueLLVM("", falso, falso, valor_campo.motivo)
+        sea direccion_campo: texto = "%field_assign_addr_" + entero_a_cadena(indice)
+        sea codigo_campo: texto = objeto.codigo + valor_campo.codigo
+        codigo_campo = codigo_campo + "  " + direccion_campo + " = getelementptr inbounds " + tipo_llvm_estructura(programa, indice_estructura) + ", ptr " + objeto.valor + ", i32 0, i32 " + entero_a_cadena(posicion_campo) + "\n"
+        codigo_campo = codigo_campo + "  store " + tipo_llvm_campo(campo.detalle) + " " + valor_campo.valor + ", ptr " + direccion_campo + "\n"
+        retornar ResultadoBloqueLLVM(codigo_campo, verdadero, falso, "")
+
+    si nodo.tipo == 11:
+        sea es_texto: booleano = expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+        sea es_flotante: booleano = expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+        sea valor_mostrado: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+        si no valor_mostrado.correcto:
+            retornar ResultadoBloqueLLVM("", falso, falso, valor_mostrado.motivo)
+        si valor_mostrado.valor == "":
+            retornar ResultadoBloqueLLVM("", falso, falso, "una función vacía no puede mostrarse como valor")
+        si es_texto:
+            sea codigo_texto: texto = valor_mostrado.codigo + "  call void @zen_rt_print_str(ptr " + valor_mostrado.valor + ")\n"
+            retornar ResultadoBloqueLLVM(codigo_texto, verdadero, falso, "")
+        si es_flotante:
+            sea codigo_flotante: texto = valor_mostrado.codigo + "  call void @zen_rt_print_f64(double " + valor_mostrado.valor + ")\n"
+            retornar ResultadoBloqueLLVM(codigo_flotante, verdadero, falso, "")
+        si expresion_es_booleano_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+            sea comparacion_booleano: texto = "%bool_value_" + entero_a_cadena(indice)
+            sea texto_booleano: texto = "%bool_text_" + entero_a_cadena(indice)
+            sea codigo_booleano: texto = valor_mostrado.codigo + "  " + comparacion_booleano + " = icmp ne i64 " + valor_mostrado.valor + ", 0\n"
+            codigo_booleano = codigo_booleano + "  " + texto_booleano + " = select i1 " + comparacion_booleano + ", ptr getelementptr inbounds ([5 x i8], ptr @.zen_true, i64 0, i64 0), ptr getelementptr inbounds ([6 x i8], ptr @.zen_false, i64 0, i64 0)\n"
+            codigo_booleano = codigo_booleano + "  call void @zen_rt_print_str(ptr " + texto_booleano + ")\n"
+            retornar ResultadoBloqueLLVM(codigo_booleano, verdadero, falso, "")
+        sea codigo: texto = valor_mostrado.codigo + "  call void @zen_rt_print_i64(i64 " + valor_mostrado.valor + ")\n"
+        retornar ResultadoBloqueLLVM(codigo, verdadero, falso, "")
+
+    si nodo.tipo == 12:
+        si es_vacia:
+            si nodo.izquierda >= 0:
+                retornar ResultadoBloqueLLVM("", falso, falso, "principal vacia no puede retornar un valor")
+            retornar ResultadoBloqueLLVM("  ret void\n", verdadero, verdadero, "")
+        si nodo.izquierda < 0:
+            sea funcion_retorno: NodoAST = programa[funcion_actual]
+            si tipo_canonico(funcion_retorno.detalle) == "texto":
+                retornar ResultadoBloqueLLVM("  ret ptr getelementptr inbounds ([1 x i8], ptr @.zen_empty_str, i64 0, i64 0)\n", verdadero, verdadero, "")
+            si tipo_canonico(funcion_retorno.detalle) == "lista":
+                retornar ResultadoBloqueLLVM("  ret ptr null\n", verdadero, verdadero, "")
+            retornar ResultadoBloqueLLVM("  ret i64 0\n", verdadero, verdadero, "")
+        sea valor_retorno: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+        si no valor_retorno.correcto:
+            retornar ResultadoBloqueLLVM("", falso, falso, valor_retorno.motivo)
+        si valor_retorno.valor == "":
+            retornar ResultadoBloqueLLVM("", falso, falso, "una función vacía no puede usarse como retorno")
+        sea funcion_actual_ast: NodoAST = programa[funcion_actual]
+        sea indice_estructura_retorno: entero = buscar_estructura_llvm(programa, funcion_actual_ast.detalle)
+        si indice_estructura_retorno >= 0:
+            si expresion_es_estructura_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice) != funcion_actual_ast.detalle:
+                retornar ResultadoBloqueLLVM("", falso, falso, "el retorno no coincide con el tipo de estructura de la función")
+            sea tipo_estructura_retorno: texto = tipo_llvm_estructura(programa, indice_estructura_retorno)
+            sea valor_agregado_retorno: texto = "%return_struct_" + entero_a_cadena(indice)
+            sea codigo_retorno_estructura: texto = valor_retorno.codigo + "  " + valor_agregado_retorno + " = load " + tipo_estructura_retorno + ", ptr " + valor_retorno.valor + "\n"
+            codigo_retorno_estructura = codigo_retorno_estructura + "  ret " + tipo_estructura_retorno + " " + valor_agregado_retorno + "\n"
+            retornar ResultadoBloqueLLVM(codigo_retorno_estructura, verdadero, verdadero, "")
+        si tipo_canonico(funcion_actual_ast.detalle) == "texto":
+            si no expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+                retornar ResultadoBloqueLLVM("", falso, falso, "el retorno no coincide con el tipo texto de la función")
+            retornar ResultadoBloqueLLVM(valor_retorno.codigo + "  ret ptr " + valor_retorno.valor + "\n", verdadero, verdadero, "")
+        si tipo_canonico(funcion_actual_ast.detalle) == "lista":
+            si no expresion_es_lista_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+                retornar ResultadoBloqueLLVM("", falso, falso, "el retorno no coincide con el tipo lista de la función")
+            retornar ResultadoBloqueLLVM(valor_retorno.codigo + "  ret ptr " + valor_retorno.valor + "\n", verdadero, verdadero, "")
+        si expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+            retornar ResultadoBloqueLLVM("", falso, falso, "el retorno de texto no coincide con el tipo de la función")
+        si tipo_canonico(funcion_actual_ast.detalle) == "flotante":
+            si no expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+                retornar ResultadoBloqueLLVM("", falso, falso, "el retorno no coincide con el tipo flotante de la función")
+            retornar ResultadoBloqueLLVM(valor_retorno.codigo + "  ret double " + valor_retorno.valor + "\n", verdadero, verdadero, "")
+        si expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+            retornar ResultadoBloqueLLVM("", falso, falso, "el retorno flotante no coincide con el tipo de la función")
+        retornar ResultadoBloqueLLVM(valor_retorno.codigo + "  ret i64 " + valor_retorno.valor + "\n", verdadero, verdadero, "")
+
+    si nodo.tipo == 13:
+        si nodo.izquierda >= 0 y nodo.izquierda < longitud(programa) y programa[nodo.izquierda].tipo != 6 y expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+            sea fn_err_s: texto = ""
+            si funcion_actual >= 0 y funcion_actual < longitud(programa):
+                fn_err_s = programa[funcion_actual].valor
+            sea sub_s: NodoAST = programa[nodo.izquierda]
+            retornar ResultadoBloqueLLVM("", falso, falso, "expresión de texto suelta no soportada (función: " + fn_err_s + ", línea: " + entero_a_cadena(nodo.linea) + ", tipo: " + entero_a_cadena(sub_s.tipo) + ", valor: " + sub_s.valor + ")")
+        sea valor_expresion: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+        si no valor_expresion.correcto:
+            retornar ResultadoBloqueLLVM("", falso, falso, valor_expresion.motivo)
+        retornar ResultadoBloqueLLVM(valor_expresion.codigo, verdadero, falso, "")
+
+    si nodo.tipo == 14:
+        retornar emitir_si_llvm(programa, indice, funcion_actual, es_vacia)
+    si nodo.tipo == 15:
+        retornar emitir_mientras_llvm(programa, indice, funcion_actual, es_vacia)
+    si nodo.tipo == 18:
+        retornar emitir_para_llvm(programa, indice, funcion_actual, es_vacia)
+
+    retornar ResultadoBloqueLLVM("", falso, falso, "sentencia no soportada por el backend LLVM")
+
+funcion emitir_bloque_llvm(programa: lista, funcion_actual: entero, padre: entero, es_vacia: booleano) -> ResultadoBloqueLLVM:
+    sea partes: lista = []
+    sea fin_funcion: entero = funcion_actual + 1
+    mientras fin_funcion < longitud(programa) y programa[fin_funcion].tipo != 16:
+        fin_funcion = fin_funcion + 1
+    sea i: entero = funcion_actual
+    mientras i < fin_funcion:
+        sea nodo: NodoAST = programa[i]
+        si nodo.padre == padre y (nodo.tipo == 10 o nodo.tipo == 11 o nodo.tipo == 12 o nodo.tipo == 13 o nodo.tipo == 14 o nodo.tipo == 15 o nodo.tipo == 18 o nodo.tipo == 26 o nodo.tipo == 30 o nodo.tipo == 31 o nodo.tipo == 36):
+            sea resultado: ResultadoBloqueLLVM = emitir_sentencia_llvm(programa, i, funcion_actual, es_vacia)
+            si no resultado.correcto:
+                sea mot_b: texto = resultado.motivo
+                si buscar_cadena(mot_b, "línea:", 0) < 0 y nodo.linea > 0:
+                    sea fn_nom_b: texto = ""
+                    si funcion_actual >= 0 y funcion_actual < longitud(programa):
+                        fn_nom_b = programa[funcion_actual].valor
+                    si fn_nom_b != "":
+                        mot_b = mot_b + " (función: " + fn_nom_b + ", línea: " + entero_a_cadena(nodo.linea) + ")"
+                    sino:
+                        mot_b = mot_b + " (línea: " + entero_a_cadena(nodo.linea) + ")"
+                retornar ResultadoBloqueLLVM("", falso, falso, mot_b)
+            agregar_elemento(partes, resultado.codigo)
+            si resultado.termina:
+                retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, verdadero, "")
+        i = i + 1
+    retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, falso, "")
+
+funcion emitir_si_llvm(programa: lista, indice: entero, funcion_actual: entero, es_vacia: booleano) -> ResultadoBloqueLLVM:
+    sea nodo: NodoAST = programa[indice]
+    si expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+        retornar ResultadoBloqueLLVM("", falso, falso, "el backend LLVM todavía no admite condiciones de texto")
+    sea condicion: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+    si no condicion.correcto:
+        retornar ResultadoBloqueLLVM("", falso, falso, condicion.motivo)
+    si condicion.valor == "":
+        retornar ResultadoBloqueLLVM("", falso, falso, "una condición no puede ser una función vacía")
+    sea id_si: texto = entero_a_cadena(indice)
+    sea comparacion: texto = "%if_condition_" + id_si
+    sea etiqueta_si: texto = "if_then_" + id_si
+    sea etiqueta_sino: texto = "if_else_" + id_si
+    sea etiqueta_fin: texto = "if_end_" + id_si
+    sea partes: lista = []
+    agregar_elemento(partes, condicion.codigo)
+    agregar_elemento(partes, "  ")
+    agregar_elemento(partes, comparacion)
+    si expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+        agregar_elemento(partes, " = fcmp one double ")
+        agregar_elemento(partes, condicion.valor)
+        agregar_elemento(partes, ", 0.0\n")
+    sino:
+        agregar_elemento(partes, " = icmp ne i64 ")
+        agregar_elemento(partes, condicion.valor)
+        agregar_elemento(partes, ", 0\n")
+
+    sea cuerpo_si: ResultadoBloqueLLVM = emitir_bloque_llvm(programa, funcion_actual, indice, es_vacia)
+    si no cuerpo_si.correcto:
+        retornar cuerpo_si
+
+    si nodo.derecha < 0:
+        agregar_elemento(partes, "  br i1 ")
+        agregar_elemento(partes, comparacion)
+        agregar_elemento(partes, ", label %")
+        agregar_elemento(partes, etiqueta_si)
+        agregar_elemento(partes, ", label %")
+        agregar_elemento(partes, etiqueta_fin)
+        agregar_elemento(partes, "\n")
+        agregar_elemento(partes, etiqueta_si)
+        agregar_elemento(partes, ":\n")
+        agregar_elemento(partes, cuerpo_si.codigo)
+        si no cuerpo_si.termina:
+            agregar_elemento(partes, "  br label %")
+            agregar_elemento(partes, etiqueta_fin)
+            agregar_elemento(partes, "\n")
+        agregar_elemento(partes, etiqueta_fin)
+        agregar_elemento(partes, ":\n")
+        retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, falso, "")
+
+    sea nodo_sino: NodoAST = programa[nodo.derecha]
+    si nodo_sino.tipo != 17:
+        retornar ResultadoBloqueLLVM("", falso, falso, "rama alternativa inválida en el AST")
+    sea cuerpo_sino: ResultadoBloqueLLVM = ResultadoBloqueLLVM("", verdadero, falso, "")
+    si nodo_sino.izquierda >= 0:
+        cuerpo_sino = emitir_si_llvm(programa, nodo_sino.izquierda, funcion_actual, es_vacia)
+    sino:
+        cuerpo_sino = emitir_bloque_llvm(programa, funcion_actual, nodo.derecha, es_vacia)
+    si no cuerpo_sino.correcto:
+        retornar cuerpo_sino
+
+    agregar_elemento(partes, "  br i1 ")
+    agregar_elemento(partes, comparacion)
+    agregar_elemento(partes, ", label %")
+    agregar_elemento(partes, etiqueta_si)
+    agregar_elemento(partes, ", label %")
+    agregar_elemento(partes, etiqueta_sino)
+    agregar_elemento(partes, "\n")
+    agregar_elemento(partes, etiqueta_si)
+    agregar_elemento(partes, ":\n")
+    agregar_elemento(partes, cuerpo_si.codigo)
+    si no cuerpo_si.termina:
+        agregar_elemento(partes, "  br label %")
+        agregar_elemento(partes, etiqueta_fin)
+        agregar_elemento(partes, "\n")
+    agregar_elemento(partes, etiqueta_sino)
+    agregar_elemento(partes, ":\n")
+    agregar_elemento(partes, cuerpo_sino.codigo)
+    si no cuerpo_sino.termina:
+        agregar_elemento(partes, "  br label %")
+        agregar_elemento(partes, etiqueta_fin)
+        agregar_elemento(partes, "\n")
+    si cuerpo_si.termina y cuerpo_sino.termina:
+        retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, verdadero, "")
+    agregar_elemento(partes, etiqueta_fin)
+    agregar_elemento(partes, ":\n")
+    retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, falso, "")
+
+funcion emitir_mientras_llvm(programa: lista, indice: entero, funcion_actual: entero, es_vacia: booleano) -> ResultadoBloqueLLVM:
+    sea nodo: NodoAST = programa[indice]
+    si expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+        retornar ResultadoBloqueLLVM("", falso, falso, "el backend LLVM todavía no admite condiciones de texto")
+    sea id_m: texto = entero_a_cadena(indice)
+    sea etiqueta_condicion: texto = "while_cond_" + id_m
+    sea etiqueta_cuerpo: texto = "while_body_" + id_m
+    sea etiqueta_fin: texto = "while_end_" + id_m
+    sea condicion: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+    si no condicion.correcto:
+        retornar ResultadoBloqueLLVM("", falso, falso, condicion.motivo)
+    si condicion.valor == "":
+        retornar ResultadoBloqueLLVM("", falso, falso, "una condición no puede ser una función vacía")
+    sea cuerpo: ResultadoBloqueLLVM = emitir_bloque_llvm(programa, funcion_actual, indice, es_vacia)
+    si no cuerpo.correcto:
+        retornar cuerpo
+    sea comparacion: texto = "%while_condition_" + id_m
+    sea partes: lista = []
+    agregar_elemento(partes, "  br label %")
+    agregar_elemento(partes, etiqueta_condicion)
+    agregar_elemento(partes, "\n")
+    agregar_elemento(partes, etiqueta_condicion)
+    agregar_elemento(partes, ":\n")
+    agregar_elemento(partes, condicion.codigo)
+    agregar_elemento(partes, "  ")
+    agregar_elemento(partes, comparacion)
+    si expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+        agregar_elemento(partes, " = fcmp one double ")
+        agregar_elemento(partes, condicion.valor)
+        agregar_elemento(partes, ", 0.0\n  br i1 ")
+    sino:
+        agregar_elemento(partes, " = icmp ne i64 ")
+        agregar_elemento(partes, condicion.valor)
+        agregar_elemento(partes, ", 0\n  br i1 ")
+    agregar_elemento(partes, comparacion)
+    agregar_elemento(partes, ", label %")
+    agregar_elemento(partes, etiqueta_cuerpo)
+    agregar_elemento(partes, ", label %")
+    agregar_elemento(partes, etiqueta_fin)
+    agregar_elemento(partes, "\n")
+    agregar_elemento(partes, etiqueta_cuerpo)
+    agregar_elemento(partes, ":\n")
+    agregar_elemento(partes, cuerpo.codigo)
+    si no cuerpo.termina:
+        agregar_elemento(partes, "  br label %")
+        agregar_elemento(partes, etiqueta_condicion)
+        agregar_elemento(partes, "\n")
+    agregar_elemento(partes, etiqueta_fin)
+    agregar_elemento(partes, ":\n")
+    retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, falso, "")
+

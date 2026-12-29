@@ -6,11 +6,11 @@ version = "0.1.0"
 nombre = "zen_core"
 origen = "ruta"
 fuente = "../core"
-hash = "7d0fb0b3f36715a5"
+hash = "fba74f9b6df73a0f"
 
 [[dependencia]]
 nombre = "zen_vgz"
 origen = "ruta"
-fuente = "../VGZ"
+fuente = "../../Zelibrs/VGZ"
 hash = "0b9dc5a7e3d962b3"
 
