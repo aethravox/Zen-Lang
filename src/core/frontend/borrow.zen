@@ -275,8 +275,12 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
             si buscar_cadena(tr, "retornar &", 0) == 0 o buscar_cadena(tr, "return &", 0) == 0:
                 sea p_amp_r: entero = buscar_cadena(tr, "&", 0)
                 sea var_ret_r: texto = extraer_ident_antes_own(tr, p_amp_r + 1)
-                si buscar_indice_var_own(ctx, var_ret_r) >= 0:
-                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede retornar una referencia a '" + var_ret_r + "' (referencia colgante)")
+                sea ret_parts_r: lista = es_raiz_o_campo_own(var_ret_r)
+                sea idx_vr_r: entero = buscar_indice_var_own(ctx, ret_parts_r[0])
+                si idx_vr_r >= 0:
+                    sea vr_own: VariablePropia = ctx.variables[idx_vr_r]
+                    si vr_own.ambito >= fn_base_ambito y no empieza_con(recortar_espacios(vr_own.tipo), "&"):
+                        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede retornar una referencia a '" + var_ret_r + "' (referencia colgante a almacenamiento local)")
             sino si empieza_con(tr, "retornar ") o empieza_con(tr, "return "):
                 sea off_rv: entero = 9
                 si empieza_con(tr, "return "):

@@ -261,8 +261,8 @@ funcion verificar_mutacion_variable_own(ctx: ContextoOwnership, objetivo: texto,
             v.linea_movida = 0
             v.campos_movidos = []
             ctx.variables[idx] = v
-    si tiene_prestamo_activo(ctx, objetivo, falso) o (longitud_cadena(campo) > 0 y tiene_prestamo_activo(ctx, raiz, falso)):
-        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mutar '" + objetivo + "' mientras tiene un préstamo activo por '" + titular_prestamo(ctx, raiz) + "'")
+    si tiene_prestamo_activo(ctx, objetivo, falso):
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mutar '" + objetivo + "' mientras tiene un préstamo activo por '" + titular_prestamo(ctx, objetivo) + "'")
     retornar ctx
 
 funcion prestar_variable_own(ctx: ContextoOwnership, dueno: texto, titular: texto, es_mutable: booleano, region: texto, linea: entero, ultima_linea_nll: entero) -> ContextoOwnership:
@@ -319,8 +319,8 @@ funcion mover_variable_own(ctx: ContextoOwnership, nombre: texto, linea: entero)
         si campo_esta_movido_own(v, campo):
             agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": doble movimiento parcial sobre '" + nombre + "'")
             retornar ctx
-        si tiene_prestamo_activo(ctx, nombre, falso) o tiene_prestamo_activo(ctx, raiz, falso):
-            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover el campo '" + nombre + "' mientras está prestado")
+        si tiene_prestamo_activo(ctx, nombre, falso):
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover el campo '" + nombre + "' mientras está prestado por '" + titular_prestamo(ctx, nombre) + "'")
             retornar ctx
         v.estado = 3
         v.linea_movida = linea
@@ -362,12 +362,20 @@ funcion verificar_usos_post_movimiento_own(ctx: ContextoOwnership, tr_sin_cad: t
     mientras i < longitud(ctx.variables):
         sea v: VariablePropia = ctx.variables[i]
         si v.estado == 1 o v.estado == 2 o v.estado == 3 o v.estado == 4:
-            si no es_decl y lhs_asig != v.nombre:
-                si v.estado == 1 y contiene_ident_mir(tr_sin_cad, v.nombre):
+            sea texto_chk_uso: texto = tr_sin_cad
+            sea skip_uam_line: booleano = es_decl
+            si no es_decl y lhs_asig == v.nombre:
+                sea p_eq_u: entero = buscar_cadena(tr_sin_cad, "=", 0)
+                si p_eq_u > 0:
+                    texto_chk_uso = subcadena(tr_sin_cad, p_eq_u + 1, longitud_cadena(tr_sin_cad))
+                sino:
+                    skip_uam_line = verdadero
+            si no skip_uam_line:
+                si v.estado == 1 y contiene_ident_mir(texto_chk_uso, v.nombre):
                     agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso después de mover '" + v.nombre + "' (movida en línea " + entero_a_cadena(v.linea_movida) + ")")
-                sino si v.estado == 4 y contiene_ident_mir(tr_sin_cad, v.nombre):
+                sino si v.estado == 4 y contiene_ident_mir(texto_chk_uso, v.nombre):
                     agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso de '" + v.nombre + "' posiblemente movida en una rama condicional (línea " + entero_a_cadena(v.linea_movida) + ")")
-                sino si v.estado == 2 y contiene_ident_mir(tr_sin_cad, v.nombre):
+                sino si v.estado == 2 y contiene_ident_mir(texto_chk_uso, v.nombre):
                     agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso después de liberar '" + v.nombre + "' (use-after-free)")
                 sino si v.estado == 3:
                     sea ci: entero = 0

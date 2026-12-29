@@ -182,6 +182,15 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
                             sea top_a: MarcoScopeRAII = scopes[longitud(scopes) - 1]
                             agregar_elemento(top_a.vars, nom_a)
                             scopes[longitud(scopes) - 1] = top_a
+                sino si es_raw_alloc:
+                    sea p_eq_al: entero = buscar_cadena(tr_s, "=", 0)
+                    si p_eq_al > 0:
+                        sea nom_ov: texto = extraer_ident_raii(tr_s, 0)
+                        si contiene_var_lista_raii(raw_vivas, nom_ov):
+                            agregar_elemento(avisos, "Línea " + entero_a_cadena(linea) + ": posible fuga por sobrescritura de '" + nom_ov + "' sin 'liberar' previo")
+                        sino si longitud_cadena(nom_ov) > 0:
+                            agregar_elemento(raw_vivas, nom_ov)
+                            liberadas = quitar_var_lista_raii(liberadas, nom_ov)
 
             si empieza_con(tr_s, "liberar ") o buscar_cadena(tr_s, "free(", 0) >= 0:
                 frees = frees + 1

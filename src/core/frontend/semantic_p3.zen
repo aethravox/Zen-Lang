@@ -2,6 +2,8 @@ Lenguaje "español"
 Registrar "ZenSemanticP3"
 importar "ZenParser"
 importar "../checker/expr.zen"
+importar "semantic_p1.zen"
+importar "semantic_p2.zen"
 
 funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbolos: lista, firmas: lista) -> lista:
     sea errores: lista = []
@@ -218,10 +220,12 @@ funcion validar_exactitud_expr_en(programa: lista, raiz: entero, ambito: entero,
         si idx < 0 o idx >= n:
             continuar
         sea nd: NodoAST = programa[idx]
-        si nd.tipo == 5 y nd.valor == "u-" y nd.izquierda >= 0:
+        si nd.tipo == 5 y nd.izquierda >= 0:
             sea top_u: texto = inferir_tipo_exacto_sem(programa, nd.izquierda, ambito, en_cur_fn, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
-            si es_tipo_sin_signo_expr(top_u):
+            si nd.valor == "u-" y es_tipo_sin_signo_expr(top_u):
                 agregar_error_semantico(errores, nd, -1, -1, "no se puede aplicar negación unaria '-' sobre tipo sin signo '" + top_u + "'")
+            sino si nd.valor == "~" y top_u != "desconocido" y inferir_tipo_unaria("~", top_u) == "error":
+                agregar_error_semantico(errores, nd, -1, -1, "el operador unario '~' es inválido para el tipo '" + top_u + "'")
             agregar_elemento(pendientes, nd.izquierda)
         sino si nd.tipo == 43 y nd.izquierda >= 0:
             sea t_orig: texto = inferir_tipo_exacto_sem(programa, nd.izquierda, ambito, en_cur_fn, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
@@ -252,6 +256,11 @@ funcion validar_exactitud_expr_en(programa: lista, raiz: entero, ambito: entero,
             si nd.derecha >= 0:
                 agregar_elemento(pendientes, nd.derecha)
         sino si nd.tipo == 4:
+            sea ti_b: texto = inferir_tipo_exacto_sem(programa, nd.izquierda, ambito, en_cur_fn, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
+            sea td_b: texto = inferir_tipo_exacto_sem(programa, nd.derecha, ambito, en_cur_fn, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
+            si ti_b != "desconocido" y td_b != "desconocido":
+                si inferir_tipo_binaria(nd.valor, ti_b, td_b) == "error":
+                    agregar_error_semantico(errores, nd, -1, -1, "operación binaria '" + nd.valor + "' incompatible entre tipos '" + ti_b + "' y '" + td_b + "'")
             si nd.izquierda >= 0:
                 agregar_elemento(pendientes, nd.izquierda)
             si nd.derecha >= 0:
@@ -262,7 +271,16 @@ funcion validar_exactitud_expr_en(programa: lista, raiz: entero, ambito: entero,
                 sea nd_el: NodoAST = programa[el_p]
                 agregar_elemento(pendientes, nd_el.izquierda)
                 el_p = nd_el.derecha
-        sino si nd.tipo == 25 o nd.tipo == 7:
+        sino si nd.tipo == 25:
+            sea tc_idx: texto = inferir_tipo_exacto_sem(programa, nd.izquierda, ambito, en_cur_fn, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
+            sea ti_idx: texto = inferir_tipo_exacto_sem(programa, nd.derecha, ambito, en_cur_fn, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
+            si tc_idx != "desconocido" y ti_idx != "desconocido" y inferir_tipo_indice(tc_idx, ti_idx) == "error":
+                agregar_error_semantico(errores, nd, -1, -1, "indexación inválida sobre '" + tc_idx + "' con índice de tipo '" + ti_idx + "'")
+            si nd.izquierda >= 0:
+                agregar_elemento(pendientes, nd.izquierda)
+            si nd.derecha >= 0:
+                agregar_elemento(pendientes, nd.derecha)
+        sino si nd.tipo == 7:
             si nd.izquierda >= 0:
                 agregar_elemento(pendientes, nd.izquierda)
             si nd.derecha >= 0:

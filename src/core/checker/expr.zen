@@ -195,7 +195,7 @@ funcion es_comparable_tipo(op: texto, izq: texto, der: texto) -> booleano:
         si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
             si li == "entero" o ld == "entero":
                 retornar verdadero
-            retornar es_tipo_sin_signo_expr(li) == es_tipo_sin_signo_expr(ld)
+            retornar es_tipo_sin_signo_expr(li) == es_tipo_sin_signo_expr(ld) y ancho_bits_tipo_expr(li) == ancho_bits_tipo_expr(ld)
         si es_tipo_flotante_exacto(li) y es_tipo_flotante_exacto(ld):
             si li == "flotante" o ld == "flotante":
                 retornar verdadero
@@ -204,7 +204,7 @@ funcion es_comparable_tipo(op: texto, izq: texto, der: texto) -> booleano:
     si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
         si li == "entero" o ld == "entero":
             retornar verdadero
-        retornar es_tipo_sin_signo_expr(li) == es_tipo_sin_signo_expr(ld)
+        retornar es_tipo_sin_signo_expr(li) == es_tipo_sin_signo_expr(ld) y ancho_bits_tipo_expr(li) == ancho_bits_tipo_expr(ld)
     si es_tipo_flotante_exacto(li) y es_tipo_flotante_exacto(ld):
         si li == "flotante" o ld == "flotante":
             retornar verdadero
@@ -339,10 +339,14 @@ funcion inferir_tipo_binaria(op: texto, izq: texto, der: texto) -> texto:
     si op == "+" y (li == "texto" o ld == "texto"):
         retornar "texto"
     si op == "<<" o op == ">>":
+        si li == "desconocido" o ld == "desconocido":
+            retornar "desconocido"
         si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
             retornar li
         retornar "error"
     si op == "&" o op == "|" o op == "^":
+        si li == "desconocido" o ld == "desconocido":
+            retornar "desconocido"
         si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
             si li == "entero":
                 retornar ld

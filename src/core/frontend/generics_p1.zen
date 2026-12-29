@@ -331,9 +331,17 @@ funcion tipo_cumple_rasgo_builtin_gen(tipo_concreto: texto, rasgo: texto, impls:
     si rn == "Sync":
         retornar es_sincronizable_sync(nt)
     si rn == "Copiar":
-        retornar es_tipo_numerico(nt) o nt == "booleano"
+        si es_tipo_numerico(nt) o nt == "booleano" o nt == "char" o nt == "caracter":
+            retornar verdadero
+        si empieza_con(nt, "&") y no empieza_con(nt, "&mut"):
+            retornar verdadero
+        si empieza_con(nt, "*"):
+            retornar verdadero
+    si rn == "Defecto" o rn == "Default":
+        si es_tipo_numerico(nt) o nt == "booleano" o nt == "texto" o empieza_con(nt, "Lista<") o empieza_con(nt, "Mapa<") o empieza_con(nt, "Opcion<"):
+            retornar verdadero
     si rn == "Mostrar" o rn == "Clonar" o rn == "Igualdad" o rn == "Orden":
-        si es_tipo_numerico(nt) o nt == "booleano" o nt == "texto":
+        si es_tipo_numerico(nt) o nt == "booleano" o nt == "texto" o nt == "char":
             retornar verdadero
     si buscar_impl_info_gen(impls, rn, nt) >= 0 o buscar_impl_info_gen(impls, rasgo, nt) >= 0:
         retornar verdadero

@@ -326,10 +326,22 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
                                     agregar_elemento(blk.instrucciones, InstruccionMIR("call", d_nom, d_tip, callee_d, cargs_d, linea))
                             sino:
                                 agregar_elemento(blk.instrucciones, InstruccionMIR("assign", d_nom, d_tip, rhs, "", linea))
-                    sino si p_eq > 0 y buscar_cadena(tr, "==", 0) != p_eq y buscar_cadena(tr, "!=", 0) != p_eq - 1:
-                        sea lhs_a: texto = recortar_espacios(subcadena(tr, 0, p_eq))
+                    sino si p_eq > 0 y buscar_cadena(tr, "==", 0) != p_eq y buscar_cadena(tr, "!=", 0) != p_eq - 1 y buscar_cadena(tr, "<=", 0) != p_eq - 1 y buscar_cadena(tr, ">=", 0) != p_eq - 1:
+                        sea ch_pre: entero = caracter_en(tr, p_eq - 1)
+                        sea es_comp2: booleano = (p_eq >= 2) y ((subcadena(tr, p_eq - 2, p_eq + 1) == "<<=") o (subcadena(tr, p_eq - 2, p_eq + 1) == ">>="))
+                        sea es_comp1: booleano = (ch_pre == 43 o ch_pre == 45 o ch_pre == 42 o ch_pre == 47 o ch_pre == 37 o ch_pre == 38 o ch_pre == 124 o ch_pre == 94)
                         sea rhs_a: texto = recortar_espacios(subcadena(tr, p_eq + 1, longitud_cadena(tr)))
-                        agregar_elemento(blk.instrucciones, InstruccionMIR("assign", lhs_a, "", rhs_a, "", linea))
+                        si es_comp2:
+                            sea lhs_c2: texto = recortar_espacios(subcadena(tr, 0, p_eq - 2))
+                            sea op_c2: texto = subcadena(tr, p_eq - 2, p_eq)
+                            agregar_elemento(blk.instrucciones, InstruccionMIR("assign", lhs_c2, "", lhs_c2 + " " + op_c2 + " " + rhs_a, "", linea))
+                        sino si es_comp1:
+                            sea lhs_c1: texto = recortar_espacios(subcadena(tr, 0, p_eq - 1))
+                            sea op_c1: texto = subcadena(tr, p_eq - 1, p_eq)
+                            agregar_elemento(blk.instrucciones, InstruccionMIR("assign", lhs_c1, "", lhs_c1 + " " + op_c1 + " " + rhs_a, "", linea))
+                        sino:
+                            sea lhs_a: texto = recortar_espacios(subcadena(tr, 0, p_eq))
+                            agregar_elemento(blk.instrucciones, InstruccionMIR("assign", lhs_a, "", rhs_a, "", linea))
                     sino si buscar_cadena(tr, "(", 0) > 0:
                         agregar_elemento(blk.instrucciones, InstruccionMIR("call", "", "", tr, "", linea))
                     cur_fn.bloques[cur_blk_idx] = blk
@@ -404,6 +416,29 @@ funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
                 agregar_elemento(nuevas_ins, ins)
                 ii = ii + 1
             blk.instrucciones = nuevas_ins
+            si blk.terminador == "switchInt" y blk.sucesor_a >= 0 y blk.sucesor_b >= 0:
+                sea sw_e: texto = recortar_espacios(blk.condicion)
+                si empieza_con(sw_e, "si "):
+                    sw_e = recortar_espacios(subcadena(sw_e, 3, longitud_cadena(sw_e)))
+                sino si empieza_con(sw_e, "if "):
+                    sw_e = recortar_espacios(subcadena(sw_e, 3, longitud_cadena(sw_e)))
+                sino si empieza_con(sw_e, "sino si "):
+                    sw_e = recortar_espacios(subcadena(sw_e, 8, longitud_cadena(sw_e)))
+                sino si empieza_con(sw_e, "else if "):
+                    sw_e = recortar_espacios(subcadena(sw_e, 8, longitud_cadena(sw_e)))
+                si termina_en(sw_e, ":") o termina_en(sw_e, "{"):
+                    sw_e = recortar_espacios(subcadena(sw_e, 0, longitud_cadena(sw_e) - 1))
+                sea sw_sub: texto = buscar_const_mir(c_keys, c_vals, sw_e)
+                si longitud_cadena(sw_sub) > 0:
+                    sw_e = sw_sub
+                sea sw_fold: texto = plegar_constante_binaria_mir(sw_e)
+                si sw_fold == "verdadero" o sw_fold == "true" o sw_fold == "1":
+                    blk.terminador = "goto"
+                    blk.sucesor_b = -1
+                sino si sw_fold == "falso" o sw_fold == "false" o sw_fold == "0":
+                    blk.terminador = "goto"
+                    blk.sucesor_a = blk.sucesor_b
+                    blk.sucesor_b = -1
             agregar_elemento(nuevos_blks, blk)
             bi = bi + 1
         fn_m.bloques = nuevos_blks

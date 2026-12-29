@@ -1,6 +1,60 @@
 Lenguaje "español"
 Registrar "ZenParserP2"
 importar "ZenLexer"
+importar "parser_p1.zen"
+
+funcion recolectar_tipo_tokens_p2(tokens: lista, ini: entero, lim: entero) -> lista:
+    sea i: entero = ini
+    sea prof_ang: entero = 0
+    sea prof_cor: entero = 0
+    sea parts: lista = []
+    sea espera_base: booleano = verdadero
+    mientras i < lim:
+        sea lx: texto = tokens[i].lexema
+        si prof_ang == 0 y prof_cor == 0 y (lx == "," o lx == ")" o lx == "=" o lx == ":" o lx == "{" o lx == "->"):
+            romper
+        si lx == "<":
+            prof_ang = prof_ang + 1
+            agregar_elemento(parts, lx)
+            i = i + 1
+            espera_base = falso
+            continuar
+        si lx == ">":
+            si prof_ang > 0:
+                prof_ang = prof_ang - 1
+                agregar_elemento(parts, lx)
+                i = i + 1
+                continuar
+            romper
+        si lx == "[":
+            prof_cor = prof_cor + 1
+            agregar_elemento(parts, lx)
+            i = i + 1
+            espera_base = falso
+            continuar
+        si lx == "]":
+            si prof_cor > 0:
+                prof_cor = prof_cor - 1
+                agregar_elemento(parts, lx)
+                i = i + 1
+                continuar
+            romper
+        si espera_base y (lx == "&" o lx == "*" o lx == "mut" o lx == "const"):
+            si lx == "mut" o lx == "const":
+                agregar_elemento(parts, lx + " ")
+            sino:
+                agregar_elemento(parts, lx)
+            i = i + 1
+            continuar
+        agregar_elemento(parts, lx)
+        espera_base = falso
+        i = i + 1
+        si prof_ang == 0 y prof_cor == 0 y i < lim y tokens[i].lexema != "<" y tokens[i].lexema != "::":
+            romper
+    sea out: lista = []
+    agregar_elemento(out, unir_textos(parts))
+    agregar_elemento(out, i)
+    retornar out
 
 funcion parsear_sentencia_linea(tokens: lista) -> lista:
     si longitud(tokens) == 0:
@@ -175,6 +229,10 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         sea linea_ast: lista = []
         sea posicion: entero = 3
         mientras posicion < cierre:
+            si posicion < cierre y (tokens[posicion].lexema == "mut" o tokens[posicion].lexema == "inmut"):
+                posicion = posicion + 1
+            si posicion >= cierre:
+                retornar crear_error_en(tokens[cierre - 1], "se esperaba el nombre de un parámetro")
             sea parametro: Token = tokens[posicion]
             si parametro.tipo != 2:
                 retornar crear_error_en(parametro, "se esperaba el nombre de un parámetro")
@@ -183,8 +241,9 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
             si posicion < cierre y tokens[posicion].lexema == ":":
                 si posicion + 1 >= cierre:
                     retornar crear_error_en(tokens[posicion], "falta el tipo del parámetro")
-                tipo_parametro = tokens[posicion + 1].lexema
-                posicion = posicion + 2
+                sea rt_p: lista = recolectar_tipo_tokens_p2(tokens, posicion + 1, cierre)
+                tipo_parametro = rt_p[0]
+                posicion = rt_p[1]
             sea nodo_parametro: NodoAST = NodoAST(20, parametro.lexema, -1, -1, parametro.linea, tipo_parametro, -1)
             agregar_elemento(linea_ast, nodo_parametro)
             si posicion < cierre:
@@ -195,9 +254,10 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         si cierre + 1 < longitud(tokens) - 1:
             si tokens[cierre + 1].lexema != "->":
                 retornar crear_error_en(tokens[cierre + 1], "se esperaba '->' antes del tipo de retorno")
-            si cierre + 2 != longitud(tokens) - 2:
+            sea rt_ret: lista = recolectar_tipo_tokens_p2(tokens, cierre + 2, longitud(tokens) - 1)
+            si rt_ret[1] != longitud(tokens) - 1 o longitud_cadena(rt_ret[0]) == 0:
                 retornar crear_error_en(tokens[cierre + 2], "tipo de retorno inválido o tokens sobrantes")
-            detalle = tokens[cierre + 2].lexema
+            detalle = rt_ret[0]
 
         sea indice_funcion: entero = longitud(linea_ast)
         sea nodo_funcion: NodoAST = NodoAST(16, tokens[1].lexema, -1, -1, primero.linea, detalle, -1)
@@ -298,15 +358,20 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         si longitud(tokens) < 4:
             retornar crear_error_en(primero, "declaración incompleta: se esperaba un valor")
         tipo_sentencia = 10
-        sea variable: Token = tokens[1]
+        sea idx_var_s: entero = 1
+        si tokens[1].lexema == "mut" o tokens[1].lexema == "inmut":
+            idx_var_s = 2
+        si idx_var_s >= longitud(tokens):
+            retornar crear_error_en(primero, "declaración incompleta: falta nombre de variable")
+        sea variable: Token = tokens[idx_var_s]
         nombre = variable.lexema
-        sea posicion_igual: entero = 2
-        si tokens[2].lexema == ":":
-            si longitud(tokens) < 6:
-                retornar crear_error_en(tokens[3], "falta el tipo o el valor de la declaración")
-            sea tipo_declarado: Token = tokens[3]
-            detalle = tipo_declarado.lexema
-            posicion_igual = 4
+        sea posicion_igual: entero = idx_var_s + 1
+        si posicion_igual < longitud(tokens) y tokens[posicion_igual].lexema == ":":
+            si posicion_igual + 2 >= longitud(tokens):
+                retornar crear_error_en(tokens[posicion_igual], "falta el tipo o el valor de la declaración")
+            sea rt_var: lista = recolectar_tipo_tokens_p2(tokens, posicion_igual + 1, longitud(tokens))
+            detalle = rt_var[0]
+            posicion_igual = rt_var[1]
         sino:
             detalle = "inferir"
         mientras posicion_igual < longitud(tokens) y tokens[posicion_igual].lexema != "=":

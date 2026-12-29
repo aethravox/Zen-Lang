@@ -130,18 +130,33 @@ funcion parsear_params_fn_mir(cab: texto, out_noms: lista, out_tipos: lista) -> 
     sea n: entero = longitud_cadena(seg)
     sea ini: entero = 0
     sea i: entero = 0
+    sea prof: entero = 0
     mientras i <= n:
         sea es_fin: booleano = (i == n)
         si no es_fin:
-            es_fin = (caracter_en(seg, i) == 44)
+            sea ch_p: entero = caracter_en(seg, i)
+            si ch_p == 60 o ch_p == 40 o ch_p == 91:
+                prof = prof + 1
+            sino si (ch_p == 62 o ch_p == 41 o ch_p == 93) y prof > 0:
+                prof = prof - 1
+            sino si ch_p == 44 y prof == 0:
+                es_fin = verdadero
         si es_fin:
             sea item: texto = recortar_espacios(subcadena(seg, ini, i))
             sea pc: entero = buscar_cadena(item, ":", 0)
             si pc > 0:
-                agregar_elemento(out_noms, recortar_espacios(subcadena(item, 0, pc)))
+                sea p_nom: texto = recortar_espacios(subcadena(item, 0, pc))
+                si empieza_con(p_nom, "mut "):
+                    p_nom = recortar_espacios(subcadena(p_nom, 4, longitud_cadena(p_nom)))
+                sino si empieza_con(p_nom, "inmut "):
+                    p_nom = recortar_espacios(subcadena(p_nom, 6, longitud_cadena(p_nom)))
+                agregar_elemento(out_noms, p_nom)
                 agregar_elemento(out_tipos, recortar_espacios(subcadena(item, pc + 1, longitud_cadena(item))))
             sino si longitud_cadena(item) > 0:
-                agregar_elemento(out_noms, item)
+                sea p_solo: texto = item
+                si empieza_con(p_solo, "mut "):
+                    p_solo = recortar_espacios(subcadena(p_solo, 4, longitud_cadena(p_solo)))
+                agregar_elemento(out_noms, p_solo)
                 agregar_elemento(out_tipos, "entero")
             ini = i + 1
         i = i + 1
@@ -176,8 +191,42 @@ funcion es_entero_puro_mir(s: texto) -> booleano:
         i = i + 1
     retornar verdadero
 
+funcion bool_a_texto_mir(b: booleano) -> texto:
+    si b:
+        retornar "verdadero"
+    retornar "falso"
+
 funcion plegar_constante_binaria_mir(expr: texto) -> texto:
     sea t: texto = recortar_espacios(expr)
+    si t == "no verdadero" o t == "no true" o t == "!true" o t == "!verdadero":
+        retornar "falso"
+    si t == "no falso" o t == "no false" o t == "!false" o t == "!falso":
+        retornar "verdadero"
+    sea cmps: lista = ["==", "!=", "<=", ">=", "<", ">"]
+    sea ci: entero = 0
+    mientras ci < longitud(cmps):
+        sea cop: texto = cmps[ci]
+        sea cpat: texto = " " + cop + " "
+        sea cpos: entero = buscar_cadena(t, cpat, 0)
+        si cpos > 0:
+            sea cizq: texto = recortar_espacios(subcadena(t, 0, cpos))
+            sea cder: texto = recortar_espacios(subcadena(t, cpos + longitud_cadena(cpat), longitud_cadena(t)))
+            si es_entero_puro_mir(cizq) y es_entero_puro_mir(cder):
+                sea ca: entero = convertir_entero(cizq)
+                sea cb: entero = convertir_entero(cder)
+                si cop == "==":
+                    retornar bool_a_texto_mir(ca == cb)
+                si cop == "!=":
+                    retornar bool_a_texto_mir(ca != cb)
+                si cop == "<=":
+                    retornar bool_a_texto_mir(ca <= cb)
+                si cop == ">=":
+                    retornar bool_a_texto_mir(ca >= cb)
+                si cop == "<":
+                    retornar bool_a_texto_mir(ca < cb)
+                si cop == ">":
+                    retornar bool_a_texto_mir(ca > cb)
+        ci = ci + 1
     sea ops: lista = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"]
     sea oi: entero = 0
     mientras oi < longitud(ops):
@@ -231,6 +280,10 @@ funcion plegar_constante_binaria_mir(expr: texto) -> texto:
                 retornar izq
             si (op == "<<" o op == ">>") y der == "0":
                 retornar izq
+            si (op == "-" o op == "^") y izq == der y longitud_cadena(izq) > 0:
+                retornar "0"
+            si op == "&" y (der == "0" o izq == "0"):
+                retornar "0"
         oi = oi + 1
     retornar t
 

@@ -244,6 +244,10 @@ funcion analizar_semantica(programa: lista) -> lista:
                     agregar_error_semantico(errores, nodo_s, -1, -1, "tipo incompatible en la asignación al campo")
                 sino si no es_asignacion_compatible_estricta(t_campo_ex, t_val_campo_ex):
                     agregar_error_semantico(errores, nodo_s, -1, -1, "ancho o signo incompatible en campo: esperado '" + t_campo_ex + "', encontrado '" + t_val_campo_ex + "'")
+                sino:
+                    sea lit_cmp: texto = extraer_literal_entero_nodo_sem(programa, nodo_s.derecha)
+                    si longitud_cadena(lit_cmp) > 0 y no es_entero_en_rango_tipo_expr(t_campo_ex, lit_cmp):
+                        agregar_error_semantico(errores, nodo_s, -1, -1, "literal entero " + lit_cmp + " fuera de rango para campo de tipo '" + t_campo_ex + "'")
         sino si nodo_s.tipo == 18:
             sea fn_act18: entero = obtener_fn_raiz(programa, fn_raiz, nodo_s.padre)
             sea en_fn18: booleano = fn_act18 >= 0 y fn_act18 == cur_fn_id

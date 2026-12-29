@@ -63,7 +63,34 @@ funcion cargar_operando_mir_llvm(expr: texto, t_ll: texto, es_unsigned: booleano
         retornar reg
     retornar valor_cero_llvm_mir(t_ll)
 
+funcion not_es_const_no_cero_mir(op_s: texto) -> booleano:
+    sea t: texto = recortar_espacios(op_s)
+    si es_literal_entero_mir(t):
+        retornar t == "0"
+    retornar verdadero
+
 funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, es_unsigned: booleano, sid: texto, locals: lista, local_types: lista, local_zen_types: lista, out: lista) -> texto:
+    sea log_ops: lista = [" || ", " o ", " && ", " y "]
+    sea log_insts: lista = ["or", "or", "and", "and"]
+    sea lgi: entero = 0
+    mientras lgi < longitud(log_ops):
+        sea lsep: texto = log_ops[lgi]
+        sea lp: entero = buscar_cadena(izq, lsep, 0)
+        si lp > 0:
+            sea ll_s: texto = recortar_espacios(subcadena(izq, 0, lp))
+            sea lr_s: texto = recortar_espacios(subcadena(izq, lp + longitud_cadena(lsep), longitud_cadena(izq)))
+            sea l_reg: texto = emitir_binaria_mir_si_aplica(ll_s, "i1", falso, sid + "_la", locals, local_types, local_zen_types, out)
+            si longitud_cadena(l_reg) == 0:
+                l_reg = cargar_operando_mir_llvm(ll_s, "i1", falso, sid + "_la", locals, local_types, local_zen_types, out)
+            sea r_reg: texto = emitir_binaria_mir_si_aplica(lr_s, "i1", falso, sid + "_lb", locals, local_types, local_zen_types, out)
+            si longitud_cadena(r_reg) == 0:
+                r_reg = cargar_operando_mir_llvm(lr_s, "i1", falso, sid + "_lb", locals, local_types, local_zen_types, out)
+            sea l_res: texto = "%log_" + sid
+            agregar_elemento(out, "  " + l_res + " = " + log_insts[lgi] + " i1 " + l_reg + ", " + r_reg + "\n")
+            si t_ll != "i1":
+                retornar emitir_cast_llvm_exacto(l_res, "i1", t_ll, verdadero, "%logx_" + sid, out)
+            retornar l_res
+        lgi = lgi + 1
     sea cmp_ops: lista = [" == ", " != ", " <= ", " >= ", " < ", " > "]
     sea cmp_s: lista = ["eq", "ne", "sle", "sge", "slt", "sgt"]
     sea cmp_u: lista = ["eq", "ne", "ule", "uge", "ult", "ugt"]
@@ -119,6 +146,13 @@ funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, es_unsigned: boole
                     retornar ""
             sino si es_unsigned:
                 inst = ll_u[oi]
+            si (inst == "sdiv" o inst == "udiv" o inst == "srem" o inst == "urem") y (not_es_const_no_cero_mir(op_b)):
+                agregar_elemento(out, "  %dz_chk_" + sid + " = icmp eq " + t_ll + " " + op_b + ", " + valor_cero_llvm_mir(t_ll) + "\n")
+                agregar_elemento(out, "  br i1 %dz_chk_" + sid + ", label %dz_trap_" + sid + ", label %dz_ok_" + sid + "\n")
+                agregar_elemento(out, "dz_trap_" + sid + ":\n")
+                agregar_elemento(out, "  call void @zen_rt_panic_bounds(i64 0, i64 0)\n")
+                agregar_elemento(out, "  unreachable\n")
+                agregar_elemento(out, "dz_ok_" + sid + ":\n")
             sea res_reg: texto = "%bin_" + sid
             agregar_elemento(out, "  " + res_reg + " = " + inst + " " + t_ll + " " + op_a + ", " + op_b + "\n")
             retornar res_reg
