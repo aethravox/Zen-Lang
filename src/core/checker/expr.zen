@@ -1,9 +1,11 @@
 Lenguaje "español"
 Registrar "ZenCheckerExpr"
 importar "../../tools/fs.zen"
+importar "expr_lit.zen"
 
-# ZenCheckerExpr — Inferencia estricta de tipos, anchos numéricos, referencias y rasgos Send/Sync.
-# Port extendido de src_rust/core/checker/expr.rs.
+# ZenCheckerExpr — Sistema estricto de tipos: anchos exactos (i8..u128/f32/f64/isize/usize),
+# referencias/lifetimes/slices/arreglos, rangos numéricos (dec/hex/bin/oct), comparaciones,
+# aritmética/bits estrictos y validación recursiva de rasgos Send/Sync.
 
 funcion ancho_bits_tipo_expr(t: texto) -> entero:
     sea nt: texto = normalizar_alias_exacto_expr(t)
@@ -21,7 +23,7 @@ funcion ancho_bits_tipo_expr(t: texto) -> entero:
 
 funcion es_tipo_sin_signo_expr(t: texto) -> booleano:
     sea nt: texto = normalizar_alias_exacto_expr(t)
-    retornar nt == "u8" o nt == "u16" o nt == "u32" o nt == "u64" o nt == "u128" o nt == "usize" o nt == "char"
+    retornar nt == "u8" o nt == "u16" o nt == "u32" o nt == "u64" o nt == "u128" o nt == "usize" o nt == "char" o nt == "caracter"
 
 funcion es_tipo_entero_exacto(t: texto) -> booleano:
     sea nt: texto = normalizar_alias_exacto_expr(t)
@@ -29,20 +31,43 @@ funcion es_tipo_entero_exacto(t: texto) -> booleano:
         retornar verdadero
     retornar es_tipo_sin_signo_expr(nt)
 
-funcion es_tipo_numerico(t: texto) -> booleano:
+funcion es_tipo_flotante_exacto(t: texto) -> booleano:
     sea nt: texto = normalizar_alias_exacto_expr(t)
-    si es_tipo_entero_exacto(nt):
-        retornar verdadero
     retornar nt == "flotante" o nt == "f32" o nt == "f64"
+
+funcion es_tipo_numerico(t: texto) -> booleano:
+    retornar es_tipo_entero_exacto(t) o es_tipo_flotante_exacto(t)
 
 funcion normalizar_alias_exacto_expr(t: texto) -> texto:
     sea s: texto = recortar_espacios(t)
     si longitud_cadena(s) == 0:
         retornar "desconocido"
-    si s == "int":
+    si s == "int" o s == "i64_default":
         retornar "entero"
-    si s == "byte":
+    si s == "byte" o s == "nat8":
         retornar "u8"
+    si s == "entero8":
+        retornar "i8"
+    si s == "entero16":
+        retornar "i16"
+    si s == "nat16":
+        retornar "u16"
+    si s == "entero32":
+        retornar "i32"
+    si s == "nat32":
+        retornar "u32"
+    si s == "entero64":
+        retornar "i64"
+    si s == "nat64":
+        retornar "u64"
+    si s == "entero128":
+        retornar "i128"
+    si s == "nat128":
+        retornar "u128"
+    si s == "flotante32":
+        retornar "f32"
+    si s == "flotante64":
+        retornar "f64"
     si s == "float" o s == "decimal":
         retornar "flotante"
     si s == "bool":
@@ -51,9 +76,11 @@ funcion normalizar_alias_exacto_expr(t: texto) -> texto:
         retornar "texto"
     si s == "list":
         retornar "lista"
+    si s == "map":
+        retornar "mapa"
     si s == "ptr":
         retornar "puntero"
-    si s == "void" o s == "vacío":
+    si s == "void" o s == "vacío" o s == "()":
         retornar "vacio"
     si empieza_con(s, "Box<"):
         retornar "Caja<" + subcadena(s, 4, longitud_cadena(s))
@@ -61,6 +88,12 @@ funcion normalizar_alias_exacto_expr(t: texto) -> texto:
         retornar "Opcion<" + subcadena(s, 7, longitud_cadena(s))
     si empieza_con(s, "Result<"):
         retornar "Resultado<" + subcadena(s, 7, longitud_cadena(s))
+    si empieza_con(s, "List<"):
+        retornar "Lista<" + subcadena(s, 5, longitud_cadena(s))
+    si empieza_con(s, "Array<"):
+        retornar "Arreglo<" + subcadena(s, 6, longitud_cadena(s))
+    si empieza_con(s, "Map<"):
+        retornar "Mapa<" + subcadena(s, 4, longitud_cadena(s))
     retornar s
 
 funcion limpiar_lifetime_ref_expr(t: texto) -> texto:
@@ -73,9 +106,9 @@ funcion limpiar_lifetime_ref_expr(t: texto) -> texto:
         si p_sp > 1:
             resto = recortar_espacios(subcadena(resto, p_sp + 1, longitud_cadena(resto)))
     si empieza_con(resto, "mut "):
-        sea base_m: texto = normalizar_alias_exacto_expr(subcadena(resto, 4, longitud_cadena(resto)))
+        sea base_m: texto = limpiar_lifetime_ref_expr(subcadena(resto, 4, longitud_cadena(resto)))
         retornar "&mut " + base_m
-    retornar "&" + normalizar_alias_exacto_expr(resto)
+    retornar "&" + limpiar_lifetime_ref_expr(resto)
 
 funcion es_referencia_expr(t: texto) -> booleano:
     sea s: texto = recortar_espacios(t)
@@ -92,6 +125,24 @@ funcion quitar_referencia_expr(t: texto) -> texto:
     si empieza_con(s, "&"):
         retornar recortar_espacios(subcadena(s, 1, longitud_cadena(s)))
     retornar s
+
+funcion es_slice_expr(t: texto) -> booleano:
+    sea inner: texto = quitar_referencia_expr(t)
+    retornar (empieza_con(inner, "[") y termina_en(inner, "]")) o empieza_con(inner, "Slice<")
+
+funcion extraer_elem_slice_expr(t: texto) -> texto:
+    sea inner: texto = quitar_referencia_expr(t)
+    si empieza_con(inner, "[") y termina_en(inner, "]"):
+        sea body: texto = subcadena(inner, 1, longitud_cadena(inner) - 1)
+        sea p_sc: entero = buscar_cadena(body, ";", 0)
+        si p_sc > 0:
+            retornar normalizar_alias_exacto_expr(subcadena(body, 0, p_sc))
+        retornar normalizar_alias_exacto_expr(body)
+    si extraer_contenedor_generico_expr(inner) == "Slice":
+        sea args: lista = extraer_args_genericos_expr(inner)
+        si longitud(args) > 0:
+            retornar args[0]
+    retornar "any"
 
 funcion extraer_contenedor_generico_expr(t: texto) -> texto:
     sea s: texto = normalizar_alias_exacto_expr(t)
@@ -131,38 +182,7 @@ funcion extraer_args_genericos_expr(t: texto) -> lista:
 
 funcion es_entero_en_rango_tipo_expr(tipo_dest: texto, lit_txt: texto) -> booleano:
     sea nt: texto = normalizar_alias_exacto_expr(tipo_dest)
-    sea s: texto = recortar_espacios(lit_txt)
-    si longitud_cadena(s) == 0:
-        retornar verdadero
-    sea neg: booleano = falso
-    sea i: entero = 0
-    si caracter_en(s, 0) == 45:
-        neg = verdadero
-        i = 1
-    sea n: entero = longitud_cadena(s)
-    si i >= n:
-        retornar verdadero
-    mientras i < n:
-        sea ch: entero = caracter_en(s, i)
-        si ch < 48 o ch > 57:
-            retornar verdadero
-        i = i + 1
-    sea val: entero = convertir_entero(s)
-    si neg y es_tipo_sin_signo_expr(nt):
-        retornar falso
-    si nt == "u8":
-        retornar val >= 0 y val <= 255
-    si nt == "i8":
-        retornar val >= -128 y val <= 127
-    si nt == "u16":
-        retornar val >= 0 y val <= 65535
-    si nt == "i16":
-        retornar val >= -32768 y val <= 32767
-    si nt == "u32":
-        retornar val >= 0 y val <= 4294967295
-    si nt == "i32":
-        retornar val >= -2147483648 y val <= 2147483647
-    retornar verdadero
+    retornar es_entero_en_rango_norm_expr(nt, es_tipo_sin_signo_expr(nt), lit_txt)
 
 funcion es_comparable_tipo(op: texto, izq: texto, der: texto) -> booleano:
     sea li: texto = limpiar_lifetime_ref_expr(izq)
@@ -170,15 +190,31 @@ funcion es_comparable_tipo(op: texto, izq: texto, der: texto) -> booleano:
     si li == "desconocido" o ld == "desconocido" o li == "any" o ld == "any":
         retornar verdadero
     si op == "==" o op == "!=":
-        retornar (li == ld) o (es_tipo_numerico(li) y es_tipo_numerico(ld))
-    retornar es_tipo_numerico(li) y es_tipo_numerico(ld)
+        si li == ld:
+            retornar verdadero
+        si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
+            si li == "entero" o ld == "entero":
+                retornar verdadero
+            retornar es_tipo_sin_signo_expr(li) == es_tipo_sin_signo_expr(ld)
+        si es_tipo_flotante_exacto(li) y es_tipo_flotante_exacto(ld):
+            si li == "flotante" o ld == "flotante":
+                retornar verdadero
+            retornar li == ld
+        retornar falso
+    si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
+        si li == "entero" o ld == "entero":
+            retornar verdadero
+        retornar es_tipo_sin_signo_expr(li) == es_tipo_sin_signo_expr(ld)
+    si es_tipo_flotante_exacto(li) y es_tipo_flotante_exacto(ld):
+        si li == "flotante" o ld == "flotante":
+            retornar verdadero
+        retornar li == ld
+    retornar falso
 
 funcion es_asignacion_compatible(esperado: texto, encontrado: texto) -> booleano:
     sea e: texto = limpiar_lifetime_ref_expr(esperado)
     sea f: texto = limpiar_lifetime_ref_expr(encontrado)
-    si e == "" o e == "any" o e == "desconocido":
-        retornar verdadero
-    si f == "any" o f == "desconocido":
+    si e == "" o e == "any" o e == "desconocido" o f == "any" o f == "desconocido":
         retornar verdadero
     si e == f:
         retornar verdadero
@@ -193,16 +229,14 @@ funcion es_asignacion_compatible_estricta(esperado: texto, encontrado: texto) ->
         retornar verdadero
     si e == f:
         retornar verdadero
-
-    # Varianza de referencias: &mut T puede convertirse en &T, nunca al revés (&T -> &mut T es error)
+    # Varianza de referencias: &mut T -> &T permitido; &T -> &mut T prohibido
     si es_referencia_expr(e) o es_referencia_expr(f):
         si es_referencia_expr(e) y es_referencia_expr(f):
             si es_referencia_mutable_expr(e) y no es_referencia_mutable_expr(f):
                 retornar falso
             retornar es_asignacion_compatible_estricta(quitar_referencia_expr(e), quitar_referencia_expr(f))
-        retornar es_asignacion_compatible_estricta(quitar_referencia_expr(e), quitar_referencia_expr(f))
-
-    # Contenedores genéricos Caja<T>, Opcion<T>, Resultado<T, E>, Lista<T>
+        retornar falso
+    # Contenedores genéricos Caja<T>, Opcion<T>, Resultado<T, E>, Lista<T>, Arreglo<T, N>, Mapa<K, V>
     sea ce: texto = extraer_contenedor_generico_expr(e)
     sea cf: texto = extraer_contenedor_generico_expr(f)
     si longitud_cadena(ce) > 0 y longitud_cadena(cf) > 0:
@@ -218,63 +252,79 @@ funcion es_asignacion_compatible_estricta(esperado: texto, encontrado: texto) ->
                 retornar falso
             ai = ai + 1
         retornar verdadero
-
-    # Compatibilidad estricta de enteros con ancho y signo
+    # Enteros exactos: sin mezcla de signo ni truncamiento implícito
     si es_tipo_entero_exacto(e) y es_tipo_entero_exacto(f):
-        # Un literal entero sin anotación ('entero') se adapta al ancho destino
         si f == "entero":
             retornar verdadero
-        # Promoción segura desde entero con ancho exacto al tipo genérico 'entero' (i64) si tiene signo
         si e == "entero" y no es_tipo_sin_signo_expr(f):
             retornar ancho_bits_tipo_expr(f) <= 64
         si es_tipo_sin_signo_expr(e) != es_tipo_sin_signo_expr(f):
             retornar falso
-        # Promoción sin pérdida del mismo signo (ej. i32 -> i64, u8 -> u32); nunca truncamiento (i64 -> i32)
         retornar ancho_bits_tipo_expr(f) <= ancho_bits_tipo_expr(e)
-
-    # Flotantes f32 / f64 / flotante
-    si (e == "f32" o e == "f64" o e == "flotante") y (f == "f32" o f == "f64" o f == "flotante"):
+    # Flotantes exactos: sin mezcla implícita f64 -> f32
+    si es_tipo_flotante_exacto(e) y es_tipo_flotante_exacto(f):
         si f == "flotante":
             retornar verdadero
         si e == "flotante":
             retornar verdadero
         retornar e == f
-
     retornar es_asignacion_compatible(e, f)
 
 funcion es_enviable_send(tipo: texto) -> booleano:
     sea nt: texto = limpiar_lifetime_ref_expr(tipo)
     si buscar_cadena(nt, "ptr", 0) >= 0 o buscar_cadena(nt, "puntero", 0) >= 0 o buscar_cadena(nt, "*mut", 0) >= 0 o buscar_cadena(nt, "*const", 0) >= 0:
         retornar falso
-    si buscar_cadena(nt, "Rc<", 0) == 0 o buscar_cadena(nt, "CeldaRef<", 0) == 0 o buscar_cadena(nt, "RefCell<", 0) == 0:
+    si empieza_con(nt, "Rc<") o empieza_con(nt, "CeldaRef<") o empieza_con(nt, "RefCell<") o empieza_con(nt, "MutexGuard<") o empieza_con(nt, "Cell<") o empieza_con(nt, "Celda<"):
         retornar falso
+    sea args: lista = extraer_args_genericos_expr(nt)
+    sea i: entero = 0
+    mientras i < longitud(args):
+        si no es_enviable_send(args[i]):
+            retornar falso
+        i = i + 1
+    si es_slice_expr(nt):
+        retornar es_enviable_send(extraer_elem_slice_expr(nt))
     retornar verdadero
 
 funcion es_sincronizable_sync(tipo: texto) -> booleano:
     sea nt: texto = limpiar_lifetime_ref_expr(tipo)
     si not_es_ptr_mut(nt) == falso:
         retornar falso
-    si buscar_cadena(nt, "Cell<", 0) == 0 o buscar_cadena(nt, "Celda<", 0) == 0 o buscar_cadena(nt, "RefCell<", 0) == 0:
+    si empieza_con(nt, "Cell<") o empieza_con(nt, "Celda<") o empieza_con(nt, "RefCell<") o empieza_con(nt, "CeldaRef<") o empieza_con(nt, "Rc<"):
         retornar falso
+    sea args: lista = extraer_args_genericos_expr(nt)
+    sea i: entero = 0
+    mientras i < longitud(args):
+        si no es_sincronizable_sync(args[i]):
+            retornar falso
+        i = i + 1
+    si es_slice_expr(nt):
+        retornar es_sincronizable_sync(extraer_elem_slice_expr(nt))
     retornar es_enviable_send(nt)
 
 funcion not_es_ptr_mut(tipo: texto) -> booleano:
     sea nt: texto = limpiar_lifetime_ref_expr(tipo)
-    si buscar_cadena(nt, "&mut", 0) == 0:
-        retornar falso
-    retornar verdadero
+    retornar no empieza_con(nt, "&mut")
 
 funcion inferir_tipo_indice(contenedor: texto, tipo_idx: texto) -> texto:
-    si no es_tipo_entero_exacto(tipo_idx) y tipo_idx != "desconocido":
-        si contenedor == "lista":
+    sea c: texto = limpiar_lifetime_ref_expr(contenedor)
+    sea cg: texto = extraer_contenedor_generico_expr(c)
+    si cg == "Mapa":
+        sea margs: lista = extraer_args_genericos_expr(c)
+        si longitud(margs) >= 2:
+            retornar margs[1]
+        retornar "any"
+    si no es_tipo_entero_exacto(tipo_idx) y tipo_idx != "desconocido" y tipo_idx != "any":
+        si c == "lista" o c == "texto" o cg == "Lista" o cg == "Arreglo" o es_slice_expr(c):
             retornar "error"
-    si contenedor == "texto" o contenedor == "string":
-        retornar "entero"
-    sea cg: texto = extraer_contenedor_generico_expr(contenedor)
-    si cg == "Lista":
-        sea args: lista = extraer_args_genericos_expr(contenedor)
+    si c == "texto":
+        retornar "char"
+    si cg == "Lista" o cg == "Arreglo":
+        sea args: lista = extraer_args_genericos_expr(c)
         si longitud(args) > 0:
             retornar args[0]
+    si es_slice_expr(c):
+        retornar extraer_elem_slice_expr(c)
     retornar "any"
 
 funcion inferir_tipo_binaria(op: texto, izq: texto, der: texto) -> texto:
@@ -288,31 +338,41 @@ funcion inferir_tipo_binaria(op: texto, izq: texto, der: texto) -> texto:
         retornar "booleano"
     si op == "+" y (li == "texto" o ld == "texto"):
         retornar "texto"
-    si op == "&" o op == "|" o op == "^" o op == "<<" o op == ">>":
+    si op == "<<" o op == ">>":
         si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
-            si li != "entero":
-                retornar li
-            retornar ld
+            retornar li
         retornar "error"
-    si op == "+" o op == "-" o op == "*" o op == "/" o op == "%":
-        si li == "desconocido" o ld == "desconocido":
-            retornar "desconocido"
-        si li == "f32" y (ld == "f32" o ld == "flotante"):
-            retornar "f32"
-        si ld == "f32" y (li == "f32" o li == "flotante"):
-            retornar "f32"
-        si li == "f64" o ld == "f64":
-            retornar "f64"
-        si li == "flotante" o ld == "flotante":
-            retornar "flotante"
+    si op == "&" o op == "|" o op == "^":
         si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
             si li == "entero":
                 retornar ld
             si ld == "entero":
                 retornar li
-            si ancho_bits_tipo_expr(li) >= ancho_bits_tipo_expr(ld):
+            si es_tipo_sin_signo_expr(li) != es_tipo_sin_signo_expr(ld) o ancho_bits_tipo_expr(li) != ancho_bits_tipo_expr(ld):
+                retornar "error"
+            retornar li
+        retornar "error"
+    si op == "+" o op == "-" o op == "*" o op == "/" o op == "%":
+        si li == "desconocido" o ld == "desconocido":
+            retornar "desconocido"
+        si es_tipo_flotante_exacto(li) y es_tipo_flotante_exacto(ld):
+            si li == "flotante":
+                retornar ld
+            si ld == "flotante":
                 retornar li
-            retornar ld
+            si li != ld:
+                retornar "error"
+            retornar li
+        si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
+            si li == "entero":
+                retornar ld
+            si ld == "entero":
+                retornar li
+            si es_tipo_sin_signo_expr(li) != es_tipo_sin_signo_expr(ld):
+                retornar "error"
+            si ancho_bits_tipo_expr(li) != ancho_bits_tipo_expr(ld):
+                retornar "error"
+            retornar li
         retornar "error"
     retornar "any"
 
@@ -353,18 +413,10 @@ funcion es_cast_valido_expr(origen: texto, destino: texto) -> booleano:
 
 funcion es_tipo_caja_o_opcion(t: texto) -> booleano:
     sea nt: texto = normalizar_alias_exacto_expr(t)
-    si buscar_cadena(nt, "Caja<", 0) == 0:
-        retornar verdadero
-    si buscar_cadena(nt, "Opcion<", 0) == 0:
-        retornar verdadero
-    si buscar_cadena(nt, "Resultado<", 0) == 0:
-        retornar verdadero
-    retornar falso
+    retornar empieza_con(nt, "Caja<") o empieza_con(nt, "Opcion<") o empieza_con(nt, "Resultado<")
 
 funcion validar_ffi_tipo_seguro(t: texto) -> booleano:
     sea nt: texto = normalizar_alias_exacto_expr(t)
     si es_tipo_numerico(nt) o nt == "vacio" o nt == "puntero" o nt == "booleano":
         retornar verdadero
-    si nt == "texto" o nt == "c_str":
-        retornar verdadero
-    retornar falso
+    retornar nt == "texto" o nt == "c_str"

@@ -1,5 +1,6 @@
 Lenguaje "español"
 Registrar "ZenRAII"
+importar "../../tools/fs.zen"
 importar "../mir.zen"
 
 # ZenRAII — Elaboración de Drops en orden LIFO por ámbito léxico,
@@ -260,6 +261,13 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
             ci = ci + 1
         fi = fi + 1
 
+    sea diags_mir: lista = verificar_mir_programa(prog_mir)
+    sea dm_i: entero = 0
+    mientras dm_i < longitud(diags_mir):
+        sea dm: DiagnosticoMIR = diags_mir[dm_i]
+        si dm.es_error:
+            agregar_elemento(avisos, "[" + dm.codigo + "] " + dm.funcion_nombre + "() L" + entero_a_cadena(dm.linea) + ": " + dm.mensaje)
+        dm_i = dm_i + 1
     sea fugas: entero = 0
     si longitud(raw_vivas) > 0:
         fugas = longitud(raw_vivas)

@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenMIRP2"
+importar "../tools/fs.zen"
 importar "frontend/lexer.zen"
 importar "frontend/parser.zen"
+importar "mir_p1.zen"
 
 funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
     sea funcs: lista = []
@@ -259,22 +261,21 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
                 sino:
                     si bloque_terminado y tr != "}" y tr != "fin" y tr != "end":
                         agregar_elemento(avs, "Línea " + entero_a_cadena(linea) + " en " + cur_fn.nombre + "(): código inalcanzable en bloque ya terminado (" + blk.etiqueta + ")")
+                    sea es_decl_deref_pre: booleano = (empieza_con(tr, "sea ") o empieza_con(tr, "let ")) y buscar_cadena(tr, "= *", 0) > 0
                     sea deref_v: texto = detectar_deref_puntero_mir(tr)
-                    si longitud_cadena(deref_v) > 0:
-                        agregar_elemento(blk.instrucciones, InstruccionMIR("deref_read", deref_v, "ptr", tr, "", linea))
+                    si longitud_cadena(deref_v) > 0 y no es_decl_deref_pre:
+                        agregar_elemento(blk.instrucciones, InstruccionMIR("deref_read", deref_v, "ptr", deref_v, "", linea))
 
+                    sea es_decl_pre_mv: booleano = (empieza_con(tr, "sea ") o empieza_con(tr, "let ") o empieza_con(tr, "constante ") o empieza_con(tr, "const "))
                     sea pm: entero = buscar_cadena(tr, "mover(", 0)
                     si pm < 0:
                         pm = buscar_cadena(tr, "move(", 0)
-                    si pm >= 0:
+                    si pm >= 0 y no es_decl_pre_mv:
                         sea salto_m: entero = 6
                         si buscar_cadena(tr, "move(", 0) == pm:
                             salto_m = 5
                         sea v_mov: texto = extraer_ident_mir(tr, pm + salto_m)
-                        sea dst_m: texto = ""
-                        si empieza_con(tr, "sea ") o empieza_con(tr, "let "):
-                            dst_m = extraer_ident_mir(tr, 4)
-                        agregar_elemento(blk.instrucciones, InstruccionMIR("move", dst_m, "", v_mov, "", linea))
+                        agregar_elemento(blk.instrucciones, InstruccionMIR("move", "", "", v_mov, "", linea))
 
                     sea pl: entero = buscar_cadena(tr, "liberar ", 0)
                     si pl == 0:
@@ -310,8 +311,19 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
                             si p_ref == 0:
                                 sea d_r: texto = extraer_ident_mir(rhs, 1)
                                 agregar_elemento(blk.instrucciones, InstruccionMIR("borrow_shared", d_nom, d_tip, d_r, "", linea))
+                            sino si empieza_con(rhs, "*") y longitud_cadena(rhs) > 1:
+                                sea d_ptr: texto = extraer_ident_mir(rhs, 1)
+                                agregar_elemento(blk.instrucciones, InstruccionMIR("deref_read", d_nom, d_tip, d_ptr, "", linea))
                             sino si buscar_cadena(rhs, ".clonar()", 0) >= 0 o buscar_cadena(rhs, ".clone()", 0) >= 0:
                                 agregar_elemento(blk.instrucciones, InstruccionMIR("clone", d_nom, d_tip, rhs, "", linea))
+                            sino si es_llamada_simple_mir(rhs):
+                                sea callee_d: texto = extraer_nombre_llamada_mir(rhs)
+                                sea cargs_d: texto = extraer_args_llamada_mir(rhs)
+                                si callee_d == "mover" o callee_d == "move":
+                                    sea v_mov_d: texto = extraer_ident_mir(cargs_d, 0)
+                                    agregar_elemento(blk.instrucciones, InstruccionMIR("move", d_nom, d_tip, v_mov_d, "", linea))
+                                sino:
+                                    agregar_elemento(blk.instrucciones, InstruccionMIR("call", d_nom, d_tip, callee_d, cargs_d, linea))
                             sino:
                                 agregar_elemento(blk.instrucciones, InstruccionMIR("assign", d_nom, d_tip, rhs, "", linea))
                     sino si p_eq > 0 y buscar_cadena(tr, "==", 0) != p_eq y buscar_cadena(tr, "!=", 0) != p_eq - 1:
@@ -367,11 +379,28 @@ funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
         mientras bi < nb:
             sea blk: BloqueBasicoMIR = fn_m.bloques[bi]
             sea nuevas_ins: lista = []
+            sea c_keys: lista = []
+            sea c_vals: lista = []
             sea ii: entero = 0
             mientras ii < longitud(blk.instrucciones):
                 sea ins: InstruccionMIR = blk.instrucciones[ii]
-                si ins.op == "assign":
-                    ins.origen_izq = plegar_constante_binaria_mir(ins.origen_izq)
+                si ins.op == "assign" o ins.op == "return_val":
+                    sea folded: texto = plegar_constante_binaria_mir(ins.origen_izq)
+                    sea sub_c: texto = buscar_const_mir(c_keys, c_vals, folded)
+                    si longitud_cadena(sub_c) > 0:
+                        folded = sub_c
+                    ins.origen_izq = folded
+                    si ins.op == "assign" y longitud_cadena(ins.destino) > 0:
+                        si es_entero_puro_mir(folded):
+                            actualizar_const_mir(c_keys, c_vals, ins.destino, folded)
+                        sino:
+                            actualizar_const_mir(c_keys, c_vals, ins.destino, "")
+                sino si ins.op == "call" o ins.op == "move" o ins.op == "drop" o ins.op == "deref_read":
+                    si longitud_cadena(ins.destino) > 0:
+                        actualizar_const_mir(c_keys, c_vals, ins.destino, "")
+                    si ins.op == "call":
+                        c_keys = []
+                        c_vals = []
                 agregar_elemento(nuevas_ins, ins)
                 ii = ii + 1
             blk.instrucciones = nuevas_ins

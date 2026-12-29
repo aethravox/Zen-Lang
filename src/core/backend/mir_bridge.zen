@@ -2,8 +2,8 @@ Lenguaje "español"
 Registrar "ZenMirBridge"
 importar "../../tools/fs.zen"
 
-# ZenMirBridge — Puente de tipos de ancho exacto y drop flags entre MIR y el emisor LLVM.
-# Unifica la representación i8..u128 / f32 / f64 y la emisión de %__drop_flag_* sin duplicar lógica.
+# ZenMirBridge — Puente de tipos de ancho exacto, conversiones numéricas y drop flags
+# entre MIR y el emisor LLVM 23. Unifica i8..u128 / f32 / f64 / isize / usize y %__drop_flag_*.
 
 funcion tipo_llvm_exacto_de_zen(tipo_zen: texto) -> texto:
     sea k: texto = recortar_espacios(tipo_zen)
@@ -13,6 +13,8 @@ funcion tipo_llvm_exacto_de_zen(tipo_zen: texto) -> texto:
         retornar "i16"
     si k == "i32" o k == "u32" o k == "char" o k == "caracter" o k == "entero32" o k == "nat32":
         retornar "i32"
+    si k == "i64" o k == "u64" o k == "isize" o k == "usize" o k == "entero" o k == "entero64" o k == "nat64" o k == "int":
+        retornar "i64"
     si k == "i128" o k == "u128" o k == "entero128" o k == "nat128":
         retornar "i128"
     si k == "f32" o k == "flotante32":
@@ -21,16 +23,36 @@ funcion tipo_llvm_exacto_de_zen(tipo_zen: texto) -> texto:
         retornar "double"
     si k == "booleano" o k == "bool":
         retornar "i1"
-    si k == "vacio" o k == "void":
+    si k == "vacio" o k == "void" o k == "()":
         retornar "void"
-    si k == "texto" o k == "str" o k == "string" o k == "puntero" o k == "ptr" o k == "lista" o k == "list":
+    si k == "texto" o k == "cadena" o k == "str" o k == "String" o k == "string" o k == "puntero" o k == "ptr" o k == "lista" o k == "list" o k == "mapa" o k == "map":
         retornar "ptr"
-    si empieza_con(k, "&") o empieza_con(k, "Lista<") o empieza_con(k, "List<") o empieza_con(k, "Mapa<") o empieza_con(k, "Map<"):
+    si empieza_con(k, "&") o empieza_con(k, "*") o empieza_con(k, "Lista<") o empieza_con(k, "List<") o empieza_con(k, "Mapa<") o empieza_con(k, "Map<") o empieza_con(k, "Slice<") o empieza_con(k, "Caja<") o empieza_con(k, "Box<"):
         retornar "ptr"
     retornar "i64"
 
-funcion alineacion_llvm_tipo_exacto(tipo_zen: texto) -> entero:
-    sea ll: texto = tipo_llvm_exacto_de_zen(tipo_zen)
+funcion ancho_bits_llvm_exacto(ll: texto) -> entero:
+    si ll == "i1":
+        retornar 1
+    si ll == "i8":
+        retornar 8
+    si ll == "i16":
+        retornar 16
+    si ll == "i32" o ll == "float":
+        retornar 32
+    si ll == "i64" o ll == "double" o ll == "ptr":
+        retornar 64
+    si ll == "i128":
+        retornar 128
+    retornar 64
+
+funcion es_flotante_llvm_exacto(ll: texto) -> booleano:
+    retornar ll == "float" o ll == "double"
+
+funcion es_entero_llvm_exacto(ll: texto) -> booleano:
+    retornar ll == "i1" o ll == "i8" o ll == "i16" o ll == "i32" o ll == "i64" o ll == "i128"
+
+funcion alineacion_llvm_de_tipo_ir(ll: texto) -> entero:
     si ll == "i1" o ll == "i8":
         retornar 1
     si ll == "i16":
@@ -41,9 +63,56 @@ funcion alineacion_llvm_tipo_exacto(tipo_zen: texto) -> entero:
         retornar 16
     retornar 8
 
+funcion alineacion_llvm_tipo_exacto(tipo_zen: texto) -> entero:
+    retornar alineacion_llvm_de_tipo_ir(tipo_llvm_exacto_de_zen(tipo_zen))
+
 funcion es_tipo_sin_signo_backend(tipo_zen: texto) -> booleano:
     sea k: texto = recortar_espacios(tipo_zen)
-    retornar k == "u8" o k == "u16" o k == "u32" o k == "u64" o k == "u128" o k == "usize" o k == "byte" o k == "char"
+    retornar k == "u8" o k == "u16" o k == "u32" o k == "u64" o k == "u128" o k == "usize" o k == "byte" o k == "char" o k == "caracter" o k == "nat8" o k == "nat16" o k == "nat32" o k == "nat64" o k == "nat128"
+
+funcion emitir_cast_llvm_exacto(reg_val: texto, src_ll: texto, dst_ll: texto, es_unsigned: booleano, res_reg: texto, out: lista) -> texto:
+    si src_ll == dst_ll:
+        retornar reg_val
+    si es_entero_llvm_exacto(src_ll) y es_entero_llvm_exacto(dst_ll):
+        sea bs: entero = ancho_bits_llvm_exacto(src_ll)
+        sea bd: entero = ancho_bits_llvm_exacto(dst_ll)
+        si bd > bs:
+            sea op_ext: texto = "sext"
+            si es_unsigned o src_ll == "i1":
+                op_ext = "zext"
+            agregar_elemento(out, "  " + res_reg + " = " + op_ext + " " + src_ll + " " + reg_val + " to " + dst_ll + "\n")
+            retornar res_reg
+        si bd < bs:
+            si dst_ll == "i1":
+                agregar_elemento(out, "  " + res_reg + " = icmp ne " + src_ll + " " + reg_val + ", 0\n")
+            sino:
+                agregar_elemento(out, "  " + res_reg + " = trunc " + src_ll + " " + reg_val + " to " + dst_ll + "\n")
+            retornar res_reg
+    si es_flotante_llvm_exacto(src_ll) y es_flotante_llvm_exacto(dst_ll):
+        si ancho_bits_llvm_exacto(dst_ll) > ancho_bits_llvm_exacto(src_ll):
+            agregar_elemento(out, "  " + res_reg + " = fpext " + src_ll + " " + reg_val + " to " + dst_ll + "\n")
+        sino:
+            agregar_elemento(out, "  " + res_reg + " = fptrunc " + src_ll + " " + reg_val + " to " + dst_ll + "\n")
+        retornar res_reg
+    si es_entero_llvm_exacto(src_ll) y es_flotante_llvm_exacto(dst_ll):
+        sea op_i2f: texto = "sitofp"
+        si es_unsigned o src_ll == "i1":
+            op_i2f = "uitofp"
+        agregar_elemento(out, "  " + res_reg + " = " + op_i2f + " " + src_ll + " " + reg_val + " to " + dst_ll + "\n")
+        retornar res_reg
+    si es_flotante_llvm_exacto(src_ll) y es_entero_llvm_exacto(dst_ll):
+        sea op_f2i: texto = "fptosi"
+        si es_unsigned:
+            op_f2i = "fptoui"
+        agregar_elemento(out, "  " + res_reg + " = " + op_f2i + " " + src_ll + " " + reg_val + " to " + dst_ll + "\n")
+        retornar res_reg
+    si src_ll == "ptr" y es_entero_llvm_exacto(dst_ll):
+        agregar_elemento(out, "  " + res_reg + " = ptrtoint ptr " + reg_val + " to " + dst_ll + "\n")
+        retornar res_reg
+    si es_entero_llvm_exacto(src_ll) y dst_ll == "ptr":
+        agregar_elemento(out, "  " + res_reg + " = inttoptr " + src_ll + " " + reg_val + " to ptr\n")
+        retornar res_reg
+    retornar reg_val
 
 funcion emitir_drop_flag_init_ir(var_nom: texto) -> texto:
     retornar "  %__drop_flag_" + var_nom + " = alloca i1, align 1\n  store i1 true, ptr %__drop_flag_" + var_nom + ", align 1\n"

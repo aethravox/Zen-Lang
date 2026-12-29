@@ -1,0 +1,104 @@
+Lenguaje "español"
+Registrar "ZenCheckerExprLit"
+importar "../../tools/fs.zen"
+
+funcion limpiar_literal_entero_expr(s: texto) -> texto:
+    sea parts: lista = []
+    sea i: entero = 0
+    sea n: entero = longitud_cadena(s)
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c != 95:
+            agregar_elemento(parts, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(parts)
+
+funcion valor_digito_base_expr(c: entero) -> entero:
+    si c >= 48 y c <= 57:
+        retornar c - 48
+    si c >= 65 y c <= 70:
+        retornar c - 55
+    si c >= 97 y c <= 102:
+        retornar c - 87
+    retornar -1
+
+funcion cadena_digitos_le_expr(a: texto, b: texto) -> booleano:
+    si longitud_cadena(a) != longitud_cadena(b):
+        retornar longitud_cadena(a) < longitud_cadena(b)
+    sea i: entero = 0
+    mientras i < longitud_cadena(a):
+        sea ca: entero = caracter_en(a, i)
+        sea cb: entero = caracter_en(b, i)
+        si ca != cb:
+            retornar ca < cb
+        i = i + 1
+    retornar verdadero
+
+funcion es_entero_en_rango_norm_expr(nt: texto, es_unsigned: booleano, lit_txt: texto) -> booleano:
+    sea s: texto = limpiar_literal_entero_expr(recortar_espacios(lit_txt))
+    si longitud_cadena(s) == 0:
+        retornar verdadero
+    sea neg: booleano = falso
+    sea i: entero = 0
+    si caracter_en(s, 0) == 45:
+        neg = verdadero
+        i = 1
+    sea n: entero = longitud_cadena(s)
+    si i >= n:
+        retornar verdadero
+    sea base: entero = 10
+    si i + 2 <= n y caracter_en(s, i) == 48:
+        sea pfx: entero = caracter_en(s, i + 1)
+        si pfx == 120 o pfx == 88:
+            base = 16
+            i = i + 2
+        sino si pfx == 98 o pfx == 66:
+            base = 2
+            i = i + 2
+        sino si pfx == 111 o pfx == 79:
+            base = 8
+            i = i + 2
+    si i >= n:
+        retornar verdadero
+    sea k: entero = i
+    sea val: entero = 0
+    sea overflow_i64: booleano = falso
+    mientras k < n:
+        sea dv: entero = valor_digito_base_expr(caracter_en(s, k))
+        si dv < 0 o dv >= base:
+            retornar verdadero
+        si val > (9223372036854775807 - dv) / base:
+            overflow_i64 = verdadero
+        sino:
+            val = val * base + dv
+        k = k + 1
+    si neg y es_unsigned:
+        retornar falso
+    si overflow_i64:
+        si nt == "u64":
+            sea ds: texto = subcadena(s, i, n)
+            mientras longitud_cadena(ds) > 1 y caracter_en(ds, 0) == 48:
+                ds = subcadena(ds, 1, longitud_cadena(ds))
+            si base == 16:
+                retornar longitud_cadena(ds) <= 16
+            si base == 2:
+                retornar longitud_cadena(ds) <= 64
+            si base == 8:
+                retornar longitud_cadena(ds) < 22 o (longitud_cadena(ds) == 22 y caracter_en(ds, 0) <= 49)
+            retornar cadena_digitos_le_expr(ds, "18446744073709551615")
+        retornar nt == "i128" o nt == "u128"
+    si neg:
+        val = 0 - val
+    si nt == "u8":
+        retornar val >= 0 y val <= 255
+    si nt == "i8":
+        retornar val >= -128 y val <= 127
+    si nt == "u16":
+        retornar val >= 0 y val <= 65535
+    si nt == "i16":
+        retornar val >= -32768 y val <= 32767
+    si nt == "u32":
+        retornar val >= 0 y val <= 4294967295
+    si nt == "i32":
+        retornar val >= -2147483648 y val <= 2147483647
+    retornar verdadero

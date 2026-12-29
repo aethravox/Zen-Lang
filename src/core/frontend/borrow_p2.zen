@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenBorrowP2"
+importar "../../tools/fs.zen"
 importar "../mir.zen"
 importar "../checker/expr.zen"
+importar "borrow_p1.zen"
 
 funcion fusionar_ramas_if_own(ctx: ContextoOwnership, marco: MarcoIfOwn) -> ContextoOwnership:
     sea ramas: lista = []
@@ -75,9 +77,17 @@ funcion validar_lifetimes_cabecera_own(ctx: ContextoOwnership, linea_txt: texto,
     sea p_ret: entero = buscar_cadena(linea_txt, "->", 0)
     si p_ret < 0:
         retornar ctx
-    sea ret_seg: texto = subcadena(linea_txt, p_ret + 2, longitud_cadena(linea_txt))
+    sea ret_seg: texto = recortar_espacios(subcadena(linea_txt, p_ret + 2, longitud_cadena(linea_txt)))
     sea p_sq_r: entero = buscar_cadena(ret_seg, "'", 0)
     si p_sq_r < 0:
+        # Si retorna una referencia sin lifetime explícito, exigir al menos un parámetro referencia (&)
+        si empieza_con(ret_seg, "&"):
+            sea cab_sin: texto = subcadena(linea_txt, 0, p_ret)
+            sea pp_s: entero = buscar_cadena(cab_sin, "(", 0)
+            si pp_s >= 0:
+                sea ps_s: texto = subcadena(cab_sin, pp_s, longitud_cadena(cab_sin))
+                si buscar_cadena(ps_s, "&", 0) < 0:
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea_num) + ": no se puede retornar una referencia sin un parámetro prestado de entrada (posible referencia colgante)")
         retornar ctx
     sea reg_ret: texto = extraer_region_lifetime_own(ret_seg)
     si reg_ret == "'static" o reg_ret == "'estatico" o reg_ret == "'local":
@@ -89,11 +99,12 @@ funcion validar_lifetimes_cabecera_own(ctx: ContextoOwnership, linea_txt: texto,
         params_solo = subcadena(cab_params, p_par1, longitud_cadena(cab_params))
     si buscar_cadena(cab_params, reg_ret, 0) < 0:
         agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea_num) + ": lifetime de retorno " + reg_ret + " no está vinculado a ningún parámetro de entrada (posible referencia colgante)")
-    sino si buscar_cadena(params_solo, reg_ret, 0) < 0:
-        # El lifetime aparece en <'a, ...> pero ningún parámetro usa reg_ret directamente: revisar si hay 'b: reg_ret
+    sino si buscar_cadena(params_solo, "&" + reg_ret, 0) < 0 y buscar_cadena(params_solo, "&mut " + reg_ret, 0) < 0 y buscar_cadena(params_solo, reg_ret, 0) < 0:
         sea p_rel: entero = buscar_cadena(cab_params, ": " + reg_ret, 0)
         si p_rel < 0:
-            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea_num) + ": el lifetime de retorno " + reg_ret + " no aparece en los parámetros ni tiene relación 'b: " + reg_ret)
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea_num) + ": el lifetime de retorno " + reg_ret + " no aparece en un parámetro prestado (&) ni tiene relación 'b: " + reg_ret)
+    sino si buscar_cadena(params_solo, "&", 0) < 0:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea_num) + ": el lifetime de retorno " + reg_ret + " requiere al menos un parámetro de referencia (&)")
     retornar ctx
 
 funcion buscar_funcion_mir_por_nombre(prog: ProgramaMIR, nombre: texto) -> FuncionMIR:

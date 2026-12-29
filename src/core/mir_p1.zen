@@ -1,5 +1,6 @@
 Lenguaje "español"
 Registrar "ZenMIRP1"
+importar "../tools/fs.zen"
 importar "frontend/lexer.zen"
 importar "frontend/parser.zen"
 
@@ -177,7 +178,7 @@ funcion es_entero_puro_mir(s: texto) -> booleano:
 
 funcion plegar_constante_binaria_mir(expr: texto) -> texto:
     sea t: texto = recortar_espacios(expr)
-    sea ops: lista = ["+", "-", "*", "/"]
+    sea ops: lista = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"]
     sea oi: entero = 0
     mientras oi < longitud(ops):
         sea op: texto = ops[oi]
@@ -185,7 +186,7 @@ funcion plegar_constante_binaria_mir(expr: texto) -> texto:
         sea pos: entero = buscar_cadena(t, pat, 0)
         si pos > 0:
             sea izq: texto = recortar_espacios(subcadena(t, 0, pos))
-            sea der: texto = recortar_espacios(subcadena(t, pos + 3, longitud_cadena(t)))
+            sea der: texto = recortar_espacios(subcadena(t, pos + longitud_cadena(pat), longitud_cadena(t)))
             si es_entero_puro_mir(izq) y es_entero_puro_mir(der):
                 sea a: entero = convertir_entero(izq)
                 sea b: entero = convertir_entero(der)
@@ -197,6 +198,39 @@ funcion plegar_constante_binaria_mir(expr: texto) -> texto:
                     retornar entero_a_cadena(a * b)
                 si op == "/" y b != 0:
                     retornar entero_a_cadena(a / b)
+                si op == "%" y b != 0:
+                    retornar entero_a_cadena(a % b)
+                si op == "&":
+                    retornar entero_a_cadena(a & b)
+                si op == "|":
+                    retornar entero_a_cadena(a | b)
+                si op == "^":
+                    retornar entero_a_cadena(a ^ b)
+                si op == "<<" y b >= 0 y b < 63:
+                    retornar entero_a_cadena(a << b)
+                si op == ">>" y b >= 0 y b < 63:
+                    retornar entero_a_cadena(a >> b)
+            # Identidades algebraicas y reducción de fuerza seguras
+            si op == "+" y der == "0":
+                retornar izq
+            si op == "+" y izq == "0":
+                retornar der
+            si op == "-" y der == "0":
+                retornar izq
+            si op == "*" y der == "1":
+                retornar izq
+            si op == "*" y izq == "1":
+                retornar der
+            si op == "*" y (der == "0" o izq == "0"):
+                retornar "0"
+            si op == "/" y der == "1":
+                retornar izq
+            si op == "|" y der == "0":
+                retornar izq
+            si op == "^" y der == "0":
+                retornar izq
+            si (op == "<<" o op == ">>") y der == "0":
+                retornar izq
         oi = oi + 1
     retornar t
 
@@ -245,6 +279,13 @@ funcion contiene_texto_lista_mir(xs: lista, val: texto) -> booleano:
         i = i + 1
     retornar falso
 
+funcion bloque_tiene_return_explicito_mir(blk: BloqueBasicoMIR) -> booleano:
+    sea n: entero = longitud(blk.instrucciones)
+    si n == 0:
+        retornar falso
+    sea ult: InstruccionMIR = blk.instrucciones[n - 1]
+    retornar ult.op == "return_val"
+
 funcion cerrar_marco_if_mir(fn_mir: FuncionMIR, fr: MarcoIfMIR, cur_blk_idx: entero, next_blk_id: entero) -> lista:
     sea merge_id: entero = next_blk_id
     sea ei: entero = 0
@@ -252,7 +293,7 @@ funcion cerrar_marco_if_mir(fn_mir: FuncionMIR, fr: MarcoIfMIR, cur_blk_idx: ent
         sea tidx: entero = fr.then_ends[ei]
         si tidx >= 0 y tidx < longitud(fn_mir.bloques):
             sea bt: BloqueBasicoMIR = fn_mir.bloques[tidx]
-            si bt.terminador == "return" y bt.sucesor_a < 0:
+            si bt.terminador == "return" y bt.sucesor_a < 0 y no bloque_tiene_return_explicito_mir(bt):
                 bt.terminador = "goto"
                 bt.sucesor_a = merge_id
                 fn_mir.bloques[tidx] = bt
@@ -260,7 +301,7 @@ funcion cerrar_marco_if_mir(fn_mir: FuncionMIR, fr: MarcoIfMIR, cur_blk_idx: ent
 
     si cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_mir.bloques):
         sea b_cur: BloqueBasicoMIR = fn_mir.bloques[cur_blk_idx]
-        si b_cur.terminador == "return" y b_cur.sucesor_a < 0:
+        si b_cur.terminador == "return" y b_cur.sucesor_a < 0 y no bloque_tiene_return_explicito_mir(b_cur):
             b_cur.terminador = "goto"
             b_cur.sucesor_a = merge_id
             fn_mir.bloques[cur_blk_idx] = b_cur
@@ -280,10 +321,58 @@ funcion cerrar_marco_if_mir(fn_mir: FuncionMIR, fr: MarcoIfMIR, cur_blk_idx: ent
 funcion cerrar_marco_loop_mir(fn_mir: FuncionMIR, lf: MarcoLoopMIR, cur_blk_idx: entero, bloque_terminado: booleano) -> entero:
     si no bloque_terminado y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_mir.bloques):
         sea b_end: BloqueBasicoMIR = fn_mir.bloques[cur_blk_idx]
-        si b_end.terminador == "return" y b_end.sucesor_a < 0:
+        si b_end.terminador == "return" y b_end.sucesor_a < 0 y no bloque_tiene_return_explicito_mir(b_end):
             b_end.terminador = "goto"
             b_end.sucesor_a = lf.hdr_id
             fn_mir.bloques[cur_blk_idx] = b_end
     agregar_elemento(fn_mir.bloques, crear_bloque_mir(lf.exit_id, "bb_loop_exit_" + entero_a_cadena(lf.exit_id)))
     retornar longitud(fn_mir.bloques) - 1
 
+funcion es_llamada_simple_mir(expr: texto) -> booleano:
+    sea t: texto = recortar_espacios(expr)
+    sea p_op: entero = buscar_cadena(t, "(", 0)
+    si p_op <= 0 o no termina_en(t, ")"):
+        retornar falso
+    sea nom: texto = recortar_espacios(subcadena(t, 0, p_op))
+    si longitud_cadena(nom) == 0:
+        retornar falso
+    sea i: entero = 0
+    mientras i < longitud_cadena(nom):
+        sea c: entero = caracter_en(nom, i)
+        si no es_ident_mir_char(c):
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion extraer_nombre_llamada_mir(expr: texto) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    sea p_op: entero = buscar_cadena(t, "(", 0)
+    si p_op > 0:
+        retornar recortar_espacios(subcadena(t, 0, p_op))
+    retornar ""
+
+funcion extraer_args_llamada_mir(expr: texto) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    sea p_op: entero = buscar_cadena(t, "(", 0)
+    si p_op > 0 y termina_en(t, ")"):
+        retornar recortar_espacios(subcadena(t, p_op + 1, longitud_cadena(t) - 1))
+    retornar ""
+
+funcion buscar_const_mir(keys: lista, vals: lista, nombre: texto) -> texto:
+    sea i: entero = 0
+    mientras i < longitud(keys):
+        si keys[i] == nombre:
+            retornar vals[i]
+        i = i + 1
+    retornar ""
+
+funcion actualizar_const_mir(keys: lista, vals: lista, nombre: texto, valor: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(keys):
+        si keys[i] == nombre:
+            vals[i] = valor
+            retornar 0
+        i = i + 1
+    agregar_elemento(keys, nombre)
+    agregar_elemento(vals, valor)
+    retornar 0

@@ -186,17 +186,18 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
             si longitud_cadena(lhs_asig_linea) > 0:
                 ctx = verificar_mutacion_variable_own(ctx, lhs_asig_linea, linea)
                 sea ult_uso_r: entero = calcular_ultima_linea_uso_mir_desde(cur_fn_mir, lhs_asig_linea, linea)
-                sea p_mut_a: entero = buscar_cadena(tr_sin_cad, "&mut ", 0)
-                si p_mut_a >= 0:
-                    sea d_ma: texto = extraer_ident_antes_own(tr_sin_cad, p_mut_a + 5)
+                sea p_eq_a: entero = buscar_cadena(tr_sin_cad, "=", 0)
+                sea rhs_asg: texto = ""
+                si p_eq_a >= 0:
+                    rhs_asg = recortar_espacios(subcadena(tr_sin_cad, p_eq_a + 1, longitud_cadena(tr_sin_cad)))
+                si empieza_con(rhs_asg, "&mut "):
+                    sea d_ma: texto = extraer_ident_antes_own(rhs_asg, 5)
                     si longitud_cadena(d_ma) > 0:
                         ctx = prestar_variable_own(ctx, d_ma, lhs_asig_linea, verdadero, "'local", linea, ult_uso_r)
-                sino:
-                    sea p_ref_a: entero = buscar_cadena(tr_sin_cad, " &", 0)
-                    si p_ref_a >= 0:
-                        sea d_ra: texto = extraer_ident_antes_own(tr_sin_cad, p_ref_a + 2)
-                        si longitud_cadena(d_ra) > 0:
-                            ctx = prestar_variable_own(ctx, d_ra, lhs_asig_linea, falso, "'local", linea, ult_uso_r)
+                sino si empieza_con(rhs_asg, "&") y no empieza_con(rhs_asg, "&mut "):
+                    sea d_ra: texto = extraer_ident_antes_own(rhs_asg, 1)
+                    si longitud_cadena(d_ra) > 0:
+                        ctx = prestar_variable_own(ctx, d_ra, lhs_asig_linea, falso, "'local", linea, ult_uso_r)
 
             sea pm: entero = buscar_cadena(tr_sin_cad, "mover(", 0)
             si pm < 0:
@@ -249,30 +250,27 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                     sino:
                         tipo_dec = extraer_ident_antes_own(resto_decl, p_dp + 1)
 
-                sea es_ref_inmut_dec: booleano = (buscar_cadena(tr_sin_cad, " &", 0) >= 0 y buscar_cadena(tr_sin_cad, "&mut ", 0) < 0)
+                sea p_eq_rhs: entero = buscar_cadena(tr_sin_cad, "=", 0)
+                sea rhs_dec: texto = ""
+                si p_eq_rhs > 0:
+                    rhs_dec = recortar_espacios(subcadena(tr_sin_cad, p_eq_rhs + 1, longitud_cadena(tr_sin_cad)))
+                sea es_ref_inmut_dec: booleano = (empieza_con(rhs_dec, "&") y no empieza_con(rhs_dec, "&mut "))
                 si es_ref_inmut_dec:
                     decl_es_inmut = verdadero
 
                 ctx = declarar_variable_own_mut(ctx, v_dec, tipo_dec, linea, decl_es_inmut)
                 sea ult_uso_nll: entero = calcular_ultima_linea_uso_mir_desde(cur_fn_mir, v_dec, linea)
                 sea reg_dec: texto = extraer_region_lifetime_own(tipo_dec)
-                sea p_mut: entero = buscar_cadena(tr_sin_cad, "&mut ", 0)
-                si p_mut >= 0:
-                    sea dueno_m: texto = extraer_ident_antes_own(tr_sin_cad, p_mut + 5)
+                si empieza_con(rhs_dec, "&mut "):
+                    sea dueno_m: texto = extraer_ident_antes_own(rhs_dec, 5)
                     si longitud_cadena(dueno_m) > 0:
                         ctx = prestar_variable_own(ctx, dueno_m, v_dec, verdadero, reg_dec, linea, ult_uso_nll)
-                sino:
-                    sea p_ref: entero = buscar_cadena(tr_sin_cad, " &", 0)
-                    si p_ref >= 0:
-                        sea dueno_r: texto = extraer_ident_antes_own(tr_sin_cad, p_ref + 2)
-                        si longitud_cadena(dueno_r) > 0:
-                            ctx = prestar_variable_own(ctx, dueno_r, v_dec, falso, reg_dec, linea, ult_uso_nll)
-                    sino:
-                        sea p_eq_c: entero = buscar_cadena(tr_sin_cad, "=", 0)
-                        si p_eq_c > 0:
-                            sea rhs_cl: texto = recortar_espacios(subcadena(tr_sin_cad, p_eq_c + 1, longitud_cadena(tr_sin_cad)))
-                            si buscar_cadena(rhs_cl, "|", 0) >= 0:
-                                ctx = analizar_captura_closure_own(ctx, rhs_cl, v_dec, ult_uso_nll, linea, fn_base_ambito)
+                sino si empieza_con(rhs_dec, "&"):
+                    sea dueno_r: texto = extraer_ident_antes_own(rhs_dec, 1)
+                    si longitud_cadena(dueno_r) > 0:
+                        ctx = prestar_variable_own(ctx, dueno_r, v_dec, falso, reg_dec, linea, ult_uso_nll)
+                sino si longitud_cadena(rhs_dec) > 0 y buscar_cadena(rhs_dec, "|", 0) >= 0:
+                    ctx = analizar_captura_closure_own(ctx, rhs_dec, v_dec, ult_uso_nll, linea, fn_base_ambito)
 
             si buscar_cadena(tr, "retornar &", 0) == 0 o buscar_cadena(tr, "return &", 0) == 0:
                 sea p_amp_r: entero = buscar_cadena(tr, "&", 0)

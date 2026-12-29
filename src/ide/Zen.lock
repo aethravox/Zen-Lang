@@ -6,7 +6,7 @@ version = "0.1.0"
 nombre = "zen_core"
 origen = "ruta"
 fuente = "../core"
-hash = "fba74f9b6df73a0f"
+hash = "34cdfce945557c74"
 
 [[dependencia]]
 nombre = "zen_vgz"

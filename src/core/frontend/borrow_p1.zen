@@ -1,5 +1,6 @@
 Lenguaje "español"
 Registrar "ZenBorrowP1"
+importar "../../tools/fs.zen"
 importar "../mir.zen"
 importar "../checker/expr.zen"
 
@@ -184,11 +185,27 @@ funcion liberar_prestamos_expirados_nll(ctx: ContextoOwnership, linea_actual: en
     ctx.prestamos = activos
     retornar ctx
 
+funcion prestamos_conflictan_own(ruta_a: texto, ruta_b: texto) -> booleano:
+    si ruta_a == ruta_b:
+        retornar verdadero
+    sea pa: lista = es_raiz_o_campo_own(ruta_a)
+    sea pb: lista = es_raiz_o_campo_own(ruta_b)
+    # Distinta variable raíz -> nunca conflictan
+    si pa[0] != pb[0]:
+        retornar falso
+    # Préstamo sobre la raíz entera (campo == "") conflicta con cualquier subcampo
+    si longitud_cadena(pa[1]) == 0 o longitud_cadena(pb[1]) == 0:
+        retornar verdadero
+    # Subcampo anidado: x.a conflicta con x.a.b, pero x.a y x.b son disjuntos (split borrow estilo Rust)
+    si empieza_con(pa[1], pb[1] + ".") o empieza_con(pb[1], pa[1] + "."):
+        retornar verdadero
+    retornar falso
+
 funcion tiene_prestamo_activo(ctx: ContextoOwnership, dueno: texto, solo_mut: booleano) -> booleano:
     sea i: entero = 0
     mientras i < longitud(ctx.prestamos):
         sea p: PrestamoActivo = ctx.prestamos[i]
-        si p.dueno == dueno:
+        si prestamos_conflictan_own(p.dueno, dueno):
             si no solo_mut o p.es_mutable:
                 retornar verdadero
         i = i + 1
@@ -198,7 +215,7 @@ funcion titular_prestamo(ctx: ContextoOwnership, dueno: texto) -> texto:
     sea i: entero = 0
     mientras i < longitud(ctx.prestamos):
         sea p: PrestamoActivo = ctx.prestamos[i]
-        si p.dueno == dueno:
+        si prestamos_conflictan_own(p.dueno, dueno):
             retornar p.titular
         i = i + 1
     retornar "?"

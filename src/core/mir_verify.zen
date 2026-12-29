@@ -1,0 +1,131 @@
+Lenguaje "español"
+Registrar "ZenMIRVerify"
+importar "../tools/fs.zen"
+importar "mir_p1.zen"
+
+# ZenMIRVerify — Verificador formal básico de CFG e invariantes de seguridad sobre MIR.
+# Comprueba aristas válidas, terminadores, divisiones entre cero, use-after-move intra-bloque,
+# doble drop sin drop flag y derefs crudos fuera de unsafe/inseguro.
+
+estructura DiagnosticoMIR:
+    codigo: texto
+    funcion_nombre: texto
+    linea: entero
+    es_error: booleano
+    mensaje: texto
+
+funcion es_terminador_valido_mir(term: texto) -> booleano:
+    retornar term == "return" o term == "goto" o term == "switchInt" o term == "break" o term == "continue" o term == "unreachable"
+
+funcion tiene_div_cero_literal_mir(expr: texto) -> booleano:
+    sea t: texto = recortar_espacios(expr)
+    sea p_div: entero = buscar_cadena(t, " / 0", 0)
+    si p_div > 0:
+        sea fin_d: entero = p_div + 4
+        si fin_d >= longitud_cadena(t) o caracter_en(t, fin_d) == 32 o caracter_en(t, fin_d) == 41:
+            retornar verdadero
+    sea p_mod: entero = buscar_cadena(t, " % 0", 0)
+    si p_mod > 0:
+        sea fin_m: entero = p_mod + 4
+        si fin_m >= longitud_cadena(t) o caracter_en(t, fin_m) == 32 o caracter_en(t, fin_m) == 41:
+            retornar verdadero
+    retornar falso
+
+funcion verificar_funcion_mir(fn_mir: FuncionMIR, diags: lista) -> entero:
+    sea n_err: entero = 0
+    sea nb: entero = longitud(fn_mir.bloques)
+    si nb == 0:
+        retornar 0
+    sea bi: entero = 0
+    mientras bi < nb:
+        sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
+        si no es_terminador_valido_mir(blk.terminador):
+            agregar_elemento(diags, DiagnosticoMIR("E_MIR_TERM", fn_mir.nombre, 0, verdadero, "Terminador inválido '" + blk.terminador + "' en " + blk.etiqueta))
+            n_err = n_err + 1
+        si blk.sucesor_a >= 0 y buscar_idx_bloque_por_id_mir(fn_mir, blk.sucesor_a) < 0:
+            agregar_elemento(diags, DiagnosticoMIR("E_MIR_EDGE", fn_mir.nombre, 0, verdadero, "Arista sucesor_a colgante hacia bb" + entero_a_cadena(blk.sucesor_a) + " desde " + blk.etiqueta))
+            n_err = n_err + 1
+        si blk.sucesor_b >= 0 y buscar_idx_bloque_por_id_mir(fn_mir, blk.sucesor_b) < 0:
+            agregar_elemento(diags, DiagnosticoMIR("E_MIR_EDGE", fn_mir.nombre, 0, verdadero, "Arista sucesor_b colgante hacia bb" + entero_a_cadena(blk.sucesor_b) + " desde " + blk.etiqueta))
+            n_err = n_err + 1
+        si blk.terminador == "switchInt" y (blk.sucesor_a < 0 o blk.sucesor_b < 0):
+            agregar_elemento(diags, DiagnosticoMIR("E_MIR_SW", fn_mir.nombre, 0, verdadero, "Terminador switchInt incompleto en " + blk.etiqueta))
+            n_err = n_err + 1
+        # Seguimiento intra-bloque de movimientos y drops
+        sea movidas: lista = []
+        sea dropeadas: lista = []
+        sea ii: entero = 0
+        mientras ii < longitud(blk.instrucciones):
+            sea ins: InstruccionMIR = blk.instrucciones[ii]
+            si tiene_div_cero_literal_mir(ins.origen_izq):
+                agregar_elemento(diags, DiagnosticoMIR("E_MIR_DIV0", fn_mir.nombre, ins.linea, verdadero, "División o módulo por cero literal en '" + ins.origen_izq + "'"))
+                n_err = n_err + 1
+            si ins.op == "deref_read" y no fn_mir.es_insegura:
+                agregar_elemento(diags, DiagnosticoMIR("W_MIR_DEREF", fn_mir.nombre, ins.linea, falso, "Desreferencia de puntero '*" + ins.origen_izq + "' fuera de función insegura (se emitirá chequeo nulo)"))
+            # Comprobar uso tras move/drop en el mismo bloque
+            sea k_m: entero = 0
+            mientras k_m < longitud(movidas):
+                sea vm: texto = movidas[k_m]
+                si ins.op != "assign" o ins.destino != vm:
+                    si contiene_ident_mir(ins.origen_izq, vm) o (ins.op == "move" y ins.origen_izq == vm) o (ins.op == "drop" y ins.origen_izq == vm):
+                        agregar_elemento(diags, DiagnosticoMIR("E_MIR_UAM", fn_mir.nombre, ins.linea, verdadero, "Uso o movimiento de '" + vm + "' después de haber sido movida en " + blk.etiqueta))
+                        n_err = n_err + 1
+                k_m = k_m + 1
+            sea k_d: entero = 0
+            mientras k_d < longitud(dropeadas):
+                sea vd: texto = dropeadas[k_d]
+                si ins.op == "drop" y ins.origen_izq == vd:
+                    agregar_elemento(diags, DiagnosticoMIR("E_MIR_DFREE", fn_mir.nombre, ins.linea, verdadero, "Doble drop/liberación detectada sobre '" + vd + "' en " + blk.etiqueta))
+                    n_err = n_err + 1
+                sino si (ins.op != "assign" o ins.destino != vd) y contiene_ident_mir(ins.origen_izq, vd):
+                    agregar_elemento(diags, DiagnosticoMIR("E_MIR_UAF", fn_mir.nombre, ins.linea, verdadero, "Uso después de liberar '" + vd + "' en " + blk.etiqueta))
+                    n_err = n_err + 1
+                k_d = k_d + 1
+            # Actualizar estado
+            si ins.op == "move" y longitud_cadena(ins.origen_izq) > 0 y ins.origen_izq != ins.destino:
+                si no contiene_texto_lista_mir(movidas, ins.origen_izq):
+                    agregar_elemento(movidas, ins.origen_izq)
+            sino si ins.op == "drop" y longitud_cadena(ins.origen_izq) > 0:
+                si no contiene_texto_lista_mir(dropeadas, ins.origen_izq):
+                    agregar_elemento(dropeadas, ins.origen_izq)
+            # Reasignación revive el slot
+            si (ins.op == "assign" o ins.op == "clone" o ins.op == "call") y longitud_cadena(ins.destino) > 0:
+                sea nm_ok: lista = []
+                sea i1: entero = 0
+                mientras i1 < longitud(movidas):
+                    si movidas[i1] != ins.destino:
+                        agregar_elemento(nm_ok, movidas[i1])
+                    i1 = i1 + 1
+                movidas = nm_ok
+                sea nd_ok: lista = []
+                sea i2: entero = 0
+                mientras i2 < longitud(dropeadas):
+                    si dropeadas[i2] != ins.destino:
+                        agregar_elemento(nd_ok, dropeadas[i2])
+                    i2 = i2 + 1
+                dropeadas = nd_ok
+            ii = ii + 1
+        bi = bi + 1
+    retornar n_err
+
+funcion verificar_mir_programa(prog: ProgramaMIR) -> lista:
+    sea diags: lista = []
+    sea fi: entero = 0
+    mientras fi < longitud(prog.funciones):
+        verificar_funcion_mir(prog.funciones[fi], diags)
+        fi = fi + 1
+    retornar diags
+
+funcion formatear_diagnosticos_mir(diags: lista) -> texto:
+    si longitud(diags) == 0:
+        retornar "[ZenMIRVerify] OK (0 errores, 0 avisos)"
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(diags):
+        sea d: DiagnosticoMIR = diags[i]
+        sea niv: texto = "aviso"
+        si d.es_error:
+            niv = "error"
+        agregar_elemento(out, "[" + d.codigo + "] " + niv + " en " + d.funcion_nombre + "() L" + entero_a_cadena(d.linea) + ": " + d.mensaje + codigo_a_cadena(10))
+        i = i + 1
+    retornar unir_textos(out)
