@@ -305,6 +305,62 @@ funcion extraer_nombre_fn_cab_gen(trim: texto) -> texto:
         i = i + 1
     retornar subcadena(rest, 0, i)
 
+funcion contiene_ident_gen(texto_in: texto, ident: texto) -> booleano:
+    si longitud_cadena(ident) == 0:
+        retornar falso
+    sea n: entero = longitud_cadena(texto_in)
+    sea li: entero = longitud_cadena(ident)
+    sea p: entero = buscar_cadena(texto_in, ident, 0)
+    mientras p >= 0:
+        sea ok_i: booleano = verdadero
+        si p > 0 y es_ident_char_gen(caracter_en(texto_in, p - 1)):
+            ok_i = falso
+        sea fin_p: entero = p + li
+        si ok_i y fin_p < n y es_ident_char_gen(caracter_en(texto_in, fin_p)):
+            ok_i = falso
+        si ok_i:
+            retornar verdadero
+        p = buscar_cadena(texto_in, ident, p + 1)
+    retornar falso
+
+funcion quitar_cadenas_gen(linea: texto) -> texto:
+    sea n: entero = longitud_cadena(linea)
+    sea partes: lista = []
+    sea i: entero = 0
+    sea en_c: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(linea, i)
+        si en_c:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_c = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_c = verdadero
+            agregar_elemento(partes, " ")
+            i = i + 1
+            continuar
+        agregar_elemento(partes, subcadena(linea, i, i + 1))
+        i = i + 1
+    retornar unir_textos(partes)
+
+funcion buscar_gen_call_en_linea(linea: texto, nombre: texto) -> entero:
+    sea pat: texto = nombre + "<"
+    sea p: entero = buscar_cadena(linea, pat, 0)
+    mientras p >= 0:
+        sea ok_i: booleano = verdadero
+        si p > 0:
+            sea cp: entero = caracter_en(linea, p - 1)
+            si es_ident_char_gen(cp) o cp == 46:
+                ok_i = falso
+        si ok_i:
+            retornar p
+        p = buscar_cadena(linea, pat, p + 1)
+    retornar -1
+
 funcion buscar_rasgo_info_gen(rasgos: lista, nombre: texto) -> entero:
     sea i: entero = 0
     mientras i < longitud(rasgos):
@@ -349,7 +405,7 @@ funcion tipo_cumple_rasgo_builtin_gen(tipo_concreto: texto, rasgo: texto, impls:
     mientras di < longitud(derives_struct):
         si derives_struct[di] == nt:
             sea dr_txt: texto = derives_rasgos[di]
-            si buscar_cadena(dr_txt, rn, 0) >= 0 o buscar_cadena(dr_txt, rasgo, 0) >= 0:
+            si contiene_ident_gen(dr_txt, rn) o contiene_ident_gen(dr_txt, rasgo):
                 retornar verdadero
         di = di + 1
     retornar falso

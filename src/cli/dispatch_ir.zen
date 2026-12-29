@@ -4,6 +4,7 @@ Registrar "ZenCLIDispatchIR"
 importar "../LLVMZ/mod.zen"
 importar "../LLVMZ/platform.zen"
 importar "../LLVMZ/rt_linux.zen"
+importar "../LLVMZ/rt_nostd.zen"
 importar "../LLVMZ/rt_windows.zen"
 importar "../LLVMZ/rt_windows_io.zen"
 importar "../LLVMZ/rt_portable.zen"
@@ -46,9 +47,21 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         retornar 0
     si cmd == "rt-emit":
         sea spec_rt: texto = arg_o_defecto_cli(args, 0, "linux-x86_64")
+        sea extra_rt: texto = arg_o_defecto_cli(args, 1, "")
+        si spec_rt == "llvm-so" o spec_rt == "llvm_so":
+            mostrar emitir_llvm_so_bridge_linux_x64_ir()
+            retornar 0
+        si spec_rt == "ffi-entry" o spec_rt == "ffi_entry":
+            mostrar emitir_ffi_entry_linux_x64_ir()
+            retornar 0
         sea norm_rt: texto = normalizar_alias_target(spec_rt)
         si norm_rt == "linux-x86_64":
             mostrar emitir_runtime_linux_completo_ir()
+            si extra_rt == "--llvm-so" o extra_rt == "--with-llvm":
+                mostrar ""
+                mostrar emitir_ffi_entry_linux_x64_ir()
+                mostrar ""
+                mostrar emitir_llvm_so_bridge_linux_x64_ir()
         sino si norm_rt == "windows-x86_64":
             mostrar emitir_runtime_nostd_windows_x64_ir()
         sino:

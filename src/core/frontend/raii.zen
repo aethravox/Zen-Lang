@@ -79,6 +79,23 @@ funcion quitar_var_lista_raii(vivas: lista, objetivo: texto) -> lista:
         i = i + 1
     retornar nueva
 
+funcion es_char_ident_raii(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+
+funcion buscar_llamada_raii(s: texto, nombre: texto) -> entero:
+    sea aguja: texto = nombre + "("
+    sea p: entero = buscar_cadena(s, aguja, 0)
+    mientras p >= 0:
+        sea ok_izq: booleano = verdadero
+        si p > 0:
+            sea cp: entero = caracter_en(s, p - 1)
+            si es_char_ident_raii(cp) o cp == 46:
+                ok_izq = falso
+        si ok_izq:
+            retornar p
+        p = buscar_cadena(s, aguja, p + 1)
+    retornar -1
+
 funcion contiene_var_lista_raii(items: lista, objetivo: texto) -> booleano:
     sea i: entero = 0
     mientras i < longitud(items):
@@ -165,7 +182,7 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
             si tr == "manual:" o buscar_cadena(tr, "Memoria \"manual\"", 0) == 0 o tr == "inseguro:" o tr == "unsafe:":
                 manuales = manuales + 1
 
-            sea es_raw_alloc: booleano = (buscar_cadena(tr_s, "reservar(", 0) >= 0 o buscar_cadena(tr_s, "alloc(", 0) >= 0)
+            sea es_raw_alloc: booleano = (buscar_llamada_raii(tr_s, "reservar") >= 0 o buscar_llamada_raii(tr_s, "alloc") >= 0)
             sea es_box_alloc: booleano = (buscar_cadena(tr_s, "Caja::nueva(", 0) >= 0 o buscar_cadena(tr_s, "Box::new(", 0) >= 0)
             si es_raw_alloc o es_box_alloc:
                 allocs = allocs + 1
@@ -192,14 +209,14 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
                             agregar_elemento(raw_vivas, nom_ov)
                             liberadas = quitar_var_lista_raii(liberadas, nom_ov)
 
-            si empieza_con(tr_s, "liberar ") o buscar_cadena(tr_s, "free(", 0) >= 0:
+            sea p_free_r: entero = buscar_llamada_raii(tr_s, "free")
+            si empieza_con(tr_s, "liberar ") o p_free_r >= 0:
                 frees = frees + 1
                 sea nom_f: texto = ""
                 si empieza_con(tr_s, "liberar "):
                     nom_f = extraer_ident_raii(tr_s, 8)
                 sino:
-                    sea pf: entero = buscar_cadena(tr_s, "free(", 0)
-                    nom_f = extraer_ident_raii(tr_s, pf + 5)
+                    nom_f = extraer_ident_raii(tr_s, p_free_r + 5)
                 si longitud_cadena(nom_f) > 0:
                     si contiene_var_lista_raii(liberadas, nom_f):
                         agregar_elemento(avisos, "Línea " + entero_a_cadena(linea) + ": posible doble liberación de '" + nom_f + "'")
@@ -208,21 +225,24 @@ funcion analizar_raii_codigo(src: texto) -> ReporteRAII:
                     vivas = quitar_var_lista_raii(vivas, nom_f)
                     raw_vivas = quitar_var_lista_raii(raw_vivas, nom_f)
 
-            si buscar_cadena(tr_s, "mover(", 0) >= 0 o buscar_cadena(tr_s, "move(", 0) >= 0:
+            sea pm_r: entero = buscar_llamada_raii(tr_s, "mover")
+            sea off_r: entero = 6
+            si pm_r < 0:
+                pm_r = buscar_llamada_raii(tr_s, "move")
+                off_r = 5
+            si pm_r >= 0:
                 movimientos = movimientos + 1
-                sea pm_r: entero = buscar_cadena(tr_s, "mover(", 0)
-                sea off_r: entero = 6
-                si pm_r < 0:
-                    pm_r = buscar_cadena(tr_s, "move(", 0)
-                    off_r = 5
                 sea nom_m: texto = extraer_ident_raii(tr_s, pm_r + off_r)
                 si longitud_cadena(nom_m) > 0:
+                    sea era_raw_mv: booleano = contiene_var_lista_raii(raw_vivas, nom_m)
                     vivas = quitar_var_lista_raii(vivas, nom_m)
                     raw_vivas = quitar_var_lista_raii(raw_vivas, nom_m)
                     si (empieza_con(tr_s, "sea ") o empieza_con(tr_s, "let ")) y longitud(scopes) > 0:
                         sea dst_mv: texto = extraer_var_decl_raii(tr_s)
                         si longitud_cadena(dst_mv) > 0:
                             agregar_elemento(vivas, dst_mv)
+                            si era_raw_mv y no contiene_var_lista_raii(raw_vivas, dst_mv):
+                                agregar_elemento(raw_vivas, dst_mv)
                             sea top_mv: MarcoScopeRAII = scopes[longitud(scopes) - 1]
                             agregar_elemento(top_mv.vars, dst_mv)
                             scopes[longitud(scopes) - 1] = top_mv

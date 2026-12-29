@@ -133,9 +133,8 @@ funcion extraer_ident_antes_own(texto_in: texto, inicio: entero) -> texto:
 funcion es_char_ident_own(c: entero) -> booleano:
     retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
 
-funcion contiene_llamada_directa_own(texto_in: texto, fn_nom: texto) -> booleano:
+funcion buscar_llamada_directa_own(texto_in: texto, fn_nom: texto) -> entero:
     sea aguja: texto = fn_nom + "("
-    sea n: entero = longitud_cadena(texto_in)
     sea p: entero = buscar_cadena(texto_in, aguja, 0)
     mientras p >= 0:
         sea ok_izq: booleano = verdadero
@@ -144,9 +143,12 @@ funcion contiene_llamada_directa_own(texto_in: texto, fn_nom: texto) -> booleano
             si es_char_ident_own(c_prev) o c_prev == 46:
                 ok_izq = falso
         si ok_izq:
-            retornar verdadero
+            retornar p
         p = buscar_cadena(texto_in, aguja, p + 1)
-    retornar falso
+    retornar -1
+
+funcion contiene_llamada_directa_own(texto_in: texto, fn_nom: texto) -> booleano:
+    retornar buscar_llamada_directa_own(texto_in, fn_nom) >= 0
 
 funcion contiene_asignacion_var_own(cuerpo: texto, nombre: texto) -> booleano:
     sea n: entero = longitud_cadena(cuerpo)

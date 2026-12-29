@@ -202,13 +202,12 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                     si longitud_cadena(d_ra) > 0:
                         ctx = prestar_variable_own(ctx, d_ra, lhs_asig_linea, falso, "'local", linea, ult_uso_r)
 
-            sea pm: entero = buscar_cadena(tr_sin_cad, "mover(", 0)
+            sea pm: entero = buscar_llamada_directa_own(tr_sin_cad, "mover")
+            sea salto_m: entero = 6
             si pm < 0:
-                pm = buscar_cadena(tr_sin_cad, "move(", 0)
+                pm = buscar_llamada_directa_own(tr_sin_cad, "move")
+                salto_m = 5
             si pm >= 0:
-                sea salto_m: entero = 6
-                si buscar_cadena(tr_sin_cad, "move(", 0) == pm:
-                    salto_m = 5
                 sea v_mov: texto = extraer_ident_antes_own(tr_sin_cad, pm + salto_m)
                 si longitud_cadena(v_mov) > 0:
                     sea idx_mv_lp: entero = buscar_indice_var_own(ctx, v_mov)

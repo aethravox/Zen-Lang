@@ -277,13 +277,13 @@ funcion verificar_rasgos_y_genericos_codigo(codigo: texto) -> ReporteGenericos:
         sea tc: texto = recortar_espacios(lineas[li_c])
         sea es_cab_o_com: booleano = empieza_con(tc, "#") o empieza_con(tc, "//") o empieza_con(tc, "funcion ") o empieza_con(tc, "fn ") o empieza_con(tc, "inseguro funcion ") o empieza_con(tc, "unsafe fn ") o empieza_con(tc, "asincrono funcion ") o empieza_con(tc, "async fn ") o empieza_con(tc, "estructura ") o empieza_con(tc, "struct ") o empieza_con(tc, "impl ") o empieza_con(tc, "implementar ") o empieza_con(tc, "impl<") o empieza_con(tc, "implementar<") o empieza_con(tc, "trait ") o empieza_con(tc, "rasgo ")
         si longitud_cadena(tc) > 0 y no es_cab_o_com:
+            sea tc_sc: texto = quitar_cadenas_gen(tc)
             sea gi: entero = 0
             mientras gi < longitud(all_gens):
                 sea gf: InfoFuncionGen = all_gens[gi]
-                sea pat_g: texto = gf.nombre + "<"
-                sea p_call: entero = buscar_cadena(tc, pat_g, 0)
+                sea p_call: entero = buscar_gen_call_en_linea(tc_sc, gf.nombre)
                 si p_call >= 0:
-                    sea seg_ang: texto = extraer_bloque_ang_cab_gen(subcadena(tc, p_call, longitud_cadena(tc)))
+                    sea seg_ang: texto = extraer_bloque_ang_cab_gen(subcadena(tc_sc, p_call, longitud_cadena(tc_sc)))
                     si longitud_cadena(seg_ang) > 0:
                         sea args_c: lista = dividir_csv_top_gen(seg_ang, 44)
                         instancias_cnt = instancias_cnt + 1

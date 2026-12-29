@@ -267,13 +267,12 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
                         agregar_elemento(blk.instrucciones, InstruccionMIR("deref_read", deref_v, "ptr", deref_v, "", linea))
 
                     sea es_decl_pre_mv: booleano = (empieza_con(tr, "sea ") o empieza_con(tr, "let ") o empieza_con(tr, "constante ") o empieza_con(tr, "const "))
-                    sea pm: entero = buscar_cadena(tr, "mover(", 0)
+                    sea pm: entero = buscar_llamada_directa_mir(tr, "mover")
+                    sea salto_m: entero = 6
                     si pm < 0:
-                        pm = buscar_cadena(tr, "move(", 0)
+                        pm = buscar_llamada_directa_mir(tr, "move")
+                        salto_m = 5
                     si pm >= 0 y no es_decl_pre_mv:
-                        sea salto_m: entero = 6
-                        si buscar_cadena(tr, "move(", 0) == pm:
-                            salto_m = 5
                         sea v_mov: texto = extraer_ident_mir(tr, pm + salto_m)
                         agregar_elemento(blk.instrucciones, InstruccionMIR("move", "", "", v_mov, "", linea))
 
@@ -350,143 +349,3 @@ funcion construir_mir_codigo(codigo: texto) -> ProgramaMIR:
         linea = linea + 1
 
     retornar ProgramaMIR(funcs, errs, avs)
-
-funcion recalcular_alcanzabilidad_mir(fn_mir: FuncionMIR) -> FuncionMIR:
-    sea nb: entero = longitud(fn_mir.bloques)
-    si nb == 0:
-        retornar fn_mir
-    sea visitados: lista = []
-    sea cola: lista = [0]
-    agregar_elemento(visitados, 0)
-    sea qi: entero = 0
-    mientras qi < longitud(cola):
-        sea cur_id: entero = cola[qi]
-        sea bidx: entero = buscar_idx_bloque_por_id_mir(fn_mir, cur_id)
-        si bidx >= 0:
-            sea b: BloqueBasicoMIR = fn_mir.bloques[bidx]
-            si b.sucesor_a >= 0 y no contiene_entero_lista_mir(visitados, b.sucesor_a):
-                agregar_elemento(visitados, b.sucesor_a)
-                agregar_elemento(cola, b.sucesor_a)
-            si b.sucesor_b >= 0 y no contiene_entero_lista_mir(visitados, b.sucesor_b):
-                agregar_elemento(visitados, b.sucesor_b)
-                agregar_elemento(cola, b.sucesor_b)
-        qi = qi + 1
-
-    sea bi: entero = 0
-    mientras bi < nb:
-        sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
-        blk.alcanzable = contiene_entero_lista_mir(visitados, blk.id)
-        fn_mir.bloques[bi] = blk
-        bi = bi + 1
-    retornar fn_mir
-
-funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
-    sea nuevas_fns: lista = []
-    sea fi: entero = 0
-    mientras fi < longitud(prog.funciones):
-        sea fn_m: FuncionMIR = prog.funciones[fi]
-        sea nb: entero = longitud(fn_m.bloques)
-        sea nuevos_blks: lista = []
-        sea bi: entero = 0
-        mientras bi < nb:
-            sea blk: BloqueBasicoMIR = fn_m.bloques[bi]
-            sea nuevas_ins: lista = []
-            sea c_keys: lista = []
-            sea c_vals: lista = []
-            sea ii: entero = 0
-            mientras ii < longitud(blk.instrucciones):
-                sea ins: InstruccionMIR = blk.instrucciones[ii]
-                si ins.op == "assign" o ins.op == "return_val":
-                    sea folded: texto = plegar_constante_binaria_mir(ins.origen_izq)
-                    sea sub_c: texto = buscar_const_mir(c_keys, c_vals, folded)
-                    si longitud_cadena(sub_c) > 0:
-                        folded = sub_c
-                    ins.origen_izq = folded
-                    si ins.op == "assign" y longitud_cadena(ins.destino) > 0:
-                        si es_entero_puro_mir(folded):
-                            actualizar_const_mir(c_keys, c_vals, ins.destino, folded)
-                        sino:
-                            actualizar_const_mir(c_keys, c_vals, ins.destino, "")
-                sino si ins.op == "call" o ins.op == "move" o ins.op == "drop" o ins.op == "deref_read":
-                    si longitud_cadena(ins.destino) > 0:
-                        actualizar_const_mir(c_keys, c_vals, ins.destino, "")
-                    si ins.op == "call":
-                        c_keys = []
-                        c_vals = []
-                agregar_elemento(nuevas_ins, ins)
-                ii = ii + 1
-            blk.instrucciones = nuevas_ins
-            si blk.terminador == "switchInt" y blk.sucesor_a >= 0 y blk.sucesor_b >= 0:
-                sea sw_e: texto = recortar_espacios(blk.condicion)
-                si empieza_con(sw_e, "si "):
-                    sw_e = recortar_espacios(subcadena(sw_e, 3, longitud_cadena(sw_e)))
-                sino si empieza_con(sw_e, "if "):
-                    sw_e = recortar_espacios(subcadena(sw_e, 3, longitud_cadena(sw_e)))
-                sino si empieza_con(sw_e, "sino si "):
-                    sw_e = recortar_espacios(subcadena(sw_e, 8, longitud_cadena(sw_e)))
-                sino si empieza_con(sw_e, "else if "):
-                    sw_e = recortar_espacios(subcadena(sw_e, 8, longitud_cadena(sw_e)))
-                si termina_en(sw_e, ":") o termina_en(sw_e, "{"):
-                    sw_e = recortar_espacios(subcadena(sw_e, 0, longitud_cadena(sw_e) - 1))
-                sea sw_sub: texto = buscar_const_mir(c_keys, c_vals, sw_e)
-                si longitud_cadena(sw_sub) > 0:
-                    sw_e = sw_sub
-                sea sw_fold: texto = plegar_constante_binaria_mir(sw_e)
-                si sw_fold == "verdadero" o sw_fold == "true" o sw_fold == "1":
-                    blk.terminador = "goto"
-                    blk.sucesor_b = -1
-                sino si sw_fold == "falso" o sw_fold == "false" o sw_fold == "0":
-                    blk.terminador = "goto"
-                    blk.sucesor_a = blk.sucesor_b
-                    blk.sucesor_b = -1
-            agregar_elemento(nuevos_blks, blk)
-            bi = bi + 1
-        fn_m.bloques = nuevos_blks
-        fn_m = recalcular_alcanzabilidad_mir(fn_m)
-        agregar_elemento(nuevas_fns, fn_m)
-        fi = fi + 1
-    retornar ProgramaMIR(nuevas_fns, prog.errores, prog.avisos)
-
-funcion max_linea_en_bucle_para_uso_mir(fn_mir: FuncionMIR, linea_uso: entero, linea_inicio_prestamo: entero) -> entero:
-    sea res_max: entero = linea_uso
-    sea bi: entero = 0
-    mientras bi < longitud(fn_mir.bloques):
-        sea hdr: BloqueBasicoMIR = fn_mir.bloques[bi]
-        si empieza_con(hdr.etiqueta, "bb_loop_hdr_") y hdr.sucesor_a >= 0:
-            sea hdr_id: entero = hdr.id
-            sea exit_id: entero = hdr.sucesor_b
-            sea cola: lista = [hdr.sucesor_a]
-            sea vis: lista = [hdr_id]
-            si exit_id >= 0:
-                agregar_elemento(vis, exit_id)
-            sea qi: entero = 0
-            sea min_l: entero = 999999999
-            sea max_l: entero = -1
-            sea usado_en_bucle: booleano = falso
-            mientras qi < longitud(cola):
-                sea cid: entero = cola[qi]
-                si no contiene_entero_lista_mir(vis, cid):
-                    agregar_elemento(vis, cid)
-                    sea cidx: entero = buscar_idx_bloque_por_id_mir(fn_mir, cid)
-                    si cidx >= 0:
-                        sea cb: BloqueBasicoMIR = fn_mir.bloques[cidx]
-                        sea ii: entero = 0
-                        mientras ii < longitud(cb.instrucciones):
-                            sea ins: InstruccionMIR = cb.instrucciones[ii]
-                            si ins.linea < min_l:
-                                min_l = ins.linea
-                            si ins.linea > max_l:
-                                max_l = ins.linea
-                            si ins.linea == linea_uso:
-                                usado_en_bucle = verdadero
-                            ii = ii + 1
-                        si cb.sucesor_a >= 0 y no contiene_entero_lista_mir(vis, cb.sucesor_a):
-                            agregar_elemento(cola, cb.sucesor_a)
-                        si cb.sucesor_b >= 0 y no contiene_entero_lista_mir(vis, cb.sucesor_b):
-                            agregar_elemento(cola, cb.sucesor_b)
-                qi = qi + 1
-            si (usado_en_bucle o (linea_inicio_prestamo <= min_l y linea_uso >= min_l)) y max_l > res_max:
-                res_max = max_l
-        bi = bi + 1
-    retornar res_max
-

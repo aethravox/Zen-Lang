@@ -103,6 +103,20 @@ funcion extraer_ident_mir(s: texto, inicio: entero) -> texto:
 funcion es_ident_mir_char(c: entero) -> booleano:
     retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
 
+funcion buscar_llamada_directa_mir(texto_in: texto, fn_nom: texto) -> entero:
+    sea aguja: texto = fn_nom + "("
+    sea p: entero = buscar_cadena(texto_in, aguja, 0)
+    mientras p >= 0:
+        sea ok_izq: booleano = verdadero
+        si p > 0:
+            sea cp: entero = caracter_en(texto_in, p - 1)
+            si es_ident_mir_char(cp) o cp == 46:
+                ok_izq = falso
+        si ok_izq:
+            retornar p
+        p = buscar_cadena(texto_in, aguja, p + 1)
+    retornar -1
+
 funcion contiene_ident_mir(expr: texto, ident: texto) -> booleano:
     sea ne: entero = longitud_cadena(expr)
     sea ni: entero = longitud_cadena(ident)
