@@ -42,15 +42,15 @@ funcion extraer_contenedor_index_pipe(expr: texto) -> texto:
     sea i: entero = p1 - 1
     mientras i >= 0 y caracter_en(expr, i) == 32:
         i = i - 1
-    sea fin: entero = i + 1
+    sea fin_idx: entero = i + 1
     mientras i >= 0:
         sea c: entero = caracter_en(expr, i)
         si (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95:
             i = i - 1
         sino:
             romper
-    si fin > i + 1:
-        retornar subcadena(expr, i + 1, fin)
+    si fin_idx > i + 1:
+        retornar subcadena(expr, i + 1, fin_idx)
     retornar ""
 
 funcion emitir_drops_lifo_bloque_pipe(blk: BloqueBasicoMIR, vivos: lista, linea: entero) -> entero:
