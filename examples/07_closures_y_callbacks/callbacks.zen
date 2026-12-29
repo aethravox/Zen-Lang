@@ -1,0 +1,8 @@
+Lenguaje "español"
+Registrar "T07Callbacks"
+
+funcion aplicar(x: entero, f: fn(entero) -> entero) -> entero:
+    retornar f(x)
+
+funcion crear_sumador(base: entero) -> fn(entero) -> entero:
+    retornar |v: entero| base + v

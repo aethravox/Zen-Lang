@@ -1,0 +1,29 @@
+Lenguaje "español"
+importar "T22Estilo"
+
+estructura Vec2 {
+    x: entero
+    y: entero
+}
+
+implementar Vec2 {
+    funcion suma_comp(propio) -> entero {
+        retornar propio.x + propio.y
+    }
+}
+
+funcion principal() -> entero {
+    sea acc: entero = 0
+    sea i: entero = 0
+    mientras i < 5 {
+        acc += i
+        i++
+    }
+    sea v: Vec2 = Vec2(acc, diez())
+    si v.suma_comp() != 20 {
+        mostrar "FAIL 22_bloques_llaves_y_estilo"
+        retornar 1
+    }
+    mostrar "PASS 22_bloques_llaves_y_estilo"
+    retornar 0
+}

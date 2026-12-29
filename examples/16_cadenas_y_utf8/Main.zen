@@ -1,0 +1,12 @@
+Lenguaje "español"
+importar "T16Texto"
+
+funcion principal() -> entero:
+    sea base: texto = unir_con_guion("hola", "mundo")
+    sea sub: texto = subcadena(base, 0, 4)
+    sea pos: entero = buscar_cadena(base, "mundo", 0)
+    si longitud_cadena(base) != 10 o sub != "hola" o pos != 5:
+        mostrar "FAIL 16_cadenas_y_utf8"
+        retornar 1
+    mostrar "PASS 16_cadenas_y_utf8"
+    retornar 0

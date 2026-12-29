@@ -1,0 +1,5 @@
+Lenguaje "español"
+Registrar "T11Pares"
+
+funcion crear_registro() -> (entero, texto, booleano):
+    retornar (42, "zen", verdadero)

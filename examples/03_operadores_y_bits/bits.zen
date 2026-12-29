@@ -1,0 +1,5 @@
+Lenguaje "español"
+Registrar "T03Bits"
+
+funcion mezclar_bits(a: entero, b: entero) -> entero:
+    retornar ((a & b) | (a ^ b))

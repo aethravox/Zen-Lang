@@ -1,0 +1,5 @@
+Lenguaje "español"
+Registrar "T06Mate"
+
+funcion triple_mas(n: entero, extra: entero) -> entero:
+    retornar n * 3 + extra

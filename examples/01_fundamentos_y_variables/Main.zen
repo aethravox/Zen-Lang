@@ -1,0 +1,13 @@
+Lenguaje "español"
+importar "T01Helpers"
+
+funcion principal() -> entero:
+    constante BASE: entero = 10
+    sea x: entero = 5
+    sea total: entero = BASE + doble(x)
+    total = total + suma_tres(1, 2, 3)
+    si total != 26:
+        mostrar "FAIL fundamentos: esperado 26, obtenido " + entero_a_cadena(total)
+        retornar 1
+    mostrar "PASS 01_fundamentos_y_variables"
+    retornar 0

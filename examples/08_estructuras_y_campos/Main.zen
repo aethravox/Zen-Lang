@@ -1,0 +1,12 @@
+Lenguaje "español"
+importar "T08Modelos"
+
+funcion principal() -> entero:
+    sea p: Punto = Punto(3, 4)
+    p.x = 6
+    sea c: Caja = Caja(p, "zen")
+    si c.origen.x != 6 o c.origen.y != 4 o c.etiqueta != "zen":
+        mostrar "FAIL 08_estructuras_y_campos"
+        retornar 1
+    mostrar "PASS 08_estructuras_y_campos"
+    retornar 0

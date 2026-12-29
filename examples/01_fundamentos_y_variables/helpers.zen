@@ -1,0 +1,8 @@
+Lenguaje "español"
+Registrar "T01Helpers"
+
+funcion doble(n: entero) -> entero:
+    retornar n * 2
+
+funcion suma_tres(a: entero, b: entero, c: entero) -> entero:
+    retornar a + b + c

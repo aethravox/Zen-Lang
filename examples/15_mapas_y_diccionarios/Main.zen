@@ -1,0 +1,13 @@
+Lenguaje "español"
+importar "T15Mapas"
+
+funcion principal() -> entero:
+    sea m: Mapa<texto, entero> = { "uno": 1, "dos": 2 }
+    m["tres"] = 3
+    sea v1: entero = m["dos"]
+    sea v2: entero = leer_con_defecto(m, "no_existe")
+    si v1 != 2 o m["tres"] != 3 o v2 != -1 o no m.contiene("uno"):
+        mostrar "FAIL 15_mapas_y_diccionarios"
+        retornar 1
+    mostrar "PASS 15_mapas_y_diccionarios"
+    retornar 0

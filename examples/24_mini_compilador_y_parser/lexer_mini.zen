@@ -1,0 +1,13 @@
+Lenguaje "español"
+Registrar "T24Lexer"
+
+funcion contar_digitos_texto(s: texto) -> entero:
+    sea n: entero = longitud_cadena(s)
+    sea cuenta: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c >= 48 y c <= 57:
+            cuenta++
+        i++
+    retornar cuenta

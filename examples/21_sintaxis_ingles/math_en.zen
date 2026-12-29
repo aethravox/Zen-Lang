@@ -1,0 +1,5 @@
+Language "english"
+Register "T21MathEn"
+
+fn double_and_add(x: i64, y: i64) -> i64:
+    return x * 2 + y

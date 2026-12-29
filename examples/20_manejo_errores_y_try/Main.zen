@@ -1,0 +1,30 @@
+Lenguaje "español"
+importar "T20Const"
+
+enumeracion ResInt:
+    Ok(valor: entero)
+    Err(mensaje: texto)
+
+funcion dividir_seguro(a: entero, b: entero) -> ResInt:
+    si b == 0:
+        retornar ResInt::Err("division por cero")
+    retornar ResInt::Ok(a / b)
+
+funcion encadenar(a: entero, b: entero) -> ResInt:
+    sea q: entero = dividir_seguro(a, b)?
+    retornar ResInt::Ok(q + uno())
+
+funcion principal() -> entero:
+    sea r_ok: ResInt = encadenar(20, 4)
+    sea r_err: ResInt = encadenar(20, 0)
+    sea v_ok: entero = elegir r_ok:
+        ResInt::Ok(v) => v
+        _ => -1
+    sea v_err: entero = elegir r_err:
+        ResInt::Ok(v) => v
+        _ => -99
+    si v_ok != 6 o v_err != -99:
+        mostrar "FAIL 20_manejo_errores_y_try"
+        retornar 1
+    mostrar "PASS 20_manejo_errores_y_try"
+    retornar 0

@@ -1,0 +1,12 @@
+Lenguaje "español"
+importar "T24Lexer"
+importar "T24Eval"
+
+funcion principal() -> entero:
+    sea d: entero = contar_digitos_texto("a1b2c30")
+    sea r: entero = evaluar_op("*", evaluar_op("+", 3, 4), 6)
+    si d != 4 o r != 42:
+        mostrar "FAIL 24_mini_compilador_y_parser"
+        retornar 1
+    mostrar "PASS 24_mini_compilador_y_parser"
+    retornar 0

@@ -1,0 +1,10 @@
+Lenguaje "español"
+Registrar "T08Modelos"
+
+estructura Punto:
+    x: entero
+    y: entero
+
+estructura Caja:
+    origen: Punto
+    etiqueta: texto

@@ -1,0 +1,5 @@
+Lenguaje "español"
+Registrar "T12Util"
+
+funcion valor_inicial() -> entero:
+    retornar 77

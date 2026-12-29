@@ -1,0 +1,11 @@
+Lenguaje "español"
+Registrar "T02Tipos"
+
+tipo Entero = entero
+tipo Bandera = booleano
+
+funcion verificar_enteros(a: i32, b: u16, c: i64) -> Entero:
+    retornar a + b + c
+
+funcion es_positivo(v: f64) -> Bandera:
+    retornar v > 0.0

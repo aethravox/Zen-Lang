@@ -1,0 +1,22 @@
+Lenguaje "español"
+importar "T12Util"
+
+estructura Envoltorio<T>:
+    dato: T
+
+funcion identidad<T>(v: T) -> T:
+    retornar v
+
+funcion primero<T, U>(a: T, b: U) -> T:
+    retornar a
+
+funcion principal() -> entero:
+    sea c: Envoltorio<entero> = Envoltorio<entero>(valor_inicial())
+    sea x: entero = identidad<entero>(c.dato)
+    sea s: texto = identidad::<texto>("hola")
+    sea p: entero = primero(12, "ignorado")
+    si x != 77 o s != "hola" o p != 12:
+        mostrar "FAIL 12_genericos_y_bounds"
+        retornar 1
+    mostrar "PASS 12_genericos_y_bounds"
+    retornar 0

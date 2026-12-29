@@ -1,0 +1,10 @@
+Lenguaje "español"
+Registrar "T04Reglas"
+
+funcion clasificar(n: entero) -> texto:
+    si n < 0:
+        retornar "negativo"
+    sino si n == 0:
+        retornar "cero"
+    sino:
+        retornar "positivo"

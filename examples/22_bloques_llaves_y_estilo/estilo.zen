@@ -1,0 +1,6 @@
+Lenguaje "español"
+Registrar "T22Estilo"
+
+funcion diez() -> entero {
+    retornar 10
+}

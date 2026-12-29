@@ -1,0 +1,16 @@
+Lenguaje "español"
+importar "T06Mate"
+
+funcion calcular_local(base: entero, factor: entero = 3, extra: entero = 1) -> entero:
+    retornar base * factor + extra
+
+funcion principal() -> entero:
+    sea r1: entero = calcular_local(4)
+    sea r2: entero = calcular_local(4, 5)
+    sea r3: entero = calcular_local(base: 2, extra: 7, factor: 10)
+    sea r4: entero = triple_mas(5, 2)
+    si r1 != 13 o r2 != 21 o r3 != 27 o r4 != 17:
+        mostrar "FAIL 06_funciones_y_parametros"
+        retornar 1
+    mostrar "PASS 06_funciones_y_parametros"
+    retornar 0

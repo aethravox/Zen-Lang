@@ -53,6 +53,17 @@ funcion formatear_plan_compilacion(pc: PlanCompilacion) -> texto:
     agregar_elemento(p, "  Linker: " + pc.plan_enlace.comando + "\n")
     retornar unir_textos(p)
 
+funcion calcular_sha256_archivo(ruta: texto) -> texto:
+    sea cmd: texto = "sha256sum " + escapar_sh_simple(ruta) + " 2>/dev/null || shasum -a 256 " + escapar_sh_simple(ruta) + " 2>/dev/null"
+    sea res: ResultadoComandoFS = capturar_comando_fs(cmd)
+    si res.codigo != 0:
+        retornar ""
+    sea txt: texto = recortar_espacios(res.salida)
+    sea sp: entero = buscar_cadena(txt, " ", 0)
+    si sp > 0:
+        retornar subcadena(txt, 0, sp)
+    retornar txt
+
 funcion ejecutar_bootstrap_stage2(pc: PlanCompilacion, stage1_bin: texto) -> entero:
     si no existe_archivo(stage1_bin):
         mostrar texto_rojo("[Bootstrap] Error:") + " no existe binario Stage-1 en " + stage1_bin
@@ -61,9 +72,40 @@ funcion ejecutar_bootstrap_stage2(pc: PlanCompilacion, stage1_bin: texto) -> ent
     sea cmd_chk: texto = escapar_sh_simple(stage1_bin) + " check " + escapar_sh_simple(pc.entrada)
     sea rc_chk: entero = ejecutar_comando(cmd_chk)
     si rc_chk != 0:
-        mostrar texto_rojo("[Bootstrap] Falló verificación Stage-2") + " (rc=" + entero_a_cadena(rc_chk) + ")"
+        mostrar texto_rojo("[Bootstrap] Falló verificación Stage-2 check") + " (rc=" + entero_a_cadena(rc_chk) + ")"
         retornar rc_chk
-    mostrar texto_verde("[Bootstrap] Stage-2 verificado:") + " " + pc.entrada
+    sea base_nom: texto = nombre_base_sin_ext(pc.entrada)
+    sea s1_copia_dir: texto = "zentarget/bootstrap_stage1"
+    asegurar_dir_recursivo_fs(s1_copia_dir)
+    sea s1_copia: texto = unir_ruta(s1_copia_dir, base_nom)
+    sea rc_cp: entero = ejecutar_comando("cp " + escapar_sh_simple(stage1_bin) + " " + escapar_sh_simple(s1_copia))
+    si rc_cp != 0:
+        mostrar texto_rojo("[Bootstrap] No se pudo respaldar Stage-1 en ") + s1_copia
+        retornar rc_cp
+    sea perfil_flag: texto = ""
+    si buscar_cadena(pc.perfil, "O3", 0) >= 0:
+        perfil_flag = " --release"
+    mostrar texto_cian("[Bootstrap] Compilando Stage-2 usando Stage-1...")
+    sea cmd_s2: texto = escapar_sh_simple(s1_copia) + " build " + escapar_sh_simple(pc.entrada) + perfil_flag
+    sea rc_s2: entero = ejecutar_comando(cmd_s2)
+    si rc_s2 != 0:
+        mostrar texto_rojo("[Bootstrap] Falló compilación Stage-2") + " (rc=" + entero_a_cadena(rc_s2) + ")"
+        retornar rc_s2
+    sea stage2_bin: texto = unir_ruta("zentarget/linux-x86_64", base_nom)
+    si no existe_archivo(stage2_bin):
+        mostrar texto_rojo("[Bootstrap] No se generó binario Stage-2 en ") + stage2_bin
+        retornar 1
+    sea hash1: texto = calcular_sha256_archivo(s1_copia)
+    sea hash2: texto = calcular_sha256_archivo(stage2_bin)
+    si longitud_cadena(hash1) == 0 o longitud_cadena(hash2) == 0:
+        mostrar texto_amarillo("[Bootstrap] Aviso:") + " no se encontró sha256sum/shasum; Stage-2 compilado correctamente."
+        retornar 0
+    si hash1 != hash2:
+        mostrar texto_rojo("[Bootstrap] Paridad FALLÓ:")
+        mostrar "  Stage-1 SHA-256: " + hash1
+        mostrar "  Stage-2 SHA-256: " + hash2
+        retornar 2
+    mostrar texto_verde("[Bootstrap] Paridad Stage-1 == Stage-2 verificada (SHA-256):") + " " + hash2
     retornar 0
 
 funcion ejecutar_plan_compilacion_llvmz(pc: PlanCompilacion, out_dir: texto, ejecutar_despues: booleano, extra_args: texto) -> entero:

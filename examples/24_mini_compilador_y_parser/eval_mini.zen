@@ -1,0 +1,11 @@
+Lenguaje "español"
+Registrar "T24Eval"
+
+funcion evaluar_op(op: texto, a: entero, b: entero) -> entero:
+    si op == "+":
+        retornar a + b
+    si op == "-":
+        retornar a - b
+    si op == "*":
+        retornar a * b
+    retornar 0

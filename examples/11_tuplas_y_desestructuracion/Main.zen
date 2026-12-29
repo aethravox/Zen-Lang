@@ -1,0 +1,15 @@
+Lenguaje "español"
+importar "T11Pares"
+
+funcion principal() -> entero:
+    sea reg: (entero, texto, booleano) = crear_registro()
+    reg.0 = 99
+    sea (id, nombre, activo) = reg
+    sea a: entero = 1
+    sea b: entero = 2
+    (a, b) = (b, a)
+    si id != 99 o nombre != "zen" o no activo o a != 2 o b != 1:
+        mostrar "FAIL 11_tuplas_y_desestructuracion"
+        retornar 1
+    mostrar "PASS 11_tuplas_y_desestructuracion"
+    retornar 0

@@ -1,0 +1,13 @@
+Lenguaje "español"
+importar "T02Tipos"
+
+funcion principal() -> entero:
+    sea total: entero = verificar_enteros(10, 20, 30)
+    sea f: f64 = 1.5e2
+    sea g: f32 = 2.5e1
+    sea txt: texto = total como texto
+    si total != 60 o txt != "60" o f <= 100.0 o no es_positivo(g):
+        mostrar "FAIL 02_tipos_y_conversiones"
+        retornar 1
+    mostrar "PASS 02_tipos_y_conversiones"
+    retornar 0

@@ -1,0 +1,13 @@
+Lenguaje "español"
+importar "T14Listas"
+
+funcion principal() -> entero:
+    sea nums: Lista<entero> = [1, 2, 3, 4, 5]
+    sea dobles: Lista<entero> = nums.mapear(|x: entero| x * 2)
+    sea mayores: Lista<entero> = dobles.filtrar(|x: entero| x >= 6)
+    sea total: entero = suma_lista(mayores)
+    si total != 24 o no nums.contiene(3):
+        mostrar "FAIL 14_listas_y_metodos_funcionales"
+        retornar 1
+    mostrar "PASS 14_listas_y_metodos_funcionales"
+    retornar 0

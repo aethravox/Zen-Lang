@@ -1,0 +1,23 @@
+Lenguaje "español"
+importar "T09Util"
+
+estructura Contador:
+    valor: entero
+
+implementar Contador:
+    funcion nuevo(inicial: entero) -> Contador:
+        retornar Contador(inicial)
+
+    funcion sumar(propio, delta: entero) -> Contador:
+        retornar Contador(sumar_base(propio.valor, delta))
+
+    funcion leer(propio) -> entero:
+        retornar propio.valor
+
+funcion principal() -> entero:
+    sea res: entero = Contador::nuevo(10).sumar(5).sumar(7).leer()
+    si res != 22:
+        mostrar "FAIL 09_metodos_e_impl"
+        retornar 1
+    mostrar "PASS 09_metodos_e_impl"
+    retornar 0

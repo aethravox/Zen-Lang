@@ -1,0 +1,9 @@
+Lenguaje "español"
+importar "T23Algo"
+
+funcion principal() -> entero:
+    si fibonacci(10) != 55 o factorial(6) != 720 o mcd(48, 18) != 6:
+        mostrar "FAIL 23_recursividad_y_algoritmos"
+        retornar 1
+    mostrar "PASS 23_recursividad_y_algoritmos"
+    retornar 0

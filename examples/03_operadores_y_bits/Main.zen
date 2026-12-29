@@ -1,0 +1,21 @@
+Lenguaje "español"
+importar "T03Bits"
+
+funcion principal() -> entero:
+    sea hex_v: entero = 0x1A
+    sea bin_v: entero = 0b1010_0101
+    sea oct_v: entero = 0o75
+    sea acc: entero = 10
+    acc += 5
+    acc -= 3
+    acc *= 2
+    sea sh: entero = 1 << 4
+    sea sr: entero = sh >> 2
+    si hex_v != 26 o bin_v != 165 o oct_v != 61 o acc != 24 o sr != 4:
+        mostrar "FAIL 03_operadores_y_bits"
+        retornar 1
+    si mezclar_bits(0b1100, 0b1010) != (0b1100 | 0b1010):
+        mostrar "FAIL 03_operadores_y_bits mix"
+        retornar 1
+    mostrar "PASS 03_operadores_y_bits"
+    retornar 0

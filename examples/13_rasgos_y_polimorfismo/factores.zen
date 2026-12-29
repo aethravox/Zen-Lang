@@ -1,0 +1,5 @@
+Lenguaje "español"
+Registrar "T13Factores"
+
+funcion doble_val(n: entero) -> entero:
+    retornar n * 2

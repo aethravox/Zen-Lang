@@ -1,6 +1,7 @@
 Lenguaje "español"
 Registrar "ZenLLVM"
 importar "ZenSemantic"
+importar "../frontend/desugar.zen"
 
 estructura ValorLLVM:
     codigo: texto

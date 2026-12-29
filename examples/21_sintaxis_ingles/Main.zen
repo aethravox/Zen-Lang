@@ -1,0 +1,18 @@
+Language "english"
+import "T21MathEn"
+
+enum Outcome:
+    Success(value: i64)
+    Failure
+
+fn main() -> i64:
+    let total: i64 = double_and_add(5, 3)
+    let out: Outcome = Outcome::Success(total)
+    let picked: i64 = match out:
+        Outcome::Success(v) => v
+        _ => 0
+    if picked != 13:
+        print "FAIL 21_sintaxis_ingles"
+        return 1
+    print "PASS 21_sintaxis_ingles"
+    return 0

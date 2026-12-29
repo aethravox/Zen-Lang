@@ -1,0 +1,22 @@
+Lenguaje "español"
+importar "T05Iter"
+
+funcion principal() -> entero:
+    sea s1: entero = sumar_inclusivo(10)
+    sea s2: entero = 0
+    sea k: entero = 0
+    bucle:
+        k++
+        si k == 3:
+            continuar
+        s2 += k
+        si k >= 5:
+            romper
+    sea c_sum: entero = 0
+    para (sea j: entero = 0; j < 4; j++):
+        c_sum += j
+    si s1 != 55 o s2 != 12 o c_sum != 6:
+        mostrar "FAIL 05_bucles_y_rangos"
+        retornar 1
+    mostrar "PASS 05_bucles_y_rangos"
+    retornar 0

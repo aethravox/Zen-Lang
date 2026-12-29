@@ -1,5 +1,6 @@
 Lenguaje "español"
 Registrar "ZenCheckerExpr"
+importar "../../tools/fs.zen"
 
 # ZenCheckerExpr — Inferencia estricta de tipos, anchos numéricos, referencias y rasgos Send/Sync.
 # Port extendido de src_rust/core/checker/expr.rs.

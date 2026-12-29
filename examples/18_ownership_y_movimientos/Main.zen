@@ -1,0 +1,17 @@
+Lenguaje "español"
+importar "T18Propiedad"
+
+funcion principal() -> entero:
+    sea a: texto = "propiedad"
+    sea b: texto = subcadena(a, 0, longitud_cadena(a))
+    sea l1: entero = consumir(a)
+    sea l2: entero = longitud_cadena(b)
+    memoria "manual"
+    sea buf: puntero = reservar(64)
+    liberar(buf)
+    memoria "auto"
+    si l1 != 9 o l2 != 9:
+        mostrar "FAIL 18_ownership_y_movimientos"
+        retornar 1
+    mostrar "PASS 18_ownership_y_movimientos"
+    retornar 0

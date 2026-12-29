@@ -1,0 +1,16 @@
+Lenguaje "español"
+importar "T07Callbacks"
+
+funcion triplicar(x: entero) -> entero:
+    retornar x * 3
+
+funcion principal() -> entero:
+    sea r1: entero = aplicar(5, triplicar)
+    sea inc: fn(entero) -> entero = crear_sumador(10)
+    sea r2: entero = inc(7)
+    sea r3: entero = aplicar(4, |n: entero| n * n)
+    si r1 != 15 o r2 != 17 o r3 != 16:
+        mostrar "FAIL 07_closures_y_callbacks"
+        retornar 1
+    mostrar "PASS 07_closures_y_callbacks"
+    retornar 0

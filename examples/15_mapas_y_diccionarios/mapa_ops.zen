@@ -1,0 +1,5 @@
+Lenguaje "español"
+Registrar "T15Mapas"
+
+funcion leer_con_defecto(m: Mapa<texto, entero>, k: texto) -> entero:
+    retornar m.obtener_o(k, -1)

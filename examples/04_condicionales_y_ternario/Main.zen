@@ -1,0 +1,14 @@
+Lenguaje "español"
+importar "T04Reglas"
+
+funcion principal() -> entero:
+    sea a: texto = clasificar(-5)
+    sea b: texto = clasificar(0)
+    sea c: texto = clasificar(9)
+    sea t: entero = (10 > 5) ? 100 : 200
+    sea e: entero = si 3 == 3 entonces 42 sino 0
+    si a != "negativo" o b != "cero" o c != "positivo" o t != 100 o e != 42:
+        mostrar "FAIL 04_condicionales_y_ternario"
+        retornar 1
+    mostrar "PASS 04_condicionales_y_ternario"
+    retornar 0

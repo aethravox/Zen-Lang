@@ -1,0 +1,11 @@
+Lenguaje "español"
+importar "T17Nucleo"
+
+funcion principal() -> entero:
+    sea c: Config = Config(puerto_por_defecto())
+    sea v: entero = calcular_desde_interno(21)
+    si c.puerto != 8080 o v != 42:
+        mostrar "FAIL 17_modulos_y_visibilidad"
+        retornar 1
+    mostrar "PASS 17_modulos_y_visibilidad"
+    retornar 0

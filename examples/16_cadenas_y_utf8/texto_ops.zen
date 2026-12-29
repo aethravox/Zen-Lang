@@ -1,0 +1,5 @@
+Lenguaje "español"
+Registrar "T16Texto"
+
+funcion unir_con_guion(a: texto, b: texto) -> texto:
+    retornar a + "-" + b

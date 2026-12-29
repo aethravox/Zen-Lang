@@ -1,0 +1,8 @@
+Lenguaje "español"
+Registrar "T05Iter"
+
+funcion sumar_inclusivo(n: entero) -> entero:
+    sea s: entero = 0
+    para i en 1..=n:
+        s += i
+    retornar s

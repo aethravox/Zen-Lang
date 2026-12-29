@@ -1,0 +1,27 @@
+Lenguaje "español"
+importar "T10Formato"
+
+enumeracion Estado:
+    Operativo
+    Advertencia
+    Fallo
+
+funcion describir(e: Estado) -> texto:
+    retornar elegir e:
+        Estado::Operativo => etiqueta_ok()
+        Estado::Advertencia => "warn"
+        Estado::Fallo => "err"
+
+funcion principal() -> entero:
+    sea s1: texto = describir(Estado::Operativo)
+    sea s2: texto = describir(Estado::Fallo)
+    sea n: entero = 7
+    sea cat: texto = elegir n:
+        1 | 2 | 3 => "bajo"
+        7 si n > 5 => "alto"
+        _ => "medio"
+    si s1 != "ok" o s2 != "err" o cat != "alto":
+        mostrar "FAIL 10_enumeraciones_y_match"
+        retornar 1
+    mostrar "PASS 10_enumeraciones_y_match"
+    retornar 0

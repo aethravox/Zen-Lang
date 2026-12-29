@@ -1,0 +1,14 @@
+Lenguaje "español"
+Registrar "T17Nucleo"
+
+pub estructura Config:
+    puerto: entero
+
+pub funcion puerto_por_defecto() -> entero:
+    retornar 8080
+
+priv funcion interno_doble(n: entero) -> entero:
+    retornar n * 2
+
+pub funcion calcular_desde_interno(n: entero) -> entero:
+    retornar interno_doble(n)

@@ -1,4 +1,0 @@
-Lenguaje "español"
-funcion principal():
-    sea desactivado: booleano = (no falso)
-    mostrar desactivado

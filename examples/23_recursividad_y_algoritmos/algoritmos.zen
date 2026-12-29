@@ -1,0 +1,17 @@
+Lenguaje "español"
+Registrar "T23Algo"
+
+funcion fibonacci(n: entero) -> entero:
+    si n <= 1:
+        retornar n
+    retornar fibonacci(n - 1) + fibonacci(n - 2)
+
+funcion factorial(n: entero) -> entero:
+    si n <= 1:
+        retornar 1
+    retornar n * factorial(n - 1)
+
+funcion mcd(a: entero, b: entero) -> entero:
+    si b == 0:
+        retornar a
+    retornar mcd(b, a % b)

@@ -1,0 +1,24 @@
+Lenguaje "español"
+importar "T19Caja"
+
+funcion leer_caja(c: &CajaValor) -> entero:
+    retornar c.valor
+
+funcion incrementar(c: &mut CajaValor, delta: entero):
+    c.valor = c.valor + delta
+
+funcion principal() -> entero:
+    sea c: CajaValor = CajaValor(10)
+    sea copia: entero = 0
+    si verdadero:
+        sea r1: &CajaValor = &c
+        sea r2: &CajaValor = &c
+        copia = leer_caja(r1) + leer_caja(r2)
+    si verdadero:
+        sea m: &mut CajaValor = &mut c
+        incrementar(m, 15)
+    si copia != 20 o c.valor != 25:
+        mostrar "FAIL 19_prestamos_y_referencias"
+        retornar 1
+    mostrar "PASS 19_prestamos_y_referencias"
+    retornar 0

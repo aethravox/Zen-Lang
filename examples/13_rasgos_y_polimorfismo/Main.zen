@@ -1,0 +1,28 @@
+Lenguaje "español"
+importar "T13Factores"
+
+rasgo Medible:
+    funcion medida(propio) -> entero
+
+estructura Circulo:
+    radio: entero
+
+implementar Medible para Circulo:
+    funcion medida(propio) -> entero:
+        retornar doble_val(propio.radio)
+
+estructura Cuadrado:
+    lado: entero
+
+implementar Medible para Cuadrado:
+    funcion medida(propio) -> entero:
+        retornar propio.lado * 4
+
+funcion principal() -> entero:
+    sea c: Circulo = Circulo(5)
+    sea q: Cuadrado = Cuadrado(3)
+    si c.medida() != 10 o q.medida() != 12:
+        mostrar "FAIL 13_rasgos_y_polimorfismo"
+        retornar 1
+    mostrar "PASS 13_rasgos_y_polimorfismo"
+    retornar 0
