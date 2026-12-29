@@ -254,11 +254,11 @@ funcion desazucarar_lifetimes_y_unsafe_ds(codigo: texto) -> texto:
         sino si empieza_con(t, "sea ") o empieza_con(t, "let "):
             t = normalizar_binding_mut_ds(t)
             t = reemplazar_param_refs_ds(t)
-            sea p_eqr: entero = buscar_cadena(t, "= &mut ", 0)
+            sea p_eqr: entero = buscar_fuera_cadena_ds(t, "= &mut ", 0)
             si p_eqr >= 0:
                 t = subcadena(t, 0, p_eqr + 2) + subcadena(t, p_eqr + 7, longitud_cadena(t))
             sino:
-                sea p_eqi: entero = buscar_cadena(t, "= &", 0)
+                sea p_eqi: entero = buscar_fuera_cadena_ds(t, "= &", 0)
                 si p_eqi >= 0:
                     t = subcadena(t, 0, p_eqi + 2) + subcadena(t, p_eqi + 3, longitud_cadena(t))
             si t != t_orig:

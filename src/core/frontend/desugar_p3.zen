@@ -154,11 +154,42 @@ funcion limpiar_refs_en_tipo_ds(seg: texto) -> texto:
         retornar subcadena(t, 1, longitud_cadena(t))
     retornar t
 
+funcion buscar_fuera_cadena_ds(s: texto, aguja: texto, desde: entero) -> entero:
+    sea n: entero = longitud_cadena(s)
+    sea m: entero = longitud_cadena(aguja)
+    si m == 0 o desde >= n:
+        retornar -1
+    sea c0: entero = caracter_en(aguja, 0)
+    sea en_com: booleano = falso
+    sea qchar: entero = 0
+    sea i: entero = 0
+    mientras i <= n - m:
+        sea c: entero = caracter_en(s, i)
+        si en_com:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == qchar:
+                en_com = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_com = verdadero
+            qchar = 34
+            i = i + 1
+            continuar
+        si c == 35:
+            retornar -1
+        si i >= desde y c == c0 y subcadena(s, i, i + m) == aguja:
+            retornar i
+        i = i + 1
+    retornar -1
+
 funcion reemplazar_param_refs_ds(linea: texto) -> texto:
     si buscar_cadena(linea, "'", 0) < 0 y buscar_cadena(linea, "&", 0) < 0:
         retornar linea
     sea out: texto = limpiar_lifetimes_firma_ds(linea)
-    sea p_ret: entero = buscar_cadena(out, "->", 0)
+    sea p_ret: entero = buscar_fuera_cadena_ds(out, "->", 0)
     si p_ret > 0:
         sea izq_r: texto = subcadena(out, 0, p_ret + 2)
         sea der_r: texto = recortar_espacios(subcadena(out, p_ret + 2, longitud_cadena(out)))
@@ -167,14 +198,14 @@ funcion reemplazar_param_refs_ds(linea: texto) -> texto:
             der_r = recortar_espacios(subcadena(der_r, 0, longitud_cadena(der_r) - 1))
             col_c = ":"
         out = izq_r + " " + limpiar_refs_en_tipo_ds(der_r) + col_c
-    sea p_mut: entero = buscar_cadena(out, ": &mut ", 0)
+    sea p_mut: entero = buscar_fuera_cadena_ds(out, ": &mut ", 0)
     mientras p_mut >= 0:
         out = subcadena(out, 0, p_mut + 2) + subcadena(out, p_mut + 7, longitud_cadena(out))
-        p_mut = buscar_cadena(out, ": &mut ", 0)
-    sea p_imm: entero = buscar_cadena(out, ": &", 0)
+        p_mut = buscar_fuera_cadena_ds(out, ": &mut ", 0)
+    sea p_imm: entero = buscar_fuera_cadena_ds(out, ": &", 0)
     mientras p_imm >= 0:
         out = subcadena(out, 0, p_imm + 2) + subcadena(out, p_imm + 3, longitud_cadena(out))
-        p_imm = buscar_cadena(out, ": &", 0)
+        p_imm = buscar_fuera_cadena_ds(out, ": &", 0)
     retornar out
 
 funcion dividir_args_macro_ds(seg: texto) -> lista:
