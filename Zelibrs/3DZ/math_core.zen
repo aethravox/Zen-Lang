@@ -45,14 +45,14 @@ funcion z3d_floor(v: decimal) -> entero:
             step_i = step_i * 2
             step_d = step_d * 2.0
         mientras step_i >= 1:
-            sea cand_d: decimal = (acc + step_i) * 1.0
+            sea cand_d: decimal = convertir_decimal(entero_a_cadena(acc + step_i))
             si cand_d <= v:
                 acc = acc + step_i
             step_i = step_i / 2
         retornar acc
     sea pos: decimal = -v
     sea fl: entero = z3d_floor(pos)
-    si (fl * 1.0) == pos:
+    si convertir_decimal(entero_a_cadena(fl)) == pos:
         retornar -fl
     retornar -(fl + 1)
 

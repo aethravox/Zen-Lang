@@ -89,6 +89,14 @@ funcion tipo_elemento_lista_llvm(programa: lista, indice: entero, funcion_actual
             si ret_lista != "":
                 retornar ret_lista
         retornar ""
+    si lista_ast.tipo == 29:
+        sea nombre_est_c: texto = expresion_es_estructura_llvm(programa, lista_ast.izquierda, funcion_actual, ambito_actual, limite)
+        sea idx_est_c: entero = buscar_estructura_llvm(programa, nombre_est_c)
+        sea pos_c: entero = buscar_campo_estructura_llvm(programa, idx_est_c, lista_ast.valor)
+        sea idx_c: entero = campo_estructura_por_posicion_llvm(programa, idx_est_c, pos_c)
+        si idx_c >= 0:
+            retornar buscar_tipo_lista_indice_llvm(programa, idx_c)
+        retornar ""
     si lista_ast.tipo != 2:
         retornar ""
     sea nombre_lista: texto = lista_ast.valor
@@ -234,9 +242,41 @@ funcion expresion_contiene_texto_llvm(programa: lista, indice: entero, funcion_a
         retornar retorno_texto_builtin_cadena_llvm(nombre_llamada)
     retornar falso
 
+funcion digito_hex_llvm(d: entero) -> texto:
+    si d == 0:
+        retornar "0"
+    si d == 1:
+        retornar "1"
+    si d == 2:
+        retornar "2"
+    si d == 3:
+        retornar "3"
+    si d == 4:
+        retornar "4"
+    si d == 5:
+        retornar "5"
+    si d == 6:
+        retornar "6"
+    si d == 7:
+        retornar "7"
+    si d == 8:
+        retornar "8"
+    si d == 9:
+        retornar "9"
+    si d == 10:
+        retornar "A"
+    si d == 11:
+        retornar "B"
+    si d == 12:
+        retornar "C"
+    si d == 13:
+        retornar "D"
+    si d == 14:
+        retornar "E"
+    retornar "F"
+
 funcion byte_a_hex_llvm(valor: entero) -> texto:
-    sea digitos: texto = "0123456789ABCDEF"
-    retornar "\\" + subcadena(digitos, valor / 16, valor / 16 + 1) + subcadena(digitos, valor % 16, valor % 16 + 1)
+    retornar "\\" + digito_hex_llvm(valor / 16) + digito_hex_llvm(valor % 16)
 
 funcion traducir_escape_llvm(caracter: entero) -> entero:
     si caracter == 110:
@@ -249,10 +289,11 @@ funcion traducir_escape_llvm(caracter: entero) -> entero:
 
 funcion longitud_texto_llvm(valor: texto) -> entero:
     sea longitud: entero = 0
+    sea n: entero = longitud_cadena(valor)
     sea i: entero = 0
-    mientras i < longitud_cadena(valor):
+    mientras i < n:
         sea caracter: entero = caracter_en(valor, i)
-        si caracter == 92 y i + 1 < longitud_cadena(valor):
+        si caracter == 92 y i + 1 < n:
             sea traducido: entero = traducir_escape_llvm(caracter_en(valor, i + 1))
             si traducido >= 0:
                 longitud = longitud + 1
@@ -270,16 +311,20 @@ funcion codificar_texto_llvm(valor: texto) -> texto:
     sea i: entero = 0
     mientras i < n:
         sea caracter: entero = caracter_en(valor, i)
+        sea b: entero = caracter
         si caracter == 92 y i + 1 < n:
             sea traducido: entero = traducir_escape_llvm(caracter_en(valor, i + 1))
             si traducido >= 0:
-                agregar_elemento(partes, byte_a_hex_llvm(traducido))
+                b = traducido
                 i = i + 2
             sino:
                 i = i + 1
+                continuar
         sino:
-            agregar_elemento(partes, byte_a_hex_llvm(caracter))
             i = i + 1
+        agregar_elemento(partes, "\\")
+        agregar_elemento(partes, digito_hex_llvm(b / 16))
+        agregar_elemento(partes, digito_hex_llvm(b % 16))
     agregar_elemento(partes, "\\00")
     retornar unir_textos(partes)
 

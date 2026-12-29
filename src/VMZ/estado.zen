@@ -57,7 +57,7 @@ funcion vm_a_decimal(v: ValorVM, pool_txt: lista, pool_dec: lista) -> decimal:
         retornar vm_obtener_decimal(pool_dec, v.num)
     si v.tipo == 2:
         retornar convertir_decimal(vm_obtener_texto(pool_txt, v.num))
-    retornar v.num + 0.0
+    retornar convertir_decimal(entero_a_cadena(v.num))
 
 funcion vm_a_entero(v: ValorVM, pool_txt: lista, pool_dec: lista) -> entero:
     si v.tipo == 5:

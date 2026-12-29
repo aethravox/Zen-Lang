@@ -4,23 +4,20 @@ importar "ZenSemantic"
 importar "../frontend/desugar.zen"
 importar "mir_bridge.zen"
 
-funcion emitir_para_llvm(programa: lista, indice: entero, funcion_actual: entero, es_vacia: booleano) -> ResultadoBloqueLLVM:
+funcion emitir_para_buf_llvm(programa: lista, indice: entero, funcion_actual: entero, es_vacia: booleano, out: lista) -> ResultadoBloqueLLVM:
     sea nodo: NodoAST = programa[indice]
     si expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice) o expresion_contiene_texto_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice):
         retornar ResultadoBloqueLLVM("", falso, falso, "el backend LLVM todavía no admite rangos de texto")
-    sea inicio: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice)
+    sea inicio: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice, out)
     si no inicio.correcto:
         retornar ResultadoBloqueLLVM("", falso, falso, inicio.motivo)
     si inicio.valor == "":
         retornar ResultadoBloqueLLVM("", falso, falso, "el inicio de un rango no puede ser una función vacía")
-    sea limite_superior: ValorLLVM = emitir_expresion_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice)
+    sea limite_superior: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.derecha, funcion_actual, nodo.padre, indice, out)
     si no limite_superior.correcto:
         retornar ResultadoBloqueLLVM("", falso, falso, limite_superior.motivo)
     si limite_superior.valor == "":
         retornar ResultadoBloqueLLVM("", falso, falso, "el final de un rango no puede ser una función vacía")
-    sea cuerpo: ResultadoBloqueLLVM = emitir_bloque_llvm(programa, funcion_actual, indice, es_vacia)
-    si no cuerpo.correcto:
-        retornar cuerpo
     sea id_p: texto = entero_a_cadena(indice)
     sea etiqueta_condicion: texto = "for_cond_" + id_p
     sea etiqueta_cuerpo: texto = "for_body_" + id_p
@@ -30,60 +27,17 @@ funcion emitir_para_llvm(programa: lista, indice: entero, funcion_actual: entero
     sea comparacion: texto = "%for_condition_" + id_p
     sea recargado: texto = "%for_current_" + id_p
     sea siguiente: texto = "%for_next_" + id_p
-    sea partes: lista = []
-    agregar_elemento(partes, inicio.codigo)
-    agregar_elemento(partes, limite_superior.codigo)
-    agregar_elemento(partes, "  store i64 ")
-    agregar_elemento(partes, inicio.valor)
-    agregar_elemento(partes, ", ptr %slot_")
-    agregar_elemento(partes, id_p)
-    agregar_elemento(partes, "\n  br label %")
-    agregar_elemento(partes, etiqueta_condicion)
-    agregar_elemento(partes, "\n")
-    agregar_elemento(partes, etiqueta_condicion)
-    agregar_elemento(partes, ":\n  ")
-    agregar_elemento(partes, actual)
-    agregar_elemento(partes, " = load i64, ptr %slot_")
-    agregar_elemento(partes, id_p)
-    agregar_elemento(partes, "\n  ")
-    agregar_elemento(partes, comparacion)
-    agregar_elemento(partes, " = icmp slt i64 ")
-    agregar_elemento(partes, actual)
-    agregar_elemento(partes, ", ")
-    agregar_elemento(partes, limite_superior.valor)
-    agregar_elemento(partes, "\n  br i1 ")
-    agregar_elemento(partes, comparacion)
-    agregar_elemento(partes, ", label %")
-    agregar_elemento(partes, etiqueta_cuerpo)
-    agregar_elemento(partes, ", label %")
-    agregar_elemento(partes, etiqueta_fin)
-    agregar_elemento(partes, "\n")
-    agregar_elemento(partes, etiqueta_cuerpo)
-    agregar_elemento(partes, ":\n")
-    agregar_elemento(partes, cuerpo.codigo)
+    agregar_elemento(out, "  store i64 " + inicio.valor + ", ptr %slot_" + id_p + "\n  br label %" + etiqueta_condicion + "\n")
+    agregar_elemento(out, etiqueta_condicion + ":\n  " + actual + " = load i64, ptr %slot_" + id_p + "\n  " + comparacion + " = icmp slt i64 " + actual + ", " + limite_superior.valor + "\n")
+    agregar_elemento(out, "  br i1 " + comparacion + ", label %" + etiqueta_cuerpo + ", label %" + etiqueta_fin + "\n" + etiqueta_cuerpo + ":\n")
+    sea cuerpo: ResultadoBloqueLLVM = emitir_bloque_buf_llvm(programa, funcion_actual, indice, es_vacia, out)
+    si no cuerpo.correcto:
+        retornar cuerpo
     si no cuerpo.termina:
-        agregar_elemento(partes, "  br label %")
-        agregar_elemento(partes, etiqueta_paso)
-        agregar_elemento(partes, "\n")
-    agregar_elemento(partes, etiqueta_paso)
-    agregar_elemento(partes, ":\n  ")
-    agregar_elemento(partes, recargado)
-    agregar_elemento(partes, " = load i64, ptr %slot_")
-    agregar_elemento(partes, id_p)
-    agregar_elemento(partes, "\n  ")
-    agregar_elemento(partes, siguiente)
-    agregar_elemento(partes, " = add i64 ")
-    agregar_elemento(partes, recargado)
-    agregar_elemento(partes, ", 1\n  store i64 ")
-    agregar_elemento(partes, siguiente)
-    agregar_elemento(partes, ", ptr %slot_")
-    agregar_elemento(partes, id_p)
-    agregar_elemento(partes, "\n  br label %")
-    agregar_elemento(partes, etiqueta_condicion)
-    agregar_elemento(partes, "\n")
-    agregar_elemento(partes, etiqueta_fin)
-    agregar_elemento(partes, ":\n")
-    retornar ResultadoBloqueLLVM(unir_textos(partes), verdadero, falso, "")
+        agregar_elemento(out, "  br label %" + etiqueta_paso + "\n")
+    agregar_elemento(out, etiqueta_paso + ":\n  " + recargado + " = load i64, ptr %slot_" + id_p + "\n  " + siguiente + " = add i64 " + recargado + ", 1\n")
+    agregar_elemento(out, "  store i64 " + siguiente + ", ptr %slot_" + id_p + "\n  br label %" + etiqueta_condicion + "\n" + etiqueta_fin + ":\n")
+    retornar ResultadoBloqueLLVM("", verdadero, falso, "")
 
 funcion emitir_funcion_llvm(programa: lista, indice_funcion: entero) -> ValorLLVM:
     sea funcion_actual: NodoAST = programa[indice_funcion]
@@ -133,44 +87,20 @@ funcion emitir_funcion_llvm(programa: lista, indice_funcion: entero) -> ValorLLV
             si tiene_params:
                 agregar_elemento(partes_params, ", ")
             tiene_params = verdadero
-            agregar_elemento(partes_params, tipo_parametro)
-            agregar_elemento(partes_params, " %arg_")
-            agregar_elemento(partes_params, id_i)
-            agregar_elemento(partes_allocas, "  %slot_")
-            agregar_elemento(partes_allocas, id_i)
-            agregar_elemento(partes_allocas, " = alloca ")
-            agregar_elemento(partes_allocas, tipo_parametro)
-            agregar_elemento(partes_allocas, "\n")
-            agregar_elemento(partes_init, "  store ")
-            agregar_elemento(partes_init, tipo_parametro)
-            agregar_elemento(partes_init, " %arg_")
-            agregar_elemento(partes_init, id_i)
-            agregar_elemento(partes_init, ", ptr %slot_")
-            agregar_elemento(partes_init, id_i)
-            agregar_elemento(partes_init, "\n")
+            agregar_elemento(partes_params, tipo_parametro + " %arg_" + id_i)
+            agregar_elemento(partes_allocas, "  %slot_" + id_i + " = alloca " + tipo_parametro + "\n")
+            agregar_elemento(partes_init, "  store " + tipo_parametro + " %arg_" + id_i + ", ptr %slot_" + id_i + "\n")
         sino si ((nodo.tipo == 10 y nodo.detalle != "") o nodo.tipo == 18) y buscar_funcion_ambito(programa, nodo.padre) == indice_funcion:
             sea tipo_slot: texto = tipo_slot_llvm(programa, i, indice_funcion)
-            agregar_elemento(partes_allocas, "  %slot_")
-            agregar_elemento(partes_allocas, entero_a_cadena(i))
-            agregar_elemento(partes_allocas, " = alloca ")
-            agregar_elemento(partes_allocas, tipo_slot)
-            agregar_elemento(partes_allocas, "\n")
-
-    sea cuerpo: ResultadoBloqueLLVM = emitir_bloque_llvm(programa, indice_funcion, indice_funcion, es_vacia)
-    si no cuerpo.correcto:
-        retornar ValorLLVM("", "", falso, cuerpo.motivo)
+            agregar_elemento(partes_allocas, "  %slot_" + entero_a_cadena(i) + " = alloca " + tipo_slot + "\n")
 
     sea partes_fn: lista = []
-    agregar_elemento(partes_fn, "define ")
-    agregar_elemento(partes_fn, retorno)
-    agregar_elemento(partes_fn, " @zen_fn_")
-    agregar_elemento(partes_fn, entero_a_cadena(indice_funcion))
-    agregar_elemento(partes_fn, "(")
-    agregar_elemento(partes_fn, unir_textos(partes_params))
-    agregar_elemento(partes_fn, ") {\nentry:\n")
+    agregar_elemento(partes_fn, "define " + retorno + " @zen_fn_" + entero_a_cadena(indice_funcion) + "(" + unir_textos(partes_params) + ") {\nentry:\n")
     agregar_elemento(partes_fn, unir_textos(partes_allocas))
     agregar_elemento(partes_fn, unir_textos(partes_init))
-    agregar_elemento(partes_fn, cuerpo.codigo)
+    sea cuerpo: ResultadoBloqueLLVM = emitir_bloque_buf_llvm(programa, indice_funcion, indice_funcion, es_vacia, partes_fn)
+    si no cuerpo.correcto:
+        retornar ValorLLVM("", "", falso, cuerpo.motivo)
     si no cuerpo.termina:
         si es_vacia:
             agregar_elemento(partes_fn, "  ret void\n")
@@ -181,9 +111,7 @@ funcion emitir_funcion_llvm(programa: lista, indice_funcion: entero) -> ValorLLV
         sino si ret_can == "flotante":
             agregar_elemento(partes_fn, "  ret double 0.000000e+00\n")
         sino si idx_est_ret >= 0:
-            agregar_elemento(partes_fn, "  ret ")
-            agregar_elemento(partes_fn, retorno)
-            agregar_elemento(partes_fn, " zeroinitializer\n")
+            agregar_elemento(partes_fn, "  ret " + retorno + " zeroinitializer\n")
         sino:
             agregar_elemento(partes_fn, "  ret i64 0\n")
     agregar_elemento(partes_fn, "}\n\n")

@@ -98,26 +98,29 @@ funcion elevar_lambdas_simples(codigo: texto) -> texto:
             li = li + 1
         agregar_elemento(res_lineas, ln_l)
         k = k + 1
-    sea res: texto = unir_lineas_ds(res_lineas)
+    si longitud(extra) == 0:
+        retornar codigo
     sea ei: entero = 0
     mientras ei < longitud(extra):
-        res = res + "\n" + extra[ei]
+        agregar_elemento(res_lineas, extra[ei])
         ei = ei + 1
-    retornar res
+    retornar unir_lineas_ds(res_lineas)
 
 funcion es_letra_ident_ds(c: entero) -> booleano:
     retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95
 
 funcion limpiar_lifetimes_firma_ds(linea: texto) -> texto:
+    si buscar_cadena(linea, "'", 0) < 0:
+        retornar linea
     sea out: lista = []
     sea n: entero = longitud_cadena(linea)
+    sea seg_ini: entero = 0
     sea i: entero = 0
     sea en_com: booleano = falso
     mientras i < n:
         sea ch: entero = caracter_en(linea, i)
         si ch == 34:
             en_com = no en_com
-            agregar_elemento(out, subcadena(linea, i, i + 1))
             i = i + 1
             continuar
         si no en_com y ch == 39:
@@ -127,10 +130,16 @@ funcion limpiar_lifetimes_firma_ds(linea: texto) -> texto:
             si j > i + 1:
                 si j < n y caracter_en(linea, j) == 32:
                     j = j + 1
+                si i > seg_ini:
+                    agregar_elemento(out, subcadena(linea, seg_ini, i))
+                seg_ini = j
                 i = j
                 continuar
-        agregar_elemento(out, subcadena(linea, i, i + 1))
         i = i + 1
+    si seg_ini == 0:
+        retornar linea
+    si seg_ini < n:
+        agregar_elemento(out, subcadena(linea, seg_ini, n))
     sea res: texto = unir_textos(out)
     res = reemplazar_token_fuente(res, "<>", "")
     res = reemplazar_token_fuente(res, "<, ", "<")
@@ -146,6 +155,8 @@ funcion limpiar_refs_en_tipo_ds(seg: texto) -> texto:
     retornar t
 
 funcion reemplazar_param_refs_ds(linea: texto) -> texto:
+    si buscar_cadena(linea, "'", 0) < 0 y buscar_cadena(linea, "&", 0) < 0:
+        retornar linea
     sea out: texto = limpiar_lifetimes_firma_ds(linea)
     sea p_ret: entero = buscar_cadena(out, "->", 0)
     si p_ret > 0:

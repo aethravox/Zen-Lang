@@ -4,36 +4,36 @@ importar "ZenSemantic"
 importar "../frontend/desugar.zen"
 importar "mir_bridge.zen"
 
-funcion emitir_expr_binaria_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> ValorLLVM:
+funcion emitir_expr_binaria_buf_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero, out: lista) -> ValorLLVM:
     sea nodo: NodoAST = programa[indice]
+    sea id_bin: texto = entero_a_cadena(indice)
     sea izquierda_es_texto: booleano = expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
     sea derecha_es_texto: booleano = expresion_contiene_texto_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
     si izquierda_es_texto o derecha_es_texto:
         si nodo.valor == "+" y (no izquierda_es_texto o no derecha_es_texto):
-            sea izq_cv: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+            sea izq_cv: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite, out)
             si no izq_cv.correcto:
                 retornar izq_cv
-            sea der_cv: ValorLLVM = emitir_expresion_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
+            sea der_cv: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite, out)
             si no der_cv.correcto:
                 retornar der_cv
-            sea cod_cat: texto = izq_cv.codigo + der_cv.codigo
             sea p_izq: texto = izq_cv.valor
             si no izquierda_es_texto:
-                p_izq = "%str_l_" + entero_a_cadena(indice)
+                p_izq = "%str_l_" + id_bin
                 si expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite):
-                    cod_cat = cod_cat + "  " + p_izq + " = call ptr @zen_rt_f64_to_str(double " + izq_cv.valor + ")\n"
+                    agregar_elemento(out, "  " + p_izq + " = call ptr @zen_rt_f64_to_str(double " + izq_cv.valor + ")\n")
                 sino:
-                    cod_cat = cod_cat + "  " + p_izq + " = call ptr @zen_rt_int_to_str(i64 " + izq_cv.valor + ")\n"
+                    agregar_elemento(out, "  " + p_izq + " = call ptr @zen_rt_int_to_str(i64 " + izq_cv.valor + ")\n")
             sea p_der: texto = der_cv.valor
             si no derecha_es_texto:
-                p_der = "%str_r_" + entero_a_cadena(indice)
+                p_der = "%str_r_" + id_bin
                 si expresion_es_flotante_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite):
-                    cod_cat = cod_cat + "  " + p_der + " = call ptr @zen_rt_f64_to_str(double " + der_cv.valor + ")\n"
+                    agregar_elemento(out, "  " + p_der + " = call ptr @zen_rt_f64_to_str(double " + der_cv.valor + ")\n")
                 sino:
-                    cod_cat = cod_cat + "  " + p_der + " = call ptr @zen_rt_int_to_str(i64 " + der_cv.valor + ")\n"
-            sea reg_cat: texto = "%text_" + entero_a_cadena(indice)
-            cod_cat = cod_cat + "  " + reg_cat + " = call ptr @zen_rt_strcat(ptr " + p_izq + ", ptr " + p_der + ")\n"
-            retornar ValorLLVM(cod_cat, reg_cat, verdadero, "")
+                    agregar_elemento(out, "  " + p_der + " = call ptr @zen_rt_int_to_str(i64 " + der_cv.valor + ")\n")
+            sea reg_cat: texto = "%text_" + id_bin
+            agregar_elemento(out, "  " + reg_cat + " = call ptr @zen_rt_strcat(ptr " + p_izq + ", ptr " + p_der + ")\n")
+            retornar ValorLLVM("", reg_cat, verdadero, "")
         si no izquierda_es_texto o no derecha_es_texto:
             sea nombre_fn_texto: texto = ""
             si funcion_actual >= 0:
@@ -45,30 +45,29 @@ funcion emitir_expr_binaria_llvm(programa: lista, indice: entero, funcion_actual
             si derecha_es_texto:
                 desc_der = "texto"
             retornar ValorLLVM("", "", falso, "las operaciones de texto requieren dos operandos de texto (función: " + nombre_fn_texto + ", línea: " + entero_a_cadena(nodo.linea) + ", op: " + nodo.valor + ", izq: " + desc_izq + ", der: " + desc_der + ")")
-        sea izquierda_texto: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea izquierda_texto: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite, out)
         si no izquierda_texto.correcto:
             retornar izquierda_texto
-        sea derecha_texto: ValorLLVM = emitir_expresion_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
+        sea derecha_texto: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite, out)
         si no derecha_texto.correcto:
             retornar derecha_texto
-        sea codigo_texto: texto = izquierda_texto.codigo + derecha_texto.codigo
-        sea registro_texto: texto = "%text_" + entero_a_cadena(indice)
+        sea registro_texto: texto = "%text_" + id_bin
         si nodo.valor == "+":
-            codigo_texto = codigo_texto + "  " + registro_texto + " = call ptr @zen_rt_strcat(ptr " + izquierda_texto.valor + ", ptr " + derecha_texto.valor + ")\n"
-            retornar ValorLLVM(codigo_texto, registro_texto, verdadero, "")
+            agregar_elemento(out, "  " + registro_texto + " = call ptr @zen_rt_strcat(ptr " + izquierda_texto.valor + ", ptr " + derecha_texto.valor + ")\n")
+            retornar ValorLLVM("", registro_texto, verdadero, "")
         si nodo.valor == "==" o nodo.valor == "!=":
-            sea igualdad: texto = "%text_equal_" + entero_a_cadena(indice)
-            codigo_texto = codigo_texto + "  " + igualdad + " = call i64 @zen_rt_streq(ptr " + izquierda_texto.valor + ", ptr " + derecha_texto.valor + ")\n"
+            sea igualdad: texto = "%text_equal_" + id_bin
+            agregar_elemento(out, "  " + igualdad + " = call i64 @zen_rt_streq(ptr " + izquierda_texto.valor + ", ptr " + derecha_texto.valor + ")\n")
             sea comparador_texto: texto = "ne"
             si nodo.valor == "!=":
                 comparador_texto = "eq"
-            sea comparacion_texto: texto = "%text_compare_" + entero_a_cadena(indice)
-            codigo_texto = codigo_texto + "  " + comparacion_texto + " = icmp " + comparador_texto + " i64 " + igualdad + ", 0\n"
-            codigo_texto = codigo_texto + "  " + registro_texto + " = zext i1 " + comparacion_texto + " to i64\n"
-            retornar ValorLLVM(codigo_texto, registro_texto, verdadero, "")
+            sea comparacion_texto: texto = "%text_compare_" + id_bin
+            agregar_elemento(out, "  " + comparacion_texto + " = icmp " + comparador_texto + " i64 " + igualdad + ", 0\n")
+            agregar_elemento(out, "  " + registro_texto + " = zext i1 " + comparacion_texto + " to i64\n")
+            retornar ValorLLVM("", registro_texto, verdadero, "")
         si nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=":
-            sea orden: texto = "%text_order_" + entero_a_cadena(indice)
-            codigo_texto = codigo_texto + "  " + orden + " = call i64 @zen_strcmp(ptr " + izquierda_texto.valor + ", ptr " + derecha_texto.valor + ")\n"
+            sea orden: texto = "%text_order_" + id_bin
+            agregar_elemento(out, "  " + orden + " = call i64 @zen_strcmp(ptr " + izquierda_texto.valor + ", ptr " + derecha_texto.valor + ")\n")
             sea comparador_orden: texto = "slt"
             si nodo.valor == "<=":
                 comparador_orden = "sle"
@@ -76,32 +75,31 @@ funcion emitir_expr_binaria_llvm(programa: lista, indice: entero, funcion_actual
                 comparador_orden = "sgt"
             sino si nodo.valor == ">=":
                 comparador_orden = "sge"
-            sea comparacion_orden: texto = "%text_order_compare_" + entero_a_cadena(indice)
-            codigo_texto = codigo_texto + "  " + comparacion_orden + " = icmp " + comparador_orden + " i64 " + orden + ", 0\n"
-            codigo_texto = codigo_texto + "  " + registro_texto + " = zext i1 " + comparacion_orden + " to i64\n"
-            retornar ValorLLVM(codigo_texto, registro_texto, verdadero, "")
+            sea comparacion_orden: texto = "%text_order_compare_" + id_bin
+            agregar_elemento(out, "  " + comparacion_orden + " = icmp " + comparador_orden + " i64 " + orden + ", 0\n")
+            agregar_elemento(out, "  " + registro_texto + " = zext i1 " + comparacion_orden + " to i64\n")
+            retornar ValorLLVM("", registro_texto, verdadero, "")
         retornar ValorLLVM("", "", falso, "operador no soportado para valores de texto: " + nodo.valor)
     sea izquierda_es_flotante: booleano = expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
     sea derecha_es_flotante: booleano = expresion_es_flotante_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
     si izquierda_es_flotante o derecha_es_flotante:
-        sea izquierda_flotante: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea izquierda_flotante: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite, out)
         si no izquierda_flotante.correcto:
             retornar izquierda_flotante
-        sea derecha_flotante: ValorLLVM = emitir_expresion_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
+        sea derecha_flotante: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite, out)
         si no derecha_flotante.correcto:
             retornar derecha_flotante
-        sea codigo_flotante: texto = izquierda_flotante.codigo + derecha_flotante.codigo
         sea operando_izquierdo: texto = izquierda_flotante.valor
         sea operando_derecho: texto = derecha_flotante.valor
         si no izquierda_es_flotante:
-            sea convertido_izquierdo: texto = "%float_left_" + entero_a_cadena(indice)
-            codigo_flotante = codigo_flotante + "  " + convertido_izquierdo + " = sitofp i64 " + operando_izquierdo + " to double\n"
+            sea convertido_izquierdo: texto = "%float_left_" + id_bin
+            agregar_elemento(out, "  " + convertido_izquierdo + " = sitofp i64 " + operando_izquierdo + " to double\n")
             operando_izquierdo = convertido_izquierdo
         si no derecha_es_flotante:
-            sea convertido_derecho: texto = "%float_right_" + entero_a_cadena(indice)
-            codigo_flotante = codigo_flotante + "  " + convertido_derecho + " = sitofp i64 " + operando_derecho + " to double\n"
+            sea convertido_derecho: texto = "%float_right_" + id_bin
+            agregar_elemento(out, "  " + convertido_derecho + " = sitofp i64 " + operando_derecho + " to double\n")
             operando_derecho = convertido_derecho
-        sea registro_flotante: texto = "%float_value_" + entero_a_cadena(indice)
+        sea registro_flotante: texto = "%float_value_" + id_bin
         sea instruccion_flotante: texto = ""
         si nodo.valor == "+":
             instruccion_flotante = "fadd"
@@ -112,8 +110,8 @@ funcion emitir_expr_binaria_llvm(programa: lista, indice: entero, funcion_actual
         sino si nodo.valor == "/":
             instruccion_flotante = "fdiv"
         sino si nodo.valor == "%":
-            codigo_flotante = codigo_flotante + "  " + registro_flotante + " = call double @zen_rt_fmod(double " + operando_izquierdo + ", double " + operando_derecho + ")\n"
-            retornar ValorLLVM(codigo_flotante, registro_flotante, verdadero, "")
+            agregar_elemento(out, "  " + registro_flotante + " = call double @zen_rt_fmod(double " + operando_izquierdo + ", double " + operando_derecho + ")\n")
+            retornar ValorLLVM("", registro_flotante, verdadero, "")
         sino si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=":
             sea comparador_flotante: texto = "oeq"
             si nodo.valor == "!=":
@@ -126,61 +124,57 @@ funcion emitir_expr_binaria_llvm(programa: lista, indice: entero, funcion_actual
                 comparador_flotante = "ogt"
             sino si nodo.valor == ">=":
                 comparador_flotante = "oge"
-            sea comparacion_flotante: texto = "%float_compare_" + entero_a_cadena(indice)
-            codigo_flotante = codigo_flotante + "  " + comparacion_flotante + " = fcmp " + comparador_flotante + " double " + operando_izquierdo + ", " + operando_derecho + "\n"
-            codigo_flotante = codigo_flotante + "  " + registro_flotante + " = zext i1 " + comparacion_flotante + " to i64\n"
-            retornar ValorLLVM(codigo_flotante, registro_flotante, verdadero, "")
+            sea comparacion_flotante: texto = "%float_compare_" + id_bin
+            agregar_elemento(out, "  " + comparacion_flotante + " = fcmp " + comparador_flotante + " double " + operando_izquierdo + ", " + operando_derecho + "\n")
+            agregar_elemento(out, "  " + registro_flotante + " = zext i1 " + comparacion_flotante + " to i64\n")
+            retornar ValorLLVM("", registro_flotante, verdadero, "")
         sino:
             retornar ValorLLVM("", "", falso, "operador no soportado para valores flotantes: " + nodo.valor)
-        codigo_flotante = codigo_flotante + "  " + registro_flotante + " = " + instruccion_flotante + " double " + operando_izquierdo + ", " + operando_derecho + "\n"
-        retornar ValorLLVM(codigo_flotante, registro_flotante, verdadero, "")
+        agregar_elemento(out, "  " + registro_flotante + " = " + instruccion_flotante + " double " + operando_izquierdo + ", " + operando_derecho + "\n")
+        retornar ValorLLVM("", registro_flotante, verdadero, "")
     si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "&&" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "||":
-        sea izquierda_logica: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea izquierda_logica: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite, out)
         si no izquierda_logica.correcto:
             retornar izquierda_logica
         si izquierda_logica.valor == "":
             retornar ValorLLVM("", "", falso, "una función vacía no puede usarse dentro de una expresión")
-        sea derecha_logica: ValorLLVM = emitir_expresion_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
+        sea lbl_rhs: texto = "sc_rhs_" + id_bin
+        sea lbl_short: texto = "sc_short_" + id_bin
+        sea lbl_end_rhs: texto = "sc_end_rhs_" + id_bin
+        sea lbl_done: texto = "sc_done_" + id_bin
+        sea cmp_left: texto = "%sc_left_" + id_bin
+        sea cmp_right: texto = "%sc_right_" + id_bin
+        sea phi_res: texto = "%sc_phi_" + id_bin
+        sea reg_sc: texto = "%value_" + id_bin
+        agregar_elemento(out, "  " + cmp_left + " = icmp ne i64 " + izquierda_logica.valor + ", 0\n")
+        sea val_corto: texto = "0"
+        si nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "||":
+            val_corto = "1"
+            agregar_elemento(out, "  br i1 " + cmp_left + ", label %" + lbl_short + ", label %" + lbl_rhs + "\n")
+        sino:
+            agregar_elemento(out, "  br i1 " + cmp_left + ", label %" + lbl_rhs + ", label %" + lbl_short + "\n")
+        agregar_elemento(out, lbl_short + ":\n  br label %" + lbl_done + "\n" + lbl_rhs + ":\n")
+        sea derecha_logica: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite, out)
         si no derecha_logica.correcto:
             retornar derecha_logica
         si derecha_logica.valor == "":
             retornar ValorLLVM("", "", falso, "una función vacía no puede usarse dentro de una expresión")
-        sea id_sc: texto = entero_a_cadena(indice)
-        sea lbl_rhs: texto = "sc_rhs_" + id_sc
-        sea lbl_short: texto = "sc_short_" + id_sc
-        sea lbl_end_rhs: texto = "sc_end_rhs_" + id_sc
-        sea lbl_done: texto = "sc_done_" + id_sc
-        sea cmp_left: texto = "%sc_left_" + id_sc
-        sea cmp_right: texto = "%sc_right_" + id_sc
-        sea phi_res: texto = "%sc_phi_" + id_sc
-        sea registro: texto = "%value_" + id_sc
-        sea cod_sc: texto = izquierda_logica.codigo + "  " + cmp_left + " = icmp ne i64 " + izquierda_logica.valor + ", 0\n"
-        sea val_corto: texto = "0"
-        si nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "||":
-            val_corto = "1"
-            cod_sc = cod_sc + "  br i1 " + cmp_left + ", label %" + lbl_short + ", label %" + lbl_rhs + "\n"
-        sino:
-            cod_sc = cod_sc + "  br i1 " + cmp_left + ", label %" + lbl_rhs + ", label %" + lbl_short + "\n"
-        cod_sc = cod_sc + lbl_short + ":\n  br label %" + lbl_done + "\n"
-        cod_sc = cod_sc + lbl_rhs + ":\n" + derecha_logica.codigo
-        cod_sc = cod_sc + "  " + cmp_right + " = icmp ne i64 " + derecha_logica.valor + ", 0\n"
-        cod_sc = cod_sc + "  br label %" + lbl_end_rhs + "\n"
-        cod_sc = cod_sc + lbl_end_rhs + ":\n  br label %" + lbl_done + "\n"
-        cod_sc = cod_sc + lbl_done + ":\n  " + phi_res + " = phi i1 [ " + val_corto + ", %" + lbl_short + " ], [ " + cmp_right + ", %" + lbl_end_rhs + " ]\n"
-        cod_sc = cod_sc + "  " + registro + " = zext i1 " + phi_res + " to i64\n"
-        retornar ValorLLVM(cod_sc, registro, verdadero, "")
-    sea izquierda: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        agregar_elemento(out, "  " + cmp_right + " = icmp ne i64 " + derecha_logica.valor + ", 0\n")
+        agregar_elemento(out, "  br label %" + lbl_end_rhs + "\n" + lbl_end_rhs + ":\n  br label %" + lbl_done + "\n")
+        agregar_elemento(out, lbl_done + ":\n  " + phi_res + " = phi i1 [ " + val_corto + ", %" + lbl_short + " ], [ " + cmp_right + ", %" + lbl_end_rhs + " ]\n")
+        agregar_elemento(out, "  " + reg_sc + " = zext i1 " + phi_res + " to i64\n")
+        retornar ValorLLVM("", reg_sc, verdadero, "")
+    sea izquierda: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite, out)
     si no izquierda.correcto:
         retornar izquierda
     si izquierda.valor == "":
         retornar ValorLLVM("", "", falso, "una función vacía no puede usarse dentro de una expresión")
-    sea derecha: ValorLLVM = emitir_expresion_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
+    sea derecha: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite, out)
     si no derecha.correcto:
         retornar derecha
     si derecha.valor == "":
         retornar ValorLLVM("", "", falso, "una función vacía no puede usarse dentro de una expresión")
-    sea prefijo: texto = izquierda.codigo + derecha.codigo
-    sea registro: texto = "%value_" + entero_a_cadena(indice)
+    sea registro: texto = "%value_" + id_bin
     sea instruccion: texto = ""
     si nodo.valor == "+":
         instruccion = "add"
@@ -214,27 +208,26 @@ funcion emitir_expr_binaria_llvm(programa: lista, indice: entero, funcion_actual
             comparador = "sgt"
         sino si nodo.valor == ">=":
             comparador = "sge"
-        sea comparacion: texto = "%compare_" + entero_a_cadena(indice)
-        prefijo = prefijo + "  " + comparacion + " = icmp " + comparador + " i64 " + izquierda.valor + ", " + derecha.valor + "\n"
-        prefijo = prefijo + "  " + registro + " = zext i1 " + comparacion + " to i64\n"
-        retornar ValorLLVM(prefijo, registro, verdadero, "")
+        sea comparacion: texto = "%compare_" + id_bin
+        agregar_elemento(out, "  " + comparacion + " = icmp " + comparador + " i64 " + izquierda.valor + ", " + derecha.valor + "\n")
+        agregar_elemento(out, "  " + registro + " = zext i1 " + comparacion + " to i64\n")
+        retornar ValorLLVM("", registro, verdadero, "")
     sino:
         retornar ValorLLVM("", "", falso, "operador no soportado por el backend LLVM: " + nodo.valor)
-    retornar ValorLLVM(prefijo + "  " + registro + " = " + instruccion + " i64 " + izquierda.valor + ", " + derecha.valor + "\n", registro, verdadero, "")
+    agregar_elemento(out, "  " + registro + " = " + instruccion + " i64 " + izquierda.valor + ", " + derecha.valor + "\n")
+    retornar ValorLLVM("", registro, verdadero, "")
 
-
-funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> ValorLLVM:
+funcion emitir_expresion_buf_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero, out: lista) -> ValorLLVM:
     si indice < 0 o indice >= longitud(programa):
         retornar ValorLLVM("", "", falso, "índice de expresión fuera del AST")
     sea nodo: NodoAST = programa[indice]
-
     si nodo.tipo == 1:
         si es_flotante_llvm(nodo.valor):
             retornar ValorLLVM("", normalizar_flotante_llvm(nodo.valor), verdadero, "")
         si no es_entero_llvm(nodo.valor):
             retornar ValorLLVM("", "", falso, "el backend LLVM inicial solo admite literales enteros")
         retornar ValorLLVM("", nodo.valor, verdadero, "")
-
+    sea id_ex: texto = entero_a_cadena(indice)
     si nodo.tipo == 2:
         si nodo.valor == "verdadero" o nodo.valor == "true":
             retornar ValorLLVM("", "1", verdadero, "")
@@ -243,11 +236,10 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
         sea declaracion: entero = buscar_declaracion_llvm(programa, nodo.valor, funcion_actual, ambito_actual, limite)
         si declaracion < 0:
             retornar ValorLLVM("", "", falso, "variable fuera del subconjunto LLVM: " + nodo.valor)
-        sea registro: texto = "%load_" + entero_a_cadena(indice)
+        sea reg_ld: texto = "%load_" + id_ex
         sea tipo_carga: texto = tipo_slot_llvm(programa, declaracion, funcion_actual)
-        sea codigo: texto = "  " + registro + " = load " + tipo_carga + ", ptr %slot_" + entero_a_cadena(declaracion) + "\n"
-        retornar ValorLLVM(codigo, registro, verdadero, "")
-
+        agregar_elemento(out, "  " + reg_ld + " = load " + tipo_carga + ", ptr %slot_" + entero_a_cadena(declaracion) + "\n")
+        retornar ValorLLVM("", reg_ld, verdadero, "")
     si nodo.tipo == 3:
         si nodo.valor == "":
             retornar ValorLLVM("", "@.zen_empty_str", verdadero, "")
@@ -255,7 +247,6 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
         sea longitud_bytes: entero = longitud_texto_llvm(nodo.valor) + 1
         sea puntero: texto = "getelementptr inbounds ([" + entero_a_cadena(longitud_bytes) + " x i8], ptr @.zen_str_" + entero_a_cadena(canon) + ", i64 0, i64 0)"
         retornar ValorLLVM("", puntero, verdadero, "")
-
     si nodo.tipo == 24:
         sea cantidad_elementos: entero = 0
         sea elemento: entero = nodo.izquierda
@@ -263,81 +254,54 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
             cantidad_elementos = cantidad_elementos + 1
             sea nodo_elemento: NodoAST = programa[elemento]
             elemento = nodo_elemento.derecha
-        sea id_lista: texto = entero_a_cadena(indice)
-        sea registro_lista: texto = "%list_" + id_lista
-        sea partes_lista: lista = []
-        agregar_elemento(partes_lista, "  ")
-        agregar_elemento(partes_lista, registro_lista)
-        agregar_elemento(partes_lista, " = call ptr @zen_rt_list_new(i64 ")
-        agregar_elemento(partes_lista, entero_a_cadena(cantidad_elementos))
-        agregar_elemento(partes_lista, ")\n")
+        sea registro_lista: texto = "%list_" + id_ex
+        agregar_elemento(out, "  " + registro_lista + " = call ptr @zen_rt_list_new(i64 " + entero_a_cadena(cantidad_elementos) + ")\n")
         elemento = nodo.izquierda
         sea posicion_elemento: entero = 0
         mientras elemento >= 0:
             sea nodo_elemento_actual: NodoAST = programa[elemento]
-            # Permitir cualquier tipo de elemento en listas (texto, enteros, flotantes, structs)
             sea elem_es_ptr: booleano = expresion_contiene_texto_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite) o expresion_es_lista_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite) o (expresion_es_estructura_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite) != "")
             sea elem_es_flotante: booleano = expresion_es_flotante_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite)
-            sea valor_elemento: ValorLLVM = emitir_expresion_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite)
+            sea valor_elemento: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo_elemento_actual.izquierda, funcion_actual, ambito_actual, limite, out)
             si no valor_elemento.correcto:
                 retornar valor_elemento
             si valor_elemento.valor == "":
                 retornar ValorLLVM("", "", falso, "una función vacía no puede ser un elemento de lista")
-            agregar_elemento(partes_lista, valor_elemento.codigo)
             sea pos_txt: texto = entero_a_cadena(posicion_elemento)
             sea valor_push_i64: texto = valor_elemento.valor
             si elem_es_ptr:
-                valor_push_i64 = "%list_push_i64_" + id_lista + "_" + pos_txt
-                agregar_elemento(partes_lista, "  ")
-                agregar_elemento(partes_lista, valor_push_i64)
-                agregar_elemento(partes_lista, " = ptrtoint ptr ")
-                agregar_elemento(partes_lista, valor_elemento.valor)
-                agregar_elemento(partes_lista, " to i64\n")
+                valor_push_i64 = "%list_push_i64_" + id_ex + "_" + pos_txt
+                agregar_elemento(out, "  " + valor_push_i64 + " = ptrtoint ptr " + valor_elemento.valor + " to i64\n")
             sino si elem_es_flotante:
-                valor_push_i64 = "%list_push_i64_" + id_lista + "_" + pos_txt
-                agregar_elemento(partes_lista, "  ")
-                agregar_elemento(partes_lista, valor_push_i64)
-                agregar_elemento(partes_lista, " = bitcast double ")
-                agregar_elemento(partes_lista, valor_elemento.valor)
-                agregar_elemento(partes_lista, " to i64\n")
-            agregar_elemento(partes_lista, "  %list_push_")
-            agregar_elemento(partes_lista, id_lista)
-            agregar_elemento(partes_lista, "_")
-            agregar_elemento(partes_lista, pos_txt)
-            agregar_elemento(partes_lista, " = call i64 @zen_rt_list_push(ptr ")
-            agregar_elemento(partes_lista, registro_lista)
-            agregar_elemento(partes_lista, ", i64 ")
-            agregar_elemento(partes_lista, valor_push_i64)
-            agregar_elemento(partes_lista, ")\n")
+                valor_push_i64 = "%list_push_i64_" + id_ex + "_" + pos_txt
+                agregar_elemento(out, "  " + valor_push_i64 + " = bitcast double " + valor_elemento.valor + " to i64\n")
+            agregar_elemento(out, "  %list_push_" + id_ex + "_" + pos_txt + " = call i64 @zen_rt_list_push(ptr " + registro_lista + ", i64 " + valor_push_i64 + ")\n")
             elemento = nodo_elemento_actual.derecha
             posicion_elemento = posicion_elemento + 1
-        retornar ValorLLVM(unir_textos(partes_lista), registro_lista, verdadero, "")
-
+        retornar ValorLLVM("", registro_lista, verdadero, "")
     si nodo.tipo == 25:
         si no expresion_es_lista_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite):
             retornar ValorLLVM("", "", falso, "el operador de índice requiere una lista")
-        sea lista_objetivo: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea lista_objetivo: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite, out)
         si no lista_objetivo.correcto:
             retornar lista_objetivo
-        sea indice_lista: ValorLLVM = emitir_expresion_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
+        sea indice_lista: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite, out)
         si no indice_lista.correcto:
             retornar indice_lista
         si expresion_es_flotante_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite) o expresion_contiene_texto_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite) o expresion_es_lista_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite):
             retornar ValorLLVM("", "", falso, "el índice de lista debe ser entero")
-        sea registro_indice_lista: texto = "%list_index_" + entero_a_cadena(indice)
-        sea codigo_indice_lista: texto = lista_objetivo.codigo + indice_lista.codigo
-        codigo_indice_lista = codigo_indice_lista + "  " + registro_indice_lista + " = call i64 @zen_rt_list_get(ptr " + lista_objetivo.valor + ", i64 " + indice_lista.valor + ")\n"
+        sea registro_indice_lista: texto = "%list_index_" + id_ex
+        agregar_elemento(out, "  " + registro_indice_lista + " = call i64 @zen_rt_list_get(ptr " + lista_objetivo.valor + ", i64 " + indice_lista.valor + ")\n")
         sea tipo_elemento_lista: texto = tipo_elemento_lista_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, indice)
         si tipo_elemento_lista == "texto" o tipo_elemento_lista == "lista" o buscar_estructura_llvm(programa, tipo_elemento_lista) >= 0:
-            sea registro_puntero_lista: texto = "%list_ptr_" + entero_a_cadena(indice)
-            codigo_indice_lista = codigo_indice_lista + "  " + registro_puntero_lista + " = inttoptr i64 " + registro_indice_lista + " to ptr\n"
-            retornar ValorLLVM(codigo_indice_lista, registro_puntero_lista, verdadero, "")
+            sea registro_puntero_lista: texto = "%list_ptr_" + id_ex
+            agregar_elemento(out, "  " + registro_puntero_lista + " = inttoptr i64 " + registro_indice_lista + " to ptr\n")
+            retornar ValorLLVM("", registro_puntero_lista, verdadero, "")
         si tipo_elemento_lista == "flotante":
-            sea registro_flotante_lista: texto = "%list_f64_" + entero_a_cadena(indice)
-            codigo_indice_lista = codigo_indice_lista + "  " + registro_flotante_lista + " = bitcast i64 " + registro_indice_lista + " to double\n"
-            retornar ValorLLVM(codigo_indice_lista, registro_flotante_lista, verdadero, "")
-        retornar ValorLLVM(codigo_indice_lista, registro_indice_lista, verdadero, "")
-
+            sea registro_flotante_lista: texto = "%list_f64_" + id_ex
+            agregar_elemento(out, "  " + registro_flotante_lista + " = bitcast i64 " + registro_indice_lista + " to double\n")
+            retornar ValorLLVM("", registro_flotante_lista, verdadero, "")
+        retornar ValorLLVM("", registro_indice_lista, verdadero, "")
     si nodo.tipo == 29:
         sea nombre_estructura: texto = expresion_es_estructura_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
         sea indice_estructura: entero = buscar_estructura_llvm(programa, nombre_estructura)
@@ -348,45 +312,48 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
             si funcion_actual >= 0:
                 nombre_funcion_actual = programa[funcion_actual].valor
             retornar ValorLLVM("", "", falso, "campo inexistente o estructura no soportada: " + nodo.valor + " (función: " + nombre_funcion_actual + ", línea: " + entero_a_cadena(nodo.linea) + ", tipo inferido: " + nombre_estructura + ")")
-        sea objeto: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea objeto: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite, out)
         si no objeto.correcto:
             retornar objeto
-        sea direccion_campo: texto = "%field_addr_" + entero_a_cadena(indice)
-        sea registro_campo: texto = "%field_value_" + entero_a_cadena(indice)
-        sea codigo_campo: texto = objeto.codigo + "  " + direccion_campo + " = getelementptr inbounds " + tipo_llvm_estructura(programa, indice_estructura) + ", ptr " + objeto.valor + ", i32 0, i32 " + entero_a_cadena(posicion_campo) + "\n"
-        codigo_campo = codigo_campo + "  " + registro_campo + " = load " + tipo_llvm_campo(programa[indice_campo].detalle) + ", ptr " + direccion_campo + "\n"
-        retornar ValorLLVM(codigo_campo, registro_campo, verdadero, "")
-
+        sea direccion_campo: texto = "%field_addr_" + id_ex
+        sea registro_campo: texto = "%field_value_" + id_ex
+        agregar_elemento(out, "  " + direccion_campo + " = getelementptr inbounds " + tipo_llvm_estructura(programa, indice_estructura) + ", ptr " + objeto.valor + ", i32 0, i32 " + entero_a_cadena(posicion_campo) + "\n")
+        agregar_elemento(out, "  " + registro_campo + " = load " + tipo_llvm_campo(programa[indice_campo].detalle) + ", ptr " + direccion_campo + "\n")
+        retornar ValorLLVM("", registro_campo, verdadero, "")
     si nodo.tipo == 43:
-        sea val_cast: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea val_cast: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite, out)
         si no val_cast.correcto:
             retornar val_cast
         sea dst_t: texto = tipo_canonico(nodo.valor)
         sea src_f: booleano = expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
         sea src_b: booleano = expresion_es_booleano_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
-        sea reg_c: texto = "%cast_" + entero_a_cadena(indice)
+        sea reg_c: texto = "%cast_" + id_ex
         si dst_t == "entero":
             si src_f:
-                retornar ValorLLVM(val_cast.codigo + "  " + reg_c + " = fptosi double " + val_cast.valor + " to i64\n", reg_c, verdadero, "")
+                agregar_elemento(out, "  " + reg_c + " = fptosi double " + val_cast.valor + " to i64\n")
+                retornar ValorLLVM("", reg_c, verdadero, "")
             si src_b:
-                sea reg_bi: texto = "%cast_bi_" + entero_a_cadena(indice)
-                retornar ValorLLVM(val_cast.codigo + "  " + reg_bi + " = icmp ne i64 " + val_cast.valor + ", 0\n  " + reg_c + " = zext i1 " + reg_bi + " to i64\n", reg_c, verdadero, "")
+                sea reg_bi: texto = "%cast_bi_" + id_ex
+                agregar_elemento(out, "  " + reg_bi + " = icmp ne i64 " + val_cast.valor + ", 0\n  " + reg_c + " = zext i1 " + reg_bi + " to i64\n")
+                retornar ValorLLVM("", reg_c, verdadero, "")
             retornar val_cast
         si dst_t == "flotante":
             si src_f:
                 retornar val_cast
-            retornar ValorLLVM(val_cast.codigo + "  " + reg_c + " = sitofp i64 " + val_cast.valor + " to double\n", reg_c, verdadero, "")
+            agregar_elemento(out, "  " + reg_c + " = sitofp i64 " + val_cast.valor + " to double\n")
+            retornar ValorLLVM("", reg_c, verdadero, "")
         si dst_t == "booleano":
-            sea reg_cond: texto = "%cast_cond_" + entero_a_cadena(indice)
+            sea reg_cond: texto = "%cast_cond_" + id_ex
             si src_f:
-                retornar ValorLLVM(val_cast.codigo + "  " + reg_cond + " = fcmp one double " + val_cast.valor + ", 0.0\n  " + reg_c + " = zext i1 " + reg_cond + " to i64\n", reg_c, verdadero, "")
-            retornar ValorLLVM(val_cast.codigo + "  " + reg_cond + " = icmp ne i64 " + val_cast.valor + ", 0\n  " + reg_c + " = zext i1 " + reg_cond + " to i64\n", reg_c, verdadero, "")
+                agregar_elemento(out, "  " + reg_cond + " = fcmp one double " + val_cast.valor + ", 0.0\n  " + reg_c + " = zext i1 " + reg_cond + " to i64\n")
+                retornar ValorLLVM("", reg_c, verdadero, "")
+            agregar_elemento(out, "  " + reg_cond + " = icmp ne i64 " + val_cast.valor + ", 0\n  " + reg_c + " = zext i1 " + reg_cond + " to i64\n")
+            retornar ValorLLVM("", reg_c, verdadero, "")
         retornar val_cast
-
     si nodo.tipo == 6:
-        retornar emitir_expr_llamada_llvm(programa, indice, funcion_actual, ambito_actual, limite)
+        retornar emitir_expr_llamada_buf_llvm(programa, indice, funcion_actual, ambito_actual, limite, out)
     si nodo.tipo == 4:
-        retornar emitir_expr_binaria_llvm(programa, indice, funcion_actual, ambito_actual, limite)
+        retornar emitir_expr_binaria_buf_llvm(programa, indice, funcion_actual, ambito_actual, limite, out)
     si nodo.tipo == 5:
         si expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite):
             sea fn_err_u: texto = ""
@@ -396,7 +363,7 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
             si nodo.izquierda >= 0 y nodo.izquierda < longitud(programa):
                 op_err_val = programa[nodo.izquierda].valor
             retornar ValorLLVM("", "", falso, "operador unario '" + nodo.valor + "' aplicado a texto (función: " + fn_err_u + ", línea: " + entero_a_cadena(nodo.linea) + ", operando: " + op_err_val + ")")
-        sea operando: ValorLLVM = emitir_expresion_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea operando: ValorLLVM = emitir_expresion_buf_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite, out)
         si no operando.correcto:
             retornar operando
         si operando.valor == "":
@@ -405,21 +372,28 @@ funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: e
             si nodo.valor == "u+":
                 retornar operando
             si nodo.valor == "u-":
-                sea negado: texto = "%float_neg_" + entero_a_cadena(indice)
-                retornar ValorLLVM(operando.codigo + "  " + negado + " = fneg double " + operando.valor + "\n", negado, verdadero, "")
+                sea negado: texto = "%float_neg_" + id_ex
+                agregar_elemento(out, "  " + negado + " = fneg double " + operando.valor + "\n")
+                retornar ValorLLVM("", negado, verdadero, "")
             retornar ValorLLVM("", "", falso, "el operador lógico no admite un operando flotante")
         si nodo.valor == "u+":
             retornar operando
-        sea registro: texto = "%value_" + entero_a_cadena(indice)
+        sea reg_u: texto = "%value_" + id_ex
         si nodo.valor == "u-":
-            retornar ValorLLVM(operando.codigo + "  " + registro + " = sub i64 0, " + operando.valor + "\n", registro, verdadero, "")
+            agregar_elemento(out, "  " + reg_u + " = sub i64 0, " + operando.valor + "\n")
+            retornar ValorLLVM("", reg_u, verdadero, "")
         si nodo.valor == "~":
-            retornar ValorLLVM(operando.codigo + "  " + registro + " = xor i64 " + operando.valor + ", -1\n", registro, verdadero, "")
+            agregar_elemento(out, "  " + reg_u + " = xor i64 " + operando.valor + ", -1\n")
+            retornar ValorLLVM("", reg_u, verdadero, "")
         si nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!":
-            sea comparacion: texto = "%not_" + entero_a_cadena(indice)
-            sea codigo: texto = operando.codigo + "  " + comparacion + " = icmp eq i64 " + operando.valor + ", 0\n"
-            codigo = codigo + "  " + registro + " = zext i1 " + comparacion + " to i64\n"
-            retornar ValorLLVM(codigo, registro, verdadero, "")
-
+            sea comparacion: texto = "%not_" + id_ex
+            agregar_elemento(out, "  " + comparacion + " = icmp eq i64 " + operando.valor + ", 0\n  " + reg_u + " = zext i1 " + comparacion + " to i64\n")
+            retornar ValorLLVM("", reg_u, verdadero, "")
     retornar ValorLLVM("", "", falso, "expresión no soportada por el backend LLVM")
 
+funcion emitir_expresion_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> ValorLLVM:
+    sea buf: lista = []
+    sea res: ValorLLVM = emitir_expresion_buf_llvm(programa, indice, funcion_actual, ambito_actual, limite, buf)
+    si no res.correcto:
+        retornar res
+    retornar ValorLLVM(unir_textos(buf), res.valor, verdadero, "")

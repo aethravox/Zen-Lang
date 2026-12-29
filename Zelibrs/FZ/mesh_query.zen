@@ -257,10 +257,10 @@ funcion fz_mesh_sphere_cast_bvh(tris: lista, bvh: MeshBvh, orig: Vec3, rad_in: d
     si longitud(near_tris) == 0:
         retornar miss
     sea steps: entero = 16
-    sea step_len: decimal = max_dist / (steps * 1.0)
+    sea step_len: decimal = max_dist / convertir_decimal(entero_a_cadena(steps))
     sea si_k: entero = 0
     mientras si_k <= steps:
-        sea t_cur: decimal = step_len * (si_k * 1.0)
+        sea t_cur: decimal = step_len * convertir_decimal(entero_a_cadena(si_k))
         sea p_cur: Vec3 = vec3_add(orig, vec3_scale_s(dir, t_cur))
         sea best_d: decimal = r
         sea hit_any: booleano = falso

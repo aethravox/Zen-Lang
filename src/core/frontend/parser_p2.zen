@@ -3,7 +3,11 @@ Registrar "ZenParserP2"
 importar "ZenLexer"
 importar "parser_p1.zen"
 
-funcion recolectar_tipo_tokens_p2(tokens: lista, ini: entero, lim: entero) -> lista:
+estructura ResultadoTipoTokensP2:
+    tipo_txt: texto
+    siguiente: entero
+
+funcion recolectar_tipo_tokens_p2(tokens: lista, ini: entero, lim: entero) -> ResultadoTipoTokensP2:
     sea i: entero = ini
     sea prof_ang: entero = 0
     sea prof_cor: entero = 0
@@ -51,10 +55,7 @@ funcion recolectar_tipo_tokens_p2(tokens: lista, ini: entero, lim: entero) -> li
         i = i + 1
         si prof_ang == 0 y prof_cor == 0 y i < lim y tokens[i].lexema != "<" y tokens[i].lexema != "::":
             romper
-    sea out: lista = []
-    agregar_elemento(out, unir_textos(parts))
-    agregar_elemento(out, i)
-    retornar out
+    retornar ResultadoTipoTokensP2(unir_textos(parts), i)
 
 funcion parsear_sentencia_linea(tokens: lista) -> lista:
     si longitud(tokens) == 0:
@@ -241,9 +242,9 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
             si posicion < cierre y tokens[posicion].lexema == ":":
                 si posicion + 1 >= cierre:
                     retornar crear_error_en(tokens[posicion], "falta el tipo del parámetro")
-                sea rt_p: lista = recolectar_tipo_tokens_p2(tokens, posicion + 1, cierre)
-                tipo_parametro = rt_p[0]
-                posicion = rt_p[1]
+                sea rt_p: ResultadoTipoTokensP2 = recolectar_tipo_tokens_p2(tokens, posicion + 1, cierre)
+                tipo_parametro = rt_p.tipo_txt
+                posicion = rt_p.siguiente
             sea nodo_parametro: NodoAST = NodoAST(20, parametro.lexema, -1, -1, parametro.linea, tipo_parametro, -1)
             agregar_elemento(linea_ast, nodo_parametro)
             si posicion < cierre:
@@ -254,10 +255,10 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         si cierre + 1 < longitud(tokens) - 1:
             si tokens[cierre + 1].lexema != "->":
                 retornar crear_error_en(tokens[cierre + 1], "se esperaba '->' antes del tipo de retorno")
-            sea rt_ret: lista = recolectar_tipo_tokens_p2(tokens, cierre + 2, longitud(tokens) - 1)
-            si rt_ret[1] != longitud(tokens) - 1 o longitud_cadena(rt_ret[0]) == 0:
+            sea rt_ret: ResultadoTipoTokensP2 = recolectar_tipo_tokens_p2(tokens, cierre + 2, longitud(tokens) - 1)
+            si rt_ret.siguiente != longitud(tokens) - 1 o longitud_cadena(rt_ret.tipo_txt) == 0:
                 retornar crear_error_en(tokens[cierre + 2], "tipo de retorno inválido o tokens sobrantes")
-            detalle = rt_ret[0]
+            detalle = rt_ret.tipo_txt
 
         sea indice_funcion: entero = longitud(linea_ast)
         sea nodo_funcion: NodoAST = NodoAST(16, tokens[1].lexema, -1, -1, primero.linea, detalle, -1)
@@ -369,9 +370,9 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         si posicion_igual < longitud(tokens) y tokens[posicion_igual].lexema == ":":
             si posicion_igual + 2 >= longitud(tokens):
                 retornar crear_error_en(tokens[posicion_igual], "falta el tipo o el valor de la declaración")
-            sea rt_var: lista = recolectar_tipo_tokens_p2(tokens, posicion_igual + 1, longitud(tokens))
-            detalle = rt_var[0]
-            posicion_igual = rt_var[1]
+            sea rt_var: ResultadoTipoTokensP2 = recolectar_tipo_tokens_p2(tokens, posicion_igual + 1, longitud(tokens))
+            detalle = rt_var.tipo_txt
+            posicion_igual = rt_var.siguiente
         sino:
             detalle = "inferir"
         mientras posicion_igual < longitud(tokens) y tokens[posicion_igual].lexema != "=":

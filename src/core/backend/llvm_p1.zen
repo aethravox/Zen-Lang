@@ -183,7 +183,9 @@ funcion buscar_tipo_lista_indice_llvm(programa: lista, indice_ast: entero) -> te
         si i >= 0:
             mientras i < ultimo:
                 sea entrada: NodoAST = programa[i]
-                si entrada.tipo == 35 y entrada.izquierda == indice_ast:
+                si entrada.tipo != 35:
+                    romper
+                si entrada.izquierda == indice_ast:
                     retornar entrada.valor
                 i = i + 1
     retornar ""
@@ -254,6 +256,14 @@ funcion inferir_codigo_elem_lista_inf_llvm(programa: lista, tipos_listas: lista,
         sea decl: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, nodo.valor)
         si decl >= 0 y decl < longitud(tipos_listas):
             retornar tipos_listas[decl]
+        retornar -1
+    si nodo.tipo == 29:
+        sea obj_c: entero = inferir_codigo_tipo_expr_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, nodo.izquierda, profundidad + 1)
+        si obj_c >= 0:
+            sea pos_c: entero = buscar_campo_estructura_llvm(programa, obj_c, nodo.valor)
+            sea idx_c: entero = campo_estructura_por_posicion_llvm(programa, obj_c, pos_c)
+            si idx_c >= 0 y idx_c < longitud(tipos_listas):
+                retornar tipos_listas[idx_c]
         retornar -1
     si nodo.tipo == 6:
         sea callee: texto = nombre_llamada_ast_llvm(programa, nodo)
@@ -339,3 +349,23 @@ funcion inferir_codigo_tipo_expr_inf_llvm(programa: lista, tipos_listas: lista, 
             retornar -2
     retornar -1
 
+
+funcion registrar_uso_elem_lista_llvm(programa: lista, tipos_listas: lista, vars_nombre: lista, vars_indice: lista, list_expr: entero, code_elem: entero) -> entero:
+    si code_elem == -1 o list_expr < 0 o list_expr >= longitud(programa):
+        retornar 0
+    sea nl: NodoAST = programa[list_expr]
+    si nl.tipo == 2:
+        sea decl: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, nl.valor)
+        si decl >= 0 y decl < longitud(tipos_listas) y tipos_listas[decl] == -1:
+            tipos_listas[decl] = code_elem
+            retornar 1
+        retornar 0
+    si nl.tipo == 29:
+        sea obj_c: entero = inferir_codigo_tipo_expr_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, nl.izquierda, 0)
+        si obj_c >= 0:
+            sea pos_c: entero = buscar_campo_estructura_llvm(programa, obj_c, nl.valor)
+            sea idx_c: entero = campo_estructura_por_posicion_llvm(programa, obj_c, pos_c)
+            si idx_c >= 0 y idx_c < longitud(tipos_listas) y tipos_listas[idx_c] == -1:
+                tipos_listas[idx_c] = code_elem
+                retornar 1
+    retornar 0

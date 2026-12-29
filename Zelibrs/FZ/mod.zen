@@ -128,7 +128,7 @@ funcion physics_world_step(world: PhysicsWorld3D, dt_in: decimal, substeps_in: e
     sea substeps: entero = substeps_in
     si substeps < 1:
         substeps = 1
-    sea dt: decimal = dt_in / (substeps * 1.0)
+    sea dt: decimal = dt_in / convertir_decimal(entero_a_cadena(substeps))
     world.events = []
 
     sea step_i: entero = 0
@@ -351,7 +351,7 @@ funcion physics_world_sphere_cast(world: PhysicsWorld3D, orig: Vec3, rad_in: dec
                     divs = est
             sea k: entero = 0
             mientras k <= divs:
-                sea frac: decimal = ((k * 1.0) / (divs * 1.0)) * 2.0 - 1.0
+                sea frac: decimal = (convertir_decimal(entero_a_cadena(k)) / convertir_decimal(entero_a_cadena(divs))) * 2.0 - 1.0
                 sea end_c: Vec3 = vec3_add(ctr, vec3_scale_s(up_c, frac))
                 sea hc: RayHitGeom3D = fz_ray_sphere(orig, dir, end_c, r + ex.x, best.distance)
                 si hc.hit y (no gh.hit o hc.dist < gh.dist):

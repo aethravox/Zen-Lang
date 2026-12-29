@@ -159,7 +159,7 @@ funcion character_move_and_slide(ch: CharacterController3D, bodies: lista, has_g
         substeps = 1
     si substeps > 8:
         substeps = 8
-    sea sub_dt: decimal = dt / (substeps * 1.0)
+    sea sub_dt: decimal = dt / convertir_decimal(entero_a_cadena(substeps))
 
     sea any_grounded: booleano = falso
     sea any_wall: booleano = falso

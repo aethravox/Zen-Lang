@@ -207,12 +207,12 @@ funcion luz_dir_shadow_vp_3dz(luz: DirectionalLight3D, center: Vec3, half_extent
     sea res_eff: entero = shadow_res
     si res_eff < 1:
         res_eff = 1
-    sea half_tex: decimal = (res_eff * 1.0) * 0.5
+    sea half_tex: decimal = convertir_decimal(entero_a_cadena(res_eff)) * 0.5
     sea orig: Vec3 = mat4_transform_point(vp, vec3_zero())
     sea sx: decimal = orig.x * half_tex
     sea sy: decimal = orig.y * half_tex
-    sea rx: decimal = z3d_floor(sx + 0.5) * 1.0
-    sea ry: decimal = z3d_floor(sy + 0.5) * 1.0
+    sea rx: decimal = convertir_decimal(entero_a_cadena(z3d_floor(sx + 0.5)))
+    sea ry: decimal = convertir_decimal(entero_a_cadena(z3d_floor(sy + 0.5)))
     sea dx: decimal = (rx - sx) / half_tex
     sea dy: decimal = (ry - sy) / half_tex
     retornar mat4_mul(mat4_translation_3dz(dx, dy, 0.0), vp)

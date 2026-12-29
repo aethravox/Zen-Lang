@@ -28,12 +28,28 @@ funcion contar_indent_linea(linea: texto) -> entero:
     retornar i
 
 funcion espacios_indent(n: entero) -> texto:
-    sea out: texto = ""
+    si n <= 0:
+        retornar ""
+    si n == 4:
+        retornar "    "
+    si n == 8:
+        retornar "        "
+    si n == 12:
+        retornar "            "
+    si n == 16:
+        retornar "                "
+    si n == 20:
+        retornar "                    "
+    si n == 24:
+        retornar "                        "
+    si n == 2:
+        retornar "  "
+    sea p: lista = []
     sea i: entero = 0
     mientras i < n:
-        out = out + " "
+        agregar_elemento(p, " ")
         i = i + 1
-    retornar out
+    retornar unir_textos(p)
 
 funcion quitar_dos_puntos_final(s: texto) -> texto:
     sea t: texto = recortar_espacios(s)
@@ -44,39 +60,54 @@ funcion quitar_dos_puntos_final(s: texto) -> texto:
 funcion es_char_ident_ds(c: entero) -> booleano:
     retornar (c >= 48 y c <= 57) o (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c == 95)
 
+funcion avanzar_estado_comillas_ds(s: texto, desde: entero, hasta: entero, en_com: booleano) -> booleano:
+    sea cur: booleano = en_com
+    sea k: entero = desde
+    mientras k < hasta:
+        sea ch: entero = caracter_en(s, k)
+        si ch == 34:
+            si k == 0 o caracter_en(s, k - 1) != 92:
+                cur = no cur
+        k = k + 1
+    retornar cur
+
 funcion reemplazar_ident_exacto_ds(s: texto, buscar: texto, reemplazo: texto, evitar_llamada: booleano) -> texto:
     sea n: entero = longitud_cadena(s)
     sea m: entero = longitud_cadena(buscar)
-    si m == 0 o n < m o buscar_cadena(s, buscar, 0) < 0:
+    si m == 0 o n < m:
+        retornar s
+    sea pos: entero = buscar_cadena(s, buscar, 0)
+    si pos < 0:
         retornar s
     sea out: lista = []
     sea seg_ini: entero = 0
-    sea i: entero = 0
+    sea scan_pos: entero = 0
     sea en_comillas: booleano = falso
-    mientras i < n:
-        sea ch: entero = caracter_en(s, i)
-        si ch == 34:
-            si i == 0 o caracter_en(s, i - 1) != 92:
-                en_comillas = no en_comillas
-        si no en_comillas y (i + m) <= n:
-            si subcadena(s, i, i + m) == buscar:
-                sea izq_ok: booleano = (i == 0)
-                si no izq_ok:
-                    izq_ok = no es_char_ident_ds(caracter_en(s, i - 1))
-                sea der_ok: booleano = ((i + m) == n)
-                si no der_ok:
-                    sea cd: entero = caracter_en(s, i + m)
-                    der_ok = no es_char_ident_ds(cd)
-                    si evitar_llamada y cd == 40:
-                        der_ok = falso
-                si izq_ok y der_ok:
-                    si i > seg_ini:
-                        agregar_elemento(out, subcadena(s, seg_ini, i))
-                    agregar_elemento(out, reemplazo)
-                    i = i + m
-                    seg_ini = i
-                    continuar
-        i = i + 1
+    mientras pos >= 0:
+        en_comillas = avanzar_estado_comillas_ds(s, scan_pos, pos, en_comillas)
+        scan_pos = pos
+        si no en_comillas:
+            sea izq_ok: booleano = (pos == 0)
+            si no izq_ok:
+                izq_ok = no es_char_ident_ds(caracter_en(s, pos - 1))
+            sea der_ok: booleano = ((pos + m) == n)
+            si no der_ok:
+                sea cd: entero = caracter_en(s, pos + m)
+                der_ok = no es_char_ident_ds(cd)
+                si evitar_llamada y cd == 40:
+                    der_ok = falso
+            si izq_ok y der_ok:
+                si pos > seg_ini:
+                    agregar_elemento(out, subcadena(s, seg_ini, pos))
+                agregar_elemento(out, reemplazo)
+                seg_ini = pos + m
+                en_comillas = avanzar_estado_comillas_ds(s, scan_pos, seg_ini, en_comillas)
+                scan_pos = seg_ini
+                pos = buscar_cadena(s, buscar, seg_ini)
+                continuar
+        pos = buscar_cadena(s, buscar, pos + 1)
+    si seg_ini == 0:
+        retornar s
     si seg_ini < n:
         agregar_elemento(out, subcadena(s, seg_ini, n))
     retornar unir_textos(out)
@@ -371,7 +402,8 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
 
     sea n_ec: entero = longitud(enum_claves)
     sea tiene_mets: booleano = longitud(metodos_impl) > 0 y longitud(var_noms) > 0
-    sea unido: texto = ""
+    si n_ec == 0 y no tiene_mets:
+        retornar unir_lineas_ds(out)
     sea k: entero = 0
     mientras k < longitud(out):
         sea ln_f: texto = out[k]
@@ -382,20 +414,18 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
                 ei = ei + 1
         si tiene_mets:
             ln_f = reescribir_llamadas_metodo_linea(ln_f, var_noms, var_tipos, metodos_impl)
-        si k > 0:
-            unido = unido + "\n"
-        unido = unido + ln_f
+        out[k] = ln_f
         k = k + 1
-    retornar unido
+    retornar unir_lineas_ds(out)
 
 funcion desazucarar_linea_compuesta(linea: texto) -> texto:
+    si buscar_cadena(linea, "=", 0) < 0:
+        retornar linea
     sea t: texto = recortar_espacios(linea)
     si longitud_cadena(t) == 0 o empieza_con(t, "#"):
         retornar linea
     sea ops: lista = ["+=", "-=", "*=", "/=", "%="]
     sea bin_ops: lista = ["+", "-", "*", "/", "%"]
-    sea ind: entero = contar_indent_linea(linea)
-    sea pref: texto = espacios_indent(ind)
     sea k: entero = 0
     mientras k < longitud(ops):
         sea op: texto = ops[k]
@@ -403,6 +433,8 @@ funcion desazucarar_linea_compuesta(linea: texto) -> texto:
         si pos > 0:
             sea lhs: texto = recortar_espacios(subcadena(t, 0, pos))
             si buscar_cadena(lhs, "\"", 0) < 0 y buscar_cadena(lhs, " ", 0) < 0:
+                sea ind: entero = contar_indent_linea(linea)
+                sea pref: texto = espacios_indent(ind)
                 sea rhs: texto = recortar_espacios(subcadena(t, pos + 2, longitud_cadena(t)))
                 retornar pref + lhs + " = " + lhs + " " + bin_ops[k] + " (" + rhs + ")"
         k = k + 1

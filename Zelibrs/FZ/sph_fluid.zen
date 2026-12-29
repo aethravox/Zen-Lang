@@ -46,10 +46,10 @@ funcion sph_spawn_block(world: SphFluidWorld, bmin: Vec3, nx: entero, ny: entero
         mientras iy < ny:
             sea ix: entero = 0
             mientras ix < nx:
-                sea jit: decimal = ((ix * 73 + iy * 31 + iz * 19) % 11) * 0.001
-                sea px: decimal = bmin.x + (ix * 1.0) * sp + jit
-                sea py: decimal = bmin.y + (iy * 1.0) * sp
-                sea pz: decimal = bmin.z + (iz * 1.0) * sp + jit * 0.7
+                sea jit: decimal = convertir_decimal(entero_a_cadena((ix * 73 + iy * 31 + iz * 19) % 11)) * 0.001
+                sea px: decimal = bmin.x + convertir_decimal(entero_a_cadena(ix)) * sp + jit
+                sea py: decimal = bmin.y + convertir_decimal(entero_a_cadena(iy)) * sp
+                sea pz: decimal = bmin.z + convertir_decimal(entero_a_cadena(iz)) * sp + jit * 0.7
                 agregar_elemento(world.particles, SphParticle(Vec3(px, py, pz), vec3_zero(), vec3_zero(), 0.0, 0.0, 0.0))
                 ix = ix + 1
             iy = iy + 1

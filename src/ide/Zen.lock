@@ -3,14 +3,14 @@ paquete = "zen_ide"
 version = "0.1.0"
 
 [[dependencia]]
-nombre = "zen_core"
-origen = "ruta"
-fuente = "../core"
-hash = "cc20429c0669d72f"
-
-[[dependencia]]
 nombre = "zen_vgz"
 origen = "ruta"
 fuente = "../../Zelibrs/VGZ"
-hash = "0b9dc5a7e3d962b3"
+hash = "1277182991"
+
+[[dependencia]]
+nombre = "zen_core"
+origen = "ruta"
+fuente = "../core"
+hash = "725900737"
 

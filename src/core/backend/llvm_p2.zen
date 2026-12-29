@@ -124,12 +124,28 @@ funcion preparar_indice_busqueda_llvm(programa: lista) -> lista:
                         si inf_a != -1:
                             tipos_listas[d_asig] = inf_a
                             cambios = cambios + 1
-            sino si nodo.tipo == 12:
-                si funcion_actual >= 0 y tipo_canonico(programa[funcion_actual].detalle) == "lista" y tipos_listas[funcion_actual] == -1 y nodo.izquierda >= 0:
+            sino si nodo.tipo == 12 y funcion_actual >= 0 y nodo.izquierda >= 0 y nodo.izquierda < inicio_indice:
+                si tipo_canonico(programa[funcion_actual].detalle) == "lista" y tipos_listas[funcion_actual] == -1:
                     sea inf_r: entero = inferir_codigo_elem_lista_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, nodo.izquierda, 0)
                     si inf_r != -1:
                         tipos_listas[funcion_actual] = inf_r
                         cambios = cambios + 1
+                sino si programa[nodo.izquierda].tipo == 25:
+                    sea c_ret_t: entero = texto_a_codigo_tipo_llvm(programa, programa[funcion_actual].detalle)
+                    cambios = cambios + registrar_uso_elem_lista_llvm(programa, tipos_listas, vars_nombre, vars_indice, programa[nodo.izquierda].izquierda, c_ret_t)
+            sino si nodo.tipo == 26 y nodo.izquierda >= 0 y nodo.izquierda < inicio_indice y nodo.derecha >= 0:
+                sea obj_ix: NodoAST = programa[nodo.izquierda]
+                si obj_ix.tipo == 25:
+                    sea c_val_ix: entero = inferir_codigo_tipo_expr_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, nodo.derecha, 0)
+                    cambios = cambios + registrar_uso_elem_lista_llvm(programa, tipos_listas, vars_nombre, vars_indice, obj_ix.izquierda, c_val_ix)
+            sino si nodo.tipo == 4 y (nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">="):
+                si nodo.izquierda >= 0 y nodo.izquierda < inicio_indice y nodo.derecha >= 0 y nodo.derecha < inicio_indice:
+                    si programa[nodo.izquierda].tipo == 25:
+                        sea cd_cmp: entero = inferir_codigo_tipo_expr_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, nodo.derecha, 0)
+                        cambios = cambios + registrar_uso_elem_lista_llvm(programa, tipos_listas, vars_nombre, vars_indice, programa[nodo.izquierda].izquierda, cd_cmp)
+                    sino si programa[nodo.derecha].tipo == 25:
+                        sea ci_cmp: entero = inferir_codigo_tipo_expr_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, nodo.izquierda, 0)
+                        cambios = cambios + registrar_uso_elem_lista_llvm(programa, tipos_listas, vars_nombre, vars_indice, programa[nodo.derecha].izquierda, ci_cmp)
             sino si nodo.tipo == 29:
                 si nodo.izquierda >= 0 y nodo.izquierda < inicio_indice:
                     sea obj_acc: NodoAST = programa[nodo.izquierda]
@@ -147,14 +163,10 @@ funcion preparar_indice_busqueda_llvm(programa: lista) -> lista:
                 si callee == "agregar_elemento" o callee == "list_push":
                     si nodo.derecha >= 0 y nodo.derecha < inicio_indice:
                         sea arg_link0: NodoAST = programa[nodo.derecha]
-                        si arg_link0.izquierda >= 0 y arg_link0.izquierda < inicio_indice y programa[arg_link0.izquierda].tipo == 2 y arg_link0.derecha >= 0 y arg_link0.derecha < inicio_indice:
+                        si arg_link0.izquierda >= 0 y arg_link0.izquierda < inicio_indice y arg_link0.derecha >= 0 y arg_link0.derecha < inicio_indice:
                             sea arg_link1: NodoAST = programa[arg_link0.derecha]
-                            sea d_push: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, programa[arg_link0.izquierda].valor)
-                            si d_push >= 0 y tipos_listas[d_push] == -1:
-                                sea elem_push: entero = inferir_codigo_tipo_expr_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, arg_link1.izquierda, 0)
-                                si elem_push != -1:
-                                    tipos_listas[d_push] = elem_push
-                                    cambios = cambios + 1
+                            sea elem_push: entero = inferir_codigo_tipo_expr_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, arg_link1.izquierda, 0)
+                            cambios = cambios + registrar_uso_elem_lista_llvm(programa, tipos_listas, vars_nombre, vars_indice, arg_link0.izquierda, elem_push)
                 sino:
                     sea fn_dest: entero = buscar_funcion_llvm(programa, callee)
                     si fn_dest >= 0:
@@ -174,13 +186,33 @@ funcion preparar_indice_busqueda_llvm(programa: lista) -> lista:
                                     si arg_elem != -1:
                                         tipos_listas[param_idx] = arg_elem
                                         cambios = cambios + 1
-                                sino si arg_n.izquierda >= 0 y arg_n.izquierda < inicio_indice y programa[arg_n.izquierda].tipo == 2:
-                                    sea d_arg: entero = buscar_declaracion_lista_rapido_llvm(vars_nombre, vars_indice, programa[arg_n.izquierda].valor)
-                                    si d_arg >= 0 y tipos_listas[d_arg] == -1:
-                                        tipos_listas[d_arg] = tipos_listas[param_idx]
-                                        cambios = cambios + 1
+                                sino:
+                                    cambios = cambios + registrar_uso_elem_lista_llvm(programa, tipos_listas, vars_nombre, vars_indice, arg_n.izquierda, tipos_listas[param_idx])
+                            sino si arg_n.izquierda >= 0 y arg_n.izquierda < inicio_indice y programa[arg_n.izquierda].tipo == 25:
+                                sea c_par: entero = texto_a_codigo_tipo_llvm(programa, programa[param_idx].detalle)
+                                cambios = cambios + registrar_uso_elem_lista_llvm(programa, tipos_listas, vars_nombre, vars_indice, programa[arg_n.izquierda].izquierda, c_par)
                             arg_act = arg_n.derecha
                             p_pos = p_pos - 1
+                    sino:
+                        sea est_dest: entero = buscar_estructura_llvm(programa, callee)
+                        si est_dest >= 0:
+                            sea a_est: entero = nodo.derecha
+                            sea c_cur: entero = est_dest + 1
+                            mientras a_est >= 0 y a_est < inicio_indice y c_cur < inicio_indice y programa[c_cur].tipo == 28 y programa[c_cur].padre == est_dest:
+                                sea ae_n: NodoAST = programa[a_est]
+                                si tipo_canonico(programa[c_cur].detalle) == "lista":
+                                    si tipos_listas[c_cur] == -1:
+                                        sea ae_el: entero = inferir_codigo_elem_lista_inf_llvm(programa, tipos_listas, vars_nombre, vars_indice, ae_n.izquierda, 0)
+                                        si ae_el != -1:
+                                            tipos_listas[c_cur] = ae_el
+                                            cambios = cambios + 1
+                                    sino:
+                                        cambios = cambios + registrar_uso_elem_lista_llvm(programa, tipos_listas, vars_nombre, vars_indice, ae_n.izquierda, tipos_listas[c_cur])
+                                sino si ae_n.izquierda >= 0 y ae_n.izquierda < inicio_indice y programa[ae_n.izquierda].tipo == 25:
+                                    sea c_fld: entero = texto_a_codigo_tipo_llvm(programa, programa[c_cur].detalle)
+                                    cambios = cambios + registrar_uso_elem_lista_llvm(programa, tipos_listas, vars_nombre, vars_indice, programa[ae_n.izquierda].izquierda, c_fld)
+                                a_est = ae_n.derecha
+                                c_cur = c_cur + 1
         si cambios == 0:
             romper
 
@@ -188,7 +220,7 @@ funcion preparar_indice_busqueda_llvm(programa: lista) -> lista:
     para i en 0..inicio_indice:
         si tipos_listas[i] != -1:
             sea t_nodo: entero = programa[i].tipo
-            si t_nodo == 10 o t_nodo == 20 o t_nodo == 16:
+            si t_nodo == 10 o t_nodo == 20 o t_nodo == 16 o t_nodo == 28:
                 sea nombre_elem: texto = codigo_tipo_lista_a_texto_llvm(programa, tipos_listas[i])
                 si nombre_elem != "":
                     agregar_elemento(programa, NodoAST(35, nombre_elem, i, tipos_listas[i], 0, "", -1))

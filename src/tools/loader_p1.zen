@@ -269,6 +269,35 @@ funcion resolver_ruta_directa_ldr(spec: texto) -> texto:
         retornar c3
     retornar ""
 
+funcion ruta_zelibrs_cercana_ldr(raiz: texto) -> texto:
+    sea cur: texto = normalizar_ruta_fs(raiz)
+    sea paso: entero = 0
+    mientras paso < 4:
+        sea z1: texto = unir_ruta(cur, "Zelibrs")
+        si es_directorio(z1):
+            retornar normalizar_ruta_fs(z1)
+        sea anc: texto = subir_directorio(cur)
+        si anc == cur o anc == "/":
+            romper
+        cur = anc
+        paso = paso + 1
+    retornar ""
+
+funcion es_hermano_proyecto_permitido_ldr(local: texto, limite_raiz: texto) -> booleano:
+    sea r_loc: texto = normalizar_ruta_fs(local)
+    sea z_dir: texto = ruta_zelibrs_cercana_ldr(limite_raiz)
+    si longitud_cadena(z_dir) > 0 y esta_dentro_de_raiz_ldr(r_loc, z_dir):
+        retornar verdadero
+    sea up1: texto = subir_directorio(normalizar_ruta_fs(limite_raiz))
+    sea src_sib: texto = unir_ruta(up1, "src")
+    si es_directorio(src_sib) y esta_dentro_de_raiz_ldr(r_loc, normalizar_ruta_fs(src_sib)):
+        retornar verdadero
+    sea up2: texto = subir_directorio(up1)
+    sea src_sib2: texto = unir_ruta(up2, "src")
+    si es_directorio(src_sib2) y esta_dentro_de_raiz_ldr(r_loc, normalizar_ruta_fs(src_sib2)):
+        retornar verdadero
+    retornar falso
+
 funcion recolectar_raices_busqueda(entrada: texto) -> lista:
     sea raices: lista = []
     sea raiz_principal: texto = encontrar_raiz_proyecto_principal_ldr(entrada)
@@ -276,6 +305,9 @@ funcion recolectar_raices_busqueda(entrada: texto) -> lista:
     sea dir_entrada: texto = normalizar_ruta_fs(directorio_padre(entrada))
     si no esta_dentro_de_raiz_ldr(dir_entrada, raiz_principal):
         agregar_elemento(raices, dir_entrada)
+    sea z_cercana: texto = ruta_zelibrs_cercana_ldr(raiz_principal)
+    si longitud_cadena(z_cercana) > 0:
+        agregar_texto_unico(raices, z_cercana)
     retornar raices
 
 funcion buscar_dir_proyecto_loader(entrada: texto) -> texto:
@@ -387,7 +419,7 @@ funcion resolver_import_con_deps_ext(spec: texto, dir_actual: texto, raices: lis
         retornar resolver_ruta_directa_ldr(spec)
     sea local: texto = resolver_ruta_relativa(dir_actual, spec)
     si longitud_cadena(local) > 0:
-        si esta_dentro_de_raiz_ldr(local, limite_raiz):
+        si esta_dentro_de_raiz_ldr(local, limite_raiz) o es_hermano_proyecto_permitido_ldr(local, limite_raiz):
             retornar local
         mostrar texto_rojo("error de módulo:") + " '" + spec + "' sale fuera de la carpeta del .mz principal ('" + limite_raiz + "') sin usar ruta directa"
         retornar ""

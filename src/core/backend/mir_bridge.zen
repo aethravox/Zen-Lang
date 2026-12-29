@@ -114,12 +114,12 @@ funcion emitir_cast_llvm_exacto(reg_val: texto, src_ll: texto, dst_ll: texto, es
         retornar res_reg
     retornar reg_val
 
-funcion emitir_drop_flag_init_ir(var_nom: texto) -> texto:
+funcion emitir_mir_drop_flag_init_ir(var_nom: texto) -> texto:
     retornar "  %__drop_flag_" + var_nom + " = alloca i1, align 1\n  store i1 true, ptr %__drop_flag_" + var_nom + ", align 1\n"
 
-funcion emitir_drop_flag_clear_ir(var_nom: texto) -> texto:
+funcion emitir_mir_drop_flag_clear_ir(var_nom: texto) -> texto:
     retornar "  store i1 false, ptr %__drop_flag_" + var_nom + ", align 1\n"
 
-funcion emitir_drop_flag_guard_ir(var_nom: texto, reg_id: texto, lbl_drop: texto, lbl_skip: texto) -> texto:
+funcion emitir_mir_drop_flag_guard_ir(var_nom: texto, reg_id: texto, lbl_drop: texto, lbl_skip: texto) -> texto:
     sea flag: texto = "%__df_chk_" + reg_id
     retornar "  " + flag + " = load i1, ptr %__drop_flag_" + var_nom + ", align 1\n  br i1 " + flag + ", label %" + lbl_drop + ", label %" + lbl_skip + "\n"
