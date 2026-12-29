@@ -75,17 +75,12 @@ jobs:
       - name: Stage 0 — Run Rust integration tests
         run: cargo test --locked
 
-      - name: Stage 0 — Check compiler, examples, tests & pipeline
+      - name: Stage 0 — Check compiler & examples
         shell: bash
         run: |
           S0="./bootstrap/stage0/zen${{ matrix.stage_ext }}"
           "$S0" check src/cli/Main.zen
           bash examples/run_suite.sh "$S0"
-          "$S0" test tests
-          "$S0" pipeline tests/pipeline_cfg_test.zen
-          "$S0" pipeline-ir tests/pipeline_cfg_test.zen > /dev/null
-          "$S0" pipeline tests/safety_no_panic_test.zen
-          "$S0" pipeline tests/types_structs_test.zen
 
       - name: Stage 1 — Compile Zen compiler with Stage 0 (Rust)
         shell: bash
@@ -139,8 +134,10 @@ jobs:
           chmod +x "bootstrap/stage4/zen${{ matrix.stage_ext }}" || true
           "./bootstrap/stage4/zen${{ matrix.stage_ext }}" version
 
-      - name: Verify Stage 4 & Check Stage 2/3/4 Reproducibility
+      - name: Verify Stage 4 (MaZen mode) & Check Stage 2/3/4 Reproducibility
         shell: bash
+        env:
+          ZEN_MAZEN: "1"
         run: |
           S2="bootstrap/stage2/zen${{ matrix.stage_ext }}"
           S3="bootstrap/stage3/zen${{ matrix.stage_ext }}"
@@ -148,6 +145,9 @@ jobs:
           "./$S4" check src/cli/Main.zen
           "./$S4" test tests
           "./$S4" pipeline tests/pipeline_cfg_test.zen
+          "./$S4" pipeline-ir tests/pipeline_cfg_test.zen > /dev/null
+          "./$S4" pipeline tests/safety_no_panic_test.zen
+          "./$S4" pipeline tests/types_structs_test.zen
           if command -v sha256sum >/dev/null 2>&1; then
             H2="$(sha256sum "$S2" | awk '{print $1}')"
             H3="$(sha256sum "$S3" | awk '{print $1}')"
