@@ -30,9 +30,10 @@ funcion verificar_modulo_ir(ir: texto) -> ReporteIR:
             balance = balance + 1
         si c == 125:
             balance = balance - 1
-        si i + 7 <= n:
-            si subcadena(ir, i, i + 7) == "define ":
-                defs = defs + 1
+        si c == 100 y i + 7 <= n:
+            si caracter_en(ir, i + 6) == 32 y caracter_en(ir, i + 1) == 101 y (i == 0 o caracter_en(ir, i - 1) == 10):
+                si subcadena(ir, i, i + 7) == "define ":
+                    defs = defs + 1
         i = i + 1
     sea ok_b: booleano = (balance == 0)
     sea todo_ok: booleano = tiene_t y ok_b y (defs > 0)
