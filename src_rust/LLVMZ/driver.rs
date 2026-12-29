@@ -10,7 +10,6 @@ use crate::core::{BuildProgress, CheckedInfo, FnSig, Program, ZenType};
 pub use super::driver_link_ir::{
     assemble_link_linux_x64, assemble_link_linux_x64_with_opt, assemble_link_target_with_opt,
 };
-#[cfg(test)]
 pub(super) use super::driver_link_ir::compile_ir_to_obj;
 use super::driver_link_ir::{
     compile_ir_to_obj_with_opt, emit_ffi_entry_ir, emit_runtime_for_target, fnv1a_hex,

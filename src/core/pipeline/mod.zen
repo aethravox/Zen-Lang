@@ -35,6 +35,24 @@ funcion extraer_indice_expr_pipe(expr: texto) -> texto:
         retornar recortar_espacios(subcadena(expr, p1 + 1, p2))
     retornar ""
 
+funcion extraer_contenedor_index_pipe(expr: texto) -> texto:
+    sea p1: entero = buscar_cadena(expr, "[", 0)
+    si p1 <= 0:
+        retornar ""
+    sea i: entero = p1 - 1
+    mientras i >= 0 y caracter_en(expr, i) == 32:
+        i = i - 1
+    sea fin: entero = i + 1
+    mientras i >= 0:
+        sea c: entero = caracter_en(expr, i)
+        si (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95:
+            i = i - 1
+        sino:
+            romper
+    si fin > i + 1:
+        retornar subcadena(expr, i + 1, fin)
+    retornar ""
+
 funcion emitir_drops_lifo_bloque_pipe(blk: BloqueBasicoMIR, vivos: lista, linea: entero) -> entero:
     sea emitidos: entero = 0
     sea i: entero = longitud(vivos) - 1
@@ -182,7 +200,8 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                 si nd.es_index:
                     sea idx_e: texto = extraer_indice_expr_pipe(nd.expr)
                     si longitud_cadena(idx_e) > 0:
-                        agregar_elemento(cur_b.instrucciones, InstruccionMIR("bounds_check", "", "i64", idx_e, "0", nd.linea))
+                        sea base_e: texto = extraer_contenedor_index_pipe(nd.expr)
+                        agregar_elemento(cur_b.instrucciones, InstruccionMIR("bounds_check", "", "i64", idx_e, base_e, nd.linea))
                 si nd.clase == "let" o nd.clase == "assign":
                     sea op_as: texto = "assign"
                     sea orig_i: texto = nd.expr

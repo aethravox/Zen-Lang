@@ -29,7 +29,7 @@ mod subst_vars;
 mod vis;
 
 use generics::{GenericEnumTemplate, GenericFnTemplate, GenericStructTemplate, TraitMethod};
-pub(super) use vis::ident_like_name;
+use vis::ident_like_name;
 
 pub(super) struct Parser {
     pub(super) tokens: Vec<Token>,

@@ -7,9 +7,33 @@ on:
     branches: [main]
 
 jobs:
-  verify:
-    name: Build, Check & Test Suite
-    runs-on: ubuntu-latest
+  bootstrap:
+    name: Build & Bootstrap Stage 0→4 (${{ matrix.zen_target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            zen_target: linux-x86_64
+            bin_name: Main
+            rust_bin: target/debug/zen
+            stage_ext: ""
+          - os: windows-latest
+            zen_target: windows-x86_64
+            bin_name: Main.exe
+            rust_bin: target/debug/zen.exe
+            stage_ext: ".exe"
+          - os: macos-latest
+            zen_target: macos-arm64
+            bin_name: Main
+            rust_bin: target/debug/zen
+            stage_ext: ""
+
+    env:
+      ZEN_NO_EMBED_LLVM: "1"
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -17,28 +41,127 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Build Stage-0 bootstrap compiler (without embedded LLVM)
-        env:
-          ZEN_NO_EMBED_LLVM: "1"
-        run: cargo build --locked
+      - name: Install LLVM & LLD (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm lld
 
-      - name: Run Rust integration tests
-        env:
-          ZEN_NO_EMBED_LLVM: "1"
+      - name: Install LLVM & LLD (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install llvm lld
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+
+      - name: Install LLVM & LLD (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install llvm -y --no-progress
+          if (Test-Path "C:\Program Files\LLVM\bin") {
+            echo "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Stage 0 — Build Rust bootstrap compiler
+        shell: bash
+        run: |
+          cargo build --locked
+          mkdir -p bootstrap/stage0
+          cp "${{ matrix.rust_bin }}" "bootstrap/stage0/zen${{ matrix.stage_ext }}"
+          chmod +x "bootstrap/stage0/zen${{ matrix.stage_ext }}" || true
+          "./bootstrap/stage0/zen${{ matrix.stage_ext }}" version
+
+      - name: Stage 0 — Run Rust integration tests
         run: cargo test --locked
 
-      - name: Check self-hosted Zen compiler (src/cli/Main.zen)
-        run: ./target/debug/zen check src/cli/Main.zen
-
-      - name: Run examples/ test suite on VMZ & zen check
-        run: bash examples/run_suite.sh ./target/debug/zen
-
-      - name: Run native Zen test suite (tests/*.zen)
-        run: ./target/debug/zen test tests
-
-      - name: Verify unified ZenPipeline (HIR -> THIR -> MIR -> LLVM IR)
+      - name: Stage 0 — Check compiler, examples, tests & pipeline
+        shell: bash
         run: |
-          ./target/debug/zen pipeline tests/pipeline_cfg_test.zen
-          ./target/debug/zen pipeline-ir tests/pipeline_cfg_test.zen > /dev/null
-          ./target/debug/zen pipeline tests/safety_no_panic_test.zen
-          ./target/debug/zen pipeline tests/types_structs_test.zen
+          S0="./bootstrap/stage0/zen${{ matrix.stage_ext }}"
+          "$S0" check src/cli/Main.zen
+          bash examples/run_suite.sh "$S0"
+          "$S0" test tests
+          "$S0" pipeline tests/pipeline_cfg_test.zen
+          "$S0" pipeline-ir tests/pipeline_cfg_test.zen > /dev/null
+          "$S0" pipeline tests/safety_no_panic_test.zen
+          "$S0" pipeline tests/types_structs_test.zen
+
+      - name: Stage 1 — Compile Zen compiler with Stage 0 (Rust)
+        shell: bash
+        run: |
+          rm -rf zentarget
+          S0="./bootstrap/stage0/zen${{ matrix.stage_ext }}"
+          OUT="zentarget/${{ matrix.zen_target }}/${{ matrix.bin_name }}"
+          "$S0" build src/cli/Main.zen --target "${{ matrix.zen_target }}"
+          test -f "$OUT"
+          mkdir -p bootstrap/stage1
+          cp "$OUT" "bootstrap/stage1/zen${{ matrix.stage_ext }}"
+          chmod +x "bootstrap/stage1/zen${{ matrix.stage_ext }}" || true
+          "./bootstrap/stage1/zen${{ matrix.stage_ext }}" version
+
+      - name: Stage 2 — Compile Zen compiler with Stage 1 (Zen)
+        shell: bash
+        run: |
+          rm -rf zentarget
+          S1="./bootstrap/stage1/zen${{ matrix.stage_ext }}"
+          OUT="zentarget/${{ matrix.zen_target }}/${{ matrix.bin_name }}"
+          "$S1" build src/cli/Main.zen --target "${{ matrix.zen_target }}"
+          test -f "$OUT"
+          mkdir -p bootstrap/stage2
+          cp "$OUT" "bootstrap/stage2/zen${{ matrix.stage_ext }}"
+          chmod +x "bootstrap/stage2/zen${{ matrix.stage_ext }}" || true
+          "./bootstrap/stage2/zen${{ matrix.stage_ext }}" version
+
+      - name: Stage 3 — Compile Zen compiler with Stage 2 (Zen)
+        shell: bash
+        run: |
+          rm -rf zentarget
+          S2="./bootstrap/stage2/zen${{ matrix.stage_ext }}"
+          OUT="zentarget/${{ matrix.zen_target }}/${{ matrix.bin_name }}"
+          "$S2" build src/cli/Main.zen --target "${{ matrix.zen_target }}"
+          test -f "$OUT"
+          mkdir -p bootstrap/stage3
+          cp "$OUT" "bootstrap/stage3/zen${{ matrix.stage_ext }}"
+          chmod +x "bootstrap/stage3/zen${{ matrix.stage_ext }}" || true
+          "./bootstrap/stage3/zen${{ matrix.stage_ext }}" version
+
+      - name: Stage 4 — Compile Zen compiler with Stage 3 (Zen)
+        shell: bash
+        run: |
+          rm -rf zentarget
+          S3="./bootstrap/stage3/zen${{ matrix.stage_ext }}"
+          OUT="zentarget/${{ matrix.zen_target }}/${{ matrix.bin_name }}"
+          "$S3" build src/cli/Main.zen --target "${{ matrix.zen_target }}"
+          test -f "$OUT"
+          mkdir -p bootstrap/stage4
+          cp "$OUT" "bootstrap/stage4/zen${{ matrix.stage_ext }}"
+          chmod +x "bootstrap/stage4/zen${{ matrix.stage_ext }}" || true
+          "./bootstrap/stage4/zen${{ matrix.stage_ext }}" version
+
+      - name: Verify Stage 4 & Check Stage 2/3/4 Reproducibility
+        shell: bash
+        run: |
+          S2="bootstrap/stage2/zen${{ matrix.stage_ext }}"
+          S3="bootstrap/stage3/zen${{ matrix.stage_ext }}"
+          S4="bootstrap/stage4/zen${{ matrix.stage_ext }}"
+          "./$S4" check src/cli/Main.zen
+          "./$S4" test tests
+          "./$S4" pipeline tests/pipeline_cfg_test.zen
+          if command -v sha256sum >/dev/null 2>&1; then
+            H2="$(sha256sum "$S2" | awk '{print $1}')"
+            H3="$(sha256sum "$S3" | awk '{print $1}')"
+            H4="$(sha256sum "$S4" | awk '{print $1}')"
+          else
+            H2="$(shasum -a 256 "$S2" | awk '{print $1}')"
+            H3="$(shasum -a 256 "$S3" | awk '{print $1}')"
+            H4="$(shasum -a 256 "$S4" | awk '{print $1}')"
+          fi
+          echo "Stage 2 SHA-256: $H2"
+          echo "Stage 3 SHA-256: $H3"
+          echo "Stage 4 SHA-256: $H4"
+          if [ "$H2" = "$H3" ] && [ "$H3" = "$H4" ]; then
+            echo "REPRODUCIBLE: Stage 2 == Stage 3 == Stage 4"
+          else
+            echo "::warning::Los hashes de Stage 2/3/4 difieren (revisar reproducibilidad del enlace/timestamps)"
+          fi

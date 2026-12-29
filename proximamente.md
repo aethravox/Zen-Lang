@@ -65,7 +65,7 @@ Ya implementado en `src/`:
 - [x] **Reactor `epoll` integrado en el executor + bindings `io_uring` (Linux), `IOCP` (Windows) y `kqueue` (macOS)** (`rt_worksteal_io.zen`, `zen io-uring-ir`, `zen iocp-ir`, `zen kqueue-ir`).
 - [x] **Canal `broadcast` atómico + `RwLock`/`Barrier` con bloqueo `futex` bajo contención** (`@zen_rwlock_futex_*`, `@zen_barrier_futex_*` en `zen sync-futex-ir`).
 - [x] **Transformación de `async fn` / `await` a máquinas de estado en LLVM IR** (`rt_arena_async.zen`, `zen async-sm-ir`; pendiente reemplazar completamente el desugaring en texto dentro del emisor AST→LLVM heredado).
-- [ ] **Completar paridad de E/S nativa en WASM** (filesystem WASI real en `rt_wasm.zen`) y pruebas end-to-end por plataforma.
+- [x] **E/S nativa WASI Preview 1 en WASM** (`path_open`, `fd_close`, `fd_filestat_get`, `path_create_directory`, `path_unlink_file`, `environ_get` en `rt_wasm.zen`; pendiente `list_dir`/`fd_readdir` y pruebas end-to-end por plataforma).
 - [x] **Arenas per-thread (`@zen_tls_arena_get`/`@zen_arena_alloc`/`@zen_arena_reset`)** sin contención sobre `@zen_alloc_lock` (`rt_arena_async.zen`, `zen arena-ir`).
 - [x] **Contador/rastreador de fugas (`@zen_rt_alloc_tracked`, `@zen_rt_free_tracked`, `@zen_rt_leak_check`)** para binarios compilados (`zen leak-ir`; pendiente integrarlo automáticamente en `ZenVM`).
 
