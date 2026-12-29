@@ -124,6 +124,9 @@ importar "ZenAutoFix"
 importar "ZenHIR"
 importar "ZenTHIR"
 importar "ZenPipeline"
+importar "ZenSafetyPass"
+importar "ZenRTArenaAsync"
+importar "ZenRTWorkstealIO"
 
 funcion zen_ayuda() -> entero:
     mostrar "Zen Lang (versión modular escrita en Zen) — CLI"
@@ -143,7 +146,8 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen target|targets [alias]                     Lista o resuelve targets LLVMZ"
     mostrar "  zen raii-check | raii-ir | borrow-check | rust-check | mir | mir-ir | layout | desugar"
     mostrar "  zen lsp-check | lsp-symbols | lsp-hover | lsp-def | lsp-complete | lsp-fmt | lsp-actions | lsp-stdio"
-    mostrar "  zen smart-ptrs-ir | async-ir | epoll-ir | sync-ir | reactor-ir | arith-ir | rt-emit | target-ir"
+    mostrar "  zen smart-ptrs-ir | async-ir | async-sm-ir | epoll-ir | io-uring-ir | iocp-ir | kqueue-ir"
+    mostrar "  zen sync-ir | sync-futex-ir | reactor-ir | worksteal-ir | arena-ir | leak-ir | arith-ir | rt-emit | target-ir"
     mostrar "  zen build-plan | audit-build | vgz-demo | shader | manifest-emit | apk-build | apk-plan | ir-verify"
     retornar 0
 

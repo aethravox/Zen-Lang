@@ -96,6 +96,10 @@ funcion revisar_archivo_vm(ruta: texto) -> entero:
         mostrar texto_rojo("[VMZ] Error:") + " no existe el archivo: " + ruta
         retornar 1
     sea t_ini: entero = tiempo_ms()
+    sea err_dep_vm: texto = verificar_deps_permitidas_loader(ruta)
+    si longitud_cadena(err_dep_vm) > 0:
+        mostrar err_dep_vm
+        retornar 1
     sea mods: lista = descubrir_modulos_proyecto(ruta)
     sea ast: lista = cargar_programa_desde_modulos(ruta, mods)
     si longitud(ast) > 0 y ast[0].tipo == 0:

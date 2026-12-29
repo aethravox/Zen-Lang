@@ -211,6 +211,11 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
         mostrar texto_rojo("[LLVMZ] Error:") + " no existe el archivo de entrada: " + entrada
         retornar 1
 
+    sea err_dep_ir: texto = verificar_deps_permitidas_loader(entrada)
+    si longitud_cadena(err_dep_ir) > 0:
+        mostrar err_dep_ir
+        retornar 1
+
     sea mods_final: lista = []
     si longitud(modulos) > 0:
         sea nm: entero = longitud(modulos)

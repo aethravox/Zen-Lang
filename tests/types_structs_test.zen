@@ -1,0 +1,38 @@
+Lenguaje "español"
+
+estructura Punto2D:
+    x: entero
+    y: entero
+
+funcion dist_manhattan(p: Punto2D, q: Punto2D) -> entero:
+    sea dx: entero = p.x - q.x
+    si dx < 0:
+        dx = 0 - dx
+    sea dy: entero = p.y - q.y
+    si dy < 0:
+        dy = 0 - dy
+    retornar dx + dy
+
+funcion principal() -> entero:
+    sea a: Punto2D = Punto2D(2, 3)
+    sea b: Punto2D = Punto2D(7, -1)
+    sea d: entero = dist_manhattan(a, b)
+    si d != 9:
+        mostrar "FAIL types_structs: dist_manhattan esperado 9, obtenido " + entero_a_cadena(d)
+        retornar 1
+
+    sea msg: texto = "Zen " + "árbol"
+    si longitud_cadena(msg) <= 4:
+        mostrar "FAIL types_structs: utf8 len"
+        retornar 1
+
+    sea items: lista = []
+    agregar_elemento(items, 10)
+    agregar_elemento(items, 20)
+    agregar_elemento(items, 30)
+    si longitud(items) != 3 o items[1] != 20:
+        mostrar "FAIL types_structs: lista"
+        retornar 1
+
+    mostrar "PASS types_structs_test"
+    retornar 0

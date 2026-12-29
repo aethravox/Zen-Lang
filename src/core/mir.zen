@@ -242,7 +242,10 @@ funcion bajar_mir_a_llvm_ir(prog: ProgramaMIR) -> texto:
     agregar_elemento(out, "declare ptr @zen_rt_alloc(i64)\n")
     agregar_elemento(out, "declare void @zen_rt_free(ptr)\n")
     agregar_elemento(out, "declare void @zen_rt_drop_value(ptr)\n")
-    agregar_elemento(out, "declare void @zen_rt_panic_bounds(i64, i64)\n\n")
+    agregar_elemento(out, "declare void @zen_rt_panic_oob(i64, i64)\n")
+    agregar_elemento(out, "declare void @zen_rt_panic_null()\n")
+    agregar_elemento(out, "declare void @zen_rt_panic_div_zero()\n")
+    agregar_elemento(out, "declare void @zen_rt_panic_overflow()\n\n")
     sea sym_vistos: lista = []
     sea fi: entero = 0
     mientras fi < n_fns:

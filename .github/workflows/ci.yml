@@ -32,3 +32,13 @@ jobs:
 
       - name: Run examples/ test suite on VMZ & zen check
         run: bash examples/run_suite.sh ./target/debug/zen
+
+      - name: Run native Zen test suite (tests/*.zen)
+        run: ./target/debug/zen test tests
+
+      - name: Verify unified ZenPipeline (HIR -> THIR -> MIR -> LLVM IR)
+        run: |
+          ./target/debug/zen pipeline tests/pipeline_cfg_test.zen
+          ./target/debug/zen pipeline-ir tests/pipeline_cfg_test.zen > /dev/null
+          ./target/debug/zen pipeline tests/safety_no_panic_test.zen
+          ./target/debug/zen pipeline tests/types_structs_test.zen

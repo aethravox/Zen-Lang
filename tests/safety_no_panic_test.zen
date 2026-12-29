@@ -1,0 +1,43 @@
+Lenguaje "español"
+
+funcion sumar_seguro(a: entero, b: entero) -> entero:
+    retornar a + b
+
+#[no_panic]
+funcion maximo(a: entero, b: entero) -> entero:
+    si a >= b:
+        retornar a
+    retornar b
+
+funcion div_segura(a: entero, b: entero) -> entero:
+    si b == 0:
+        retornar 0
+    retornar a / b
+
+funcion sumar_lista(xs: lista) -> entero:
+    sea acc: entero = 0
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        acc = acc + xs[i]
+        i = i + 1
+    retornar acc
+
+funcion principal() -> entero:
+    si sumar_seguro(12, 30) != 42:
+        mostrar "FAIL safety: sumar_seguro"
+        retornar 1
+    si maximo(9, 4) != 9 o maximo(2, 11) != 11:
+        mostrar "FAIL safety: maximo"
+        retornar 1
+    si div_segura(20, 4) != 5 o div_segura(20, 0) != 0:
+        mostrar "FAIL safety: div_segura"
+        retornar 1
+
+    sea nums: lista = [3, 6, 9, 12]
+    sea tot: entero = sumar_lista(nums)
+    si tot != 30:
+        mostrar "FAIL safety: sumar_lista esperado 30, obtenido " + entero_a_cadena(tot)
+        retornar 1
+
+    mostrar "PASS safety_no_panic_test"
+    retornar 0

@@ -10,6 +10,51 @@ estructura ReporteIR:
     llaves_balanceadas: booleano
     definiciones_fn: entero
     ok: booleano
+    drop_flags: entero
+    bounds_checks: entero
+    dwarf_locs: entero
+    decls_duplicadas: entero
+
+funcion contar_ocurrencias_ir(ir: texto, aguja: texto) -> entero:
+    sea cnt: entero = 0
+    sea step: entero = longitud_cadena(aguja)
+    si step == 0:
+        retornar 0
+    sea pos: entero = buscar_cadena(ir, aguja, 0)
+    mientras pos >= 0:
+        cnt = cnt + 1
+        pos = buscar_cadena(ir, aguja, pos + step)
+    retornar cnt
+
+funcion contar_decls_duplicadas_ir(ir: texto) -> entero:
+    sea vistas: lista = []
+    sea dup: entero = 0
+    sea n: entero = longitud_cadena(ir)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(ir, i) == 10:
+            si i - ini >= 8:
+                sea ln: texto = subcadena(ir, ini, i)
+                si empieza_con(ln, "declare "):
+                    sea arr: entero = buscar_cadena(ln, "@", 0)
+                    sea par: entero = buscar_cadena(ln, "(", arr)
+                    si arr >= 0 y par > arr + 1:
+                        sea sym: texto = subcadena(ln, arr + 1, par)
+                        sea ya: booleano = falso
+                        sea k: entero = 0
+                        mientras k < longitud(vistas):
+                            si vistas[k] == sym:
+                                ya = verdadero
+                                romper
+                            k = k + 1
+                        si ya:
+                            dup = dup + 1
+                        sino:
+                            agregar_elemento(vistas, sym)
+            ini = i + 1
+        i = i + 1
+    retornar dup
 
 funcion verificar_modulo_ir(ir: texto) -> ReporteIR:
     sea primer_def: entero = buscar_cadena(ir, "define ", 0)
@@ -35,15 +80,19 @@ funcion verificar_modulo_ir(ir: texto) -> ReporteIR:
                 si subcadena(ir, i, i + 7) == "define ":
                     defs = defs + 1
         i = i + 1
+    sea n_df: entero = contar_ocurrencias_ir(ir, "%__drop_flag_")
+    sea n_bc: entero = contar_ocurrencias_ir(ir, "@zen_rt_panic_oob(")
+    sea n_dbg: entero = contar_ocurrencias_ir(ir, "!DILocation(")
+    sea n_dup: entero = contar_decls_duplicadas_ir(ir)
     sea ok_b: booleano = (balance == 0)
-    sea todo_ok: booleano = tiene_t y ok_b y (defs > 0)
-    retornar ReporteIR(tiene_t, tiene_m, ok_b, defs, todo_ok)
+    sea todo_ok: booleano = tiene_t y ok_b y (defs > 0) y (n_dup == 0)
+    retornar ReporteIR(tiene_t, tiene_m, ok_b, defs, todo_ok, n_df, n_bc, n_dbg, n_dup)
 
 funcion formatear_reporte_ir(r: ReporteIR) -> texto:
     sea estado: texto = "OK"
     si no r.ok:
         estado = "ERROR"
-    retornar "[IR-Verify " + estado + "] funciones=" + entero_a_cadena(r.definiciones_fn) + " triple=" + (entero_a_cadena(si_bool_i(r.tiene_triple))) + " main=" + (entero_a_cadena(si_bool_i(r.tiene_main))) + " llaves=" + (entero_a_cadena(si_bool_i(r.llaves_balanceadas)))
+    retornar "[IR-Verify " + estado + "] funciones=" + entero_a_cadena(r.definiciones_fn) + " triple=" + entero_a_cadena(si_bool_i(r.tiene_triple)) + " main=" + entero_a_cadena(si_bool_i(r.tiene_main)) + " llaves=" + entero_a_cadena(si_bool_i(r.llaves_balanceadas)) + " drop_flags=" + entero_a_cadena(r.drop_flags) + " bounds=" + entero_a_cadena(r.bounds_checks) + " dwarf=" + entero_a_cadena(r.dwarf_locs) + " decls_dup=" + entero_a_cadena(r.decls_duplicadas)
 
 funcion si_bool_i(b: booleano) -> entero:
     si b:

@@ -32,6 +32,7 @@ estructura FuncionHIR:
     es_insegura: booleano
     es_asincrona: booleano
     es_publica: booleano
+    es_no_panic: booleano
     linea: entero
     nodo_inicio: entero
     nodo_fin: entero
@@ -218,6 +219,7 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
     sea linea: entero = 1
     sea cur_fn_id: entero = -1
     sea cur_fn_ind: entero = 0
+    sea pend_no_panic: booleano = falso
     sea en_struct: booleano = falso
     sea struct_ind: entero = 0
     sea cur_st: StructHIR = StructHIR("", [], [], 0)
@@ -259,6 +261,8 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                 cur_st = StructHIR(s_nom, [], [], linea)
                 en_struct = verdadero
                 struct_ind = ind
+            sino si tr_orig == "#[no_panic]" o tr_orig == "#[sin_panico]":
+                pend_no_panic = verdadero
             sino si empieza_con(tr, "fn ") o empieza_con(tr, "unsafe fn ") o empieza_con(tr, "async fn "):
                 sea f_nom: texto = extraer_nombre_fn_hir(tr)
                 sea f_params: lista = parsear_params_hir(tr)
@@ -266,7 +270,8 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                 sea f_uns: booleano = empieza_con(tr, "unsafe fn ")
                 sea f_asy: booleano = empieza_con(tr, "async fn ")
                 sea fid: entero = longitud(funcs)
-                agregar_elemento(funcs, FuncionHIR(fid, f_nom, f_params, f_ret, f_uns, f_asy, es_pub, linea, next_nid, next_nid))
+                agregar_elemento(funcs, FuncionHIR(fid, f_nom, f_params, f_ret, f_uns, f_asy, es_pub, pend_no_panic, linea, next_nid, next_nid))
+                pend_no_panic = falso
                 cur_fn_id = fid
                 cur_fn_ind = ind
             sino si cur_fn_id >= 0:
@@ -334,6 +339,19 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                     sea p_par: entero = buscar_cadena(tr, "(", 0)
                     n_nom = recortar_espacios(subcadena(tr, 0, p_par))
                     n_expr = tr
+                si termina_en(recortar_espacios(n_expr), "?"):
+                    sea n_e_trim: texto = recortar_espacios(n_expr)
+                    n_expr = recortar_espacios(subcadena(n_e_trim, 0, longitud_cadena(n_e_trim) - 1))
+                    si longitud_cadena(n_aux) > 0:
+                        n_aux = n_aux + "+try"
+                    sino:
+                        n_aux = "try"
+                si (clase == "let" o clase == "assign" o clase == "return") y buscar_cadena(n_expr, "[", 0) > 0 y buscar_cadena(n_expr, "]", 0) > 0:
+                    si no empieza_con(recortar_espacios(n_expr), "["):
+                        si longitud_cadena(n_aux) > 0:
+                            n_aux = n_aux + "+index"
+                        sino:
+                            n_aux = "index"
                 agregar_elemento(nodos, NodoHIR(next_nid, clase, n_nom, n_tip, n_expr, n_aux, linea, ind, cur_fn_id))
                 next_nid = next_nid + 1
         pos = fin_l + 1

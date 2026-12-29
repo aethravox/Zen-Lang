@@ -125,6 +125,9 @@ importar "ZenAutoFix"
 importar "ZenHIR"
 importar "ZenTHIR"
 importar "ZenPipeline"
+importar "ZenSafetyPass"
+importar "ZenRTArenaAsync"
+importar "ZenRTWorkstealIO"
 
 # CLI principal de Zen escrito en Zen (src/cli/Main.zen).
 # Agrupa el compilador (src/core/), la VM (src/VMZ/), el backend (src/LLVMZ/),

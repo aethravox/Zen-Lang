@@ -4,6 +4,7 @@ Registrar "ZenPipeline"
 importar "../../tools/fs.zen"
 importar "../color.zen"
 importar "../mir.zen"
+importar "../backend/safety_pass.zen"
 importar "hir.zen"
 importar "thir.zen"
 
@@ -23,6 +24,25 @@ estructura ResultadoPipelineZen:
     ms_mir: entero
     ms_llvm: entero
     errores_total: entero
+    drops_emitidos: entero
+    bounds_emitidos: entero
+    tries_emitidos: entero
+
+funcion extraer_indice_expr_pipe(expr: texto) -> texto:
+    sea p1: entero = buscar_cadena(expr, "[", 0)
+    sea p2: entero = buscar_cadena(expr, "]", p1)
+    si p1 > 0 y p2 > p1 + 1:
+        retornar recortar_espacios(subcadena(expr, p1 + 1, p2))
+    retornar ""
+
+funcion emitir_drops_lifo_bloque_pipe(blk: BloqueBasicoMIR, vivos: lista, linea: entero) -> entero:
+    sea emitidos: entero = 0
+    sea i: entero = longitud(vivos) - 1
+    mientras i >= 0:
+        agregar_elemento(blk.instrucciones, InstruccionMIR("drop", "", "puntero", vivos[i], "", linea))
+        emitidos = emitidos + 1
+        i = i - 1
+    retornar emitidos
 
 funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
     sea funcs_m: lista = []
@@ -43,6 +63,7 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
         sea next_blk_id: entero = 1
         sea if_stack: lista = []
         sea loop_stack: lista = []
+        sea vivos_drop: lista = []
         sea blk_term: booleano = falso
 
         sea ni: entero = 0
@@ -88,6 +109,25 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                 agregar_elemento(fn_m.bloques, crear_bloque_mir(then_id, "bb_then_" + entero_a_cadena(then_id)))
                 cur_blk_idx = longitud(fn_m.bloques) - 1
                 blk_term = falso
+            sino si nd.clase == "else_if" y longitud(if_stack) > 0:
+                sea f_ei: MarcoIfMIR = sacar_elemento(if_stack)
+                agregar_elemento(f_ei.then_ends, cur_blk_idx)
+                sea chk_id: entero = next_blk_id
+                sea then_ei_id: entero = next_blk_id + 1
+                next_blk_id = next_blk_id + 2
+                sea bh_ei_prev: BloqueBasicoMIR = fn_m.bloques[f_ei.hdr_idx]
+                bh_ei_prev.sucesor_b = chk_id
+                fn_m.bloques[f_ei.hdr_idx] = bh_ei_prev
+                sea b_chk_ei: BloqueBasicoMIR = crear_bloque_mir(chk_id, "bb_elseif_chk_" + entero_a_cadena(chk_id))
+                b_chk_ei.terminador = "switchInt"
+                b_chk_ei.condicion = nd.expr
+                b_chk_ei.sucesor_a = then_ei_id
+                agregar_elemento(fn_m.bloques, b_chk_ei)
+                f_ei.hdr_idx = longitud(fn_m.bloques) - 1
+                agregar_elemento(if_stack, f_ei)
+                agregar_elemento(fn_m.bloques, crear_bloque_mir(then_ei_id, "bb_elseif_then_" + entero_a_cadena(then_ei_id)))
+                cur_blk_idx = longitud(fn_m.bloques) - 1
+                blk_term = falso
             sino si nd.clase == "else" y longitud(if_stack) > 0:
                 sea f_el: MarcoIfMIR = sacar_elemento(if_stack)
                 agregar_elemento(f_el.then_ends, cur_blk_idx)
@@ -124,6 +164,7 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
             sino si nd.clase == "break" y longitud(loop_stack) > 0:
                 sea l_br: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
                 sea b_br: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                emitir_drops_lifo_bloque_pipe(b_br, vivos_drop, nd.linea)
                 b_br.terminador = "break"
                 b_br.sucesor_a = l_br.exit_id
                 fn_m.bloques[cur_blk_idx] = b_br
@@ -131,16 +172,26 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
             sino si nd.clase == "continue" y longitud(loop_stack) > 0:
                 sea l_ct: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
                 sea b_ct: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                emitir_drops_lifo_bloque_pipe(b_ct, vivos_drop, nd.linea)
                 b_ct.terminador = "continue"
                 b_ct.sucesor_a = l_ct.hdr_id
                 fn_m.bloques[cur_blk_idx] = b_ct
                 blk_term = verdadero
             sino si no blk_term:
                 sea cur_b: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                si nd.es_index:
+                    sea idx_e: texto = extraer_indice_expr_pipe(nd.expr)
+                    si longitud_cadena(idx_e) > 0:
+                        agregar_elemento(cur_b.instrucciones, InstruccionMIR("bounds_check", "", "i64", idx_e, "0", nd.linea))
                 si nd.clase == "let" o nd.clase == "assign":
                     sea op_as: texto = "assign"
                     sea orig_i: texto = nd.expr
-                    si nd.es_borrow:
+                    sea der_i: texto = ""
+                    sea e_trim: texto = recortar_espacios(orig_i)
+                    sea p_call_a: entero = buscar_cadena(e_trim, "(", 0)
+                    si nd.es_try:
+                        op_as = "try_unwrap"
+                    sino si nd.es_borrow:
                         si empieza_con(orig_i, "&mut "):
                             op_as = "borrow_mut"
                             orig_i = recortar_espacios(subcadena(orig_i, 5, longitud_cadena(orig_i)))
@@ -149,9 +200,18 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                             orig_i = recortar_espacios(subcadena(orig_i, 1, longitud_cadena(orig_i)))
                     sino si nd.es_move:
                         op_as = "move"
-                    agregar_elemento(cur_b.instrucciones, InstruccionMIR(op_as, nd.nombre, nd.tipo, orig_i, "", nd.linea))
+                    sino si p_call_a > 0 y termina_en(e_trim, ")") y buscar_cadena(e_trim, " + ", 0) < 0 y buscar_cadena(e_trim, " - ", 0) < 0:
+                        op_as = "call"
+                        orig_i = recortar_espacios(subcadena(e_trim, 0, p_call_a))
+                        der_i = extraer_args_llamada_mir(e_trim)
+                    agregar_elemento(cur_b.instrucciones, InstruccionMIR(op_as, nd.nombre, nd.tipo, orig_i, der_i, nd.linea))
+                    si nd.clase == "let" y no nd.es_borrow y no es_tipo_copy_thir(nd.tipo) y longitud_cadena(nd.nombre) > 0:
+                        agregar_elemento(vivos_drop, nd.nombre)
                     fn_m.bloques[cur_blk_idx] = cur_b
                 sino si nd.clase == "return":
+                    si nd.es_try:
+                        agregar_elemento(cur_b.instrucciones, InstruccionMIR("try_unwrap", "", nd.tipo, nd.expr, "", nd.linea))
+                    emitir_drops_lifo_bloque_pipe(cur_b, vivos_drop, nd.linea)
                     si longitud_cadena(nd.expr) > 0:
                         agregar_elemento(cur_b.instrucciones, InstruccionMIR("return_val", "", nd.tipo, nd.expr, "", nd.linea))
                     cur_b.terminador = "return"
@@ -175,6 +235,11 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                 cur_blk_idx = cerrar_marco_loop_mir(fn_m, lp_f, cur_blk_idx, blk_term)
                 blk_term = falso
 
+        si no blk_term y longitud(vivos_drop) > 0 y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
+            sea b_fall: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+            emitir_drops_lifo_bloque_pipe(b_fall, vivos_drop, ft.linea)
+            fn_m.bloques[cur_blk_idx] = b_fall
+
         agregar_elemento(funcs_m, fn_m)
         fi = fi + 1
 
@@ -190,8 +255,44 @@ funcion ejecutar_pipeline_unificado_zen(ruta: texto, src: texto) -> ResultadoPip
     sea mir_opt: ProgramaMIR = optimizar_mir_programa(mir_raw)
     sea mir_diags: lista = verificar_mir_programa(mir_opt)
     sea t3: entero = tiempo_ms()
-    sea ir_txt: texto = bajar_mir_a_llvm_ir(mir_opt)
+    sea ir_raw: texto = bajar_mir_a_llvm_ir(mir_opt)
+    sea ir_txt: texto = instrumentar_seguridad_completa_ir(ir_raw, verdadero)
     sea t4: entero = tiempo_ms()
+
+    sea fns_np: lista = []
+    sea npi: entero = 0
+    mientras npi < longitud(thir.funciones):
+        sea ft_np: FuncionTHIR = thir.funciones[npi]
+        si ft_np.es_no_panic:
+            agregar_elemento(fns_np, ft_np.nombre)
+        npi = npi + 1
+    sea viol_np: lista = verificar_no_panic_ir(ir_txt, fns_np)
+    sea vi: entero = 0
+    mientras vi < longitud(viol_np):
+        agregar_elemento(thir.errores, viol_np[vi])
+        vi = vi + 1
+
+    sea n_drops: entero = 0
+    sea n_bounds: entero = 0
+    sea n_tries: entero = 0
+    sea fi_c: entero = 0
+    mientras fi_c < longitud(mir_opt.funciones):
+        sea fm_c: FuncionMIR = mir_opt.funciones[fi_c]
+        sea bi_c: entero = 0
+        mientras bi_c < longitud(fm_c.bloques):
+            sea bl_c: BloqueBasicoMIR = fm_c.bloques[bi_c]
+            sea ii_c: entero = 0
+            mientras ii_c < longitud(bl_c.instrucciones):
+                sea in_c: InstruccionMIR = bl_c.instrucciones[ii_c]
+                si in_c.op == "drop":
+                    n_drops = n_drops + 1
+                sino si in_c.op == "bounds_check":
+                    n_bounds = n_bounds + 1
+                sino si in_c.op == "try_unwrap":
+                    n_tries = n_tries + 1
+                ii_c = ii_c + 1
+            bi_c = bi_c + 1
+        fi_c = fi_c + 1
 
     sea n_err: entero = longitud(thir.errores)
     sea di: entero = 0
@@ -200,7 +301,7 @@ funcion ejecutar_pipeline_unificado_zen(ruta: texto, src: texto) -> ResultadoPip
         si dm.es_error:
             n_err = n_err + 1
         di = di + 1
-    retornar ResultadoPipelineZen(ruta, hir, thir, mir_opt, mir_diags, ir_txt, t1 - t0, t2 - t1, t3 - t2, t4 - t3, n_err)
+    retornar ResultadoPipelineZen(ruta, hir, thir, mir_opt, mir_diags, ir_txt, t1 - t0, t2 - t1, t3 - t2, t4 - t3, n_err, n_drops, n_bounds, n_tries)
 
 funcion formatear_resumen_pipeline_zen(res: ResultadoPipelineZen) -> texto:
     sea nl: texto = codigo_a_cadena(10)
@@ -209,8 +310,8 @@ funcion formatear_resumen_pipeline_zen(res: ResultadoPipelineZen) -> texto:
     agregar_elemento(out, "[ZenPipeline] AST -> HIR -> THIR -> MIR -> LLVM IR (" + res.ruta + ")" + nl)
     agregar_elemento(out, "  1. HIR  : " + entero_a_cadena(longitud(res.hir.funciones)) + " fn, " + entero_a_cadena(longitud(res.hir.nodos)) + " nodos (" + entero_a_cadena(res.ms_hir) + " ms)" + nl)
     agregar_elemento(out, "  2. THIR : " + entero_a_cadena(longitud(res.thir.funciones)) + " fn, " + entero_a_cadena(longitud(res.thir.errores)) + " err, " + entero_a_cadena(longitud(res.thir.avisos)) + " avisos (" + entero_a_cadena(res.ms_thir) + " ms)" + nl)
-    agregar_elemento(out, "  3. MIR  : " + entero_a_cadena(longitud(res.mir.funciones)) + " fn CFG, " + entero_a_cadena(longitud(res.mir_diags)) + " diag(s) (" + entero_a_cadena(res.ms_mir) + " ms)" + nl)
-    agregar_elemento(out, "  4. LLVM : " + entero_a_cadena(longitud_cadena(res.llvm_ir)) + " bytes IR (" + entero_a_cadena(res.ms_llvm) + " ms)" + nl)
+    agregar_elemento(out, "  3. MIR  : " + entero_a_cadena(longitud(res.mir.funciones)) + " fn CFG, drops=" + entero_a_cadena(res.drops_emitidos) + ", bounds=" + entero_a_cadena(res.bounds_emitidos) + ", try?=" + entero_a_cadena(res.tries_emitidos) + ", " + entero_a_cadena(longitud(res.mir_diags)) + " diag(s) (" + entero_a_cadena(res.ms_mir) + " ms)" + nl)
+    agregar_elemento(out, "  4. LLVM : " + entero_a_cadena(longitud_cadena(res.llvm_ir)) + " bytes IR instrumentado (" + entero_a_cadena(res.ms_llvm) + " ms)" + nl)
     agregar_elemento(out, "  Total   : " + entero_a_cadena(t_tot) + " ms | errores: " + entero_a_cadena(res.errores_total) + nl)
     si longitud(res.thir.errores) > 0:
         sea ti: entero = 0

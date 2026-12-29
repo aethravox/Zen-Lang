@@ -1,0 +1,230 @@
+Lenguaje "español"
+Registrar "ZenSafetyPass"
+
+importar "../../tools/fs.zen"
+importar "mir_bridge.zen"
+importar "llvm_p8.zen"
+importar "llvm_p9.zen"
+
+# ZenSafetyPass — Pase unificado de seguridad de memoria y runtime en LLVM 23 IR.
+# Cubre:
+#   - Aritmética comprobada (overflow / div-zero / INT_MIN / -1) tanto en `%value_*` como `%bin_*` de MIR
+#   - Chequeos de límites de índice (`@zen_rt_panic_oob`) y puntero nulo (`@zen_rt_panic_null`)
+#   - Lowering de `Result<T,E>` / `Option<T>` con operador `?` (incluyendo optimización de nicho `ptr`)
+#   - Drops LIFO con `%__drop_flag_*` y verificación de atributos `#[no_panic]` / `#[sin_panico]`
+#   - Metadatos DWARF (`!DISubprogram` / `!DILocation`) por función
+
+funcion emitir_bounds_check_oob_ir(idx_reg: texto, len_reg: texto, sid: texto) -> texto:
+    sea out: lista = []
+    agregar_elemento(out, "  %bc_neg_" + sid + " = icmp slt i64 " + idx_reg + ", 0\n")
+    agregar_elemento(out, "  %bc_hi_" + sid + " = icmp sge i64 " + idx_reg + ", " + len_reg + "\n")
+    agregar_elemento(out, "  %bc_oob_" + sid + " = or i1 %bc_neg_" + sid + ", %bc_hi_" + sid + "\n")
+    agregar_elemento(out, "  br i1 %bc_oob_" + sid + ", label %bc_trap_" + sid + ", label %bc_ok_" + sid + "\n")
+    agregar_elemento(out, "bc_trap_" + sid + ":\n")
+    agregar_elemento(out, "  call void @zen_rt_panic_oob(i64 " + idx_reg + ", i64 " + len_reg + ")\n")
+    agregar_elemento(out, "  unreachable\n")
+    agregar_elemento(out, "bc_ok_" + sid + ":\n")
+    retornar unir_textos(out)
+
+funcion emitir_null_check_ir(ptr_reg: texto, sid: texto) -> texto:
+    sea out: lista = []
+    agregar_elemento(out, "  %nc_bad_" + sid + " = icmp eq ptr " + ptr_reg + ", null\n")
+    agregar_elemento(out, "  br i1 %nc_bad_" + sid + ", label %nc_trap_" + sid + ", label %nc_ok_" + sid + "\n")
+    agregar_elemento(out, "nc_trap_" + sid + ":\n")
+    agregar_elemento(out, "  call void @zen_rt_panic_null()\n")
+    agregar_elemento(out, "  unreachable\n")
+    agregar_elemento(out, "nc_ok_" + sid + ":\n")
+    retornar unir_textos(out)
+
+funcion emitir_result_try_unwrap_ir(src_reg: texto, es_nicho_ptr: booleano, tipo_ok_ll: texto, ret_fn_ll: texto, sid: texto) -> texto:
+    sea out: lista = []
+    si es_nicho_ptr:
+        agregar_elemento(out, "  %try_bad_" + sid + " = icmp eq ptr " + src_reg + ", null\n")
+        agregar_elemento(out, "  br i1 %try_bad_" + sid + ", label %try_err_" + sid + ", label %try_ok_" + sid + "\n")
+        agregar_elemento(out, "try_err_" + sid + ":\n")
+        si ret_fn_ll == "ptr":
+            agregar_elemento(out, "  ret ptr null\n")
+        sino si ret_fn_ll == "void":
+            agregar_elemento(out, "  ret void\n")
+        sino:
+            agregar_elemento(out, "  ret " + ret_fn_ll + " zeroinitializer\n")
+        agregar_elemento(out, "try_ok_" + sid + ":\n")
+        retornar unir_textos(out)
+    # Representación etiquetada { i1 ok_flag, tipo_ok_ll payload }
+    sea agg_t: texto = "{ i1, " + tipo_ok_ll + " }"
+    agregar_elemento(out, "  %try_tag_" + sid + " = extractvalue " + agg_t + " " + src_reg + ", 0\n")
+    agregar_elemento(out, "  br i1 %try_tag_" + sid + ", label %try_ok_" + sid + ", label %try_err_" + sid + "\n")
+    agregar_elemento(out, "try_err_" + sid + ":\n")
+    si ret_fn_ll == "void":
+        agregar_elemento(out, "  ret void\n")
+    sino:
+        agregar_elemento(out, "  ret " + ret_fn_ll + " zeroinitializer\n")
+    agregar_elemento(out, "try_ok_" + sid + ":\n")
+    agregar_elemento(out, "  %try_val_" + sid + " = extractvalue " + agg_t + " " + src_reg + ", 1\n")
+    retornar unir_textos(out)
+
+funcion emitir_drop_lifo_llvm_ir(vars_vivas: lista, drop_flags: lista, sid_base: texto) -> texto:
+    sea out: lista = []
+    sea i: entero = longitud(vars_vivas) - 1
+    mientras i >= 0:
+        sea v_nm: texto = vars_vivas[i]
+        sea tiene_flag: booleano = falso
+        sea k: entero = 0
+        mientras k < longitud(drop_flags):
+            si drop_flags[k] == v_nm:
+                tiene_flag = verdadero
+                romper
+            k = k + 1
+        sea sid: texto = sid_base + "_" + entero_a_cadena(i)
+        si tiene_flag:
+            agregar_elemento(out, emitir_mir_drop_flag_guard_ir(v_nm, sid, "dl_do_" + sid, "dl_sk_" + sid))
+            agregar_elemento(out, "dl_do_" + sid + ":\n")
+            agregar_elemento(out, "  call void @zen_rt_drop_value(ptr %" + v_nm + "_slot)\n")
+            agregar_elemento(out, emitir_mir_drop_flag_clear_ir(v_nm))
+            agregar_elemento(out, "  br label %dl_sk_" + sid + "\n")
+            agregar_elemento(out, "dl_sk_" + sid + ":\n")
+        sino:
+            agregar_elemento(out, "  call void @zen_rt_drop_value(ptr %" + v_nm + "_slot)\n")
+        i = i - 1
+    retornar unir_textos(out)
+
+funcion normalizar_panic_bounds_ir(ir_code: texto) -> texto:
+    sea aguja: texto = "@zen_rt_panic_bounds("
+    sea pos: entero = buscar_cadena(ir_code, aguja, 0)
+    si pos < 0:
+        retornar ir_code
+    sea out: lista = []
+    sea cur: entero = 0
+    sea n: entero = longitud_cadena(ir_code)
+    sea m: entero = longitud_cadena(aguja)
+    mientras pos >= 0:
+        si pos > cur:
+            agregar_elemento(out, subcadena(ir_code, cur, pos))
+        agregar_elemento(out, "@zen_rt_panic_oob(")
+        cur = pos + m
+        pos = buscar_cadena(ir_code, aguja, cur)
+    si cur < n:
+        agregar_elemento(out, subcadena(ir_code, cur, n))
+    retornar unir_textos(out)
+
+funcion instrumentar_bin_mir_ir(ir_code: texto) -> texto:
+    sea n: entero = longitud_cadena(ir_code)
+    si n == 0 o buscar_cadena(ir_code, "  %bin_", 0) < 0:
+        retornar ir_code
+    sea out: lista = []
+    sea extra_decls: lista = []
+    sea run_ini: entero = 0
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea seq: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(ir_code, i) == 10:
+            sea len_ln: entero = i - ini
+            si len_ln > 10 y subcadena(ir_code, ini, ini + 7) == "  %bin_":
+                sea ln: texto = subcadena(ir_code, ini, i)
+                sea eq_pos: entero = buscar_cadena(ln, " = ", 0)
+                si eq_pos > 7:
+                    sea reg_dest: texto = subcadena(ln, 2, eq_pos)
+                    sea resto: texto = subcadena(ln, eq_pos + 3, len_ln)
+                    sea sp1: entero = buscar_cadena(resto, " ", 0)
+                    si sp1 > 0:
+                        sea op_tok: texto = subcadena(resto, 0, sp1)
+                        sea desp: texto = subcadena(resto, sp1 + 1, longitud_cadena(resto))
+                        sea sp2: entero = buscar_cadena(desp, " ", 0)
+                        si sp2 > 0:
+                            sea ty_tok: texto = subcadena(desp, 0, sp2)
+                            si es_tipo_entero_seg_ir(ty_tok) y (op_tok == "add" o op_tok == "sub" o op_tok == "mul"):
+                                sea args_s: texto = subcadena(desp, sp2 + 1, longitud_cadena(desp))
+                                sea coma: entero = buscar_cadena(args_s, ", ", 0)
+                                si coma > 0:
+                                    sea lhs: texto = subcadena(args_s, 0, coma)
+                                    sea rhs: texto = subcadena(args_s, coma + 2, longitud_cadena(args_s))
+                                    sea intrin: texto = "@llvm.s" + op_tok + ".with.overflow." + ty_tok
+                                    sea ret_ovf: texto = "{ " + ty_tok + ", i1 }"
+                                    registrar_decl_unica_ir(extra_decls, ir_code, "declare " + ret_ovf + " " + intrin + "(" + ty_tok + ", " + ty_tok + ")\n")
+                                    registrar_decl_unica_ir(extra_decls, ir_code, "declare void @zen_rt_panic_overflow()\n")
+                                    si ini > run_ini:
+                                        agregar_elemento(out, subcadena(ir_code, run_ini, ini))
+                                    sea sid: texto = "m" + entero_a_cadena(seq)
+                                    seq = seq + 1
+                                    agregar_elemento(out, "  " + reg_dest + "_ovf = call " + ret_ovf + " " + intrin + "(" + ty_tok + " " + lhs + ", " + ty_tok + " " + rhs + ")\n")
+                                    agregar_elemento(out, "  " + reg_dest + " = extractvalue " + ret_ovf + " " + reg_dest + "_ovf, 0\n")
+                                    agregar_elemento(out, "  " + reg_dest + "_err = extractvalue " + ret_ovf + " " + reg_dest + "_ovf, 1\n")
+                                    agregar_elemento(out, "  br i1 " + reg_dest + "_err, label %movf_trap_" + sid + ", label %movf_ok_" + sid + "\n")
+                                    agregar_elemento(out, "movf_trap_" + sid + ":\n")
+                                    agregar_elemento(out, "  call void @zen_rt_panic_overflow()\n")
+                                    agregar_elemento(out, "  unreachable\n")
+                                    agregar_elemento(out, "movf_ok_" + sid + ":\n")
+                                    run_ini = i + 1
+            ini = i + 1
+        i = i + 1
+    si n > run_ini:
+        agregar_elemento(out, subcadena(ir_code, run_ini, n))
+    si longitud(extra_decls) > 0:
+        agregar_elemento(out, "\n")
+        sea di: entero = 0
+        mientras di < longitud(extra_decls):
+            agregar_elemento(out, extra_decls[di])
+            di = di + 1
+    retornar unir_textos(out)
+
+funcion instrumentar_seguridad_completa_ir(ir_code: texto, checked_arith: booleano) -> texto:
+    sea paso1: texto = normalizar_panic_bounds_ir(ir_code)
+    si no checked_arith:
+        retornar paso1
+    sea paso2: texto = instrumentar_seguridad_ir_llvm(paso1, verdadero)
+    retornar instrumentar_bin_mir_ir(paso2)
+
+funcion verificar_no_panic_ir(ir_code: texto, fn_no_panic: lista) -> lista:
+    sea violaciones: lista = []
+    si longitud(fn_no_panic) == 0:
+        retornar violaciones
+    sea cur_fn: texto = ""
+    sea cur_es_np: booleano = falso
+    sea n: entero = longitud_cadena(ir_code)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(ir_code, i) == 10:
+            sea ln: texto = subcadena(ir_code, ini, i)
+            si empieza_con(ln, "define "):
+                sea arr: entero = buscar_cadena(ln, "@", 0)
+                sea par: entero = buscar_cadena(ln, "(", arr)
+                cur_fn = ""
+                cur_es_np = falso
+                si arr >= 0 y par > arr + 1:
+                    cur_fn = subcadena(ln, arr + 1, par)
+                    sea k: entero = 0
+                    mientras k < longitud(fn_no_panic):
+                        sea target_np: texto = fn_no_panic[k]
+                        si cur_fn == target_np o cur_fn == "zen_mir_" + target_np:
+                            cur_es_np = verdadero
+                            romper
+                        k = k + 1
+            sino si ln == "}":
+                cur_fn = ""
+                cur_es_np = falso
+            sino si cur_es_np y buscar_cadena(ln, "@zen_rt_panic_", 0) >= 0:
+                agregar_elemento(violaciones, cur_fn + "() contiene pánico prohibido por #[no_panic]: " + recortar_espacios(ln))
+            ini = i + 1
+        i = i + 1
+    retornar violaciones
+
+funcion emitir_cabecera_dwarf_modulo_ir(archivo: texto, fn_nombres: lista, fn_lineas: lista) -> texto:
+    sea out: lista = []
+    agregar_elemento(out, "; Zen Lang DWARF Debug Metadata\n")
+    agregar_elemento(out, "!llvm.dbg.cu = !{!0}\n")
+    agregar_elemento(out, "!llvm.module.flags = !{!2, !3}\n")
+    agregar_elemento(out, "!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, producer: \"zen-llvm\", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)\n")
+    agregar_elemento(out, "!1 = !DIFile(filename: \"" + archivo + "\", directory: \".\")\n")
+    agregar_elemento(out, "!2 = !{i32 2, !\"Dwarf Version\", i32 4}\n")
+    agregar_elemento(out, "!3 = !{i32 2, !\"Debug Info Version\", i32 3}\n")
+    agregar_elemento(out, "!4 = !DISubroutineType(types: !{})\n")
+    sea i: entero = 0
+    mientras i < longitud(fn_nombres):
+        sea ln_f: entero = 1
+        si i < longitud(fn_lineas) y fn_lineas[i] > 0:
+            ln_f = fn_lineas[i]
+        agregar_elemento(out, "!" + entero_a_cadena(5 + i) + " = distinct !DISubprogram(name: \"" + fn_nombres[i] + "\", scope: !1, file: !1, line: " + entero_a_cadena(ln_f) + ", type: !4, scopeLine: " + entero_a_cadena(ln_f) + ", spFlags: DISPFlagDefinition, unit: !0)\n")
+        i = i + 1
+    retornar unir_textos(out)

@@ -1,0 +1,354 @@
+Lenguaje "español"
+Registrar "ZenRTArenaAsync"
+
+importar "../tools/fs.zen"
+
+# ZenRTArenaAsync — Punto 3:
+#   - Arenas de memoria per-thread sin contención (@zen_arena_*, @zen_tls_arena_*)
+#   - Rastreador de asignaciones/fugas para binarios compilados (@zen_rt_alloc_tracked, @zen_rt_leak_check)
+#   - Transformación real de `async fn` / `await` a máquinas de estado en LLVM 23 IR
+
+funcion emitir_arena_y_leaks_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang Per-Thread Arena Allocator & Leak Tracker IR (no_std)\n")
+    agregar_elemento(p, "%zen.Arena = type { ptr, i64, i64, ptr }\n")
+    agregar_elemento(p, "@zen_tls_arena = internal thread_local global ptr null, align 8\n")
+    agregar_elemento(p, "@zen_live_allocs = internal global i64 0, align 8\n")
+    agregar_elemento(p, "@zen_total_allocs = internal global i64 0, align 8\n")
+    agregar_elemento(p, "@zen_total_frees = internal global i64 0, align 8\n")
+    agregar_elemento(p, "@.zen_leak_hdr = private unnamed_addr constant [38 x i8] c\"[zen-leak] asignaciones sin liberar: \\00\", align 1\n\n")
+
+    agregar_elemento(p, "define ptr @zen_arena_new(i64 %cap_in) {\n")
+    agregar_elemento(p, "  %small = icmp slt i64 %cap_in, 4096\n")
+    agregar_elemento(p, "  %cap = select i1 %small, i64 4096, i64 %cap_in\n")
+    agregar_elemento(p, "  %hdr = call ptr @zen_rt_alloc(i64 32)\n")
+    agregar_elemento(p, "  %buf = call ptr @zen_rt_alloc(i64 %cap)\n")
+    agregar_elemento(p, "  %bp = getelementptr inbounds %zen.Arena, ptr %hdr, i32 0, i32 0\n")
+    agregar_elemento(p, "  %cp = getelementptr inbounds %zen.Arena, ptr %hdr, i32 0, i32 1\n")
+    agregar_elemento(p, "  %op = getelementptr inbounds %zen.Arena, ptr %hdr, i32 0, i32 2\n")
+    agregar_elemento(p, "  %np = getelementptr inbounds %zen.Arena, ptr %hdr, i32 0, i32 3\n")
+    agregar_elemento(p, "  store ptr %buf, ptr %bp, align 8\n")
+    agregar_elemento(p, "  store i64 %cap, ptr %cp, align 8\n")
+    agregar_elemento(p, "  store i64 0, ptr %op, align 8\n")
+    agregar_elemento(p, "  store ptr null, ptr %np, align 8\n")
+    agregar_elemento(p, "  ret ptr %hdr\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define ptr @zen_arena_alloc(ptr %arena, i64 %size) {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %an = icmp eq ptr %arena, null\n")
+    agregar_elemento(p, "  br i1 %an, label %fallback, label %align_sz\n")
+    agregar_elemento(p, "align_sz:\n")
+    agregar_elemento(p, "  %s_pos = icmp slt i64 %size, 1\n")
+    agregar_elemento(p, "  %s_eff = select i1 %s_pos, i64 1, i64 %size\n")
+    agregar_elemento(p, "  %p15 = add i64 %s_eff, 15\n")
+    agregar_elemento(p, "  %need = and i64 %p15, -16\n")
+    agregar_elemento(p, "  %op = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 2\n")
+    agregar_elemento(p, "  %cp = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 1\n")
+    agregar_elemento(p, "  %off = load i64, ptr %op, align 8\n")
+    agregar_elemento(p, "  %cap = load i64, ptr %cp, align 8\n")
+    agregar_elemento(p, "  %nxt = add i64 %off, %need\n")
+    agregar_elemento(p, "  %fits = icmp sle i64 %nxt, %cap\n")
+    agregar_elemento(p, "  br i1 %fits, label %bump, label %chain\n")
+    agregar_elemento(p, "bump:\n")
+    agregar_elemento(p, "  %bp = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 0\n")
+    agregar_elemento(p, "  %base = load ptr, ptr %bp, align 8\n")
+    agregar_elemento(p, "  store i64 %nxt, ptr %op, align 8\n")
+    agregar_elemento(p, "  %out = getelementptr inbounds i8, ptr %base, i64 %off\n")
+    agregar_elemento(p, "  ret ptr %out\n")
+    agregar_elemento(p, "chain:\n")
+    agregar_elemento(p, "  %np = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 3\n")
+    agregar_elemento(p, "  %nx_a = load ptr, ptr %np, align 8\n")
+    agregar_elemento(p, "  %has_nx = icmp ne ptr %nx_a, null\n")
+    agregar_elemento(p, "  br i1 %has_nx, label %recurse, label %grow\n")
+    agregar_elemento(p, "recurse:\n")
+    agregar_elemento(p, "  %r_rec = call ptr @zen_arena_alloc(ptr %nx_a, i64 %need)\n")
+    agregar_elemento(p, "  ret ptr %r_rec\n")
+    agregar_elemento(p, "grow:\n")
+    agregar_elemento(p, "  %dcap = shl i64 %cap, 1\n")
+    agregar_elemento(p, "  %big = icmp sgt i64 %need, %dcap\n")
+    agregar_elemento(p, "  %ncap = select i1 %big, i64 %need, i64 %dcap\n")
+    agregar_elemento(p, "  %na = call ptr @zen_arena_new(i64 %ncap)\n")
+    agregar_elemento(p, "  store ptr %na, ptr %np, align 8\n")
+    agregar_elemento(p, "  %r_new = call ptr @zen_arena_alloc(ptr %na, i64 %need)\n")
+    agregar_elemento(p, "  ret ptr %r_new\n")
+    agregar_elemento(p, "fallback:\n")
+    agregar_elemento(p, "  %fb = call ptr @zen_rt_alloc(i64 %size)\n")
+    agregar_elemento(p, "  ret ptr %fb\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define void @zen_arena_reset(ptr %arena) {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %an = icmp eq ptr %arena, null\n")
+    agregar_elemento(p, "  br i1 %an, label %done, label %rst\n")
+    agregar_elemento(p, "rst:\n")
+    agregar_elemento(p, "  %op = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 2\n")
+    agregar_elemento(p, "  store i64 0, ptr %op, align 8\n")
+    agregar_elemento(p, "  %np = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 3\n")
+    agregar_elemento(p, "  %nx = load ptr, ptr %np, align 8\n")
+    agregar_elemento(p, "  %has_nx = icmp ne ptr %nx, null\n")
+    agregar_elemento(p, "  br i1 %has_nx, label %rst_nx, label %done\n")
+    agregar_elemento(p, "rst_nx:\n")
+    agregar_elemento(p, "  call void @zen_arena_reset(ptr %nx)\n")
+    agregar_elemento(p, "  br label %done\n")
+    agregar_elemento(p, "done:\n")
+    agregar_elemento(p, "  ret void\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define void @zen_arena_destroy(ptr %arena) {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %an = icmp eq ptr %arena, null\n")
+    agregar_elemento(p, "  br i1 %an, label %done, label %free_nx\n")
+    agregar_elemento(p, "free_nx:\n")
+    agregar_elemento(p, "  %np = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 3\n")
+    agregar_elemento(p, "  %nx = load ptr, ptr %np, align 8\n")
+    agregar_elemento(p, "  call void @zen_arena_destroy(ptr %nx)\n")
+    agregar_elemento(p, "  %bp = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 0\n")
+    agregar_elemento(p, "  %buf = load ptr, ptr %bp, align 8\n")
+    agregar_elemento(p, "  call void @zen_rt_free(ptr %buf)\n")
+    agregar_elemento(p, "  call void @zen_rt_free(ptr %arena)\n")
+    agregar_elemento(p, "  br label %done\n")
+    agregar_elemento(p, "done:\n")
+    agregar_elemento(p, "  ret void\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define i64 @zen_arena_stats_used(ptr %arena) {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %an = icmp eq ptr %arena, null\n")
+    agregar_elemento(p, "  br i1 %an, label %zero, label %sum\n")
+    agregar_elemento(p, "sum:\n")
+    agregar_elemento(p, "  %op = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 2\n")
+    agregar_elemento(p, "  %cur = load i64, ptr %op, align 8\n")
+    agregar_elemento(p, "  %np = getelementptr inbounds %zen.Arena, ptr %arena, i32 0, i32 3\n")
+    agregar_elemento(p, "  %nx = load ptr, ptr %np, align 8\n")
+    agregar_elemento(p, "  %sub = call i64 @zen_arena_stats_used(ptr %nx)\n")
+    agregar_elemento(p, "  %tot = add i64 %cur, %sub\n")
+    agregar_elemento(p, "  ret i64 %tot\n")
+    agregar_elemento(p, "zero:\n")
+    agregar_elemento(p, "  ret i64 0\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define ptr @zen_tls_arena_get() {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %cur = load ptr, ptr @zen_tls_arena, align 8\n")
+    agregar_elemento(p, "  %ok = icmp ne ptr %cur, null\n")
+    agregar_elemento(p, "  br i1 %ok, label %ret_a, label %init_a\n")
+    agregar_elemento(p, "init_a:\n")
+    agregar_elemento(p, "  %na = call ptr @zen_arena_new(i64 65536)\n")
+    agregar_elemento(p, "  store ptr %na, ptr @zen_tls_arena, align 8\n")
+    agregar_elemento(p, "  ret ptr %na\n")
+    agregar_elemento(p, "ret_a:\n")
+    agregar_elemento(p, "  ret ptr %cur\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define void @zen_tls_arena_reset() {\n")
+    agregar_elemento(p, "  %cur = load ptr, ptr @zen_tls_arena, align 8\n")
+    agregar_elemento(p, "  call void @zen_arena_reset(ptr %cur)\n")
+    agregar_elemento(p, "  ret void\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define ptr @zen_rt_alloc_tracked(i64 %size) {\n")
+    agregar_elemento(p, "  %p = call ptr @zen_rt_alloc(i64 %size)\n")
+    agregar_elemento(p, "  %ok = icmp ne ptr %p, null\n")
+    agregar_elemento(p, "  br i1 %ok, label %inc, label %done\n")
+    agregar_elemento(p, "inc:\n")
+    agregar_elemento(p, "  %a0 = atomicrmw add ptr @zen_live_allocs, i64 1 monotonic\n")
+    agregar_elemento(p, "  %t0 = atomicrmw add ptr @zen_total_allocs, i64 1 monotonic\n")
+    agregar_elemento(p, "  br label %done\n")
+    agregar_elemento(p, "done:\n")
+    agregar_elemento(p, "  ret ptr %p\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define void @zen_rt_free_tracked(ptr %p) {\n")
+    agregar_elemento(p, "  %ok = icmp ne ptr %p, null\n")
+    agregar_elemento(p, "  br i1 %ok, label %dec, label %done\n")
+    agregar_elemento(p, "dec:\n")
+    agregar_elemento(p, "  %a0 = atomicrmw sub ptr @zen_live_allocs, i64 1 monotonic\n")
+    agregar_elemento(p, "  %t0 = atomicrmw add ptr @zen_total_frees, i64 1 monotonic\n")
+    agregar_elemento(p, "  call void @zen_rt_free(ptr %p)\n")
+    agregar_elemento(p, "  br label %done\n")
+    agregar_elemento(p, "done:\n")
+    agregar_elemento(p, "  ret void\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define i64 @zen_rt_live_allocs() {\n")
+    agregar_elemento(p, "  %v = load atomic i64, ptr @zen_live_allocs acquire, align 8\n")
+    agregar_elemento(p, "  ret i64 %v\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define i64 @zen_rt_leak_check() {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %live = load atomic i64, ptr @zen_live_allocs acquire, align 8\n")
+    agregar_elemento(p, "  %has_leak = icmp sgt i64 %live, 0\n")
+    agregar_elemento(p, "  br i1 %has_leak, label %report, label %ok\n")
+    agregar_elemento(p, "report:\n")
+    agregar_elemento(p, "  call void @zen_rt_eprint_str(ptr @.zen_leak_hdr)\n")
+    agregar_elemento(p, "  call void @zen_rt_eprint_i64(i64 %live)\n")
+    agregar_elemento(p, "  ret i64 %live\n")
+    agregar_elemento(p, "ok:\n")
+    agregar_elemento(p, "  ret i64 0\n")
+    agregar_elemento(p, "}\n")
+    retornar unir_textos(p)
+
+funcion emitir_async_sm_runtime_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen Lang Async State-Machine Runtime IR (Future<T> poll frames)\n")
+    agregar_elemento(p, "%zen.AsyncFrame = type { i64, i64, ptr, ptr }\n\n")
+
+    agregar_elemento(p, "define ptr @zen_async_sm_create(ptr %poll_fn, i64 %frame_bytes) {\n")
+    agregar_elemento(p, "  %min_sz = icmp slt i64 %frame_bytes, 32\n")
+    agregar_elemento(p, "  %sz = select i1 %min_sz, i64 32, i64 %frame_bytes\n")
+    agregar_elemento(p, "  %fr = call ptr @zen_rt_alloc_tracked(i64 %sz)\n")
+    agregar_elemento(p, "  %sp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 0\n")
+    agregar_elemento(p, "  %rp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 1\n")
+    agregar_elemento(p, "  %pp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 2\n")
+    agregar_elemento(p, "  %cp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 3\n")
+    agregar_elemento(p, "  store i64 0, ptr %sp, align 8\n")
+    agregar_elemento(p, "  store i64 0, ptr %rp, align 8\n")
+    agregar_elemento(p, "  store ptr %poll_fn, ptr %pp, align 8\n")
+    agregar_elemento(p, "  store ptr null, ptr %cp, align 8\n")
+    agregar_elemento(p, "  ret ptr %fr\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define i64 @zen_async_sm_state(ptr %fr) {\n")
+    agregar_elemento(p, "  %sp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 0\n")
+    agregar_elemento(p, "  %st = load i64, ptr %sp, align 8\n")
+    agregar_elemento(p, "  ret i64 %st\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define i64 @zen_async_sm_poll(ptr %fr) {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %fn = icmp eq ptr %fr, null\n")
+    agregar_elemento(p, "  br i1 %fn, label %done_err, label %chk\n")
+    agregar_elemento(p, "chk:\n")
+    agregar_elemento(p, "  %sp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 0\n")
+    agregar_elemento(p, "  %st = load i64, ptr %sp, align 8\n")
+    agregar_elemento(p, "  %fin = icmp eq i64 %st, -1\n")
+    agregar_elemento(p, "  br i1 %fin, label %already_done, label %call_p\n")
+    agregar_elemento(p, "call_p:\n")
+    agregar_elemento(p, "  %pp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 2\n")
+    agregar_elemento(p, "  %pfn = load ptr, ptr %pp, align 8\n")
+    agregar_elemento(p, "  %r = call i64 %pfn(ptr %fr)\n")
+    agregar_elemento(p, "  ret i64 %r\n")
+    agregar_elemento(p, "already_done:\n")
+    agregar_elemento(p, "  ret i64 1\n")
+    agregar_elemento(p, "done_err:\n")
+    agregar_elemento(p, "  ret i64 -1\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define i64 @zen_async_sm_await_poll(ptr %parent, ptr %child) {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %cn = icmp eq ptr %child, null\n")
+    agregar_elemento(p, "  br i1 %cn, label %ready, label %do_poll\n")
+    agregar_elemento(p, "do_poll:\n")
+    agregar_elemento(p, "  %r = call i64 @zen_async_sm_poll(ptr %child)\n")
+    agregar_elemento(p, "  %done = icmp ne i64 %r, 0\n")
+    agregar_elemento(p, "  br i1 %done, label %ready, label %pending\n")
+    agregar_elemento(p, "pending:\n")
+    agregar_elemento(p, "  %cp = getelementptr inbounds %zen.AsyncFrame, ptr %parent, i32 0, i32 3\n")
+    agregar_elemento(p, "  store ptr %child, ptr %cp, align 8\n")
+    agregar_elemento(p, "  ret i64 0\n")
+    agregar_elemento(p, "ready:\n")
+    agregar_elemento(p, "  ret i64 1\n")
+    agregar_elemento(p, "}\n\n")
+
+    agregar_elemento(p, "define void @zen_async_sm_complete(ptr %fr, i64 %result) {\n")
+    agregar_elemento(p, "  %sp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 0\n")
+    agregar_elemento(p, "  %rp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 1\n")
+    agregar_elemento(p, "  store i64 %result, ptr %rp, align 8\n")
+    agregar_elemento(p, "  store i64 -1, ptr %sp, align 8\n")
+    agregar_elemento(p, "  ret void\n")
+    agregar_elemento(p, "}\n")
+    retornar unir_textos(p)
+
+funcion emitir_funcion_async_sm_ir(nombre_fn: texto, n_awaits: entero) -> texto:
+    sea n_estados: entero = n_awaits
+    si n_estados < 0:
+        n_estados = 0
+    sea p: lista = []
+    agregar_elemento(p, "; State machine generada para `async fn " + nombre_fn + "` (" + entero_a_cadena(n_estados) + " punto(s) await)\n")
+    agregar_elemento(p, "define i64 @zen_sm_poll_" + nombre_fn + "(ptr %fr) {\n")
+    agregar_elemento(p, "entry:\n")
+    agregar_elemento(p, "  %sp = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 0\n")
+    agregar_elemento(p, "  %st = load i64, ptr %sp, align 8\n")
+    agregar_elemento(p, "  switch i64 %st, label %sm_done [\n")
+    sea si_e: entero = 0
+    mientras si_e <= n_estados:
+        agregar_elemento(p, "    i64 " + entero_a_cadena(si_e) + ", label %state_" + entero_a_cadena(si_e) + "\n")
+        si_e = si_e + 1
+    agregar_elemento(p, "  ]\n")
+    si_e = 0
+    mientras si_e < n_estados:
+        sea nxt_s: entero = si_e + 1
+        agregar_elemento(p, "state_" + entero_a_cadena(si_e) + ":\n")
+        agregar_elemento(p, "  store i64 " + entero_a_cadena(nxt_s) + ", ptr %sp, align 8\n")
+        agregar_elemento(p, "  %cp_" + entero_a_cadena(si_e) + " = getelementptr inbounds %zen.AsyncFrame, ptr %fr, i32 0, i32 3\n")
+        agregar_elemento(p, "  %ch_" + entero_a_cadena(si_e) + " = load ptr, ptr %cp_" + entero_a_cadena(si_e) + ", align 8\n")
+        agregar_elemento(p, "  %aw_" + entero_a_cadena(si_e) + " = call i64 @zen_async_sm_await_poll(ptr %fr, ptr %ch_" + entero_a_cadena(si_e) + ")\n")
+        agregar_elemento(p, "  %ok_" + entero_a_cadena(si_e) + " = icmp ne i64 %aw_" + entero_a_cadena(si_e) + ", 0\n")
+        agregar_elemento(p, "  br i1 %ok_" + entero_a_cadena(si_e) + ", label %state_" + entero_a_cadena(nxt_s) + ", label %sm_pending\n")
+        si_e = si_e + 1
+    agregar_elemento(p, "state_" + entero_a_cadena(n_estados) + ":\n")
+    agregar_elemento(p, "  call void @zen_async_sm_complete(ptr %fr, i64 0)\n")
+    agregar_elemento(p, "  ret i64 1\n")
+    agregar_elemento(p, "sm_pending:\n")
+    agregar_elemento(p, "  ret i64 0\n")
+    agregar_elemento(p, "sm_done:\n")
+    agregar_elemento(p, "  ret i64 1\n")
+    agregar_elemento(p, "}\n\n")
+    agregar_elemento(p, "define ptr @zen_sm_spawn_" + nombre_fn + "() {\n")
+    agregar_elemento(p, "  %fr = call ptr @zen_async_sm_create(ptr @zen_sm_poll_" + nombre_fn + ", i64 64)\n")
+    agregar_elemento(p, "  ret ptr %fr\n")
+    agregar_elemento(p, "}\n")
+    retornar unir_textos(p)
+
+funcion bajar_fuente_async_sm_cuerpo_ir(src: texto, incluir_runtime: booleano) -> texto:
+    sea out: lista = []
+    si incluir_runtime:
+        agregar_elemento(out, emitir_async_sm_runtime_ir())
+        agregar_elemento(out, "\n")
+    sea fn_act: texto = ""
+    sea await_cnt: entero = 0
+    sea emitidas: entero = 0
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(src, i) == 10:
+            sea ln: texto = recortar_espacios(subcadena(src, ini, i))
+            sea es_async_hdr: booleano = empieza_con(ln, "asincrono funcion ") o empieza_con(ln, "async funcion ") o empieza_con(ln, "async fn ")
+            si es_async_hdr:
+                si longitud_cadena(fn_act) > 0:
+                    agregar_elemento(out, "\n" + emitir_funcion_async_sm_ir(fn_act, await_cnt))
+                    emitidas = emitidas + 1
+                sea p_fn: entero = buscar_cadena(ln, "funcion ", 0)
+                sea off_fn: entero = 8
+                si p_fn < 0:
+                    p_fn = buscar_cadena(ln, "fn ", 0)
+                    off_fn = 3
+                sea rest_f: texto = subcadena(ln, p_fn + off_fn, longitud_cadena(ln))
+                sea p_par: entero = buscar_cadena(rest_f, "(", 0)
+                si p_par > 0:
+                    fn_act = recortar_espacios(subcadena(rest_f, 0, p_par))
+                sino:
+                    fn_act = recortar_espacios(rest_f)
+                await_cnt = 0
+            sino si longitud_cadena(fn_act) > 0:
+                si empieza_con(ln, "funcion ") o empieza_con(ln, "fn ") o empieza_con(ln, "estructura ") o empieza_con(ln, "struct "):
+                    agregar_elemento(out, "\n" + emitir_funcion_async_sm_ir(fn_act, await_cnt))
+                    emitidas = emitidas + 1
+                    fn_act = ""
+                    await_cnt = 0
+                sino si buscar_cadena(ln, "esperar ", 0) >= 0 o buscar_cadena(ln, "await ", 0) >= 0 o buscar_cadena(ln, ".await", 0) >= 0:
+                    await_cnt = await_cnt + 1
+            ini = i + 1
+        i = i + 1
+    si longitud_cadena(fn_act) > 0:
+        agregar_elemento(out, "\n" + emitir_funcion_async_sm_ir(fn_act, await_cnt))
+        emitidas = emitidas + 1
+    si emitidas == 0 y incluir_runtime:
+        agregar_elemento(out, "\n; (sin funciones `async fn` / `asincrono funcion` en el archivo fuente)\n")
+    retornar unir_textos(out)
+
+funcion bajar_fuente_async_sm_ir(src: texto) -> texto:
+    retornar bajar_fuente_async_sm_cuerpo_ir(src, verdadero)

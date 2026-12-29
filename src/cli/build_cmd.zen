@@ -9,7 +9,10 @@ importar "../core/progress.zen"
 importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
 importar "../core/frontend/generics.zen"
+importar "../core/pipeline/mod.zen"
 importar "../tools/fs.zen"
+importar "../tools/loader.zen"
+importar "../tools/loader_p1.zen"
 importar "../tools/mz_parse.zen"
 importar "../tools/autofix.zen"
 
@@ -41,6 +44,10 @@ funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) ->
             i = i + 1
         si estricto_raii:
             retornar 2
+    sea res_pipe: ResultadoPipelineZen = ejecutar_pipeline_unificado_zen(ruta, src)
+    si res_pipe.errores_total > 0:
+        mostrar formatear_resumen_pipeline_zen(res_pipe)
+        retornar 2
     sea r_fix: ReporteAvisosFix = analizar_avisos_seguros_zen(ruta, src)
     si r_fix.total_seguros > 0:
         mostrar formatear_reporte_avisos_fix(r_fix, src)
@@ -74,6 +81,32 @@ funcion resolver_targets_desde_mz_cli(entrada: texto, es_release: booleano) -> t
     si longitud_cadena(recortar_espacios(cfg.plataformas_debug_txt)) > 0:
         retornar cfg.plataformas_debug_txt
     retornar ""
+
+funcion verificar_seguridad_proyecto_cli(entrada: texto, estricto_raii: booleano) -> entero:
+    sea rc_ent: entero = verificar_seguridad_archivo_cli(entrada, estricto_raii)
+    si rc_ent != 0:
+        retornar rc_ent
+    sea mods: lista = descubrir_modulos_proyecto(entrada)
+    sea norm_ent: texto = normalizar_ruta_fs(entrada)
+    sea vistos: lista = [norm_ent]
+    sea i: entero = 0
+    mientras i < longitud(mods):
+        sea m_ruta: texto = mods[i]
+        sea m_norm: texto = normalizar_ruta_fs(m_ruta)
+        sea ya: booleano = falso
+        sea j: entero = 0
+        mientras j < longitud(vistos):
+            si vistos[j] == m_norm:
+                ya = verdadero
+                romper
+            j = j + 1
+        si no ya y existe_archivo(m_ruta) y no es_directorio(m_ruta):
+            agregar_elemento(vistos, m_norm)
+            sea rc_m: entero = verificar_seguridad_archivo_cli(m_ruta, estricto_raii)
+            si rc_m != 0:
+                retornar rc_m
+        i = i + 1
+    retornar 0
 
 funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
     sea es_mz: booleano = color_habilitado()
@@ -119,7 +152,12 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
                 mostrar "zen: workspace done (" + entero_a_cadena(tot_ws) + ")"
             retornar 0
 
-    sea rc_seg: entero = verificar_seguridad_archivo_cli(entrada, falso)
+    sea err_dep_b: texto = verificar_deps_permitidas_loader(entrada)
+    si longitud_cadena(err_dep_b) > 0:
+        mostrar err_dep_b
+        retornar 1
+
+    sea rc_seg: entero = verificar_seguridad_proyecto_cli(entrada, falso)
     si rc_seg != 0:
         retornar rc_seg
 

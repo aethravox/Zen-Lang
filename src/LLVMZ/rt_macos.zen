@@ -2,6 +2,7 @@ Lenguaje "español"
 Registrar "ZenRTMacos"
 importar "vgz_ir.zen"
 importar "rt_macos_sys.zen"
+importar "rt_worksteal_io.zen"
 
 # ZenRTMacos — Runtime nativo macOS (libSystem + VGZ Framebuffer).
 
@@ -42,12 +43,16 @@ funcion emitir_runtime_macos_ir(triple: texto) -> texto:
 funcion emitir_concur_macos_ir() -> texto:
     sea p: lista = []
     agregar_elemento(p, "declare i32 @sched_yield()\ndeclare i32 @usleep(i32)\n")
+    agregar_elemento(p, "declare i32 @pthread_create(ptr, ptr, ptr, ptr)\ndeclare i32 @pthread_join(ptr, ptr)\n")
+    agregar_elemento(p, "define ptr @zen_thread_spawn_os(ptr %entry_fn, ptr %arg, i64 %stack_bytes) {\n  %tid = alloca ptr, align 8\n  store ptr null, ptr %tid, align 8\n  %rc = call i32 @pthread_create(ptr %tid, ptr null, ptr %entry_fn, ptr %arg)\n  %ok = icmp eq i32 %rc, 0\n  br i1 %ok, label %ret_h, label %fail\nret_h:\n  %h = load ptr, ptr %tid, align 8\n  ret ptr %h\nfail:\n  ret ptr null\n}\n")
+    agregar_elemento(p, "define i64 @zen_thread_join_os(ptr %handle) {\n  %hn = icmp eq ptr %handle, null\n  br i1 %hn, label %fail, label %do_j\ndo_j:\n  %res = alloca ptr, align 8\n  store ptr null, ptr %res, align 8\n  %rc = call i32 @pthread_join(ptr %handle, ptr %res)\n  %rv = load ptr, ptr %res, align 8\n  %r64 = ptrtoint ptr %rv to i64\n  ret i64 %r64\nfail:\n  ret i64 -1\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_futex_wait(ptr %addr, i64 %expected) {\n  %r = call i32 @usleep(i32 50)\n  ret i64 0\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_futex_wake(ptr %addr, i64 %count) {\n  ret i64 %count\n}\n")
-    agregar_elemento(p, "define i64 @zen_rt_epoll_create1(i64 %flags) {\n  ret i64 1\n}\n")
+    agregar_elemento(p, "define i64 @zen_rt_epoll_create1(i64 %flags) {\n  %kq = call i64 @zen_rt_kqueue_create()\n  ret i64 %kq\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_epoll_ctl(i64 %epfd, i64 %op, i64 %fd, ptr %ev) {\n  ret i64 0\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_epoll_wait(i64 %epfd, ptr %evs, i64 %max, i64 %tmo) {\n  %r = call i32 @usleep(i32 1000)\n  ret i64 0\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_nanosleep(ptr %req, ptr %rem) {\n  %r = call i32 @usleep(i32 1000)\n  ret i64 0\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_sched_yield() {\n  %r = call i32 @sched_yield()\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_thread_clone_raw(i64 %flags, ptr %stk, ptr %ptid, ptr %ctid, i64 %tls) {\n  ret i64 -38\n}\n")
+    agregar_elemento(p, emitir_kqueue_macos_ir())
     retornar unir_textos(p)

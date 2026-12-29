@@ -323,7 +323,24 @@ funcion buscar_dir_proyecto_loader(entrada: texto) -> texto:
         paso = paso + 1
     retornar ""
 
+funcion verificar_deps_permitidas_loader(entrada: texto) -> texto:
+    si obtener_env("ZEN_MAZEN") == "1":
+        retornar ""
+    sea dir_proy: texto = buscar_dir_proyecto_loader(entrada)
+    si longitud_cadena(dir_proy) == 0:
+        retornar ""
+    sea info: InfoManifiestoDeps = leer_manifiesto_deps_zen(dir_proy)
+    si longitud(info.deps) > 0:
+        retornar "error: project '" + dir_proy + "' declares " + entero_a_cadena(longitud(info.deps)) + " dependency(ies) in Make.mz; run 'mazen build' instead of 'zen'"
+    retornar ""
+
 funcion cargar_raices_deps_loader(entrada: texto, dep_nombres: lista, dep_rutas: lista) -> entero:
+    sea err_dep: texto = verificar_deps_permitidas_loader(entrada)
+    si longitud_cadena(err_dep) > 0:
+        mostrar err_dep
+        retornar -1
+    si obtener_env("ZEN_MAZEN") != "1":
+        retornar 0
     sea dir_proy: texto = buscar_dir_proyecto_loader(entrada)
     si longitud_cadena(dir_proy) == 0:
         retornar 0
@@ -440,7 +457,7 @@ funcion resolver_import_con_deps_ext(spec: texto, dir_actual: texto, raices: lis
             retornar en_dep
     sea global_mods: texto = modulos_globales_dir_reg()
     sea global_pkg: texto = unir_ruta(global_mods, pkg_nom)
-    si es_directorio(global_pkg):
+    si obtener_env("ZEN_MAZEN") == "1" y es_directorio(global_pkg):
         sea en_gl: texto = resolver_en_raiz_paquete_loader(global_pkg, sub_nom, pkg_nom)
         si longitud_cadena(en_gl) > 0:
             retornar en_gl

@@ -13,6 +13,8 @@ importar "../LLVMZ/rt_lists_ir.zen"
 importar "../LLVMZ/rt_maps_ir.zen"
 importar "../LLVMZ/closures_ir.zen"
 importar "../LLVMZ/collections_ir.zen"
+importar "../LLVMZ/rt_arena_async.zen"
+importar "../LLVMZ/rt_worksteal_io.zen"
 importar "../LLVMZ/vgz_ir.zen"
 importar "../LLVMZ/llvm_so.zen"
 importar "../LLVMZ/ir_verifier.zen"
@@ -407,6 +409,30 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         sea tgt_ei: texto = arg_o_defecto_cli(args, 0, "linux-x86_64")
         sea obj_ei: texto = arg_o_defecto_cli(args, 1, "out.o")
         retornar cli_linker_cmd(tgt_ei, obj_ei, "app_zen")
+    si cmd == "arena-ir" o cmd == "leak-ir":
+        mostrar emitir_arena_y_leaks_ir()
+        retornar 0
+    si cmd == "async-sm-ir":
+        si n >= 1 y existe_archivo(args[0]):
+            mostrar bajar_fuente_async_sm_ir(leer_archivo(args[0]))
+        sino:
+            mostrar emitir_async_sm_runtime_ir()
+        retornar 0
+    si cmd == "worksteal-ir":
+        mostrar emitir_worksteal_pool_ir()
+        retornar 0
+    si cmd == "sync-futex-ir":
+        mostrar emitir_sync_futex_ir()
+        retornar 0
+    si cmd == "io-uring-ir":
+        mostrar emitir_io_uring_linux_ir()
+        retornar 0
+    si cmd == "iocp-ir":
+        mostrar emitir_iocp_windows_ir()
+        retornar 0
+    si cmd == "kqueue-ir":
+        mostrar emitir_kqueue_macos_ir()
+        retornar 0
     sea rc_pipe: entero = despachar_pipeline_cli(cmd, args)
     si rc_pipe >= 0:
         retornar rc_pipe

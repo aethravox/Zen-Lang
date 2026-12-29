@@ -85,7 +85,8 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
     sea raices: lista = recolectar_raices_busqueda(entrada_limpia)
     sea dep_nombres: lista = []
     sea dep_rutas: lista = []
-    cargar_raices_deps_loader(entrada_limpia, dep_nombres, dep_rutas)
+    si cargar_raices_deps_loader(entrada_limpia, dep_nombres, dep_rutas) < 0:
+        retornar modulos
     sea todos_zen: lista = []
     sea nr: entero = longitud(raices)
     sea ri: entero = 0

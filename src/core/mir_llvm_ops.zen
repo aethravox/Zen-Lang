@@ -6,6 +6,7 @@ importar "frontend/parser.zen"
 importar "mir_p1.zen"
 importar "mir_p3.zen"
 importar "backend/mir_bridge.zen"
+importar "backend/safety_pass.zen"
 
 funcion buscar_idx_local_mir(locals: lista, nombre: texto) -> entero:
     sea i: entero = 0
@@ -150,7 +151,7 @@ funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, es_unsigned: boole
                 agregar_elemento(out, "  %dz_chk_" + sid + " = icmp eq " + t_ll + " " + op_b + ", " + valor_cero_llvm_mir(t_ll) + "\n")
                 agregar_elemento(out, "  br i1 %dz_chk_" + sid + ", label %dz_trap_" + sid + ", label %dz_ok_" + sid + "\n")
                 agregar_elemento(out, "dz_trap_" + sid + ":\n")
-                agregar_elemento(out, "  call void @zen_rt_panic_bounds(i64 0, i64 0)\n")
+                agregar_elemento(out, "  call void @zen_rt_panic_div_zero()\n")
                 agregar_elemento(out, "  unreachable\n")
                 agregar_elemento(out, "dz_ok_" + sid + ":\n")
             sea res_reg: texto = "%bin_" + sid
@@ -160,14 +161,7 @@ funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, es_unsigned: boole
     retornar ""
 
 funcion emitir_chequeo_limites_slice_ir(idx_reg: texto, len_reg: texto, sid: texto, out: lista) -> entero:
-    agregar_elemento(out, "  %bc_neg_" + sid + " = icmp slt i64 " + idx_reg + ", 0\n")
-    agregar_elemento(out, "  %bc_hi_" + sid + " = icmp sge i64 " + idx_reg + ", " + len_reg + "\n")
-    agregar_elemento(out, "  %bc_oob_" + sid + " = or i1 %bc_neg_" + sid + ", %bc_hi_" + sid + "\n")
-    agregar_elemento(out, "  br i1 %bc_oob_" + sid + ", label %bc_trap_" + sid + ", label %bc_ok_" + sid + "\n")
-    agregar_elemento(out, "bc_trap_" + sid + ":\n")
-    agregar_elemento(out, "  call void @zen_rt_panic_bounds(i64 " + idx_reg + ", i64 " + len_reg + ")\n")
-    agregar_elemento(out, "  unreachable\n")
-    agregar_elemento(out, "bc_ok_" + sid + ":\n")
+    agregar_elemento(out, emitir_bounds_check_oob_ir(idx_reg, len_reg, sid))
     retornar 0
 
 funcion registrar_dbg_linea_mir(dbg_lines: lista, dbg_scopes: lista, scope_id: entero, linea: entero, base_loc_id: entero) -> texto:
@@ -234,6 +228,36 @@ funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: Progra
     sea sid: texto = entero_a_cadena(idx_ins)
     sea dbg_tag: texto = registrar_dbg_linea_mir(dbg_lines, dbg_scopes, scope_id, ins.linea, base_loc_id)
     agregar_elemento(out, "  ; MIR L" + entero_a_cadena(ins.linea) + " [" + op + "] " + dst_raw + " <- " + izq + "\n")
+    si op == "bounds_check":
+        sea idx_v: texto = cargar_operando_mir_llvm(izq, "i64", falso, sid + "_bci", locals, local_types, local_zen_types, out)
+        sea len_expr: texto = der
+        si longitud_cadena(len_expr) == 0:
+            len_expr = "0"
+        sea len_v: texto = cargar_operando_mir_llvm(len_expr, "i64", falso, sid + "_bcl", locals, local_types, local_zen_types, out)
+        emitir_chequeo_limites_slice_ir(idx_v, len_v, sid, out)
+        retornar 0
+    si op == "null_check":
+        sea np_v: texto = cargar_operando_mir_llvm(izq, "ptr", verdadero, sid + "_nc", locals, local_types, local_zen_types, out)
+        agregar_elemento(out, emitir_null_check_ir(np_v, sid))
+        retornar 0
+    si op == "try_unwrap":
+        sea tv_r: texto = cargar_operando_mir_llvm(izq, t_ll, t_unsigned, sid + "_tu", locals, local_types, local_zen_types, out)
+        si t_ll == "ptr":
+            agregar_elemento(out, "  %tu_bad_" + sid + " = icmp eq ptr " + tv_r + ", null" + dbg_tag + "\n")
+        sino si t_ll == "i1":
+            agregar_elemento(out, "  %tu_bad_" + sid + " = xor i1 " + tv_r + ", true" + dbg_tag + "\n")
+        sino:
+            agregar_elemento(out, "  %tu_bad_" + sid + " = icmp eq " + t_ll + " " + tv_r + ", " + valor_cero_llvm_mir(t_ll) + dbg_tag + "\n")
+        agregar_elemento(out, "  br i1 %tu_bad_" + sid + ", label %tu_err_" + sid + ", label %tu_ok_" + sid + dbg_tag + "\n")
+        agregar_elemento(out, "tu_err_" + sid + ":\n")
+        si ret_ll == "void":
+            agregar_elemento(out, "  ret void\n")
+        sino:
+            agregar_elemento(out, "  ret " + ret_ll + " " + valor_cero_llvm_mir(ret_ll) + "\n")
+        agregar_elemento(out, "tu_ok_" + sid + ":\n")
+        si longitud_cadena(dst_raw) > 0 y es_local_en_lista_mir(locals, dst):
+            agregar_elemento(out, "  store " + t_ll + " " + tv_r + ", ptr %" + dst + "_slot, align " + al_s + dbg_tag + "\n")
+        retornar 0
     si op == "drop":
         sea d_tgt: texto = dst
         si longitud_cadena(izq) > 0 y es_local_en_lista_mir(locals, sanitizar_ssa_mir(izq)):
@@ -264,7 +288,7 @@ funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: Progra
             agregar_elemento(out, "  %dr_n_" + sid + " = icmp eq ptr %dr_p_" + sid + ", null" + dbg_tag + "\n")
             agregar_elemento(out, "  br i1 %dr_n_" + sid + ", label %dr_trap_" + sid + ", label %dr_ok_" + sid + dbg_tag + "\n")
             agregar_elemento(out, "dr_trap_" + sid + ":\n")
-            agregar_elemento(out, "  call void @zen_rt_panic_bounds(i64 0, i64 0)" + dbg_tag + "\n")
+            agregar_elemento(out, "  call void @zen_rt_panic_null()" + dbg_tag + "\n")
             agregar_elemento(out, "  unreachable\n")
             agregar_elemento(out, "dr_ok_" + sid + ":\n")
             agregar_elemento(out, "  %dr_v_" + sid + " = load " + t_ll + ", ptr %dr_p_" + sid + ", align " + al_s + dbg_tag + "\n")

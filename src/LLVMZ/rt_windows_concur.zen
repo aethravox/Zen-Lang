@@ -1,14 +1,39 @@
 Lenguaje "español"
 Registrar "ZenRTWindowsConcur"
 
-# ZenRTWindowsConcur — Primitivas de concurrencia/epoll/futex para Windows x86_64 (Kernel32).
+importar "rt_worksteal_io.zen"
+
+# ZenRTWindowsConcur — Primitivas de concurrencia, CreateThread e IOCP para Windows x86_64 (Kernel32).
 
 funcion emitir_concur_windows_ir() -> texto:
     sea p: lista = []
-    agregar_elemento(p, "; Zen Lang Windows Concurrency/Reactor Shims (Kernel32)\n")
+    agregar_elemento(p, "; Zen Lang Windows Concurrency/Reactor Shims (Kernel32 + CreateThread + IOCP)\n")
     agregar_elemento(p, "declare void @Sleep(i32)\n")
     agregar_elemento(p, "declare i32 @SwitchToThread()\n")
+    agregar_elemento(p, "declare ptr @CreateThread(ptr, i64, ptr, ptr, i32, ptr)\n")
+    agregar_elemento(p, "declare i32 @GetExitCodeThread(ptr, ptr)\n")
     agregar_elemento(p, "\n")
+    agregar_elemento(p, "define ptr @zen_thread_spawn_os(ptr %entry_fn, ptr %arg, i64 %stack_bytes) {\n")
+    agregar_elemento(p, "  %tid = alloca i32, align 4\n")
+    agregar_elemento(p, "  store i32 0, ptr %tid, align 4\n")
+    agregar_elemento(p, "  %h = call ptr @CreateThread(ptr null, i64 %stack_bytes, ptr %entry_fn, ptr %arg, i32 0, ptr %tid)\n")
+    agregar_elemento(p, "  ret ptr %h\n")
+    agregar_elemento(p, "}\n\n")
+    agregar_elemento(p, "define i64 @zen_thread_join_os(ptr %handle) {\n")
+    agregar_elemento(p, "  %hn = icmp eq ptr %handle, null\n")
+    agregar_elemento(p, "  br i1 %hn, label %fail, label %wait\n")
+    agregar_elemento(p, "wait:\n")
+    agregar_elemento(p, "  %w = call i32 @WaitForSingleObject(ptr %handle, i32 -1)\n")
+    agregar_elemento(p, "  %ec = alloca i32, align 4\n")
+    agregar_elemento(p, "  store i32 0, ptr %ec, align 4\n")
+    agregar_elemento(p, "  %ok = call i32 @GetExitCodeThread(ptr %handle, ptr %ec)\n")
+    agregar_elemento(p, "  %cl = call i32 @CloseHandle(ptr %handle)\n")
+    agregar_elemento(p, "  %v32 = load i32, ptr %ec, align 4\n")
+    agregar_elemento(p, "  %v64 = zext i32 %v32 to i64\n")
+    agregar_elemento(p, "  ret i64 %v64\n")
+    agregar_elemento(p, "fail:\n")
+    agregar_elemento(p, "  ret i64 -1\n")
+    agregar_elemento(p, "}\n\n")
     agregar_elemento(p, "define i64 @zen_rt_futex_wait(ptr %addr, i64 %expected) {\n")
     agregar_elemento(p, "entry:\n")
     agregar_elemento(p, "  %cur = load atomic i64, ptr %addr seq_cst, align 8\n")
@@ -26,7 +51,9 @@ funcion emitir_concur_windows_ir() -> texto:
     agregar_elemento(p, "}\n")
     agregar_elemento(p, "\n")
     agregar_elemento(p, "define i64 @zen_rt_epoll_create1(i64 %flags) {\n")
-    agregar_elemento(p, "  ret i64 1\n")
+    agregar_elemento(p, "  %h = call ptr @zen_rt_iocp_create(i64 0)\n")
+    agregar_elemento(p, "  %r = ptrtoint ptr %h to i64\n")
+    agregar_elemento(p, "  ret i64 %r\n")
     agregar_elemento(p, "}\n")
     agregar_elemento(p, "\n")
     agregar_elemento(p, "define i64 @zen_rt_epoll_ctl(i64 %epfd, i64 %op, i64 %fd, ptr %ev) {\n")
@@ -73,5 +100,6 @@ funcion emitir_concur_windows_ir() -> texto:
     agregar_elemento(p, "\n")
     agregar_elemento(p, "define i64 @zen_rt_thread_clone_raw(i64 %flags, ptr %stk, ptr %ptid, ptr %ctid, i64 %tls) {\n")
     agregar_elemento(p, "  ret i64 -38\n")
-    agregar_elemento(p, "}\n")
+    agregar_elemento(p, "}\n\n")
+    agregar_elemento(p, emitir_iocp_windows_ir())
     retornar unir_textos(p)

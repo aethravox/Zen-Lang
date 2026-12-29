@@ -12,13 +12,52 @@ importar "rt_portable.zen"
 importar "linker.zen"
 importar "ir_verifier.zen"
 importar "collections_ir.zen"
+importar "panics_ir.zen"
 importar "rt_concur_target.zen"
+importar "rt_arena_async.zen"
+importar "rt_worksteal_io.zen"
+importar "../core/backend/safety_pass.zen"
+importar "../core/pipeline/hir.zen"
 
 # ZenLLVMZ — Módulo driver de backend LLVM escrito en Zen (vive en src/LLVMZ/).
 # Compila IR LLVM directamente en proceso via libLLVM.so (con fallback opcional a llc)
 # y enlaza ejecutables nativos con ld.lld (no_std estático por defecto; enlace FFI solo si usa @zen_rt_llvm_).
 
 importar "mod_p1.zen"
+
+funcion preparar_ir_usuario_llvmz(entrada: texto, ir_code: texto, checked_arith: booleano, incluir_dwarf: booleano) -> texto:
+    sea src_u: texto = leer_archivo(entrada)
+    sea hir_u: ProgramaHIR = bajar_fuente_a_hir(entrada, src_u)
+    sea fns_np_u: lista = []
+    sea fns_nom_u: lista = []
+    sea fns_lin_u: lista = []
+    sea hi_u: entero = 0
+    mientras hi_u < longitud(hir_u.funciones):
+        sea fh_u: FuncionHIR = hir_u.funciones[hi_u]
+        agregar_elemento(fns_nom_u, fh_u.nombre)
+        agregar_elemento(fns_lin_u, fh_u.linea)
+        si fh_u.es_no_panic:
+            agregar_elemento(fns_np_u, fh_u.nombre)
+        hi_u = hi_u + 1
+    sea ir_eff: texto = instrumentar_seguridad_completa_ir(ir_code, checked_arith)
+    si buscar_cadena(src_u, "asincrono funcion ", 0) >= 0 o buscar_cadena(src_u, "async funcion ", 0) >= 0 o buscar_cadena(src_u, "async fn ", 0) >= 0:
+        sea async_sm: texto = bajar_fuente_async_sm_cuerpo_ir(src_u, falso)
+        si longitud_cadena(async_sm) > 0:
+            ir_eff = ir_eff + "\n" + async_sm
+    si incluir_dwarf y buscar_cadena(ir_eff, "!llvm.dbg.cu", 0) < 0 y longitud(fns_nom_u) > 0:
+        ir_eff = ir_eff + "\n" + emitir_cabecera_dwarf_modulo_ir(entrada, fns_nom_u, fns_lin_u)
+    sea viol_np_u: lista = verificar_no_panic_ir(ir_eff, fns_np_u)
+    si longitud(viol_np_u) > 0:
+        sea vi_u: entero = 0
+        mientras vi_u < longitud(viol_np_u):
+            mostrar "error: " + viol_np_u[vi_u]
+            vi_u = vi_u + 1
+        retornar ""
+    sea rep_u: ReporteIR = verificar_modulo_ir(ir_eff)
+    si no rep_u.llaves_balanceadas o rep_u.decls_duplicadas > 0:
+        mostrar "error: IR inválido antes de compilar: " + formatear_reporte_ir(rep_u)
+        retornar ""
+    retornar ir_eff
 
 funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
     sea t_bin_ini: entero = tiempo_ms()
@@ -53,15 +92,19 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
     prog_b = establecer_estado_progreso(prog_b, "Compilando IR [" + opt_lbl + "]...")
     prog_b = dibujar_progreso_build(prog_b)
 
-    sea ir_code_eff: texto = ir_code
-    sea user_tag: texto = "user-v1-rel"
+    sea ir_code_eff: texto = preparar_ir_usuario_llvmz(entrada, ir_code, no es_release, no es_release)
+    si longitud_cadena(ir_code_eff) == 0:
+        prog_b = abortar_progreso_build(prog_b, "fallo en verificación de seguridad / IR")
+        retornar 1
+    sea user_tag: texto = "user-v3-rel-norm-async"
     sea user_ir_path: texto = dest_ll
-    sea escribir_user_ir: booleano = falso
+    sea escribir_user_ir: booleano = (ir_code_eff != ir_code)
     si no es_release:
-        ir_code_eff = instrumentar_seguridad_ir_llvm(ir_code, verdadero)
-        user_tag = "user-v1-dbg-checked"
+        user_tag = "user-v4-dbg-safety-dwarf-async"
         user_ir_path = unir_ruta(ir_dir, "zen_backend_generated_dbg.ll")
         escribir_user_ir = verdadero
+    sino si escribir_user_ir:
+        user_ir_path = unir_ruta(ir_dir, "zen_backend_generated_rel.ll")
     sea ir_obj: texto = unir_ruta(obj_dir, "zen_backend_generated.o")
     sea ir_hash: texto = unir_ruta(obj_dir, "zen_backend_generated.hash")
     sea rc_user: entero = compilar_modulo_ir_objeto_llvmz(user_ir_path, ir_obj, ir_hash, ir_code_eff, user_tag, es_release, escribir_user_ir)
@@ -73,18 +116,23 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
     prog_b = dibujar_progreso_build(prog_b)
 
     sea rt_ir: texto = emitir_runtime_nostd_linux_x64_ir()
-    sea rt_tag: texto = "nostd-v2-mt-reactor"
+    sea rt_tag: texto = "nostd-v3-mt-reactor-p3"
     sea usa_smart_ptrs: booleano = buscar_cadena(ir_code_eff, "@zen_rc_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_arc_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_mutex_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_refcell_", 0) >= 0
     si usa_smart_ptrs:
         rt_ir = rt_ir + "\n" + emitir_smart_ptrs_ir()
         rt_tag = rt_tag + "+smart"
+    sea usa_arena: booleano = buscar_cadena(ir_code_eff, "@zen_arena_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_tls_arena_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_alloc_tracked", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_leak_check", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_sm_", 0) >= 0
+    sea usa_async_sm: booleano = buscar_cadena(ir_code_eff, "@zen_async_sm_", 0) >= 0
+    sea usa_worksteal: booleano = buscar_cadena(ir_code_eff, "@zen_pool_", 0) >= 0
+    sea usa_sync_futex: booleano = buscar_cadena(ir_code_eff, "@zen_rwlock_futex_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_barrier_futex_", 0) >= 0
+    sea usa_io_uring: booleano = buscar_cadena(ir_code_eff, "@zen_rt_io_uring_", 0) >= 0
     sea usa_reactor: booleano = buscar_cadena(ir_code_eff, "@zen_bcast_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_thread_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_poll_with_epoll", 0) >= 0
     sea usa_async: booleano = buscar_cadena(ir_code_eff, "@zen_async_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_futex_", 0) >= 0
     sea usa_epoll: booleano = buscar_cadena(ir_code_eff, "@zen_rt_epoll_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_nanosleep", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_poll_with_epoll", 0) >= 0
     sea usa_thread: booleano = buscar_cadena(ir_code_eff, "@zen_rt_thread_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_sched_yield", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_thread_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_poll_with_epoll", 0) >= 0
     sea usa_chan: booleano = buscar_cadena(ir_code_eff, "@zen_chan_", 0) >= 0
-    sea usa_sync: booleano = buscar_cadena(ir_code_eff, "@zen_rwlock_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_oncelock_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_barrier_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_oneshot_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_condvar_", 0) >= 0
-    sea necesita_futex: booleano = usa_async o (usa_sync y buscar_cadena(ir_code_eff, "@zen_condvar_", 0) >= 0) o buscar_cadena(ir_code_eff, "@zen_thread_unpark", 0) >= 0
+    sea usa_sync: booleano = usa_sync_futex o buscar_cadena(ir_code_eff, "@zen_rwlock_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_oncelock_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_barrier_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_oneshot_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_condvar_", 0) >= 0
+    sea necesita_futex: booleano = usa_async o usa_sync_futex o (usa_sync y buscar_cadena(ir_code_eff, "@zen_condvar_", 0) >= 0) o buscar_cadena(ir_code_eff, "@zen_thread_unpark", 0) >= 0
     si necesita_futex:
         rt_ir = rt_ir + "\n" + emitir_futex_linux_x64_ir()
         rt_tag = rt_tag + "+futex"
@@ -103,13 +151,34 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
     si usa_sync:
         rt_ir = rt_ir + "\n" + emitir_sync_primitives_ir()
         rt_tag = rt_tag + "+sync"
+    si usa_sync_futex:
+        rt_ir = rt_ir + "\n" + emitir_sync_futex_ir()
+        rt_tag = rt_tag + "+sfutex"
     si usa_reactor:
         rt_ir = rt_ir + "\n" + emitir_thread_pool_and_reactor_ir()
         rt_tag = rt_tag + "+reactor"
+    si usa_arena:
+        rt_ir = rt_ir + "\n" + emitir_arena_y_leaks_ir()
+        rt_tag = rt_tag + "+arena"
+    si usa_async_sm:
+        rt_ir = rt_ir + "\n" + emitir_async_sm_runtime_ir()
+        rt_tag = rt_tag + "+asm"
+    si usa_worksteal:
+        rt_ir = rt_ir + "\n" + emitir_worksteal_pool_ir()
+        rt_tag = rt_tag + "+wsteal"
+    si usa_io_uring:
+        rt_ir = rt_ir + "\n" + emitir_io_uring_linux_ir()
+        rt_tag = rt_tag + "+uring"
     sea usa_arith: booleano = buscar_cadena(ir_code_eff, "@zen_uadd_checked_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_usub_checked_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_umul_checked_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_wrapping_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_saturating_", 0) >= 0
     si usa_arith:
         rt_ir = rt_ir + "\n" + emitir_checked_arith_helpers_ir()
         rt_tag = rt_tag + "+arith"
+    si buscar_cadena(ir_code_eff, "@zen_rt_drop_value", 0) >= 0 y buscar_cadena(rt_ir, "define void @zen_rt_drop_value", 0) < 0:
+        rt_ir = rt_ir + "\n" + emitir_drop_value_ir()
+        rt_tag = rt_tag + "+drop"
+    si buscar_cadena(ir_code_eff, "@zen_rt_str_eq", 0) >= 0 y buscar_cadena(rt_ir, "define i1 @zen_rt_str_eq", 0) < 0:
+        rt_ir = rt_ir + "\n" + emitir_str_eq_ir()
+        rt_tag = rt_tag + "+streq"
     sea rt_ll: texto = unir_ruta(ir_dir, "0_zen_nostd_rt.ll")
     sea rt_obj: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.o")
     sea rt_hash: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.hash")
@@ -382,8 +451,11 @@ funcion compilar_proyecto_target_ir(entrada: texto, target_spec: texto, salida_l
     si rc != 0:
         retornar rc
     sea user_ir_raw: texto = leer_archivo(tmp_user)
+    sea user_ir_safe: texto = preparar_ir_usuario_llvmz(entrada, user_ir_raw, verdadero, verdadero)
+    si longitud_cadena(user_ir_safe) == 0:
+        retornar 1
     sea rt_ir: texto = emitir_runtime_target_llvmz(info.nombre)
-    sea combinado: texto = fusionar_rt_y_user_ir_llvmz(rt_ir, user_ir_raw, info.triple)
+    sea combinado: texto = fusionar_rt_y_user_ir_llvmz(rt_ir, user_ir_safe, info.triple)
     sea rep: ReporteIR = verificar_modulo_ir(combinado)
     sea libs_v: lista = []
     sea pl: PlanEnlace = construir_plan_enlace(info.nombre, "app.o", nombre_base_sin_ext(entrada), libs_v)

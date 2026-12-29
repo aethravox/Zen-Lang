@@ -1,0 +1,51 @@
+Lenguaje "español"
+
+funcion clasificar(n: entero) -> entero:
+    si n < 0:
+        retornar -1
+    sino si n == 0:
+        retornar 0
+    sino si n < 10:
+        retornar 1
+    sino:
+        retornar 2
+
+funcion suma_filtrada(limite: entero) -> entero:
+    sea acc: entero = 0
+    sea i: entero = 0
+    mientras i < limite:
+        i = i + 1
+        si i == 3:
+            continuar
+        si i == 8:
+            romper
+        acc = acc + i
+    retornar acc
+
+funcion factorial(n: entero) -> entero:
+    si n <= 1:
+        retornar 1
+    retornar n * factorial(n - 1)
+
+funcion principal() -> entero:
+    sea c0: entero = clasificar(-5)
+    sea c1: entero = clasificar(0)
+    sea c2: entero = clasificar(7)
+    sea c3: entero = clasificar(42)
+    si c0 != -1 o c1 != 0 o c2 != 1 o c3 != 2:
+        mostrar "FAIL pipeline_cfg: clasificar"
+        retornar 1
+
+    # 1 + 2 + 4 + 5 + 6 + 7 = 25
+    sea sf: entero = suma_filtrada(20)
+    si sf != 25:
+        mostrar "FAIL pipeline_cfg: suma_filtrada esperado 25, obtenido " + entero_a_cadena(sf)
+        retornar 1
+
+    sea f5: entero = factorial(5)
+    si f5 != 120:
+        mostrar "FAIL pipeline_cfg: factorial esperado 120, obtenido " + entero_a_cadena(f5)
+        retornar 1
+
+    mostrar "PASS pipeline_cfg_test"
+    retornar 0

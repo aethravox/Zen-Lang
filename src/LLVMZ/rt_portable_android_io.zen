@@ -53,6 +53,9 @@ funcion emitir_android_io_ir(es_32bit: booleano) -> texto:
 funcion emitir_concur_android_ir() -> texto:
     sea p: lista = []
     agregar_elemento(p, "declare i32 @sched_yield()\ndeclare i32 @usleep(i32)\n")
+    agregar_elemento(p, "declare i32 @pthread_create(ptr, ptr, ptr, ptr)\ndeclare i32 @pthread_join(ptr, ptr)\n")
+    agregar_elemento(p, "define ptr @zen_thread_spawn_os(ptr %entry_fn, ptr %arg, i64 %stack_bytes) {\n  %tid = alloca ptr, align 8\n  store ptr null, ptr %tid, align 8\n  %rc = call i32 @pthread_create(ptr %tid, ptr null, ptr %entry_fn, ptr %arg)\n  %ok = icmp eq i32 %rc, 0\n  br i1 %ok, label %ret_h, label %fail\nret_h:\n  %h = load ptr, ptr %tid, align 8\n  ret ptr %h\nfail:\n  ret ptr null\n}\n")
+    agregar_elemento(p, "define i64 @zen_thread_join_os(ptr %handle) {\n  %hn = icmp eq ptr %handle, null\n  br i1 %hn, label %fail, label %do_j\ndo_j:\n  %res = alloca ptr, align 8\n  store ptr null, ptr %res, align 8\n  %rc = call i32 @pthread_join(ptr %handle, ptr %res)\n  %rv = load ptr, ptr %res, align 8\n  %r64 = ptrtoint ptr %rv to i64\n  ret i64 %r64\nfail:\n  ret i64 -1\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_futex_wait(ptr %addr, i64 %expected) {\n  %r = call i32 @usleep(i32 50)\n  ret i64 0\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_futex_wake(ptr %addr, i64 %count) {\n  ret i64 %count\n}\n")
     agregar_elemento(p, "define i64 @zen_rt_epoll_create1(i64 %flags) {\n  ret i64 1\n}\n")

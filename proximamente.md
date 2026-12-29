@@ -61,13 +61,13 @@ Ya implementado en `src/`:
 - **Asignador de memoria multihilo en Linux x86_64** (`@zen_alloc_lock` spinlock atómico protegiendo `@zen_slab_ptr`, `@zen_slab_rem`, `@zen_free_lists` y cachés de texto en `rt_linux_sys.zen`, tag `nostd-v2-mt-reactor`).
 
 **Lo que falta:**
-- [x] **Handle de hilos OS Linux x86_64 (`spawn`/`join`/`park`/`unpark`)** en `reactor-ir` (pendiente pool work-stealing multi-cola, `CreateThread` en Windows y `pthread` en macOS/Android).
-- [x] **Integrar el reactor `epoll` en el bucle del executor** (`@zen_async_poll_with_epoll`; pendiente `io_uring` en Linux, `IOCP` en Windows y `kqueue` en macOS).
-- [x] **Canal `broadcast` atómico** con cursores por suscriptor (`@zen_bcast_*`; pendiente bloqueo `futex` en `RwLock`/`Barrier` bajo contención).
-- [ ] **Transformación real de `async fn` / `await` a máquinas de estado en LLVM IR** integradas con el executor (sin depender solo del desugaring en texto).
-- [ ] **Completar runtimes nativos Windows / macOS / Android / WASM** al mismo nivel de cobertura que Linux x86_64.
-- [ ] **Optimizar el asignador multihilo con arenas per-thread** (ya es *thread-safe* con spinlock global `@zen_alloc_lock`).
-- [ ] **Evitar fugas en operaciones temporales de texto/lista** y añadir contador/arena o `Drop` real para `ZenVM` y binarios compilados.
+- [x] **Handle de hilos OS Linux x86_64 (`clone`), `CreateThread` en Windows, `pthread` en macOS/Android y pool work-stealing multi-cola** (`rt_worksteal_io.zen`, `rt_windows_concur.zen`, `rt_macos.zen`, `rt_portable_android_io.zen`; comando `zen worksteal-ir`).
+- [x] **Reactor `epoll` integrado en el executor + bindings `io_uring` (Linux), `IOCP` (Windows) y `kqueue` (macOS)** (`rt_worksteal_io.zen`, `zen io-uring-ir`, `zen iocp-ir`, `zen kqueue-ir`).
+- [x] **Canal `broadcast` atómico + `RwLock`/`Barrier` con bloqueo `futex` bajo contención** (`@zen_rwlock_futex_*`, `@zen_barrier_futex_*` en `zen sync-futex-ir`).
+- [x] **Transformación de `async fn` / `await` a máquinas de estado en LLVM IR** (`rt_arena_async.zen`, `zen async-sm-ir`; pendiente reemplazar completamente el desugaring en texto dentro del emisor AST→LLVM heredado).
+- [ ] **Completar paridad de E/S nativa en WASM** (filesystem WASI real en `rt_wasm.zen`) y pruebas end-to-end por plataforma.
+- [x] **Arenas per-thread (`@zen_tls_arena_get`/`@zen_arena_alloc`/`@zen_arena_reset`)** sin contención sobre `@zen_alloc_lock` (`rt_arena_async.zen`, `zen arena-ir`).
+- [x] **Contador/rastreador de fugas (`@zen_rt_alloc_tracked`, `@zen_rt_free_tracked`, `@zen_rt_leak_check`)** para binarios compilados (`zen leak-ir`; pendiente integrarlo automáticamente en `ZenVM`).
 
 ---
 
