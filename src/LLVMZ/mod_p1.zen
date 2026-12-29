@@ -47,10 +47,21 @@ funcion calcular_firma_proyecto_llvmz(entrada: texto, mods: lista) -> texto:
         i = i + 1
     retornar entero_a_cadena(total_m + 1) + ":" + entero_a_cadena(h)
 
+funcion env_llvm_lib_prefijo_llvmz() -> texto:
+    sea home: texto = obtener_env("HOME")
+    si longitud_cadena(home) > 0:
+        sea lib_dir: texto = unir_ruta(home, ".zen/llvm/lib")
+        si es_directorio(lib_dir):
+            sea prev: texto = obtener_env("LD_LIBRARY_PATH")
+            si longitud_cadena(prev) > 0:
+                retornar "LD_LIBRARY_PATH=" + escapar_sh_simple(lib_dir + ":" + prev) + " "
+            retornar "LD_LIBRARY_PATH=" + escapar_sh_simple(lib_dir) + " "
+    retornar ""
+
 funcion probar_herramienta_llvmz(cand: texto) -> booleano:
     si longitud_cadena(cand) == 0:
         retornar falso
-    sea rc: entero = ejecutar_comando(escapar_sh_simple(cand) + " --version >/dev/null 2>&1")
+    sea rc: entero = ejecutar_comando(env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(cand) + " --version >/dev/null 2>&1")
     retornar rc == 0
 
 funcion buscar_enlazador_nativo_llvmz() -> texto:
@@ -121,7 +132,7 @@ funcion compilar_modulo_ir_objeto_llvmz(ir_path: texto, obj_path: texto, hash_pa
 
     sea llc_bin: texto = buscar_llc_fallback_llvmz()
     si longitud_cadena(llc_bin) > 0:
-        sea cmd_llc: texto = escapar_sh_simple(llc_bin) + " -mtriple=x86_64-unknown-linux-gnu -filetype=obj -" + opt_tag + " " + escapar_sh_simple(ir_path) + " -o " + escapar_sh_simple(obj_path)
+        sea cmd_llc: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(llc_bin) + " -mtriple=x86_64-unknown-linux-gnu -filetype=obj -" + opt_tag + " " + escapar_sh_simple(ir_path) + " -o " + escapar_sh_simple(obj_path)
         si ejecutar_comando(cmd_llc) == 0:
             escribir_archivo(hash_path, clave)
             retornar 0

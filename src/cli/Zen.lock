@@ -6,19 +6,19 @@ version = "0.1.0"
 nombre = "zen_core"
 origen = "ruta"
 fuente = "../core"
-hash = "659114657"
+hash = "192006984"
 
 [[dependencia]]
 nombre = "zen_vmz"
 origen = "ruta"
 fuente = "../VMZ"
-hash = "283469230"
+hash = "89989705"
 
 [[dependencia]]
 nombre = "zen_llvmz"
 origen = "ruta"
 fuente = "../LLVMZ"
-hash = "625166079"
+hash = "1701307079"
 
 [[dependencia]]
 nombre = "zen_tools"

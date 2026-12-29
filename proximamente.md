@@ -2,7 +2,7 @@
 
 Este documento reúne **absolutamente todo** lo que falta por mejorar, completar y migrar en el compilador puro en Zen (`zen-lang-repo/src/`, sin modificar `src_rust/`), incluyendo la comparación real contra los repositorios originales en Rust (`arxi`, `forja3d`, `forja3d-physics`).
 
-**Estado actual estimado del compilador vs Rust (sin ecosistema): `~83 / 100`** *(tras canal `broadcast`, `ThreadHandle` `spawn`/`park`/`unpark`/`join`, reactor `epoll` integrado en el executor, `!dbg` por instrucción + helper de *bounds check* en `mir-ir`, framing `Content-Length` + `formatting` + `codeAction` en LSP, y queries/contactos malla-malla BVH en `FZ`)*.
+**Estado actual estimado del compilador vs Rust (sin ecosistema): revisado en código (`~42–48 / 200` donde `100` = `rustc` en producción; `~28–35 / 200` con ecosistema).** *(Ya conectado: `mir_bridge.zen` en `ZenLLVM` con `alloca` alineado, declaraciones `@llvm.{s,u}{add,sub,mul}.with.overflow.i64`, `instrumentar_seguridad_ir_llvm` conectado en compilación debug de `LLVMZ/mod.zen` con anchos exactos `i8..i128`, `udiv`/`urem`, trampa `INT_MIN / -1`, remapeo multi-arista de `phi`, y corrección de doble `ret` en `@main()` cuando `principal` retorna `texto`).*
 
 ---
 
@@ -21,7 +21,7 @@ Ya implementado en `src/`:
 - [ ] **CTFE completo (evaluación `const fn` en compilación)** ejecutando MIR/AST constante durante el chequeo de tipos (tamaños de arreglos `[T; N]`, *const generics*).
 - [ ] **Macros higiénicas reales sobre `TokenTree`** (evitar captura accidental de identificadores locales) y **proc-macros** (`derive`, `attribute`, `function-like`).
 - [ ] **Tipos de estado / `impl Trait` en posición de argumento y retorno** con resolución unificada en backend.
-- [ ] **Exhaustividad completa de `match`/`coincidir`** incluyendo guardas, rangos, tuplas anidadas y verificación de brazos inalcanzables.
+- [ ] **Exhaustividad completa de `match`/`coincidir`** incluyendo guardas, rangos, tuplas anidadas y verificación de brazos inalcanzables (hoy `parser/match_expr.zen` solo valida `_` o conteo).
 - [ ] **Reemplazar análisis basado en líneas/texto** de `generics.zen`/`desugar.zen` por pases puros sobre AST/HIR tipado.
 
 ---
@@ -29,23 +29,24 @@ Ya implementado en `src/`:
 ## 2. Seguridad de memoria, MIR y Backend LLVM (`src/core/`, `src/LLVMZ/`)
 
 Ya implementado en `src/`:
-- CFG MIR con bordes `if`/`else if`/`else` y ciclos (`mientras`/`para`/`bucle`), alcanzabilidad BFS, NLL extendido a ciclos y detección XOR de movimientos condicionales (`mir.zen`).
+- CFG MIR con bordes `if`/`else if`/`else` y ciclos (`mientras`/`para`/`bucle`), alcanzabilidad BFS, NLL extendido a ciclos y detección XOR de movimientos condicionales (`mir.zen`, `mir_verify.zen` con flujo inter-bloque MUST/MAYBE).
 - Borrow Checker con estados por rama (estado `4`), movimientos en bucles, capturas de closures, lifetimes `'a` / `'b: 'a` y escapes indirectos (`borrow.zen`).
 - Elaboración LIFO de drops en `raii.zen` (incluyendo `retornar`/`romper`/`continuar`) y subcomando `zen raii-ir`.
 - Runtime LLVM IR de smart pointers (`%zen.Rc`, `%zen.Arc` atómico con `acq_rel` + `fence acquire`, `%zen.Mutex` con `cmpxchg`, `%zen.RefCell`) con enlace automático en `LLVMZ/mod.zen`.
-- Instrumentación automática en modo debug (`instrumentar_seguridad_ir_llvm`) de **trampas de overflow** (`@llvm.sadd/ssub/smul.with.overflow.i64` → `@zen_rt_panic_overflow()`) y **división por cero** (`@zen_rt_panic_div_zero()`), con remapeo SSA de etiquetas `phi`.
-- Lowering **`MIR -> LLVM 23 IR`** (`bajar_mir_a_llvm_ir`, subcomando `zen mir-ir <archivo.zen>`) con tipos de ancho exacto (`i8..i128`, `f32`, `f64`, `i1`, `ptr`), allocas, **operaciones binarias reales** (`add`/`sub`/`mul`/`sdiv` / `f*`), **`%__zen_ret_slot`** para retornos en CFG, **materialización de `%__drop_flag_*`** condicionales (con limpieza en `move` y guarda en `drop`), terminadores (`br`/`ret`), helper de *bounds check* (`emitir_chequeo_limites_slice_ir` → `@zen_rt_panic_bounds`) y metadatos DWARF con **`!dbg !N` / `!DILocation` por instrucción**.
-- Helpers LLVM IR de **aritmética sin signo comprobada (`uadd`/`usub`/`umul.with.overflow`), `wrapping_*` y `saturating_*`** (`zen arith-ir`, enlace automático en `LLVMZ/mod.zen`).
+- **Instrumentación de seguridad conectada en debug (`LLVMZ/mod.zen` → `instrumentar_seguridad_ir_llvm`):** trampas de overflow (`@llvm.{sadd,ssub,smul}.with.overflow.{i8..i128}` → `@zen_rt_panic_overflow()`), división/módulo por cero en **`sdiv`/`srem`/`udiv`/`urem`** (`@zen_rt_panic_div_zero()`), trampa **`INT_MIN / -1`**, declaraciones deduplicadas automáticas, y remapeo SSA multi-arista de `phi` (incluyendo `, %lbl]` y `, %lbl ]`).
+- **`mir_bridge.zen` conectado al backend activo (`ZenLLVM` / `llvm.zen` y `llvm_p7.zen`):** `alloca`s con alineación explícita (`alineacion_llvm_de_tipo_ir`) y declaraciones de intrinsics signed/unsigned `i64`.
+- Lowering **`MIR -> LLVM 23 IR`** (`bajar_mir_a_llvm_ir`, subcomando `zen mir-ir <archivo.zen>`) con tipos de ancho exacto (`i8..i128`, `f32`, `f64`, `i1`, `ptr`), allocas, **operaciones binarias reales**, **`%__zen_ret_slot`**, **materialización de `%__drop_flag_*`**, helper de *bounds check* (`emitir_chequeo_limites_slice_ir`) y metadatos DWARF con **`!dbg !N` / `!DILocation` por instrucción**.
+- Helpers LLVM IR de **aritmética sin signo comprobada (`uadd`/`usub`/`umul.with.overflow`), `wrapping_*` y `saturating_*`** (`zen arith-ir`).
 
 **Lo que falta:**
 - [ ] **Reemplazar el emisor principal AST→LLVM** (`core/backend/llvm.zen`) por el pipeline completo `AST -> HIR -> THIR -> MIR -> LLVM IR` con resolución total de llamadas y expresiones complejas.
 - [ ] **Extender *drop flags* y destructores `Drop::soltar` al emisor principal AST→LLVM** (ya materializados en `mir-ir`) con tracking de propiedad/alias para no producir *double-free*.
-- [ ] **Chequeo de límites de arreglos/slices en el emisor principal** e integración directa de `checked_*`/`wrapping_*`/`saturating_*` desde sintaxis de usuario (helper IR `emitir_chequeo_limites_slice_ir` ya listo en `mir.zen`).
+- [ ] **Chequeo de límites de arreglos/slices en el emisor principal** e integración directa de `checked_*`/`wrapping_*`/`saturating_*` desde sintaxis de usuario (helper IR `emitir_chequeo_limites_slice_ir` ya listo en `mir_llvm_ops.zen`).
 - [ ] **Subtipado de regiones (Polonius / NLL basado en hechos CFG)** y elisión automática completa de lifetimes en structs y métodos.
 - [ ] **Unwinding / `Result<T, E>` nativo con operador `?`**, backtraces legibles en pánico (símbolo DWARF real) y `#[no_panic]` opcional.
 - [x] **Adjuntar ubicaciones `!dbg` / `!DILocation` por instrucción** en `mir-ir` (pendiente extender al emisor principal AST→LLVM y emitir `!DISubprogram` por función).
 - [ ] **Optimización de layout y nichos completa** para enums con carga útil (`Option<NonZeroU64>`, `Result<Box<T>, E>`) en el backend real, no solo en `ir_types.zen`.
-- [ ] **Tipos nativos `i8..u128` y `f32` reales en `core/backend/llvm.zen`** (hoy `mir-ir` ya los mapea, pero el emisor principal baja casi todo a `i64`/`double`/`ptr`).
+- [ ] **Tipos nativos `i8..u128` y `f32` reales en `core/backend/llvm.zen`** (hoy `mir-ir` ya los mapea e `instrumentar_seguridad_ir_llvm` ya los instrumenta, pero el emisor principal baja casi todo a `i64`/`double`/`ptr`).
 - [ ] **LTO (Link-Time Optimization), PGO y compilación paralela real de unidades LLVM** con caché incremental por función/módulo (estilo incr-comp de `rustc`).
 - [ ] **Mangling de símbolos estable y ABI C completa** (`extern "C"`, structs por valor `sret`/`byval`, callbacks).
 

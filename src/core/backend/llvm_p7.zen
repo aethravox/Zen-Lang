@@ -88,11 +88,11 @@ funcion emitir_funcion_llvm(programa: lista, indice_funcion: entero) -> ValorLLV
                 agregar_elemento(partes_params, ", ")
             tiene_params = verdadero
             agregar_elemento(partes_params, tipo_parametro + " %arg_" + id_i)
-            agregar_elemento(partes_allocas, "  %slot_" + id_i + " = alloca " + tipo_parametro + "\n")
+            agregar_elemento(partes_allocas, emitir_alloca_alineada_llvm("%slot_" + id_i, tipo_parametro))
             agregar_elemento(partes_init, "  store " + tipo_parametro + " %arg_" + id_i + ", ptr %slot_" + id_i + "\n")
         sino si ((nodo.tipo == 10 y nodo.detalle != "") o nodo.tipo == 18) y buscar_funcion_ambito(programa, nodo.padre) == indice_funcion:
             sea tipo_slot: texto = tipo_slot_llvm(programa, i, indice_funcion)
-            agregar_elemento(partes_allocas, "  %slot_" + entero_a_cadena(i) + " = alloca " + tipo_slot + "\n")
+            agregar_elemento(partes_allocas, emitir_alloca_alineada_llvm("%slot_" + entero_a_cadena(i), tipo_slot))
 
     sea partes_fn: lista = []
     agregar_elemento(partes_fn, "define " + retorno + " @zen_fn_" + entero_a_cadena(indice_funcion) + "(" + unir_textos(partes_params) + ") {\nentry:\n")
@@ -242,7 +242,10 @@ funcion emitir_cabecera_ir_llvm(programa: lista) -> texto:
     agregar_elemento(partes_ir, "declare void @zen_rt_panic_overflow()\n")
     agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)\n")
     agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)\n")
-    agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)\n\n")
+    agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)\n")
+    agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)\n")
+    agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.usub.with.overflow.i64(i64, i64)\n")
+    agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)\n\n")
     agregar_elemento(partes_ir, "define internal i64 @zen_strcmp(ptr %left, ptr %right) {\nentry:\n")
     agregar_elemento(partes_ir, "  %left_null = icmp eq ptr %left, null\n")
     agregar_elemento(partes_ir, "  %right_null = icmp eq ptr %right, null\n")
@@ -348,6 +351,10 @@ funcion registrar_mapa_lbl_ir(map_orig: lista, map_curr: lista, orig: texto, nue
     agregar_elemento(map_curr, nuevo)
     retornar longitud(map_orig) - 1
 
+funcion emitir_alloca_alineada_llvm(slot_reg: texto, tipo_ll: texto) -> texto:
+    sea al: entero = alineacion_llvm_de_tipo_ir(tipo_ll)
+    retornar "  " + slot_reg + " = alloca " + tipo_ll + ", align " + entero_a_cadena(al) + "\n"
+
 funcion remapear_phi_labels_ir(linea: texto, map_orig: lista, map_curr: lista) -> texto:
     sea res: texto = linea
     sea i: entero = 0
@@ -355,10 +362,18 @@ funcion remapear_phi_labels_ir(linea: texto, map_orig: lista, map_curr: lista) -
         sea orig: texto = map_orig[i]
         sea curr: texto = map_curr[i]
         si orig != curr:
-            sea aguja: texto = ", %" + orig + " ]"
-            sea p: entero = buscar_cadena(res, aguja, 0)
-            si p >= 0:
-                res = subcadena(res, 0, p) + ", %" + curr + " ]" + subcadena(res, p + longitud_cadena(aguja), longitud_cadena(res))
+            sea aguja1: texto = ", %" + orig + " ]"
+            sea rep1: texto = ", %" + curr + " ]"
+            sea p: entero = buscar_cadena(res, aguja1, 0)
+            mientras p >= 0:
+                res = subcadena(res, 0, p) + rep1 + subcadena(res, p + longitud_cadena(aguja1), longitud_cadena(res))
+                p = buscar_cadena(res, aguja1, p + longitud_cadena(rep1))
+            sea aguja2: texto = ", %" + orig + "]"
+            sea rep2: texto = ", %" + curr + "]"
+            sea p2: entero = buscar_cadena(res, aguja2, 0)
+            mientras p2 >= 0:
+                res = subcadena(res, 0, p2) + rep2 + subcadena(res, p2 + longitud_cadena(aguja2), longitud_cadena(res))
+                p2 = buscar_cadena(res, aguja2, p2 + longitud_cadena(rep2))
         i = i + 1
     retornar res
 

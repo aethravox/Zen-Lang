@@ -123,7 +123,7 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
             si longitud_cadena(linker_dyn) == 0:
                 mostrar texto_rojo("[LLVMZ] Error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
                 retornar 1
-            sea cmd_dyn: texto = escapar_sh_simple(linker_dyn) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _zen_ffi_start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ffi_obj) + " " + escapar_sh_simple(so_obj) + " " + escapar_sh_simple(ir_obj) + " -lc -o " + escapar_sh_simple(bin_path)
+            sea cmd_dyn: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_dyn) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _zen_ffi_start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ffi_obj) + " " + escapar_sh_simple(so_obj) + " " + escapar_sh_simple(ir_obj) + " -lc -o " + escapar_sh_simple(bin_path)
             sea rc_ld_dyn: entero = ejecutar_comando(cmd_dyn)
             si rc_ld_dyn != 0:
                 retornar rc_ld_dyn
@@ -133,7 +133,7 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
             si longitud_cadena(linker_st) == 0:
                 mostrar texto_rojo("[LLVMZ] Error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
                 retornar 1
-            sea cmd_st: texto = escapar_sh_simple(linker_st) + " -static -e _start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ir_obj) + " -o " + escapar_sh_simple(bin_path)
+            sea cmd_st: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_st) + " -static -e _start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ir_obj) + " -o " + escapar_sh_simple(bin_path)
             sea rc_ld_st: entero = ejecutar_comando(cmd_st)
             si rc_ld_st != 0:
                 retornar rc_ld_st
@@ -182,14 +182,14 @@ funcion contiene_texto_ir_llvmz(lista_t: lista, val: texto) -> booleano:
         i = i + 1
     retornar falso
 
-funcion primer_no_espacio_ir_llvmz(s: texto, ini: entero, fin: entero) -> entero:
+funcion primer_no_espacio_ir_llvmz(s: texto, ini: entero, lim: entero) -> entero:
     sea k: entero = ini
-    mientras k < fin:
+    mientras k < lim:
         sea ch: entero = caracter_en(s, k)
         si ch != 32 y ch != 9 y ch != 13:
             retornar k
         k = k + 1
-    retornar fin
+    retornar lim
 
 funcion recolectar_defs_ir_llvmz(ir: texto, defs_out: lista) -> entero:
     sea n: entero = longitud_cadena(ir)

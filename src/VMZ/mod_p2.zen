@@ -6,6 +6,68 @@ importar "ZenSemantic"
 importar "ZenLoader"
 importar "ZenFS"
 importar "ZenVMEstado"
+importar "ZenVGZ"
+
+funcion vm_vgz_push_cmd(l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, val: entero) -> entero:
+    agregar_elemento(l_id, -900)
+    agregar_elemento(l_tipo, 0)
+    agregar_elemento(l_num, val)
+    agregar_elemento(l_act, 1)
+    retornar 1
+
+funcion vm_vgz_renderizar(pool_txt: lista, l_id: lista, l_num: lista, l_act: lista) -> entero:
+    sea n: entero = longitud(l_id)
+    sea i: entero = 0
+    sea tiene_fb: booleano = falso
+    sea fw: entero = 320
+    sea fh: entero = 200
+    sea titulo: texto = "Zen"
+    sea fb: Framebuffer = crear_framebuffer(1, 1)
+    sea ops: lista = []
+    mientras i < n:
+        si l_id[i] == -900 y l_act[i] == 1:
+            agregar_elemento(ops, l_num[i])
+        i = i + 1
+    sea m: entero = longitud(ops)
+    sea k: entero = 0
+    mientras k < m:
+        sea op: entero = ops[k]
+        si op == 1 y k + 3 < m:
+            fw = ops[k + 1]
+            fh = ops[k + 2]
+            si fw < 1:
+                fw = 1
+            si fw > 1024:
+                fw = 1024
+            si fh < 1:
+                fh = 1
+            si fh > 1024:
+                fh = 1024
+            titulo = vm_obtener_texto(pool_txt, ops[k + 3])
+            fb = crear_framebuffer(fw, fh)
+            fb = limpiar_framebuffer(fb, 11, 15, 23)
+            tiene_fb = verdadero
+            k = k + 4
+        sino si op == 2 y k + 3 < m:
+            si tiene_fb:
+                fb = limpiar_framebuffer(fb, ops[k + 1], ops[k + 2], ops[k + 3])
+            k = k + 4
+        sino si op == 3 y k + 7 < m:
+            si tiene_fb:
+                fb = rellenar_rect_fb(fb, ops[k + 1], ops[k + 2], ops[k + 3], ops[k + 4], ops[k + 5], ops[k + 6], ops[k + 7])
+            k = k + 8
+        sino si op == 4 y k + 7 < m:
+            si tiene_fb:
+                sea msg: texto = vm_obtener_texto(pool_txt, ops[k + 3])
+                fb = dibujar_texto_fb(fb, ops[k + 1], ops[k + 2], msg, ops[k + 4], ops[k + 5], ops[k + 6], ops[k + 7])
+            k = k + 8
+        sino:
+            k = k + 1
+    si no tiene_fb:
+        retornar 0
+    sea bytes: entero = guardar_ppm_fb(fb, "vgz_frame.ppm")
+    mostrar "[ZenVM/VGZ] Frame renderizado '" + titulo + "' (" + entero_a_cadena(fw) + "x" + entero_a_cadena(fh) + ", " + entero_a_cadena(bytes) + " bytes P3 -> vgz_frame.ppm)"
+    retornar 1
 
 funcion vm_llamar_builtin(nombre: texto, arg_tipos: lista, arg_nums: lista, ctrl: lista, pool_txt: lista, pool_dec: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, cli_args: lista) -> ValorVM:
     sea argc: entero = longitud(arg_tipos)
@@ -234,10 +296,110 @@ funcion vm_llamar_builtin(nombre: texto, arg_tipos: lista, arg_nums: lista, ctrl
         retornar ValorVM(1, 0)
 
     si nombre == "abrir_ventana" o nombre == "open_window":
+        sea vw: entero = 320
+        sea vh: entero = 200
+        sea vt: texto = "Zen"
+        si argc > 0:
+            vw = vm_a_entero(ValorVM(arg_tipos[0], arg_nums[0]), pool_txt, pool_dec)
+        si argc > 1:
+            vh = vm_a_entero(ValorVM(arg_tipos[1], arg_nums[1]), pool_txt, pool_dec)
+        si argc > 2:
+            vt = vm_a_texto(ValorVM(arg_tipos[2], arg_nums[2]), pool_txt, pool_dec)
+        si vw < 1:
+            vw = 1
+        si vh < 1:
+            vh = 1
+        sea tid_v: entero = vm_internar_texto(pool_txt, vt)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, 1)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, vw)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, vh)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, tid_v)
+        mostrar "[ZenVM/VGZ] Ventana '" + vt + "' (" + entero_a_cadena(vw) + "x" + entero_a_cadena(vh) + ") inicializada (ZenVGZ puro)"
+        retornar ValorVM(0, vw * vh)
+
+    si nombre == "limpiar_ventana" o nombre == "clear_window":
+        sea cr: entero = 11
+        sea cg: entero = 15
+        sea cb: entero = 23
+        si argc > 0:
+            cr = vm_a_entero(ValorVM(arg_tipos[0], arg_nums[0]), pool_txt, pool_dec)
+        si argc > 1:
+            cg = vm_a_entero(ValorVM(arg_tipos[1], arg_nums[1]), pool_txt, pool_dec)
+        si argc > 2:
+            cb = vm_a_entero(ValorVM(arg_tipos[2], arg_nums[2]), pool_txt, pool_dec)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, 2)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, cr)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, cg)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, cb)
         retornar ValorVM(0, 1)
 
-    si nombre == "limpiar_ventana" o nombre == "clear_window" o nombre == "dibujar_rect" o nombre == "draw_rect" o nombre == "dibujar_texto" o nombre == "draw_text" o nombre == "renderizar_ventana" o nombre == "render_window":
-        retornar ValorVM(0, 0)
+    si nombre == "dibujar_rect" o nombre == "draw_rect":
+        sea rx: entero = 0
+        sea ry: entero = 0
+        sea rw: entero = 10
+        sea rh: entero = 10
+        sea rr: entero = 255
+        sea rg: entero = 255
+        sea rb: entero = 255
+        si argc > 0:
+            rx = vm_a_entero(ValorVM(arg_tipos[0], arg_nums[0]), pool_txt, pool_dec)
+        si argc > 1:
+            ry = vm_a_entero(ValorVM(arg_tipos[1], arg_nums[1]), pool_txt, pool_dec)
+        si argc > 2:
+            rw = vm_a_entero(ValorVM(arg_tipos[2], arg_nums[2]), pool_txt, pool_dec)
+        si argc > 3:
+            rh = vm_a_entero(ValorVM(arg_tipos[3], arg_nums[3]), pool_txt, pool_dec)
+        si argc > 4:
+            rr = vm_a_entero(ValorVM(arg_tipos[4], arg_nums[4]), pool_txt, pool_dec)
+        si argc > 5:
+            rg = vm_a_entero(ValorVM(arg_tipos[5], arg_nums[5]), pool_txt, pool_dec)
+        si argc > 6:
+            rb = vm_a_entero(ValorVM(arg_tipos[6], arg_nums[6]), pool_txt, pool_dec)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, 3)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, rx)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, ry)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, rw)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, rh)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, rr)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, rg)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, rb)
+        retornar ValorVM(0, 1)
+
+    si nombre == "dibujar_texto" o nombre == "draw_text":
+        sea tx: entero = 0
+        sea ty: entero = 0
+        sea tmsg: texto = ""
+        sea tsc: entero = 1
+        sea tr: entero = 255
+        sea tg: entero = 255
+        sea tb: entero = 255
+        si argc > 0:
+            tx = vm_a_entero(ValorVM(arg_tipos[0], arg_nums[0]), pool_txt, pool_dec)
+        si argc > 1:
+            ty = vm_a_entero(ValorVM(arg_tipos[1], arg_nums[1]), pool_txt, pool_dec)
+        si argc > 2:
+            tmsg = vm_a_texto(ValorVM(arg_tipos[2], arg_nums[2]), pool_txt, pool_dec)
+        si argc > 3:
+            tsc = vm_a_entero(ValorVM(arg_tipos[3], arg_nums[3]), pool_txt, pool_dec)
+        si argc > 4:
+            tr = vm_a_entero(ValorVM(arg_tipos[4], arg_nums[4]), pool_txt, pool_dec)
+        si argc > 5:
+            tg = vm_a_entero(ValorVM(arg_tipos[5], arg_nums[5]), pool_txt, pool_dec)
+        si argc > 6:
+            tb = vm_a_entero(ValorVM(arg_tipos[6], arg_nums[6]), pool_txt, pool_dec)
+        sea msg_id: entero = vm_internar_texto(pool_txt, tmsg)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, 4)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, tx)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, ty)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, msg_id)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, tsc)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, tr)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, tg)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, tb)
+        retornar ValorVM(0, 1)
+
+    si nombre == "renderizar_ventana" o nombre == "render_window":
+        retornar ValorVM(0, vm_vgz_renderizar(pool_txt, l_id, l_num, l_act))
 
     si nombre == "crear_escena" o nombre == "spawn_cube" o nombre == "paso_fisica":
         retornar ValorVM(0, 0)

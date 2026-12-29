@@ -153,6 +153,9 @@ fn load_project_with_overrides(
         scan_roots.push(m.clone());
     }
     scan_roots.push(entry_dir.to_path_buf());
+    if let Some(sr) = std_root {
+        scan_roots.push(sr.to_path_buf());
+    }
     for d in effective_deps.values() {
         scan_roots.push(d.clone());
     }

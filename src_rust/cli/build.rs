@@ -414,7 +414,20 @@ pub(crate) fn cmd_llvm_zen(args: &[String]) -> Result<(), String> {
     let temp_entry = project_dir.join(format!(".zen-llvm-zen-{}.zen", process::id()));
     let mut wrapper = String::new();
     wrapper.push_str("Lenguaje \"español\"\n");
-    wrapper.push_str("importar \"ZenLLVM\"\n\n");
+    if let Some(sr) = std_root.as_deref() {
+        let llvm_zen = sr.join("core").join("backend").join("llvm.zen");
+        if llvm_zen.is_file() {
+            let llvm_zen_canon = fs::canonicalize(&llvm_zen).unwrap_or(llvm_zen);
+            wrapper.push_str(&format!(
+                "importar {}\n\n",
+                zen_string_literal(&llvm_zen_canon)
+            ));
+        } else {
+            wrapper.push_str("importar \"ZenLLVM\"\n\n");
+        }
+    } else {
+        wrapper.push_str("importar \"ZenLLVM\"\n\n");
+    }
     wrapper.push_str("funcion principal():\n");
     wrapper.push_str("    sea modulos: lista = []\n");
     for module in &modules {

@@ -168,7 +168,7 @@ pub(crate) fn parse_common_flags(args: &[String]) -> CommonFlags {
 }
 
 pub(crate) fn find_std_root(entry: &Path) -> Option<PathBuf> {
-    let candidates = [
+    let mut candidates = vec![
         PathBuf::from("Zen-Lang/src"),
         PathBuf::from("src"),
         entry
@@ -176,8 +176,16 @@ pub(crate) fn find_std_root(entry: &Path) -> Option<PathBuf> {
             .unwrap_or_else(|| Path::new("."))
             .join("../src"),
     ];
+    if let Ok(canon) = std::fs::canonicalize(entry) {
+        if let Some(parent) = canon.parent() {
+            candidates.push(parent.join("../src"));
+            if let Some(grand) = parent.parent() {
+                candidates.push(grand.join("src"));
+            }
+        }
+    }
     for c in candidates {
-        if c.is_dir() && c.join("3DZ").is_dir() {
+        if c.is_dir() && (c.join("LLVMZ").is_dir() && c.join("core").is_dir()) {
             return Some(c);
         }
     }

@@ -1,0 +1,37 @@
+Lenguaje "español"
+
+funcion principal() -> entero:
+    # Ventana gráfica VGZ (framebuffer no_std puro, sin CSS)
+    abrir_ventana(640, 360, "Zen VGZ Preview")
+    limpiar_ventana(11, 15, 23)
+
+    # Franja superior y marco
+    dibujar_rect(0, 0, 640, 56, 16, 185, 129)
+    dibujar_texto(24, 18, "ZEN LANG - VGZ EN ACCION", 3, 11, 15, 23)
+
+    # Borde del panel central
+    dibujar_rect(24, 80, 592, 200, 30, 41, 59)
+    dibujar_rect(28, 84, 584, 192, 15, 23, 42)
+
+    # Contenido principal
+    dibujar_texto(48, 108, "Hola mundo desde Zen!", 3, 241, 245, 249)
+    dibujar_texto(48, 148, "Renderizado con el framebuffer VGZ (sin CSS)", 2, 148, 163, 184)
+
+    # Bloques de color RGB + acento Zen
+    dibujar_rect(48, 190, 76, 56, 239, 68, 68)
+    dibujar_rect(140, 190, 76, 56, 245, 158, 11)
+    dibujar_rect(232, 190, 76, 56, 16, 185, 129)
+    dibujar_rect(324, 190, 76, 56, 56, 189, 248)
+    dibujar_rect(416, 190, 76, 56, 168, 85, 247)
+
+    dibujar_rect(512, 190, 76, 56, 52, 211, 153)
+    dibujar_texto(524, 210, "VGZ", 2, 11, 15, 23)
+
+    # Pie de pantalla con texto ASCII y acentos soportados por FONT_5X7_GLYPHS
+    dibujar_rect(24, 300, 592, 36, 30, 41, 59)
+    dibujar_texto(40, 311, "640x360 P6 PPM -> ¡Cero CSS, puro framebuffer!", 2, 167, 243, 208)
+
+    # Escribir vgz_frame.ppm
+    renderizar_ventana()
+    mostrar "App VGZ renderizada correctamente."
+    retornar 0

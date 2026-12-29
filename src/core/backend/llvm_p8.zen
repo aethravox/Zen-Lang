@@ -4,6 +4,31 @@ importar "ZenSemantic"
 importar "../frontend/desugar.zen"
 importar "mir_bridge.zen"
 
+funcion valor_min_entero_con_signo_ir(ty: texto) -> texto:
+    si ty == "i8":
+        retornar "-128"
+    si ty == "i16":
+        retornar "-32768"
+    si ty == "i32":
+        retornar "-2147483648"
+    si ty == "i128":
+        retornar "-170141183460469231731687303715884105728"
+    retornar "-9223372036854775808"
+
+funcion es_tipo_entero_seg_ir(ty: texto) -> booleano:
+    retornar ty == "i8" o ty == "i16" o ty == "i32" o ty == "i64" o ty == "i128"
+
+funcion registrar_decl_unica_ir(extra_decls: lista, ir_code: texto, decl_ln: texto) -> entero:
+    si buscar_cadena(ir_code, decl_ln, 0) >= 0:
+        retornar 0
+    sea k: entero = 0
+    mientras k < longitud(extra_decls):
+        si extra_decls[k] == decl_ln:
+            retornar 0
+        k = k + 1
+    agregar_elemento(extra_decls, decl_ln)
+    retornar 1
+
 funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) -> texto:
     si no checked_arith:
         retornar ir_code
@@ -11,6 +36,7 @@ funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) 
     si n == 0:
         retornar ir_code
     sea out: lista = []
+    sea extra_decls: lista = []
     sea run_ini: entero = 0
     sea dentro_fn: booleano = falso
     sea lbl_orig: texto = "entry"
@@ -58,74 +84,107 @@ funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) 
                             sea reg_dest: texto = subcadena(ln, 2, eq_pos)
                             sea id_tok: texto = subcadena(ln, 9, eq_pos)
                             sea resto: texto = subcadena(ln, eq_pos + 3, len_ln)
-                            sea len_r: entero = longitud_cadena(resto)
-                            sea intrin: texto = ""
-                            sea op_len: entero = 0
-                            sea es_div: booleano = falso
-                            sea div_op: texto = ""
-                            si len_r > 8:
-                                sea r0: entero = caracter_en(resto, 0)
-                                si r0 == 97 y subcadena(resto, 0, 8) == "add i64 ":
-                                    intrin = "@llvm.sadd.with.overflow.i64"
-                                    op_len = 8
-                                sino si r0 == 115:
-                                    si subcadena(resto, 0, 8) == "sub i64 ":
-                                        intrin = "@llvm.ssub.with.overflow.i64"
-                                        op_len = 8
-                                    sino si len_r > 9 y subcadena(resto, 0, 9) == "sdiv i64 ":
-                                        es_div = verdadero
-                                        div_op = "sdiv"
-                                        op_len = 9
-                                    sino si len_r > 9 y subcadena(resto, 0, 9) == "srem i64 ":
-                                        es_div = verdadero
-                                        div_op = "srem"
-                                        op_len = 9
-                                sino si r0 == 109 y subcadena(resto, 0, 8) == "mul i64 ":
-                                    intrin = "@llvm.smul.with.overflow.i64"
-                                    op_len = 8
-                            si op_len > 0:
-                                sea args_str: texto = subcadena(resto, op_len, len_r)
-                                sea coma: entero = buscar_cadena(args_str, ", ", 0)
-                                si coma > 0:
-                                    sea lhs: texto = subcadena(args_str, 0, coma)
-                                    sea rhs: texto = subcadena(args_str, coma + 2, longitud_cadena(args_str))
-                                    si longitud_cadena(intrin) > 0:
-                                        si ini > run_ini:
-                                            agregar_elemento(out, subcadena(ir_code, run_ini, ini))
-                                        sea lbl_trap: texto = "ovf_trap_" + id_tok
-                                        sea lbl_ok: texto = "ovf_ok_" + id_tok
-                                        agregar_elemento(out, "  " + reg_dest + "_ovf = call { i64, i1 } " + intrin + "(i64 " + lhs + ", i64 " + rhs + ")\n")
-                                        agregar_elemento(out, "  " + reg_dest + " = extractvalue { i64, i1 } " + reg_dest + "_ovf, 0\n")
-                                        agregar_elemento(out, "  " + reg_dest + "_err = extractvalue { i64, i1 } " + reg_dest + "_ovf, 1\n")
-                                        agregar_elemento(out, "  br i1 " + reg_dest + "_err, label %" + lbl_trap + ", label %" + lbl_ok + "\n")
-                                        agregar_elemento(out, lbl_trap + ":\n")
-                                        agregar_elemento(out, "  call void @zen_rt_panic_overflow()\n")
-                                        agregar_elemento(out, "  unreachable\n")
-                                        agregar_elemento(out, lbl_ok + ":\n")
-                                        registrar_mapa_lbl_ir(map_orig, map_curr, lbl_orig, lbl_ok)
-                                        tiene_mapa = verdadero
-                                        run_ini = i + 1
-                                    sino si es_div:
-                                        si ini > run_ini:
-                                            agregar_elemento(out, subcadena(ir_code, run_ini, ini))
-                                        sea lbl_dz_t: texto = "dz_trap_" + id_tok
-                                        sea lbl_dz_ok: texto = "dz_ok_" + id_tok
-                                        agregar_elemento(out, "  " + reg_dest + "_dz = icmp eq i64 " + rhs + ", 0\n")
-                                        agregar_elemento(out, "  br i1 " + reg_dest + "_dz, label %" + lbl_dz_t + ", label %" + lbl_dz_ok + "\n")
-                                        agregar_elemento(out, lbl_dz_t + ":\n")
-                                        agregar_elemento(out, "  call void @zen_rt_panic_div_zero()\n")
-                                        agregar_elemento(out, "  unreachable\n")
-                                        agregar_elemento(out, lbl_dz_ok + ":\n")
-                                        agregar_elemento(out, "  " + reg_dest + " = " + div_op + " i64 " + lhs + ", " + rhs + "\n")
-                                        registrar_mapa_lbl_ir(map_orig, map_curr, lbl_orig, lbl_dz_ok)
-                                        tiene_mapa = verdadero
-                                        run_ini = i + 1
+                            sea sp1: entero = buscar_cadena(resto, " ", 0)
+                            si sp1 > 0:
+                                sea op_tok: texto = subcadena(resto, 0, sp1)
+                                sea desp_op: texto = subcadena(resto, sp1 + 1, longitud_cadena(resto))
+                                sea sp2: entero = buscar_cadena(desp_op, " ", 0)
+                                si sp2 > 0:
+                                    sea ty_tok: texto = subcadena(desp_op, 0, sp2)
+                                    si es_tipo_entero_seg_ir(ty_tok):
+                                        sea args_str: texto = subcadena(desp_op, sp2 + 1, longitud_cadena(desp_op))
+                                        sea coma: entero = buscar_cadena(args_str, ", ", 0)
+                                        si coma > 0:
+                                            sea lhs: texto = subcadena(args_str, 0, coma)
+                                            sea rhs: texto = subcadena(args_str, coma + 2, longitud_cadena(args_str))
+                                            sea intrin: texto = ""
+                                            sea es_sdiv: booleano = falso
+                                            sea es_udiv: booleano = falso
+                                            si op_tok == "add":
+                                                intrin = "@llvm.sadd.with.overflow." + ty_tok
+                                            sino si op_tok == "sub":
+                                                intrin = "@llvm.ssub.with.overflow." + ty_tok
+                                            sino si op_tok == "mul":
+                                                intrin = "@llvm.smul.with.overflow." + ty_tok
+                                            sino si op_tok == "sdiv" o op_tok == "srem":
+                                                es_sdiv = verdadero
+                                            sino si op_tok == "udiv" o op_tok == "urem":
+                                                es_udiv = verdadero
+                                            si longitud_cadena(intrin) > 0:
+                                                sea ret_ovf: texto = "{ " + ty_tok + ", i1 }"
+                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare " + ret_ovf + " " + intrin + "(" + ty_tok + ", " + ty_tok + ")\n")
+                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare void @zen_rt_panic_overflow()\n")
+                                                si ini > run_ini:
+                                                    agregar_elemento(out, subcadena(ir_code, run_ini, ini))
+                                                sea lbl_trap: texto = "ovf_trap_" + id_tok
+                                                sea lbl_ok: texto = "ovf_ok_" + id_tok
+                                                agregar_elemento(out, "  " + reg_dest + "_ovf = call " + ret_ovf + " " + intrin + "(" + ty_tok + " " + lhs + ", " + ty_tok + " " + rhs + ")\n")
+                                                agregar_elemento(out, "  " + reg_dest + " = extractvalue " + ret_ovf + " " + reg_dest + "_ovf, 0\n")
+                                                agregar_elemento(out, "  " + reg_dest + "_err = extractvalue " + ret_ovf + " " + reg_dest + "_ovf, 1\n")
+                                                agregar_elemento(out, "  br i1 " + reg_dest + "_err, label %" + lbl_trap + ", label %" + lbl_ok + "\n")
+                                                agregar_elemento(out, lbl_trap + ":\n")
+                                                agregar_elemento(out, "  call void @zen_rt_panic_overflow()\n")
+                                                agregar_elemento(out, "  unreachable\n")
+                                                agregar_elemento(out, lbl_ok + ":\n")
+                                                registrar_mapa_lbl_ir(map_orig, map_curr, lbl_orig, lbl_ok)
+                                                tiene_mapa = verdadero
+                                                run_ini = i + 1
+                                            sino si es_sdiv:
+                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare void @zen_rt_panic_div_zero()\n")
+                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare void @zen_rt_panic_overflow()\n")
+                                                si ini > run_ini:
+                                                    agregar_elemento(out, subcadena(ir_code, run_ini, ini))
+                                                sea lbl_dz_t: texto = "dz_trap_" + id_tok
+                                                sea lbl_dz_c: texto = "dz_chk_" + id_tok
+                                                sea lbl_dz_o: texto = "dz_ovf_" + id_tok
+                                                sea lbl_dz_ok: texto = "dz_ok_" + id_tok
+                                                sea min_lit: texto = valor_min_entero_con_signo_ir(ty_tok)
+                                                agregar_elemento(out, "  " + reg_dest + "_dz = icmp eq " + ty_tok + " " + rhs + ", 0\n")
+                                                agregar_elemento(out, "  br i1 " + reg_dest + "_dz, label %" + lbl_dz_t + ", label %" + lbl_dz_c + "\n")
+                                                agregar_elemento(out, lbl_dz_t + ":\n")
+                                                agregar_elemento(out, "  call void @zen_rt_panic_div_zero()\n")
+                                                agregar_elemento(out, "  unreachable\n")
+                                                agregar_elemento(out, lbl_dz_c + ":\n")
+                                                agregar_elemento(out, "  " + reg_dest + "_min = icmp eq " + ty_tok + " " + lhs + ", " + min_lit + "\n")
+                                                agregar_elemento(out, "  " + reg_dest + "_m1 = icmp eq " + ty_tok + " " + rhs + ", -1\n")
+                                                agregar_elemento(out, "  " + reg_dest + "_sbo = and i1 " + reg_dest + "_min, " + reg_dest + "_m1\n")
+                                                agregar_elemento(out, "  br i1 " + reg_dest + "_sbo, label %" + lbl_dz_o + ", label %" + lbl_dz_ok + "\n")
+                                                agregar_elemento(out, lbl_dz_o + ":\n")
+                                                agregar_elemento(out, "  call void @zen_rt_panic_overflow()\n")
+                                                agregar_elemento(out, "  unreachable\n")
+                                                agregar_elemento(out, lbl_dz_ok + ":\n")
+                                                agregar_elemento(out, "  " + reg_dest + " = " + op_tok + " " + ty_tok + " " + lhs + ", " + rhs + "\n")
+                                                registrar_mapa_lbl_ir(map_orig, map_curr, lbl_orig, lbl_dz_ok)
+                                                tiene_mapa = verdadero
+                                                run_ini = i + 1
+                                            sino si es_udiv:
+                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare void @zen_rt_panic_div_zero()\n")
+                                                si ini > run_ini:
+                                                    agregar_elemento(out, subcadena(ir_code, run_ini, ini))
+                                                sea lbl_udz_t: texto = "udz_trap_" + id_tok
+                                                sea lbl_udz_ok: texto = "udz_ok_" + id_tok
+                                                agregar_elemento(out, "  " + reg_dest + "_dz = icmp eq " + ty_tok + " " + rhs + ", 0\n")
+                                                agregar_elemento(out, "  br i1 " + reg_dest + "_dz, label %" + lbl_udz_t + ", label %" + lbl_udz_ok + "\n")
+                                                agregar_elemento(out, lbl_udz_t + ":\n")
+                                                agregar_elemento(out, "  call void @zen_rt_panic_div_zero()\n")
+                                                agregar_elemento(out, "  unreachable\n")
+                                                agregar_elemento(out, lbl_udz_ok + ":\n")
+                                                agregar_elemento(out, "  " + reg_dest + " = " + op_tok + " " + ty_tok + " " + lhs + ", " + rhs + "\n")
+                                                registrar_mapa_lbl_ir(map_orig, map_curr, lbl_orig, lbl_udz_ok)
+                                                tiene_mapa = verdadero
+                                                run_ini = i + 1
             ini = i + 1
         i = i + 1
     si n > run_ini:
         agregar_elemento(out, subcadena(ir_code, run_ini, n))
     si caracter_en(ir_code, n - 1) != 10:
         agregar_elemento(out, "\n")
+    si longitud(extra_decls) > 0:
+        agregar_elemento(out, "\n")
+        sea di: entero = 0
+        mientras di < longitud(extra_decls):
+            agregar_elemento(out, extra_decls[di])
+            di = di + 1
     retornar unir_textos(out)
 
 funcion compilar_ast_llvm_interno(programa: lista, validar_semantica: booleano) -> lista:

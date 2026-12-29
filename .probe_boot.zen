@@ -1,0 +1,39 @@
+Lenguaje "español"
+importar "src/core/backend/llvm.zen"
+importar "src/tools/loader.zen"
+
+funcion principal():
+    sea t0: entero = tiempo_ms()
+    sea mods: lista = descubrir_modulos_proyecto("src/cli/Main.zen")
+    sea t1: entero = tiempo_ms()
+    mostrar "descubrir=" + entero_a_cadena(t1 - t0) + "ms mods=" + entero_a_cadena(longitud(mods))
+
+    sea fp: texto = preprocesar_fuente_zen(leer_archivo("src/cli/Main.zen"))
+    sea p0: lista = parsear_sentencias(tokenizar(fp))
+    sea aliases: lista = []
+    sea rutas: lista = []
+    sea fuentes: lista = []
+    sea progs: lista = []
+    para i en 0..longitud(mods):
+        sea r: texto = normalizar_ruta_llvm(mods[i])
+        sea src: texto = preprocesar_fuente_zen(leer_archivo(r))
+        sea pr: lista = parsear_sentencias(tokenizar(src))
+        sea al: texto = alias_registrado_llvm(pr)
+        agregar_elemento(aliases, al)
+        agregar_elemento(rutas, r)
+        agregar_elemento(fuentes, src)
+        agregar_elemento(progs, pr)
+    sea t2: entero = tiempo_ms()
+    mostrar "lex+parse_175=" + entero_a_cadena(t2 - t1) + "ms"
+
+    sea ast_tot: lista = ensamblar_ast_modulos_llvm("src/cli/Main.zen", p0, rutas, fuentes, progs, aliases, falso)
+    sea t3: entero = tiempo_ms()
+    mostrar "ensamblar=" + entero_a_cadena(t3 - t2) + "ms nodos=" + entero_a_cadena(longitud(ast_tot))
+
+    sea prep: lista = preparar_codegen_llvm(ast_tot)
+    sea t4: entero = tiempo_ms()
+    mostrar "preparar_codegen=" + entero_a_cadena(t4 - t3) + "ms prep_len=" + entero_a_cadena(longitud(prep))
+
+    sea cab: texto = emitir_cabecera_ir_llvm(prep)
+    sea t5: entero = tiempo_ms()
+    mostrar "cabecera=" + entero_a_cadena(t5 - t4) + "ms"
