@@ -6,14 +6,17 @@ use super::tokens::{Token, TokenKind};
 
 mod assign;
 mod calls;
+mod calls_args;
 mod closure;
 mod decls_enums;
 mod decls_fns;
 mod decls_impl;
 mod decls_types;
+mod decls_types_parse;
 mod destructure;
 mod expr_ops;
 mod generics;
+mod generics_inst;
 mod infer;
 mod loops;
 mod match_expr;
@@ -23,8 +26,10 @@ mod raii;
 mod stmts;
 mod subst;
 mod subst_vars;
+mod vis;
 
 use generics::{GenericEnumTemplate, GenericFnTemplate, GenericStructTemplate, TraitMethod};
+pub(super) use vis::ident_like_name;
 
 pub(super) struct Parser {
     pub(super) tokens: Vec<Token>,
@@ -417,78 +422,6 @@ impl Parser {
             top_stmts,
             initial_memory,
         })
-    }
-
-    fn visibility_value(kw: &str) -> Option<bool> {
-        match kw {
-            "pub" | "publico" | "public" => Some(true),
-            "priv" | "privado" | "private" => Some(false),
-            _ => None,
-        }
-    }
-
-    pub(super) fn take_visibility_if_decl(&mut self) -> Option<bool> {
-        let vis = match self.peek().kind {
-            TokenKind::Ident(ref kw) => Self::visibility_value(kw)?,
-            _ => return None,
-        };
-        let next = &self.peek_next().kind;
-        let is_decl = matches!(
-            next,
-            TokenKind::Fn
-                | TokenKind::Struct
-                | TokenKind::Enum
-                | TokenKind::Impl
-                | TokenKind::Const
-        ) || matches!(
-            next,
-            TokenKind::Ident(ref nkw)
-                if matches!(
-                    nkw.as_str(),
-                    "rasgo" | "interfaz" | "trait" | "tipo" | "type" | "externo" | "extern"
-                )
-        );
-        if is_decl {
-            self.advance();
-            Some(vis)
-        } else {
-            None
-        }
-    }
-
-    pub(super) fn take_visibility_in_struct(&mut self) -> Option<bool> {
-        let vis = match self.peek().kind {
-            TokenKind::Ident(ref kw) => Self::visibility_value(kw)?,
-            _ => return None,
-        };
-        if matches!(self.peek_next().kind, TokenKind::Ident(_)) {
-            self.advance();
-            Some(vis)
-        } else {
-            None
-        }
-    }
-}
-
-pub(super) fn ident_like_name(kind: &TokenKind, lang: Lang) -> Option<String> {
-    match kind {
-        TokenKind::Ident(n) => Some(n.clone()),
-        TokenKind::And if lang == Lang::Spanish => Some("y".to_string()),
-        TokenKind::Or if lang == Lang::Spanish => Some("o".to_string()),
-        TokenKind::In => Some(if lang == Lang::Spanish { "en" } else { "in" }.to_string()),
-        TokenKind::DirPlatform => {
-            Some(if lang == Lang::Spanish { "plataforma" } else { "platform" }.to_string())
-        }
-        TokenKind::DirMemory => {
-            Some(if lang == Lang::Spanish { "memoria" } else { "memory" }.to_string())
-        }
-        TokenKind::DirLang => {
-            Some(if lang == Lang::Spanish { "lenguaje" } else { "language" }.to_string())
-        }
-        TokenKind::DirRegister => {
-            Some(if lang == Lang::Spanish { "registrar" } else { "register" }.to_string())
-        }
-        _ => None,
     }
 }
 

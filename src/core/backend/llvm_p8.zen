@@ -3,6 +3,7 @@ Registrar "ZenLLVMP8"
 importar "ZenSemantic"
 importar "../frontend/desugar.zen"
 importar "mir_bridge.zen"
+importar "llvm_p9.zen"
 
 funcion valor_min_entero_con_signo_ir(ty: texto) -> texto:
     si ty == "i8":

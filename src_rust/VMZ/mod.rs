@@ -2,9 +2,11 @@
 // Ejecución directa con soporte bilingüe, Memoria auto/manual, estructuras, listas, bucles para/for y VGZ.
 
 mod builtins;
+mod builtins_io;
 mod closures;
 mod collections;
 mod exec;
+mod exec_expr;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

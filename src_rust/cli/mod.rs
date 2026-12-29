@@ -1,5 +1,6 @@
 pub(crate) mod build;
 pub(crate) mod build_llvm_zen;
+pub(crate) mod check_cmd;
 pub(crate) mod check_mz;
 pub(crate) mod flags;
 pub(crate) mod pkg;

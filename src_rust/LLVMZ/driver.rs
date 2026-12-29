@@ -10,7 +10,12 @@ use crate::core::{BuildProgress, CheckedInfo, FnSig, Program, ZenType};
 pub use super::driver_link_ir::{
     assemble_link_linux_x64, assemble_link_linux_x64_with_opt, assemble_link_target_with_opt,
 };
-use super::driver_link_ir::{emit_ffi_entry_ir, emit_runtime_for_target, supports_ffi_entry};
+#[cfg(test)]
+pub(super) use super::driver_link_ir::compile_ir_to_obj;
+use super::driver_link_ir::{
+    compile_ir_to_obj_with_opt, emit_ffi_entry_ir, emit_runtime_for_target, fnv1a_hex,
+    load_cache_manifest, save_cache_manifest, supports_ffi_entry,
+};
 use super::emit_module::emit_module_ir_with_externs;
 use super::ir_types::ExternCAbi;
 use super::linker::{apply_llvm_lib_env, find_tool, link_target, write_embedded_sysroot};
@@ -456,94 +461,4 @@ pub fn compile_target_with_progress(
         total_ms: start.elapsed().as_millis(),
         llvm_version,
     })
-}
-
-pub(super) fn compile_ir_to_obj(
-    ir_path: &Path,
-    obj_path: &Path,
-    ir_code: &str,
-    target: TargetPlatform,
-) -> Result<(), String> {
-    compile_ir_to_obj_with_opt(ir_path, obj_path, ir_code, target, false)
-}
-
-pub(super) fn compile_ir_to_obj_with_opt(
-    ir_path: &Path,
-    obj_path: &Path,
-    ir_code: &str,
-    target: TargetPlatform,
-    release: bool,
-) -> Result<(), String> {
-    fs::write(ir_path, ir_code)
-        .map_err(|e| format!("Error escribiendo IR {}: {}", ir_path.display(), e))?;
-    if let Some(res) = llvm_so::try_compile_ir_to_obj(
-        ir_code,
-        obj_path,
-        target.triple(),
-        target.needs_pic(),
-        release,
-    ) {
-        return res;
-    }
-    if let Some(llc_bin) = find_tool(&["llc-23", "llc"]) {
-        let opt_flag = if release { "-O3" } else { "-O2" };
-        let mut cmd = Command::new(&llc_bin);
-        apply_llvm_lib_env(&mut cmd, &llc_bin);
-        cmd.arg(format!("-mtriple={}", target.triple()))
-            .arg("-filetype=obj")
-            .arg(opt_flag);
-        if target.needs_pic() {
-            cmd.arg("-relocation-model=pic");
-        }
-        cmd.arg(ir_path).arg("-o").arg(obj_path);
-        let out = cmd
-            .output()
-            .map_err(|e| format!("Fallo ejecutando {}: {}", llc_bin, e))?;
-        if !out.status.success() {
-            return Err(format!(
-                "LLVM 23 ({}) error compilando {}:\n{}",
-                llc_bin,
-                ir_path.display(),
-                String::from_utf8_lossy(&out.stderr)
-            ));
-        }
-        return Ok(());
-    }
-    Err(
-        "No se encontró libLLVM ni llc-23 en el sistema (coloca libLLVM/LLVM-C junto al ejecutable o en ~/.zen/llvm/)"
-            .to_string(),
-    )
-}
-
-fn load_cache_manifest(path: &Path) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    if let Ok(raw) = fs::read_to_string(path) {
-        for line in raw.lines() {
-            if let Some((k, v)) = line.split_once('=') {
-                map.insert(k.trim().to_string(), v.trim().to_string());
-            }
-        }
-    }
-    map
-}
-
-fn save_cache_manifest(path: &Path, map: &HashMap<String, String>) -> Result<(), String> {
-    let mut keys: Vec<&String> = map.keys().collect();
-    keys.sort();
-    let mut buf = String::new();
-    for k in keys {
-        if let Some(v) = map.get(k) {
-            buf.push_str(&format!("{}={}\n", k, v));
-        }
-    }
-    fs::write(path, buf).map_err(|e| format!("Error guardando caché {}: {}", path.display(), e))
-}
-
-pub(super) fn fnv1a_hex(input: &str) -> String {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for b in input.as_bytes() {
-        hash ^= *b as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{:016x}", hash)
 }

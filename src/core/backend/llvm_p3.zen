@@ -3,6 +3,7 @@ Registrar "ZenLLVMP3"
 importar "ZenSemantic"
 importar "../frontend/desugar.zen"
 importar "mir_bridge.zen"
+importar "llvm_p3_ops.zen"
 
 funcion cantidad_argumentos_builtin_cadena_llvm(nombre: texto) -> entero:
     si nombre == "longitud_cadena" o nombre == "string_len" o nombre == "codigo_a_cadena" o nombre == "from_char_code" o nombre == "unir_textos" o nombre == "str_join" o nombre == "entero_a_cadena" o nombre == "int_to_str" o nombre == "convertir_entero" o nombre == "parse_int" o nombre == "decimal_a_cadena" o nombre == "float_to_str" o nombre == "convertir_decimal" o nombre == "parse_float" o nombre == "mostrar_error" o nombre == "eprint":
