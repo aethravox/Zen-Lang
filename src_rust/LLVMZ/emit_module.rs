@@ -195,16 +195,46 @@ pub(super) fn emit_module_ir_with_externs(
         }
 
         if !returned {
+            let mut exit_i64: Option<String> = None;
             if ctx.defined_here.contains_key("principal") || ctx.all_sigs.contains_key("principal")
             {
                 let res = ctx.next_tmp();
                 fn_body.push_str(&format!("  {} = call i64 @principal()\n", res));
+                let ret_kind = ctx
+                    .defined_here
+                    .get("principal")
+                    .map(|f| zen_type_to_ir_kind(f.return_type.as_ref().unwrap_or(&ZenType::Int)))
+                    .or_else(|| {
+                        ctx.all_sigs
+                            .get("principal")
+                            .map(|sig| zen_type_to_ir_kind(&sig.ret))
+                    })
+                    .unwrap_or(IrValKind::I64);
+                if ret_kind == IrValKind::I64 {
+                    exit_i64 = Some(res);
+                }
             } else if ctx.defined_here.contains_key("main") {
                 let res = ctx.next_tmp();
                 fn_body.push_str(&format!("  {} = call i64 @zen_user_main()\n", res));
+                let ret_kind = ctx
+                    .defined_here
+                    .get("main")
+                    .map(|f| zen_type_to_ir_kind(f.return_type.as_ref().unwrap_or(&ZenType::Int)))
+                    .unwrap_or(IrValKind::I64);
+                if ret_kind == IrValKind::I64 {
+                    exit_i64 = Some(res);
+                }
             }
             if ctx.is_wasm {
-                fn_body.push_str("  ret i64 0\n");
+                if let Some(rc) = exit_i64 {
+                    fn_body.push_str(&format!("  ret i64 {}\n", rc));
+                } else {
+                    fn_body.push_str("  ret i64 0\n");
+                }
+            } else if let Some(rc) = exit_i64 {
+                let tr = ctx.next_tmp();
+                fn_body.push_str(&format!("  {} = trunc i64 {} to i32\n", tr, rc));
+                fn_body.push_str(&format!("  ret i32 {}\n", tr));
             } else {
                 fn_body.push_str("  ret i32 0\n");
             }

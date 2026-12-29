@@ -261,13 +261,11 @@ funcion es_asignacion_compatible_estricta(esperado: texto, encontrado: texto) ->
         si es_tipo_sin_signo_expr(e) != es_tipo_sin_signo_expr(f):
             retornar falso
         retornar ancho_bits_tipo_expr(f) <= ancho_bits_tipo_expr(e)
-    # Flotantes exactos: sin mezcla implícita f64 -> f32
+    # Flotantes exactos: sin mezcla implícita f64 -> f32 (permite widening f32 -> f64)
     si es_tipo_flotante_exacto(e) y es_tipo_flotante_exacto(f):
-        si f == "flotante":
+        si f == "flotante" o e == "flotante":
             retornar verdadero
-        si e == "flotante":
-            retornar verdadero
-        retornar e == f
+        retornar ancho_bits_tipo_expr(f) <= ancho_bits_tipo_expr(e)
     retornar es_asignacion_compatible(e, f)
 
 funcion es_enviable_send(tipo: texto) -> booleano:
@@ -372,10 +370,8 @@ funcion inferir_tipo_binaria(op: texto, izq: texto, der: texto) -> texto:
                 retornar ld
             si ld == "entero":
                 retornar li
-            si es_tipo_sin_signo_expr(li) != es_tipo_sin_signo_expr(ld):
-                retornar "error"
-            si ancho_bits_tipo_expr(li) != ancho_bits_tipo_expr(ld):
-                retornar "error"
+            si es_tipo_sin_signo_expr(li) != es_tipo_sin_signo_expr(ld) o ancho_bits_tipo_expr(li) != ancho_bits_tipo_expr(ld):
+                retornar "entero"
             retornar li
         retornar "error"
     retornar "any"

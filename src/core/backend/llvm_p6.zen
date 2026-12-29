@@ -148,7 +148,7 @@ funcion emitir_sentencia_buf_llvm(programa: lista, indice: entero, funcion_actua
             sea funcion_retorno: NodoAST = programa[funcion_actual]
             si tipo_canonico(funcion_retorno.detalle) == "texto":
                 agregar_elemento(out, "  ret ptr getelementptr inbounds ([1 x i8], ptr @.zen_empty_str, i64 0, i64 0)\n")
-            sino si tipo_canonico(funcion_retorno.detalle) == "lista":
+            sino si tipo_canonico(funcion_retorno.detalle) == "lista" o tipo_canonico(funcion_retorno.detalle) == "puntero":
                 agregar_elemento(out, "  ret ptr null\n")
             sino:
                 agregar_elemento(out, "  ret i64 0\n")
@@ -176,6 +176,11 @@ funcion emitir_sentencia_buf_llvm(programa: lista, indice: entero, funcion_actua
         si tipo_canonico(funcion_actual_ast.detalle) == "lista":
             si no expresion_es_lista_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
                 retornar ResultadoBloqueLLVM("", falso, falso, "el retorno no coincide con el tipo lista de la función")
+            agregar_elemento(out, "  ret ptr " + valor_retorno.valor + "\n")
+            retornar ResultadoBloqueLLVM("", verdadero, verdadero, "")
+        si tipo_canonico(funcion_actual_ast.detalle) == "puntero":
+            si no expresion_es_puntero_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+                retornar ResultadoBloqueLLVM("", falso, falso, "el retorno no coincide con el tipo puntero de la función")
             agregar_elemento(out, "  ret ptr " + valor_retorno.valor + "\n")
             retornar ResultadoBloqueLLVM("", verdadero, verdadero, "")
         si expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):

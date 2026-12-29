@@ -21,7 +21,7 @@ funcion elegir_linker_target(spec: texto) -> texto:
         retornar "wasm-ld"
     si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
         retornar "ld64.lld"
-    si info.android_abi != "":
+    si info.android_abi != "" o info.nombre == "linux-arm64":
         retornar "ld.lld"
     retornar "ld"
 

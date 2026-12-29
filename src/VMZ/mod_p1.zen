@@ -16,7 +16,7 @@ funcion evaluar_nodo_entero(nodos: lista, idx: entero) -> entero:
         retornar 0
     sea nodo: NodoAST = nodos[idx]
     si nodo.tipo == 1:
-        retornar convertir_entero(nodo.valor)
+        retornar vm_parsear_entero_lit(nodo.valor)
     si nodo.tipo == 2:
         si nodo.valor == "verdadero" o nodo.valor == "true":
             retornar 1
@@ -47,6 +47,16 @@ funcion evaluar_nodo_entero(nodos: lista, idx: entero) -> entero:
             si der == 0:
                 retornar 0
             retornar izq % der
+        si nodo.valor == "&":
+            retornar izq & der
+        si nodo.valor == "|":
+            retornar izq | der
+        si nodo.valor == "^":
+            retornar izq ^ der
+        si nodo.valor == "<<":
+            retornar izq << der
+        si nodo.valor == ">>":
+            retornar izq >> der
         si nodo.valor == "==":
             si izq == der:
                 retornar 1
@@ -272,6 +282,8 @@ funcion vm_es_builtin(nombre: texto) -> booleano:
     si nombre == "cantidad_args" o nombre == "argc" o nombre == "obtener_arg" o nombre == "argv" o nombre == "obtener_env" o nombre == "get_env" o nombre == "leer_linea" o nombre == "read_line" o nombre == "mostrar_error" o nombre == "eprint" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "salir" o nombre == "exit_process" o nombre == "tiempo_ms" o nombre == "now_ms" o nombre == "llvm_compilar_ir_objeto" o nombre == "llvm_version_nativa":
         retornar verdadero
     si nombre == "abrir_ventana" o nombre == "open_window" o nombre == "limpiar_ventana" o nombre == "clear_window" o nombre == "dibujar_rect" o nombre == "draw_rect" o nombre == "dibujar_texto" o nombre == "draw_text" o nombre == "renderizar_ventana" o nombre == "render_window":
+        retornar verdadero
+    si nombre == "reservar" o nombre == "alloc" o nombre == "liberar" o nombre == "free":
         retornar verdadero
     si nombre == "crear_escena" o nombre == "spawn_cube" o nombre == "paso_fisica" o nombre == "check_aabb" o nombre == "shader_basico" o nombre == "conectar_servidor":
         retornar verdadero

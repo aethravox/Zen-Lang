@@ -207,6 +207,8 @@ funcion inferir_tipo_exacto_sem(programa: lista, indice: entero, ambito: entero,
         si ifm >= 0:
             sea fm: FirmaZen = firmas_ex[ifm]
             retornar fm.retorno
+        si nodo.valor == "reservar" o nodo.valor == "alloc":
+            retornar "puntero"
         retornar "desconocido"
     retornar "desconocido"
 

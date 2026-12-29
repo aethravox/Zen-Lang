@@ -226,7 +226,7 @@ funcion emitir_expresion_buf_llvm(programa: lista, indice: entero, funcion_actua
             retornar ValorLLVM("", normalizar_flotante_llvm(nodo.valor), verdadero, "")
         si no es_entero_llvm(nodo.valor):
             retornar ValorLLVM("", "", falso, "el backend LLVM inicial solo admite literales enteros")
-        retornar ValorLLVM("", nodo.valor, verdadero, "")
+        retornar ValorLLVM("", normalizar_entero_llvm(nodo.valor), verdadero, "")
     sea id_ex: texto = entero_a_cadena(indice)
     si nodo.tipo == 2:
         si nodo.valor == "verdadero" o nodo.valor == "true":
@@ -327,8 +327,36 @@ funcion emitir_expresion_buf_llvm(programa: lista, indice: entero, funcion_actua
         sea dst_t: texto = tipo_canonico(nodo.valor)
         sea src_f: booleano = expresion_es_flotante_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
         sea src_b: booleano = expresion_es_booleano_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea src_t: booleano = expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea src_p: booleano = expresion_es_puntero_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
         sea reg_c: texto = "%cast_" + id_ex
+        si dst_t == "texto":
+            si src_t:
+                retornar val_cast
+            si src_f:
+                agregar_elemento(out, "  " + reg_c + " = call ptr @zen_rt_f64_to_str(double " + val_cast.valor + ")\n")
+                retornar ValorLLVM("", reg_c, verdadero, "")
+            si src_b:
+                sea reg_bt: texto = "%cast_bt_" + id_ex
+                agregar_elemento(out, "  " + reg_bt + " = icmp ne i64 " + val_cast.valor + ", 0\n")
+                agregar_elemento(out, "  " + reg_c + " = select i1 " + reg_bt + ", ptr getelementptr inbounds ([5 x i8], ptr @.zen_true, i64 0, i64 0), ptr getelementptr inbounds ([6 x i8], ptr @.zen_false, i64 0, i64 0)\n")
+                retornar ValorLLVM("", reg_c, verdadero, "")
+            si src_p:
+                sea reg_pi: texto = "%cast_pi_" + id_ex
+                agregar_elemento(out, "  " + reg_pi + " = ptrtoint ptr " + val_cast.valor + " to i64\n")
+                agregar_elemento(out, "  " + reg_c + " = call ptr @zen_rt_int_to_str(i64 " + reg_pi + ")\n")
+                retornar ValorLLVM("", reg_c, verdadero, "")
+            agregar_elemento(out, "  " + reg_c + " = call ptr @zen_rt_int_to_str(i64 " + val_cast.valor + ")\n")
+            retornar ValorLLVM("", reg_c, verdadero, "")
+        si dst_t == "puntero":
+            si src_p:
+                retornar val_cast
+            agregar_elemento(out, "  " + reg_c + " = inttoptr i64 " + val_cast.valor + " to ptr\n")
+            retornar ValorLLVM("", reg_c, verdadero, "")
         si dst_t == "entero":
+            si src_p:
+                agregar_elemento(out, "  " + reg_c + " = ptrtoint ptr " + val_cast.valor + " to i64\n")
+                retornar ValorLLVM("", reg_c, verdadero, "")
             si src_f:
                 agregar_elemento(out, "  " + reg_c + " = fptosi double " + val_cast.valor + " to i64\n")
                 retornar ValorLLVM("", reg_c, verdadero, "")

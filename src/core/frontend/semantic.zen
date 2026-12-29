@@ -1,16 +1,880 @@
 Lenguaje "español"
 Registrar "ZenSemantic"
 importar "ZenParser"
-importar "../checker/expr.zen"
 
-importar "semantic_p1.zen"
-importar "semantic_p2.zen"
-importar "semantic_p3.zen"
+estructura FirmaZen:
+    nombre: texto
+    parametros: lista
+    retorno: texto
+
+estructura SimboloZen:
+    nombre: texto
+    tipo: texto
+    ambito: entero
+
+funcion buscar_firma(firmas: lista, nombre: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(firmas):
+        sea firma: FirmaZen = firmas[i]
+        si firma.nombre == nombre:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion hash_nombre_sem(nombre: texto) -> entero:
+    sea h: entero = 5381
+    sea n: entero = longitud_cadena(nombre)
+    sea i: entero = 0
+    mientras i < n:
+        h = (h * 31 + caracter_en(nombre, i)) % 1073741789
+        i = i + 1
+    si h < 0:
+        h = 0 - h
+    retornar h
+
+funcion crear_tabla_hash_sem(min_cap: entero) -> lista:
+    sea cap: entero = 16
+    mientras cap < min_cap:
+        cap = cap * 2
+    sea tabla: lista = []
+    sea i: entero = 0
+    mientras i < cap:
+        agregar_elemento(tabla, -1)
+        i = i + 1
+    retornar tabla
+
+funcion insertar_firma_hash_sem(firmas: lista, tabla_firmas: lista, indice: entero, nombre: texto) -> entero:
+    sea cap: entero = longitud(tabla_firmas)
+    si cap <= 0:
+        retornar -1
+    sea h: entero = hash_nombre_sem(nombre)
+    sea pasos: entero = 0
+    mientras pasos < cap:
+        sea slot: entero = (h + pasos) % cap
+        sea actual: entero = tabla_firmas[slot]
+        si actual < 0:
+            tabla_firmas[slot] = indice
+            retornar slot
+        sea f: FirmaZen = firmas[actual]
+        si f.nombre == nombre:
+            retornar slot
+        pasos = pasos + 1
+    retornar -1
+
+funcion buscar_firma_rapida(firmas: lista, tabla_firmas: lista, nombre: texto) -> entero:
+    sea cap: entero = longitud(tabla_firmas)
+    si cap > 0:
+        sea h: entero = hash_nombre_sem(nombre)
+        sea pasos: entero = 0
+        mientras pasos < cap:
+            sea slot: entero = (h + pasos) % cap
+            sea actual: entero = tabla_firmas[slot]
+            si actual < 0:
+                retornar -1
+            sea f: FirmaZen = firmas[actual]
+            si f.nombre == nombre:
+                retornar actual
+            pasos = pasos + 1
+        retornar -1
+    retornar buscar_firma(firmas, nombre)
+
+funcion insertar_estructura_hash_sem(struct_nombres: lista, tabla_structs: lista, indice: entero, nombre: texto) -> entero:
+    sea cap: entero = longitud(tabla_structs)
+    si cap <= 0:
+        retornar -1
+    sea h: entero = hash_nombre_sem(nombre)
+    sea pasos: entero = 0
+    mientras pasos < cap:
+        sea slot: entero = (h + pasos) % cap
+        sea actual: entero = tabla_structs[slot]
+        si actual < 0:
+            tabla_structs[slot] = indice
+            retornar slot
+        sea snom: texto = struct_nombres[actual]
+        si snom == nombre:
+            retornar slot
+        pasos = pasos + 1
+    retornar -1
+
+funcion buscar_estructura_pos_sem(struct_nombres: lista, tabla_structs: lista, nombre: texto) -> entero:
+    sea cap: entero = longitud(tabla_structs)
+    si cap > 0:
+        sea h: entero = hash_nombre_sem(nombre)
+        sea pasos: entero = 0
+        mientras pasos < cap:
+            sea slot: entero = (h + pasos) % cap
+            sea actual: entero = tabla_structs[slot]
+            si actual < 0:
+                retornar -1
+            sea snom: texto = struct_nombres[actual]
+            si snom == nombre:
+                retornar actual
+            pasos = pasos + 1
+        retornar -1
+    retornar indice_texto_en_lista_sem(struct_nombres, nombre)
+
+funcion obtener_tipos_parametros(programa: lista, indice_funcion: entero) -> lista:
+    sea tipos: lista = []
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 20 y nodo.padre == indice_funcion:
+            sea tipo_parametro: texto = nodo.detalle
+            si tipo_parametro == "":
+                tipo_parametro = "entero"
+            agregar_elemento(tipos, tipo_canonico(tipo_parametro))
+    retornar tipos
+
+funcion obtener_tipos_parametros_rapido(programa: lista, indice_funcion: entero) -> lista:
+    sea rev: lista = []
+    sea p: entero = indice_funcion - 1
+    mientras p >= 0:
+        sea nodo: NodoAST = programa[p]
+        si nodo.tipo != 20 o nodo.padre != indice_funcion:
+            romper
+        sea tp: texto = nodo.detalle
+        si tp == "":
+            tp = "entero"
+        agregar_elemento(rev, tipo_canonico(tp))
+        p = p - 1
+    sea tipos: lista = []
+    sea k: entero = longitud(rev) - 1
+    mientras k >= 0:
+        sea item_tp: texto = rev[k]
+        agregar_elemento(tipos, item_tp)
+        k = k - 1
+    retornar tipos
+
+funcion buscar_estructura_semantica(programa: lista, nombre: texto) -> entero:
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 27 y nodo.valor == nombre:
+            retornar i
+    retornar -1
+
+funcion buscar_estructura_indice(struct_nombres: lista, struct_indices: lista, tabla_structs: lista, nombre: texto) -> entero:
+    sea pos: entero = buscar_estructura_pos_sem(struct_nombres, tabla_structs, nombre)
+    si pos >= 0:
+        retornar struct_indices[pos]
+    retornar -1
+
+funcion indice_texto_en_lista_sem(items: lista, nombre: texto) -> entero:
+    sea i: entero = 0
+    sea total: entero = longitud(items)
+    mientras i < total:
+        sea cur: texto = items[i]
+        si cur == nombre:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion obtener_tipos_campos(programa: lista, indice_estructura: entero) -> lista:
+    sea tipos: lista = []
+    para i en 0..longitud(programa):
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 28 y nodo.padre == indice_estructura:
+            agregar_elemento(tipos, tipo_canonico(nodo.detalle))
+    retornar tipos
+
+funcion es_literal_booleano(nombre: texto) -> booleano:
+    retornar nombre == "verdadero" o nombre == "falso" o nombre == "true" o nombre == "false"
+
+funcion tipo_canonico(tipo: texto) -> texto:
+    si tipo == "int" o tipo == "i8" o tipo == "i16" o tipo == "i32" o tipo == "i64" o tipo == "isize" o tipo == "u8" o tipo == "u16" o tipo == "u32" o tipo == "u64" o tipo == "usize" o tipo == "byte" o tipo == "entero":
+        retornar "entero"
+    si tipo == "float" o tipo == "f32" o tipo == "f64" o tipo == "decimal":
+        retornar "flotante"
+    si tipo == "bool" o tipo == "booleano":
+        retornar "booleano"
+    si tipo == "str" o tipo == "string" o tipo == "char" o tipo == "texto":
+        retornar "texto"
+    si tipo == "list" o tipo == "lista":
+        retornar "lista"
+    si tipo == "ptr" o tipo == "puntero":
+        retornar "puntero"
+    si tipo == "void" o tipo == "vacio" o tipo == "vacío":
+        retornar "vacio"
+    retornar tipo
+
+funcion codificar_tipo_sem(tipo: texto, struct_nombres: lista, tabla_structs: lista) -> entero:
+    si tipo == "desconocido":
+        retornar -1
+    si tipo == "entero":
+        retornar 1
+    si tipo == "flotante":
+        retornar 2
+    si tipo == "booleano":
+        retornar 3
+    si tipo == "texto":
+        retornar 4
+    si tipo == "lista":
+        retornar 5
+    si tipo == "puntero":
+        retornar 6
+    si tipo == "vacio":
+        retornar 7
+    sea idx_st: entero = buscar_estructura_pos_sem(struct_nombres, tabla_structs, tipo)
+    si idx_st >= 0:
+        retornar 100 + idx_st
+    retornar -1
+
+funcion decodificar_tipo_sem(codigo: entero, struct_nombres: lista) -> texto:
+    si codigo == 1:
+        retornar "entero"
+    si codigo == 2:
+        retornar "flotante"
+    si codigo == 3:
+        retornar "booleano"
+    si codigo == 4:
+        retornar "texto"
+    si codigo == 5:
+        retornar "lista"
+    si codigo == 6:
+        retornar "puntero"
+    si codigo == 7:
+        retornar "vacio"
+    si codigo >= 100:
+        sea idx_st: entero = codigo - 100
+        si idx_st < longitud(struct_nombres):
+            sea s_nom: texto = struct_nombres[idx_st]
+            retornar s_nom
+    retornar "desconocido"
+
+funcion ambito_visible(programa: lista, declarado: entero, actual: entero) -> booleano:
+    si declarado == -1:
+        retornar verdadero
+    sea cursor: entero = actual
+    sea n: entero = longitud(programa)
+    mientras cursor >= 0:
+        si cursor == declarado:
+            retornar verdadero
+        si cursor >= n:
+            retornar falso
+        sea nodo: NodoAST = programa[cursor]
+        si nodo.tipo == 17:
+            si nodo.padre < 0 o nodo.padre >= n:
+                retornar falso
+            sea padre_condicional: NodoAST = programa[nodo.padre]
+            cursor = padre_condicional.padre
+        sino:
+            cursor = nodo.padre
+    retornar falso
+
+funcion obtener_fn_raiz(programa: lista, fn_raiz: lista, indice: entero) -> entero:
+    sea n: entero = longitud(programa)
+    si indice < 0 o indice >= n:
+        retornar -1
+    sea cached: entero = fn_raiz[indice]
+    si cached != -2:
+        retornar cached
+    sea cursor: entero = indice
+    sea pasos: entero = 0
+    sea res: entero = -1
+    mientras cursor >= 0 y cursor < n y pasos < 256:
+        sea cval: entero = fn_raiz[cursor]
+        si cval != -2:
+            res = cval
+            romper
+        sea nodo: NodoAST = programa[cursor]
+        si nodo.tipo == 16:
+            res = cursor
+            romper
+        si nodo.tipo == 17:
+            si nodo.padre < 0 o nodo.padre >= n:
+                res = -1
+                romper
+            sea padre_cond: NodoAST = programa[nodo.padre]
+            cursor = padre_cond.padre
+        sino:
+            cursor = nodo.padre
+        pasos = pasos + 1
+    fn_raiz[indice] = res
+    retornar res
+
+funcion buscar_simbolo(programa: lista, simbolos: lista, nombre: texto, ambito: entero) -> entero:
+    sea i: entero = longitud(simbolos) - 1
+    mientras i >= 0:
+        sea simbolo: SimboloZen = simbolos[i]
+        si simbolo.nombre == nombre y ambito_visible(programa, simbolo.ambito, ambito):
+            retornar i
+        i = i - 1
+    retornar -1
+
+funcion buscar_simbolo_local(simbolos: lista, nombre: texto, ambito: entero) -> entero:
+    sea i: entero = longitud(simbolos) - 1
+    mientras i >= 0:
+        sea simbolo: SimboloZen = simbolos[i]
+        si simbolo.nombre == nombre y simbolo.ambito == ambito:
+            retornar i
+        i = i - 1
+    retornar -1
+
+funcion buscar_tipo_simbolo_scope(programa: lista, simbolos_fn: lista, simbolos_glob: lista, nombre: texto, ambito: entero, ambito_en_cur_fn: booleano) -> texto:
+    si ambito_en_cur_fn:
+        sea i: entero = longitud(simbolos_fn) - 1
+        mientras i >= 0:
+            sea s_fn: SimboloZen = simbolos_fn[i]
+            si s_fn.nombre == nombre y ambito_visible(programa, s_fn.ambito, ambito):
+                retornar s_fn.tipo
+            i = i - 1
+    sea j: entero = longitud(simbolos_glob) - 1
+    mientras j >= 0:
+        sea s_gl: SimboloZen = simbolos_glob[j]
+        si s_gl.nombre == nombre:
+            retornar s_gl.tipo
+        j = j - 1
+    retornar ""
+
+funcion existe_simbolo_scope(programa: lista, simbolos_fn: lista, simbolos_glob: lista, nombre: texto, ambito: entero, ambito_en_cur_fn: booleano) -> booleano:
+    sea tipo_enc: texto = buscar_tipo_simbolo_scope(programa, simbolos_fn, simbolos_glob, nombre, ambito, ambito_en_cur_fn)
+    retornar tipo_enc != ""
+
+funcion inferir_tipo(programa: lista, indice: entero, ambito: entero, simbolos: lista, firmas: lista) -> texto:
+    si indice < 0 o indice >= longitud(programa):
+        retornar "desconocido"
+    sea nodo: NodoAST = programa[indice]
+    si nodo.tipo == 1:
+        sea i: entero = 0
+        mientras i < longitud_cadena(nodo.valor):
+            si caracter_en(nodo.valor, i) == 46:
+                retornar "flotante"
+            i = i + 1
+        retornar "entero"
+    si nodo.tipo == 2:
+        si es_literal_booleano(nodo.valor):
+            retornar "booleano"
+        sea simbolo: entero = buscar_simbolo(programa, simbolos, nodo.valor, ambito)
+        si simbolo >= 0:
+            sea encontrado: SimboloZen = simbolos[simbolo]
+            retornar encontrado.tipo
+        retornar "desconocido"
+    si nodo.tipo == 3:
+        retornar "texto"
+    si nodo.tipo == 24:
+        retornar "lista"
+    si nodo.tipo == 25:
+        sea objetivo: NodoAST = programa[nodo.izquierda]
+        si objetivo.tipo == 24 y objetivo.izquierda >= 0:
+            sea elemento: NodoAST = programa[objetivo.izquierda]
+            retornar inferir_tipo(programa, elemento.izquierda, ambito, simbolos, firmas)
+        retornar "desconocido"
+    si nodo.tipo == 29:
+        sea tipo_objeto: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
+        sea indice_estructura: entero = buscar_estructura_semantica(programa, tipo_objeto)
+        si indice_estructura >= 0:
+            para i en 0..longitud(programa):
+                sea campo: NodoAST = programa[i]
+                si campo.tipo == 28 y campo.padre == indice_estructura y campo.valor == nodo.valor:
+                    retornar tipo_canonico(campo.detalle)
+        retornar "desconocido"
+    si nodo.tipo == 4:
+        si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=":
+            retornar "booleano"
+        si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "&&" o nodo.valor == "||":
+            retornar "booleano"
+        si nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "^" o nodo.valor == "<<" o nodo.valor == ">>":
+            retornar "entero"
+        sea tipo_izquierdo: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
+        sea tipo_derecho: texto = inferir_tipo(programa, nodo.derecha, ambito, simbolos, firmas)
+        si nodo.valor == "+" y (tipo_izquierdo == "texto" o tipo_derecho == "texto"):
+            retornar "texto"
+        si tipo_izquierdo == "flotante" o tipo_derecho == "flotante":
+            retornar "flotante"
+        si tipo_izquierdo == "entero" y tipo_derecho == "entero":
+            retornar "entero"
+        retornar "desconocido"
+    si nodo.tipo == 5:
+        si nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!":
+            retornar "booleano"
+        retornar inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
+    si nodo.tipo == 6:
+        sea indice_firma: entero = buscar_firma(firmas, nodo.valor)
+        si indice_firma >= 0:
+            sea firma: FirmaZen = firmas[indice_firma]
+            retornar firma.retorno
+        si nodo.valor == "existe_archivo" o nodo.valor == "file_exists" o nodo.valor == "es_directorio" o nodo.valor == "is_dir":
+            retornar "booleano"
+        si nodo.valor == "listar_dir" o nodo.valor == "list_dir":
+            retornar "lista"
+        si nodo.valor == "unir_textos" o nodo.valor == "str_join" o nodo.valor == "entero_a_cadena" o nodo.valor == "int_to_str" o nodo.valor == "decimal_a_cadena" o nodo.valor == "float_to_str" o nodo.valor == "codigo_a_cadena" o nodo.valor == "from_char_code" o nodo.valor == "subcadena" o nodo.valor == "substring" o nodo.valor == "leer_archivo" o nodo.valor == "read_file" o nodo.valor == "obtener_arg" o nodo.valor == "argv" o nodo.valor == "obtener_env" o nodo.valor == "get_env" o nodo.valor == "leer_linea" o nodo.valor == "read_line" o nodo.valor == "llvm_version_nativa":
+            retornar "texto"
+        si nodo.valor == "convertir_decimal" o nodo.valor == "parse_float":
+            retornar "flotante"
+        si nodo.valor == "crear_dir" o nodo.valor == "create_dir" o nodo.valor == "borrar_archivo" o nodo.valor == "delete_file" o nodo.valor == "tiempo_ms" o nodo.valor == "now_ms" o nodo.valor == "convertir_entero" o nodo.valor == "parse_int" o nodo.valor == "buscar_cadena" o nodo.valor == "str_find" o nodo.valor == "longitud" o nodo.valor == "len" o nodo.valor == "longitud_cadena" o nodo.valor == "string_len" o nodo.valor == "caracter_en" o nodo.valor == "char_at" o nodo.valor == "llvm_compilar_ir_objeto":
+            retornar "entero"
+    retornar "desconocido"
+
+funcion inferir_tipo_rapido(programa: lista, indice: entero, ambito: entero, ambito_en_cur_fn: booleano, simbolos_fn: lista, simbolos_glob: lista, firmas: lista, tabla_firmas: lista, struct_nombres: lista, struct_indices: lista, tabla_structs: lista, tipos_cod_cache: lista) -> texto:
+    sea n: entero = longitud(programa)
+    si indice < 0 o indice >= n:
+        retornar "desconocido"
+    sea cod_cache: entero = tipos_cod_cache[indice]
+    si cod_cache != 0:
+        retornar decodificar_tipo_sem(cod_cache, struct_nombres)
+
+    sea nodo: NodoAST = programa[indice]
+    sea res: texto = "desconocido"
+    si nodo.tipo == 1:
+        res = "entero"
+        sea i: entero = 0
+        sea lv: entero = longitud_cadena(nodo.valor)
+        mientras i < lv:
+            si caracter_en(nodo.valor, i) == 46:
+                res = "flotante"
+                romper
+            i = i + 1
+    sino si nodo.tipo == 2:
+        si es_literal_booleano(nodo.valor):
+            res = "booleano"
+        sino:
+            sea t_sim: texto = buscar_tipo_simbolo_scope(programa, simbolos_fn, simbolos_glob, nodo.valor, ambito, ambito_en_cur_fn)
+            si t_sim != "":
+                res = t_sim
+    sino si nodo.tipo == 3:
+        res = "texto"
+    sino si nodo.tipo == 24:
+        res = "lista"
+    sino si nodo.tipo == 25:
+        sea objetivo: NodoAST = programa[nodo.izquierda]
+        si objetivo.tipo == 24 y objetivo.izquierda >= 0:
+            sea elemento: NodoAST = programa[objetivo.izquierda]
+            res = inferir_tipo_rapido(programa, elemento.izquierda, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+    sino si nodo.tipo == 29:
+        sea tipo_objeto: texto = inferir_tipo_rapido(programa, nodo.izquierda, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+        sea indice_estructura: entero = buscar_estructura_indice(struct_nombres, struct_indices, tabla_structs, tipo_objeto)
+        si indice_estructura >= 0:
+            sea kf: entero = indice_estructura + 1
+            mientras kf < n:
+                sea campo: NodoAST = programa[kf]
+                si campo.tipo != 28 o campo.padre != indice_estructura:
+                    romper
+                si campo.valor == nodo.valor:
+                    res = tipo_canonico(campo.detalle)
+                    romper
+                kf = kf + 1
+    sino si nodo.tipo == 4:
+        si nodo.valor == "==" o nodo.valor == "!=" o nodo.valor == "<" o nodo.valor == "<=" o nodo.valor == ">" o nodo.valor == ">=":
+            res = "booleano"
+        sino si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "&&" o nodo.valor == "||":
+            res = "booleano"
+        sino si nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "^" o nodo.valor == "<<" o nodo.valor == ">>":
+            res = "entero"
+        sino:
+            sea tipo_izquierdo: texto = inferir_tipo_rapido(programa, nodo.izquierda, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+            sea tipo_derecho: texto = inferir_tipo_rapido(programa, nodo.derecha, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+            si nodo.valor == "+" y (tipo_izquierdo == "texto" o tipo_derecho == "texto"):
+                res = "texto"
+            sino si tipo_izquierdo == "flotante" o tipo_derecho == "flotante":
+                res = "flotante"
+            sino si tipo_izquierdo == "entero" y tipo_derecho == "entero":
+                res = "entero"
+    sino si nodo.tipo == 5:
+        si nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!":
+            res = "booleano"
+        sino:
+            res = inferir_tipo_rapido(programa, nodo.izquierda, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+    sino si nodo.tipo == 6:
+        sea indice_firma: entero = buscar_firma_rapida(firmas, tabla_firmas, nodo.valor)
+        si indice_firma >= 0:
+            sea firma: FirmaZen = firmas[indice_firma]
+            res = firma.retorno
+        sino si nodo.valor == "existe_archivo" o nodo.valor == "file_exists" o nodo.valor == "es_directorio" o nodo.valor == "is_dir":
+            res = "booleano"
+        sino si nodo.valor == "listar_dir" o nodo.valor == "list_dir":
+            res = "lista"
+        sino si nodo.valor == "unir_textos" o nodo.valor == "str_join" o nodo.valor == "entero_a_cadena" o nodo.valor == "int_to_str" o nodo.valor == "decimal_a_cadena" o nodo.valor == "float_to_str" o nodo.valor == "codigo_a_cadena" o nodo.valor == "from_char_code" o nodo.valor == "subcadena" o nodo.valor == "substring" o nodo.valor == "leer_archivo" o nodo.valor == "read_file" o nodo.valor == "obtener_arg" o nodo.valor == "argv" o nodo.valor == "obtener_env" o nodo.valor == "get_env" o nodo.valor == "leer_linea" o nodo.valor == "read_line" o nodo.valor == "llvm_version_nativa":
+            res = "texto"
+        sino si nodo.valor == "convertir_decimal" o nodo.valor == "parse_float":
+            res = "flotante"
+        sino si nodo.valor == "crear_dir" o nodo.valor == "create_dir" o nodo.valor == "borrar_archivo" o nodo.valor == "delete_file" o nodo.valor == "tiempo_ms" o nodo.valor == "now_ms" o nodo.valor == "convertir_entero" o nodo.valor == "parse_int" o nodo.valor == "buscar_cadena" o nodo.valor == "str_find" o nodo.valor == "longitud" o nodo.valor == "len" o nodo.valor == "longitud_cadena" o nodo.valor == "string_len" o nodo.valor == "caracter_en" o nodo.valor == "char_at" o nodo.valor == "llvm_compilar_ir_objeto":
+            res = "entero"
+
+    tipos_cod_cache[indice] = codificar_tipo_sem(res, struct_nombres, tabla_structs)
+    retornar res
+
+funcion agregar_errores(errores: lista, nuevos: lista) -> lista:
+    para i en 0..longitud(nuevos):
+        agregar_elemento(errores, nuevos[i])
+    retornar errores
+
+funcion revisar_referencias_en(programa: lista, raiz: entero, ambito: entero, ambito_en_cur_fn: booleano, simbolos_fn: lista, simbolos_glob: lista, errores: lista, pendientes: lista) -> entero:
+    si raiz < 0:
+        retornar 0
+    sea n: entero = longitud(programa)
+    agregar_elemento(pendientes, raiz)
+    mientras longitud(pendientes) > 0:
+        sea indice: entero = sacar_elemento(pendientes)
+        si indice < 0 o indice >= n:
+            continuar
+        sea nodo: NodoAST = programa[indice]
+        si nodo.tipo == 2 y no es_literal_booleano(nodo.valor):
+            si no existe_simbolo_scope(programa, simbolos_fn, simbolos_glob, nodo.valor, ambito, ambito_en_cur_fn):
+                agregar_error_semantico(errores, nodo, -1, -1, "variable no definida en este ámbito")
+        si nodo.tipo == 4:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 24:
+            sea elemento: entero = nodo.izquierda
+            mientras elemento >= 0:
+                sea nodo_elemento: NodoAST = programa[elemento]
+                agregar_elemento(pendientes, nodo_elemento.izquierda)
+                elemento = nodo_elemento.derecha
+        sino si nodo.tipo == 25:
+            agregar_elemento(pendientes, nodo.izquierda)
+            agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 29:
+            agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 5:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 6 o nodo.tipo == 7:
+            si nodo.tipo == 7 y nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+    retornar 0
+
+funcion revisar_referencias(programa: lista, raiz: entero, ambito: entero, simbolos: lista) -> lista:
+    sea errores: lista = []
+    sea pendientes: lista = []
+    si raiz >= 0:
+        agregar_elemento(pendientes, raiz)
+    mientras longitud(pendientes) > 0:
+        sea indice: entero = sacar_elemento(pendientes)
+        si indice < 0 o indice >= longitud(programa):
+            continuar
+        sea nodo: NodoAST = programa[indice]
+        si nodo.tipo == 2 y no es_literal_booleano(nodo.valor):
+            si buscar_simbolo(programa, simbolos, nodo.valor, ambito) < 0:
+                errores = agregar_error_semantico(errores, nodo, -1, -1, "variable no definida en este ámbito")
+        si nodo.tipo == 4:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 24:
+            sea elemento: entero = nodo.izquierda
+            mientras elemento >= 0:
+                sea nodo_elemento: NodoAST = programa[elemento]
+                agregar_elemento(pendientes, nodo_elemento.izquierda)
+                elemento = nodo_elemento.derecha
+        sino si nodo.tipo == 25:
+            agregar_elemento(pendientes, nodo.izquierda)
+            agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 29:
+            agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 5:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 6 o nodo.tipo == 7:
+            si nodo.tipo == 7 y nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+    retornar errores
+
+funcion contar_argumentos(programa: lista, primero: entero) -> entero:
+    sea cantidad: entero = 0
+    sea actual: entero = primero
+    sea n: entero = longitud(programa)
+    mientras actual >= 0:
+        si actual >= n:
+            retornar -1
+        sea argumento: NodoAST = programa[actual]
+        si argumento.tipo != 7:
+            retornar -1
+        cantidad = cantidad + 1
+        si cantidad > n:
+            retornar -1
+        actual = argumento.derecha
+    retornar cantidad
+
+funcion revisar_llamadas_en(programa: lista, raiz: entero, ambito: entero, ambito_en_cur_fn: booleano, simbolos_fn: lista, simbolos_glob: lista, firmas: lista, tabla_firmas: lista, struct_nombres: lista, struct_indices: lista, tabla_structs: lista, tipos_cod_cache: lista, errores: lista, pendientes: lista) -> entero:
+    si raiz < 0:
+        retornar 0
+    sea n: entero = longitud(programa)
+    agregar_elemento(pendientes, raiz)
+    mientras longitud(pendientes) > 0:
+        sea indice: entero = sacar_elemento(pendientes)
+        si indice < 0 o indice >= n:
+            continuar
+        sea nodo: NodoAST = programa[indice]
+        si nodo.tipo == 6:
+            sea indice_firma: entero = buscar_firma_rapida(firmas, tabla_firmas, nodo.valor)
+            si indice_firma >= 0:
+                sea firma: FirmaZen = firmas[indice_firma]
+                sea cantidad_argumentos: entero = contar_argumentos(programa, nodo.derecha)
+                si cantidad_argumentos < 0:
+                    agregar_error_semantico(errores, nodo, longitud(firma.parametros), cantidad_argumentos, "lista de argumentos inválida en el AST")
+                sino si cantidad_argumentos != longitud(firma.parametros):
+                    agregar_error_semantico(errores, nodo, longitud(firma.parametros), cantidad_argumentos, "cantidad de argumentos incompatible")
+                sino:
+                    sea argumento_actual: entero = nodo.derecha
+                    sea posicion: entero = 0
+                    mientras argumento_actual >= 0:
+                        sea argumento: NodoAST = programa[argumento_actual]
+                        sea tipo_encontrado: texto = inferir_tipo_rapido(programa, argumento.izquierda, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+                        sea tipo_esperado: texto = firma.parametros[posicion]
+                        si no tipos_compatibles(tipo_esperado, tipo_encontrado):
+                            agregar_error_semantico(errores, nodo, posicion + 1, -1, "tipo incompatible en el argumento")
+                        argumento_actual = argumento.derecha
+                        posicion = posicion + 1
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 4:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 24:
+            sea elemento: entero = nodo.izquierda
+            mientras elemento >= 0:
+                sea nodo_elemento: NodoAST = programa[elemento]
+                agregar_elemento(pendientes, nodo_elemento.izquierda)
+                elemento = nodo_elemento.derecha
+        sino si nodo.tipo == 25:
+            agregar_elemento(pendientes, nodo.izquierda)
+            agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 29:
+            agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 5:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 7:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+    retornar 0
+
+funcion revisar_llamadas_en_expresion(programa: lista, raiz: entero, ambito: entero, simbolos: lista, firmas: lista) -> lista:
+    sea errores: lista = []
+    sea pendientes: lista = []
+    si raiz >= 0:
+        agregar_elemento(pendientes, raiz)
+    mientras longitud(pendientes) > 0:
+        sea indice: entero = sacar_elemento(pendientes)
+        si indice < 0 o indice >= longitud(programa):
+            continuar
+        sea nodo: NodoAST = programa[indice]
+        si nodo.tipo == 6:
+            sea indice_firma: entero = buscar_firma(firmas, nodo.valor)
+            si indice_firma >= 0:
+                sea firma: FirmaZen = firmas[indice_firma]
+                sea cantidad_argumentos: entero = contar_argumentos(programa, nodo.derecha)
+                si cantidad_argumentos < 0:
+                    errores = agregar_error_semantico(errores, nodo, longitud(firma.parametros), cantidad_argumentos, "lista de argumentos inválida en el AST")
+                sino si cantidad_argumentos != longitud(firma.parametros):
+                    errores = agregar_error_semantico(errores, nodo, longitud(firma.parametros), cantidad_argumentos, "cantidad de argumentos incompatible")
+                sino:
+                    sea argumento_actual: entero = nodo.derecha
+                    sea posicion: entero = 0
+                    mientras argumento_actual >= 0:
+                        sea argumento: NodoAST = programa[argumento_actual]
+                        sea tipo_encontrado: texto = inferir_tipo(programa, argumento.izquierda, ambito, simbolos, firmas)
+                        sea tipo_esperado: texto = firma.parametros[posicion]
+                        si no tipos_compatibles(tipo_esperado, tipo_encontrado):
+                            errores = agregar_error_semantico(errores, nodo, posicion + 1, -1, "tipo incompatible en el argumento")
+                        argumento_actual = argumento.derecha
+                        posicion = posicion + 1
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 4:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 24:
+            sea elemento: entero = nodo.izquierda
+            mientras elemento >= 0:
+                sea nodo_elemento: NodoAST = programa[elemento]
+                agregar_elemento(pendientes, nodo_elemento.izquierda)
+                elemento = nodo_elemento.derecha
+        sino si nodo.tipo == 25:
+            agregar_elemento(pendientes, nodo.izquierda)
+            agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 29:
+            agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 5:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 7:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+    retornar errores
+
+funcion buscar_funcion_ambito(programa: lista, ambito: entero) -> entero:
+    sea cursor: entero = ambito
+    sea n: entero = longitud(programa)
+    mientras cursor >= 0:
+        si cursor >= n:
+            retornar -1
+        sea nodo: NodoAST = programa[cursor]
+        si nodo.tipo == 16:
+            retornar cursor
+        si nodo.tipo == 17:
+            si nodo.padre < 0 o nodo.padre >= n:
+                retornar -1
+            sea padre_condicional: NodoAST = programa[nodo.padre]
+            cursor = padre_condicional.padre
+        sino:
+            cursor = nodo.padre
+    retornar -1
+
+funcion tiene_bucle_ancestro(programa: lista, padre: entero) -> booleano:
+    sea actual: entero = padre
+    sea n: entero = longitud(programa)
+    mientras actual >= 0 y actual < n:
+        sea nodo: NodoAST = programa[actual]
+        si nodo.tipo == 15 o nodo.tipo == 18:
+            retornar verdadero
+        actual = nodo.padre
+    retornar falso
+
+funcion agregar_error_semantico(errores: lista, nodo: NodoAST, esperados: entero, recibidos: entero, motivo: texto) -> lista:
+    agregar_elemento(errores, NodoAST(0, nodo.valor, esperados, recibidos, nodo.linea, motivo, -1))
+    retornar errores
+
+funcion tipos_compatibles(esperado: texto, encontrado: texto) -> booleano:
+    sea tipo_encontrado: texto = tipo_canonico(encontrado)
+    retornar tipo_encontrado == "desconocido" o tipo_canonico(esperado) == tipo_encontrado
+
+funcion es_tipo_numerico(tipo: texto) -> booleano:
+    sea canonico: texto = tipo_canonico(tipo)
+    retornar canonico == "entero" o canonico == "flotante" o canonico == "desconocido"
+
+funcion validar_operadores_en(programa: lista, raiz: entero, ambito: entero, ambito_en_cur_fn: booleano, simbolos_fn: lista, simbolos_glob: lista, firmas: lista, tabla_firmas: lista, struct_nombres: lista, struct_indices: lista, tabla_structs: lista, tipos_cod_cache: lista, errores: lista, pendientes: lista) -> entero:
+    si raiz < 0:
+        retornar 0
+    sea n: entero = longitud(programa)
+    agregar_elemento(pendientes, raiz)
+    mientras longitud(pendientes) > 0:
+        sea indice: entero = sacar_elemento(pendientes)
+        si indice < 0 o indice >= n:
+            continuar
+        sea nodo: NodoAST = programa[indice]
+        si nodo.tipo == 4:
+            sea tipo_izquierdo: texto = inferir_tipo_rapido(programa, nodo.izquierda, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+            sea tipo_derecho: texto = inferir_tipo_rapido(programa, nodo.derecha, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+            si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "&&" o nodo.valor == "||":
+                si (tipo_izquierdo != "booleano" y tipo_izquierdo != "desconocido") o (tipo_derecho != "booleano" y tipo_derecho != "desconocido"):
+                    agregar_error_semantico(errores, nodo, -1, -1, "los operadores lógicos requieren operandos booleanos")
+            sino si nodo.valor == "+":
+                si tipo_izquierdo != "desconocido" y tipo_derecho != "desconocido":
+                    si tipo_izquierdo == "texto" o tipo_derecho == "texto":
+                        si no (tipo_izquierdo == "texto" o es_tipo_numerico(tipo_izquierdo)) o no (tipo_derecho == "texto" o es_tipo_numerico(tipo_derecho)):
+                            agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
+                    sino si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                        agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
+            sino si nodo.valor == "-" o nodo.valor == "*" o nodo.valor == "/" o nodo.valor == "%" o nodo.valor == "^" o nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "<<" o nodo.valor == ">>":
+                si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                    agregar_error_semantico(errores, nodo, -1, -1, "el operador aritmético requiere operandos numéricos")
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 24:
+            sea elemento: entero = nodo.izquierda
+            mientras elemento >= 0:
+                sea nodo_elemento: NodoAST = programa[elemento]
+                agregar_elemento(pendientes, nodo_elemento.izquierda)
+                elemento = nodo_elemento.derecha
+        sino si nodo.tipo == 25:
+            sea tipo_indice: texto = inferir_tipo_rapido(programa, nodo.derecha, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+            si tipo_indice != "entero" y tipo_indice != "desconocido":
+                agregar_error_semantico(errores, nodo, -1, -1, "el índice de una lista debe ser entero")
+            agregar_elemento(pendientes, nodo.izquierda)
+            agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 29:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 5:
+            sea tipo_operando: texto = inferir_tipo_rapido(programa, nodo.izquierda, ambito, ambito_en_cur_fn, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+            si (nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!") y tipo_operando != "booleano" y tipo_operando != "desconocido":
+                agregar_error_semantico(errores, nodo, -1, -1, "el operador 'no' requiere un operando booleano")
+            sino si (nodo.valor == "u-" o nodo.valor == "u+" o nodo.valor == "~") y no es_tipo_numerico(tipo_operando):
+                agregar_error_semantico(errores, nodo, -1, -1, "el operador unario requiere un operando numérico")
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 6:
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 7:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+    retornar 0
+
+funcion validar_operadores(programa: lista, raiz: entero, ambito: entero, simbolos: lista, firmas: lista) -> lista:
+    sea errores: lista = []
+    sea pendientes: lista = []
+    si raiz >= 0:
+        agregar_elemento(pendientes, raiz)
+    mientras longitud(pendientes) > 0:
+        sea indice: entero = sacar_elemento(pendientes)
+        si indice < 0 o indice >= longitud(programa):
+            continuar
+        sea nodo: NodoAST = programa[indice]
+        si nodo.tipo == 4:
+            sea tipo_izquierdo: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
+            sea tipo_derecho: texto = inferir_tipo(programa, nodo.derecha, ambito, simbolos, firmas)
+            si nodo.valor == "y" o nodo.valor == "and" o nodo.valor == "o" o nodo.valor == "or" o nodo.valor == "&&" o nodo.valor == "||":
+                si (tipo_izquierdo != "booleano" y tipo_izquierdo != "desconocido") o (tipo_derecho != "booleano" y tipo_derecho != "desconocido"):
+                    errores = agregar_error_semantico(errores, nodo, -1, -1, "los operadores lógicos requieren operandos booleanos")
+            sino si nodo.valor == "+":
+                si tipo_izquierdo != "desconocido" y tipo_derecho != "desconocido":
+                    si tipo_izquierdo == "texto" o tipo_derecho == "texto":
+                        si no (tipo_izquierdo == "texto" o es_tipo_numerico(tipo_izquierdo)) o no (tipo_derecho == "texto" o es_tipo_numerico(tipo_derecho)):
+                            errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
+                    sino si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                        errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador '+' requiere dos números o dos textos")
+            sino si nodo.valor == "-" o nodo.valor == "*" o nodo.valor == "/" o nodo.valor == "%" o nodo.valor == "^" o nodo.valor == "&" o nodo.valor == "|" o nodo.valor == "<<" o nodo.valor == ">>":
+                si no es_tipo_numerico(tipo_izquierdo) o no es_tipo_numerico(tipo_derecho):
+                    errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador aritmético requiere operandos numéricos")
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 24:
+            sea elemento: entero = nodo.izquierda
+            mientras elemento >= 0:
+                sea nodo_elemento: NodoAST = programa[elemento]
+                agregar_elemento(pendientes, nodo_elemento.izquierda)
+                elemento = nodo_elemento.derecha
+        sino si nodo.tipo == 25:
+            sea tipo_indice: texto = inferir_tipo(programa, nodo.derecha, ambito, simbolos, firmas)
+            si tipo_indice != "entero" y tipo_indice != "desconocido":
+                errores = agregar_error_semantico(errores, nodo, -1, -1, "el índice de una lista debe ser entero")
+            agregar_elemento(pendientes, nodo.izquierda)
+            agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 29:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 5:
+            sea tipo_operando: texto = inferir_tipo(programa, nodo.izquierda, ambito, simbolos, firmas)
+            si (nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!") y tipo_operando != "booleano" y tipo_operando != "desconocido":
+                errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador 'no' requiere un operando booleano")
+            sino si (nodo.valor == "u-" o nodo.valor == "u+" o nodo.valor == "~") y no es_tipo_numerico(tipo_operando):
+                errores = agregar_error_semantico(errores, nodo, -1, -1, "el operador unario requiere un operando numérico")
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+        sino si nodo.tipo == 6:
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+        sino si nodo.tipo == 7:
+            si nodo.izquierda >= 0:
+                agregar_elemento(pendientes, nodo.izquierda)
+            si nodo.derecha >= 0:
+                agregar_elemento(pendientes, nodo.derecha)
+    retornar errores
 
 funcion analizar_semantica(programa: lista) -> lista:
     sea n: entero = longitud(programa)
     sea firmas: lista = []
-    sea firmas_exactas: lista = []
     sea struct_nombres: lista = []
     sea struct_indices: lista = []
     sea errores: lista = []
@@ -36,12 +900,7 @@ funcion analizar_semantica(programa: lista) -> lista:
     sea tabla_structs: lista = crear_tabla_hash_sem(n_est_est * 2 + 16)
     sea tabla_firmas: lista = crear_tabla_hash_sem((n_est_est + n_fn_est) * 2 + 16)
 
-    sea struct_pos_por_idx: lista = []
     para i en 0..n:
-        agregar_elemento(struct_pos_por_idx, -1)
-
-    para i en 0..n:
-        sea err_ini1a: entero = longitud(errores)
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 27:
             si buscar_estructura_pos_sem(struct_nombres, tabla_structs, nodo.valor) >= 0:
@@ -51,48 +910,32 @@ funcion analizar_semantica(programa: lista) -> lista:
                 agregar_elemento(struct_nombres, nodo.valor)
                 agregar_elemento(struct_indices, i)
                 insertar_estructura_hash_sem(struct_nombres, tabla_structs, st_pos, nodo.valor)
-                struct_pos_por_idx[i] = st_pos
-        sea et_1a: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini1a, i)
+                sea tipos_campos: lista = []
+                sea nombres_campos: lista = []
+                sea jc: entero = i + 1
+                mientras jc < n:
+                    sea campo: NodoAST = programa[jc]
+                    si campo.tipo != 28 o campo.padre != i:
+                        romper
+                    sea tipo_campo: texto = tipo_canonico(campo.detalle)
+                    agregar_elemento(tipos_campos, tipo_campo)
+                    si tipo_campo != "entero" y tipo_campo != "booleano" y tipo_campo != "flotante" y tipo_campo != "texto" y tipo_campo != "lista":
+                        agregar_error_semantico(errores, campo, -1, -1, "tipo de campo no soportado por el backend LLVM")
+                    sea duplicado: booleano = falso
+                    sea kc: entero = 0
+                    mientras kc < longitud(nombres_campos):
+                        si nombres_campos[kc] == campo.valor:
+                            duplicado = verdadero
+                        kc = kc + 1
+                    si duplicado:
+                        agregar_error_semantico(errores, campo, -1, -1, "campo duplicado en la estructura")
+                    agregar_elemento(nombres_campos, campo.valor)
+                    jc = jc + 1
+                sea fm_pos: entero = longitud(firmas)
+                agregar_elemento(firmas, FirmaZen(nodo.valor, tipos_campos, nodo.valor))
+                insertar_firma_hash_sem(firmas, tabla_firmas, fm_pos, nodo.valor)
 
     para i en 0..n:
-        sea err_ini1b: entero = longitud(errores)
-        sea nodo: NodoAST = programa[i]
-        si nodo.tipo == 27 y struct_pos_por_idx[i] >= 0:
-            sea tipos_campos: lista = []
-            sea tipos_campos_ex: lista = []
-            sea nombres_campos: lista = []
-            sea jc: entero = i + 1
-            mientras jc < n:
-                sea campo: NodoAST = programa[jc]
-                si campo.tipo != 28 o campo.padre != i:
-                    romper
-                sea tipo_campo: texto = tipo_canonico(campo.detalle)
-                sea tipo_campo_ex: texto = limpiar_lifetime_ref_expr(campo.detalle)
-                agregar_elemento(tipos_campos, tipo_campo)
-                agregar_elemento(tipos_campos_ex, tipo_campo_ex)
-                sea es_primitivo: booleano = tipo_campo == "entero" o tipo_campo == "booleano" o tipo_campo == "flotante" o tipo_campo == "texto" o tipo_campo == "lista" o tipo_campo == "puntero"
-                sea es_cont_gen: booleano = es_tipo_caja_o_opcion(tipo_campo_ex) o es_referencia_expr(tipo_campo_ex)
-                sea es_struct_campo: booleano = buscar_estructura_pos_sem(struct_nombres, tabla_structs, tipo_campo) >= 0
-                si no es_primitivo y no es_cont_gen y no es_struct_campo:
-                    agregar_error_semantico(errores, campo, -1, -1, "tipo de campo no soportado por el backend LLVM")
-                sea duplicado: booleano = falso
-                sea kc: entero = 0
-                mientras kc < longitud(nombres_campos):
-                    si nombres_campos[kc] == campo.valor:
-                        duplicado = verdadero
-                    kc = kc + 1
-                si duplicado:
-                    agregar_error_semantico(errores, campo, -1, -1, "campo duplicado en la estructura")
-                agregar_elemento(nombres_campos, campo.valor)
-                jc = jc + 1
-            sea fm_pos: entero = longitud(firmas)
-            agregar_elemento(firmas, FirmaZen(nodo.valor, tipos_campos, nodo.valor))
-            agregar_elemento(firmas_exactas, FirmaZen(nodo.valor, tipos_campos_ex, nodo.valor))
-            insertar_firma_hash_sem(firmas, tabla_firmas, fm_pos, nodo.valor)
-        sea et_1b: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini1b, i)
-
-    para i en 0..n:
-        sea err_ini2: entero = longitud(errores)
         sea nodo_fn: NodoAST = programa[i]
         si nodo_fn.tipo == 16:
             sea existente: entero = buscar_firma_rapida(firmas, tabla_firmas, nodo_fn.valor)
@@ -100,20 +943,16 @@ funcion analizar_semantica(programa: lista) -> lista:
                 agregar_error_semantico(errores, nodo_fn, -1, -1, "función duplicada en el mismo programa")
             sino:
                 sea tipos_parametros: lista = obtener_tipos_parametros_rapido(programa, i)
-                sea tipos_parametros_ex: lista = obtener_tipos_parametros_exactos_sem(programa, i)
                 sea retorno: texto = nodo_fn.detalle
                 si retorno == "":
                     retorno = "entero"
                 sea fm_fn_pos: entero = longitud(firmas)
                 agregar_elemento(firmas, FirmaZen(nodo_fn.valor, tipos_parametros, tipo_canonico(retorno)))
-                agregar_elemento(firmas_exactas, FirmaZen(nodo_fn.valor, tipos_parametros_ex, limpiar_lifetime_ref_expr(retorno)))
                 insertar_firma_hash_sem(firmas, tabla_firmas, fm_fn_pos, nodo_fn.valor)
-        sea et_2: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini2, i)
 
     sea last_param_fn: entero = -2
     sea params_vistos: lista = []
     para i en 0..n:
-        sea err_ini3: entero = longitud(errores)
         sea nodo_p: NodoAST = programa[i]
         si nodo_p.tipo == 20:
             si nodo_p.padre != last_param_fn:
@@ -123,42 +962,33 @@ funcion analizar_semantica(programa: lista) -> lista:
                 agregar_error_semantico(errores, nodo_p, -1, -1, "parámetro duplicado en la función")
             sino:
                 agregar_elemento(params_vistos, nodo_p.valor)
-        sea et_3: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini3, i)
 
     sea simbolos_glob: lista = []
     sea simbolos_fn: lista = []
-    sea sym_ex_glob: lista = []
-    sea sym_ex_fn: lista = []
     sea cur_fn_id: entero = -2
 
     para i en 0..n:
-        sea err_ini4: entero = longitud(errores)
         sea nodo_s: NodoAST = programa[i]
         si nodo_s.tipo == 20:
             si nodo_s.padre != cur_fn_id:
                 cur_fn_id = nodo_s.padre
                 simbolos_fn = []
-                sym_ex_fn = []
             sea tp_p: texto = nodo_s.detalle
             si tp_p == "":
                 tp_p = "entero"
             si buscar_simbolo_local(simbolos_fn, nodo_s.valor, nodo_s.padre) < 0:
                 agregar_elemento(simbolos_fn, SimboloZen(nodo_s.valor, tipo_canonico(tp_p), nodo_s.padre))
-                agregar_elemento(sym_ex_fn, SimboloZen(nodo_s.valor, limpiar_lifetime_ref_expr(tp_p), nodo_s.padre))
         sino si nodo_s.tipo == 16:
             si i != cur_fn_id:
                 cur_fn_id = i
                 simbolos_fn = []
-                sym_ex_fn = []
         sino si nodo_s.tipo == 10:
             sea fn_act10: entero = obtener_fn_raiz(programa, fn_raiz, nodo_s.padre)
             sea en_fn10: booleano = fn_act10 >= 0 y fn_act10 == cur_fn_id
             revisar_referencias_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, simbolos_fn, simbolos_glob, errores, pendientes)
             revisar_llamadas_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
-            validar_exactitud_expr_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             sea tipo_valor: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
-            sea tipo_valor_ex: texto = inferir_tipo_exacto_sem(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs)
             si nodo_s.detalle != "":
                 sea dup_decl: booleano = falso
                 si fn_act10 == -1:
@@ -169,39 +999,21 @@ funcion analizar_semantica(programa: lista) -> lista:
                     agregar_error_semantico(errores, nodo_s, -1, -1, "variable declarada más de una vez en el mismo ámbito")
                 sino:
                     sea tipo_declarado: texto = tipo_valor
-                    sea tipo_decl_ex: texto = tipo_valor_ex
                     si nodo_s.detalle != "inferir":
                         tipo_declarado = tipo_canonico(nodo_s.detalle)
-                        tipo_decl_ex = limpiar_lifetime_ref_expr(nodo_s.detalle)
                         si no tipos_compatibles(tipo_declarado, tipo_valor):
                             agregar_error_semantico(errores, nodo_s, -1, -1, "tipo incompatible en la declaración")
-                        sino si no es_asignacion_compatible_estricta(tipo_decl_ex, tipo_valor_ex):
-                            agregar_error_semantico(errores, nodo_s, -1, -1, "ancho o signo incompatible en declaración: esperado '" + tipo_decl_ex + "', encontrado '" + tipo_valor_ex + "' (usa 'como " + tipo_decl_ex + "')")
-                        sino:
-                            sea lit_dec: texto = extraer_literal_entero_nodo_sem(programa, nodo_s.izquierda)
-                            si longitud_cadena(lit_dec) > 0 y no es_entero_en_rango_tipo_expr(tipo_decl_ex, lit_dec):
-                                agregar_error_semantico(errores, nodo_s, -1, -1, "literal entero " + lit_dec + " fuera de rango para '" + tipo_decl_ex + "'")
                     sea nuevo_sim: SimboloZen = SimboloZen(nodo_s.valor, tipo_declarado, nodo_s.padre)
-                    sea nuevo_sim_ex: SimboloZen = SimboloZen(nodo_s.valor, tipo_decl_ex, nodo_s.padre)
                     si fn_act10 == -1:
                         agregar_elemento(simbolos_glob, nuevo_sim)
-                        agregar_elemento(sym_ex_glob, nuevo_sim_ex)
                     sino si en_fn10:
                         agregar_elemento(simbolos_fn, nuevo_sim)
-                        agregar_elemento(sym_ex_fn, nuevo_sim_ex)
             sino:
                 sea tipo_asig_prev: texto = buscar_tipo_simbolo_scope(programa, simbolos_fn, simbolos_glob, nodo_s.valor, nodo_s.padre, en_fn10)
-                sea tipo_asig_ex: texto = buscar_tipo_simbolo_scope(programa, sym_ex_fn, sym_ex_glob, nodo_s.valor, nodo_s.padre, en_fn10)
                 si tipo_asig_prev == "":
                     agregar_error_semantico(errores, nodo_s, -1, -1, "asignación a una variable no definida")
                 sino si no tipos_compatibles(tipo_asig_prev, tipo_valor):
                     agregar_error_semantico(errores, nodo_s, -1, -1, "tipo incompatible en la asignación")
-                sino si tipo_asig_ex != "" y no es_asignacion_compatible_estricta(tipo_asig_ex, tipo_valor_ex):
-                    agregar_error_semantico(errores, nodo_s, -1, -1, "ancho o signo incompatible en asignación: esperado '" + tipo_asig_ex + "', encontrado '" + tipo_valor_ex + "'")
-                sino:
-                    sea lit_asg: texto = extraer_literal_entero_nodo_sem(programa, nodo_s.izquierda)
-                    si longitud_cadena(lit_asg) > 0 y tipo_asig_ex != "" y no es_entero_en_rango_tipo_expr(tipo_asig_ex, lit_asg):
-                        agregar_error_semantico(errores, nodo_s, -1, -1, "literal entero " + lit_asg + " fuera de rango para '" + tipo_asig_ex + "'")
         sino si nodo_s.tipo == 26:
             sea fn_act26: entero = obtener_fn_raiz(programa, fn_raiz, nodo_s.padre)
             sea en_fn26: booleano = fn_act26 >= 0 y fn_act26 == cur_fn_id
@@ -211,8 +1023,6 @@ funcion analizar_semantica(programa: lista) -> lista:
             revisar_llamadas_en(programa, nodo_s.derecha, nodo_s.padre, en_fn26, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn26, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.derecha, nodo_s.padre, en_fn26, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
-            validar_exactitud_expr_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn26, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
-            validar_exactitud_expr_en(programa, nodo_s.derecha, nodo_s.padre, en_fn26, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             sea objetivo: NodoAST = programa[nodo_s.izquierda]
             si objetivo.tipo != 25:
                 agregar_error_semantico(errores, nodo_s, -1, -1, "el destino debe ser un elemento de lista")
@@ -229,25 +1039,16 @@ funcion analizar_semantica(programa: lista) -> lista:
             revisar_llamadas_en(programa, nodo_s.derecha, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.derecha, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
-            validar_exactitud_expr_en(programa, nodo_s.derecha, nodo_s.padre, en_fn30, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             sea objetivo_campo: NodoAST = programa[nodo_s.izquierda]
             si objetivo_campo.tipo != 29:
                 agregar_error_semantico(errores, nodo_s, -1, -1, "el destino debe ser un campo de estructura")
             sino:
                 sea tipo_campo_obj: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
                 sea tipo_valor_campo: texto = inferir_tipo_rapido(programa, nodo_s.derecha, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
-                sea t_campo_ex: texto = inferir_tipo_exacto_sem(programa, nodo_s.izquierda, nodo_s.padre, en_fn30, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs)
-                sea t_val_campo_ex: texto = inferir_tipo_exacto_sem(programa, nodo_s.derecha, nodo_s.padre, en_fn30, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs)
                 si tipo_campo_obj == "desconocido":
                     agregar_error_semantico(errores, objetivo_campo, -1, -1, "campo inexistente o tipo de estructura desconocido")
                 sino si no tipos_compatibles(tipo_campo_obj, tipo_valor_campo):
                     agregar_error_semantico(errores, nodo_s, -1, -1, "tipo incompatible en la asignación al campo")
-                sino si no es_asignacion_compatible_estricta(t_campo_ex, t_val_campo_ex):
-                    agregar_error_semantico(errores, nodo_s, -1, -1, "ancho o signo incompatible en campo: esperado '" + t_campo_ex + "', encontrado '" + t_val_campo_ex + "'")
-                sino:
-                    sea lit_cmp: texto = extraer_literal_entero_nodo_sem(programa, nodo_s.derecha)
-                    si longitud_cadena(lit_cmp) > 0 y no es_entero_en_rango_tipo_expr(t_campo_ex, lit_cmp):
-                        agregar_error_semantico(errores, nodo_s, -1, -1, "literal entero " + lit_cmp + " fuera de rango para campo de tipo '" + t_campo_ex + "'")
         sino si nodo_s.tipo == 18:
             sea fn_act18: entero = obtener_fn_raiz(programa, fn_raiz, nodo_s.padre)
             sea en_fn18: booleano = fn_act18 >= 0 y fn_act18 == cur_fn_id
@@ -257,8 +1058,6 @@ funcion analizar_semantica(programa: lista) -> lista:
             revisar_llamadas_en(programa, nodo_s.derecha, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.derecha, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
-            validar_exactitud_expr_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn18, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
-            validar_exactitud_expr_en(programa, nodo_s.derecha, nodo_s.padre, en_fn18, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             sea tipo_inicio: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
             sea tipo_fin: texto = inferir_tipo_rapido(programa, nodo_s.derecha, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
             si (tipo_inicio != "entero" y tipo_inicio != "desconocido") o (tipo_fin != "entero" y tipo_fin != "desconocido"):
@@ -274,10 +1073,8 @@ funcion analizar_semantica(programa: lista) -> lista:
                 sea iter_sim: SimboloZen = SimboloZen(nodo_s.valor, "entero", i)
                 si fn_act18 == -1:
                     agregar_elemento(simbolos_glob, iter_sim)
-                    agregar_elemento(sym_ex_glob, iter_sim)
                 sino si en_fn18:
                     agregar_elemento(simbolos_fn, iter_sim)
-                    agregar_elemento(sym_ex_fn, iter_sim)
         sino si nodo_s.tipo == 31:
             si no tiene_bucle_ancestro(programa, nodo_s.padre):
                 agregar_error_semantico(errores, nodo_s, -1, -1, "'continuar' solo se permite dentro de un bucle")
@@ -290,7 +1087,6 @@ funcion analizar_semantica(programa: lista) -> lista:
             revisar_referencias_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, errores, pendientes)
             revisar_llamadas_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
-            validar_exactitud_expr_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             si nodo_s.tipo == 14 o nodo_s.tipo == 15:
                 sea tipo_condicion: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
                 si tipo_condicion != "booleano" y tipo_condicion != "desconocido":
@@ -301,25 +1097,14 @@ funcion analizar_semantica(programa: lista) -> lista:
                     sea indice_firma_retorno: entero = buscar_firma_rapida(firmas, tabla_firmas, funcion_retorno.valor)
                     si indice_firma_retorno >= 0:
                         sea firma_retorno: FirmaZen = firmas[indice_firma_retorno]
-                        sea idx_fex_ret: entero = buscar_firma_exacta_sem(firmas_exactas, funcion_retorno.valor)
                         si nodo_s.izquierda < 0:
                             si firma_retorno.retorno != "vacio":
                                 agregar_error_semantico(errores, nodo_s, -1, -1, "falta un valor de retorno")
                         sino:
                             sea tipo_retorno: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
-                            sea tipo_ret_ex: texto = inferir_tipo_exacto_sem(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, sym_ex_fn, sym_ex_glob, firmas_exactas, struct_nombres, struct_indices, tabla_structs)
                             si firma_retorno.retorno == "vacio":
                                 agregar_error_semantico(errores, nodo_s, -1, -1, "una función vacía no puede retornar un valor")
                             sino si no tipos_compatibles(firma_retorno.retorno, tipo_retorno):
                                 agregar_error_semantico(errores, nodo_s, -1, -1, "tipo de retorno incompatible")
-                            sino si idx_fex_ret >= 0:
-                                sea f_ex_ret: FirmaZen = firmas_exactas[idx_fex_ret]
-                                si no es_asignacion_compatible_estricta(f_ex_ret.retorno, tipo_ret_ex):
-                                    agregar_error_semantico(errores, nodo_s, -1, -1, "tipo exacto de retorno incompatible: esperado '" + f_ex_ret.retorno + "', encontrado '" + tipo_ret_ex + "'")
-                                sino:
-                                    sea lit_ret: texto = extraer_literal_entero_nodo_sem(programa, nodo_s.izquierda)
-                                    si longitud_cadena(lit_ret) > 0 y no es_entero_en_rango_tipo_expr(f_ex_ret.retorno, lit_ret):
-                                        agregar_error_semantico(errores, nodo_s, -1, -1, "literal de retorno " + lit_ret + " fuera de rango para '" + f_ex_ret.retorno + "'")
-        sea et_4: entero = etiquetar_errores_archivo_sem(programa, errores, err_ini4, i)
 
     retornar errores

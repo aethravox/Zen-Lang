@@ -110,6 +110,7 @@ funcion emitir_argumentos_buf_llvm(programa: lista, primero: entero, funcion_act
         sea parametro_flotante: booleano = falso
         sea parametro_lista: booleano = falso
         sea parametro_estructura: booleano = falso
+        sea parametro_puntero: booleano = falso
         si funcion_llamada >= 0:
             sea parametro: entero = indice_parametro_llvm(programa, funcion_llamada, cantidad)
             si parametro < 0:
@@ -119,21 +120,25 @@ funcion emitir_argumentos_buf_llvm(programa: lista, primero: entero, funcion_act
             parametro_texto = tipo_param_can == "texto"
             parametro_flotante = tipo_param_can == "flotante"
             parametro_lista = tipo_param_can == "lista"
+            parametro_puntero = tipo_param_can == "puntero"
             parametro_estructura = buscar_estructura_llvm(programa, parametro_ast.detalle) >= 0
         sino:
             parametro_texto = argumento_texto_builtin_cadena_llvm(nombre_llamada, cantidad)
             parametro_flotante = (nombre_llamada == "decimal_a_cadena" o nombre_llamada == "float_to_str") y cantidad == 0
             parametro_lista = argumento_lista_builtin_llvm(nombre_llamada, cantidad)
+            parametro_puntero = (nombre_llamada == "liberar" o nombre_llamada == "free") y cantidad == 0
         sea argumento_texto: booleano = expresion_contiene_texto_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite)
         sea argumento_flotante: booleano = expresion_es_flotante_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite)
         sea argumento_lista: booleano = expresion_es_lista_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite)
+        sea argumento_puntero: booleano = expresion_es_puntero_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite)
         sea argumento_estructura: booleano = expresion_es_estructura_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite) != ""
         si funcion_llamada < 0 y ((nombre_llamada == "agregar_elemento" o nombre_llamada == "list_push") y cantidad == 1) o ((nombre_llamada == "mostrar_error" o nombre_llamada == "eprint") y cantidad == 0):
             parametro_texto = argumento_texto
             parametro_flotante = argumento_flotante
             parametro_lista = argumento_lista
+            parametro_puntero = argumento_puntero
             parametro_estructura = argumento_estructura
-        si parametro_texto != argumento_texto o parametro_flotante != argumento_flotante o parametro_lista != argumento_lista o parametro_estructura != argumento_estructura:
+        si parametro_texto != argumento_texto o parametro_flotante != argumento_flotante o parametro_lista != argumento_lista o parametro_puntero != argumento_puntero o parametro_estructura != argumento_estructura:
             retornar ValorLLVM("", "", falso, "el argumento " + entero_a_cadena(cantidad + 1) + " no coincide con el parámetro al llamar " + nombre_llamada)
         sea valor: ValorLLVM = emitir_expresion_buf_llvm(programa, argumento.izquierda, funcion_actual, ambito_actual, limite, out)
         si no valor.correcto:
@@ -149,6 +154,8 @@ funcion emitir_argumentos_buf_llvm(programa: lista, primero: entero, funcion_act
         sino si parametro_flotante:
             tipo_argumento = "double"
         sino si parametro_lista:
+            tipo_argumento = "ptr"
+        sino si parametro_puntero:
             tipo_argumento = "ptr"
         sino si parametro_estructura:
             tipo_argumento = "ptr"
@@ -338,6 +345,12 @@ funcion emitir_expr_llamada_buf_llvm(programa: lista, indice: entero, funcion_ac
             simbolo_builtin = "@vgz_dibujar_rect"
         sino si nombre.valor == "dibujar_texto" o nombre.valor == "draw_text":
             simbolo_builtin = "@vgz_dibujar_texto"
+        sino si nombre.valor == "reservar" o nombre.valor == "alloc":
+            simbolo_builtin = "@zen_rt_alloc"
+            tipo_retorno_builtin = "ptr"
+        sino si nombre.valor == "liberar" o nombre.valor == "free":
+            agregar_elemento(out, "  call void @zen_rt_free(" + argumentos.valor + ")\n")
+            retornar ValorLLVM("", "0", verdadero, "")
         sino si nombre.valor == "renderizar_ventana" o nombre.valor == "render_window":
             simbolo_builtin = "@vgz_renderizar_ventana"
         agregar_elemento(out, "  " + registro_llamada + " = call " + tipo_retorno_builtin + " " + simbolo_builtin + "(" + argumentos.valor + ")\n")
@@ -377,7 +390,7 @@ funcion emitir_expr_llamada_buf_llvm(programa: lista, indice: entero, funcion_ac
         agregar_elemento(out, "  call void " + simbolo + "(" + argumentos.valor + ")\n")
         retornar ValorLLVM("", "", verdadero, "")
     sea ret_ty_call: texto = "i64"
-    si ret_can_call == "texto" o ret_can_call == "lista":
+    si ret_can_call == "texto" o ret_can_call == "lista" o ret_can_call == "puntero":
         ret_ty_call = "ptr"
     sino si ret_can_call == "flotante":
         ret_ty_call = "double"

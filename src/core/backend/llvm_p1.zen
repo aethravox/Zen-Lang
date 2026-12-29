@@ -21,16 +21,83 @@ funcion error_llvm(motivo: texto) -> lista:
     agregar_elemento(errores, NodoAST(0, "", -1, -1, 0, motivo, -1))
     retornar errores
 
+funcion valor_digito_base_llvm(c: entero, base: entero) -> entero:
+    si c >= 48 y c <= 57:
+        sea d: entero = c - 48
+        si d < base:
+            retornar d
+        retornar -1
+    si base == 16:
+        si c >= 65 y c <= 70:
+            retornar 10 + (c - 65)
+        si c >= 97 y c <= 102:
+            retornar 10 + (c - 97)
+    retornar -1
+
 funcion es_entero_llvm(valor: texto) -> booleano:
-    si longitud_cadena(valor) == 0:
+    sea n: entero = longitud_cadena(valor)
+    si n == 0:
         retornar falso
-    sea i: entero = 0
-    mientras i < longitud_cadena(valor):
-        sea caracter: entero = caracter_en(valor, i)
-        si caracter < 48 o caracter > 57:
+    sea base: entero = 10
+    sea inicio: entero = 0
+    si n > 2 y caracter_en(valor, 0) == 48:
+        sea p: entero = caracter_en(valor, 1)
+        si p == 120 o p == 88:
+            base = 16
+            inicio = 2
+        sino si p == 98 o p == 66:
+            base = 2
+            inicio = 2
+        sino si p == 111 o p == 79:
+            base = 8
+            inicio = 2
+    sea digitos: entero = 0
+    sea i: entero = inicio
+    mientras i < n:
+        sea c: entero = caracter_en(valor, i)
+        si c == 95:
+            i = i + 1
+            continuar
+        si valor_digito_base_llvm(c, base) < 0:
             retornar falso
+        digitos = digitos + 1
         i = i + 1
-    retornar verdadero
+    retornar digitos > 0
+
+funcion normalizar_entero_llvm(valor: texto) -> texto:
+    sea n: entero = longitud_cadena(valor)
+    sea base: entero = 10
+    sea inicio: entero = 0
+    si n > 2 y caracter_en(valor, 0) == 48:
+        sea p: entero = caracter_en(valor, 1)
+        si p == 120 o p == 88:
+            base = 16
+            inicio = 2
+        sino si p == 98 o p == 66:
+            base = 2
+            inicio = 2
+        sino si p == 111 o p == 79:
+            base = 8
+            inicio = 2
+    si base == 10:
+        sea partes: lista = []
+        sea i: entero = 0
+        mientras i < n:
+            sea c: entero = caracter_en(valor, i)
+            si c != 95:
+                agregar_elemento(partes, subcadena(valor, i, i + 1))
+            i = i + 1
+        retornar unir_textos(partes)
+    sea acc: entero = 0
+    sea j: entero = inicio
+    mientras j < n:
+        sea ch: entero = caracter_en(valor, j)
+        si ch != 95:
+            sea d: entero = valor_digito_base_llvm(ch, base)
+            si d >= 0:
+                acc = acc * base + d
+        j = j + 1
+    retornar entero_a_cadena(acc)
 
 funcion es_flotante_llvm(valor: texto) -> booleano:
     sea lv: entero = longitud_cadena(valor)
@@ -138,7 +205,7 @@ funcion buscar_funcion_llvm(programa: lista, nombre: texto) -> entero:
     retornar -1
 
 funcion buscar_estructura_llvm(programa: lista, nombre: texto) -> entero:
-    si nombre == "" o nombre == "entero" o nombre == "int" o nombre == "i64" o nombre == "booleano" o nombre == "bool" o nombre == "flotante" o nombre == "float" o nombre == "f64" o nombre == "decimal" o nombre == "texto" o nombre == "str" o nombre == "string" o nombre == "lista" o nombre == "list" o nombre == "vacio" o nombre == "vacío" o nombre == "void":
+    si nombre == "" o nombre == "entero" o nombre == "int" o nombre == "i64" o nombre == "booleano" o nombre == "bool" o nombre == "flotante" o nombre == "float" o nombre == "f64" o nombre == "decimal" o nombre == "texto" o nombre == "str" o nombre == "string" o nombre == "lista" o nombre == "list" o nombre == "puntero" o nombre == "ptr" o nombre == "vacio" o nombre == "vacío" o nombre == "void":
         retornar -1
     sea ultimo: entero = longitud(programa) - 1
     si ultimo >= 1 y programa[ultimo].tipo == 34 y programa[ultimo].valor == "zen_lookup_index" y programa[ultimo - 1].tipo == 39 y programa[ultimo - 1].valor == "zen_hash_meta":
@@ -204,6 +271,8 @@ funcion texto_a_codigo_tipo_llvm(programa: lista, detalle: texto) -> entero:
         retornar -5
     si canonico == "lista":
         retornar -6
+    si canonico == "puntero":
+        retornar -7
     sea indice_estructura: entero = buscar_estructura_llvm(programa, detalle)
     si indice_estructura >= 0:
         retornar indice_estructura
@@ -220,6 +289,8 @@ funcion codigo_tipo_lista_a_texto_llvm(programa: lista, codigo: entero) -> texto
         retornar "texto"
     si codigo == -6:
         retornar "lista"
+    si codigo == -7:
+        retornar "puntero"
     si codigo >= 0 y codigo < longitud(programa):
         sea nodo: NodoAST = programa[codigo]
         si nodo.tipo == 27:

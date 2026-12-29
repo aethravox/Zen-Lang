@@ -15,7 +15,7 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
     si nodo.tipo == 1:
         si vm_es_literal_flotante(nodo.valor):
             retornar ValorVM(5, vm_internar_decimal(pool_dec, convertir_decimal(nodo.valor)))
-        retornar ValorVM(0, convertir_entero(nodo.valor))
+        retornar ValorVM(0, vm_parsear_entero_lit(nodo.valor))
 
     si nodo.tipo == 3:
         sea txt_limpio: texto = vm_decodificar_escapes(nodo.valor)
@@ -68,6 +68,8 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
             si vm_es_verdad(v_cast, pool_txt, pool_dec):
                 retornar ValorVM(1, 1)
             retornar ValorVM(1, 0)
+        si tc_vm == "texto" o tc_vm == "str" o tc_vm == "string":
+            retornar ValorVM(2, vm_internar_texto(pool_txt, vm_a_texto(v_cast, pool_txt, pool_dec)))
         retornar v_cast
 
     si nodo.tipo == 5:
@@ -183,6 +185,16 @@ funcion vm_evaluar_expr(ast: lista, idx: entero, ctrl: lista, pool_txt: lista, p
                 vm_registrar_error(ctrl, pool_txt, "módulo entre cero en línea " + entero_a_cadena(nodo.linea))
                 retornar ValorVM(0, 0)
             retornar ValorVM(0, ai % bi)
+        si nodo.valor == "&":
+            retornar ValorVM(0, ai & bi)
+        si nodo.valor == "|":
+            retornar ValorVM(0, ai | bi)
+        si nodo.valor == "^":
+            retornar ValorVM(0, ai ^ bi)
+        si nodo.valor == "<<":
+            retornar ValorVM(0, ai << bi)
+        si nodo.valor == ">>":
+            retornar ValorVM(0, ai >> bi)
         si nodo.valor == "==":
             si ai == bi:
                 retornar ValorVM(1, 1)

@@ -25,7 +25,7 @@ funcion cantidad_argumentos_builtin_cadena_llvm(nombre: texto) -> entero:
         retornar 1
     si nombre == "agregar_elemento" o nombre == "list_push":
         retornar 2
-    si nombre == "leer_archivo" o nombre == "read_file" o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir" o nombre == "listar_dir" o nombre == "list_dir" o nombre == "crear_dir" o nombre == "create_dir" o nombre == "borrar_archivo" o nombre == "delete_file" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "obtener_arg" o nombre == "argv" o nombre == "salir" o nombre == "exit_process" o nombre == "obtener_env" o nombre == "get_env":
+    si nombre == "reservar" o nombre == "alloc" o nombre == "liberar" o nombre == "free" o nombre == "leer_archivo" o nombre == "read_file" o nombre == "existe_archivo" o nombre == "file_exists" o nombre == "es_directorio" o nombre == "is_dir" o nombre == "listar_dir" o nombre == "list_dir" o nombre == "crear_dir" o nombre == "create_dir" o nombre == "borrar_archivo" o nombre == "delete_file" o nombre == "ejecutar_comando" o nombre == "run_command" o nombre == "obtener_arg" o nombre == "argv" o nombre == "salir" o nombre == "exit_process" o nombre == "obtener_env" o nombre == "get_env":
         retornar 1
     retornar -1
 
@@ -422,7 +422,7 @@ funcion tipo_slot_llvm(programa: lista, indice: entero, funcion_actual: entero) 
             retornar "i64"
         si tc == "flotante":
             retornar "double"
-        si tc == "texto" o tc == "lista":
+        si tc == "texto" o tc == "lista" o tc == "puntero":
             retornar "ptr"
         si buscar_estructura_llvm(programa, nodo.detalle) >= 0:
             retornar "ptr"
@@ -435,7 +435,45 @@ funcion tipo_slot_llvm(programa: lista, indice: entero, funcion_actual: entero) 
         retornar "ptr"
     si declaracion_es_estructura_llvm(programa, indice, funcion_actual):
         retornar "ptr"
+    si expresion_es_puntero_llvm(programa, nodo.izquierda, funcion_actual, nodo.padre, indice):
+        retornar "ptr"
     retornar "i64"
+
+funcion expresion_es_puntero_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> booleano:
+    si indice < 0 o indice >= longitud(programa):
+        retornar falso
+    sea nodo: NodoAST = programa[indice]
+    si nodo.tipo == 2:
+        sea declaracion: entero = buscar_declaracion_llvm(programa, nodo.valor, funcion_actual, ambito_actual, limite)
+        si declaracion >= 0:
+            sea decl_ast: NodoAST = programa[declaracion]
+            si decl_ast.tipo == 20:
+                retornar tipo_canonico(decl_ast.detalle) == "puntero"
+            si decl_ast.tipo == 10:
+                si tipo_canonico(decl_ast.detalle) == "puntero":
+                    retornar verdadero
+                si decl_ast.detalle == "inferir":
+                    retornar expresion_es_puntero_llvm(programa, decl_ast.izquierda, funcion_actual, decl_ast.padre, declaracion)
+        retornar falso
+    si nodo.tipo == 29:
+        sea nombre_est: texto = expresion_es_estructura_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)
+        sea idx_est: entero = buscar_estructura_llvm(programa, nombre_est)
+        sea pos_c: entero = buscar_campo_estructura_llvm(programa, idx_est, nodo.valor)
+        sea idx_c: entero = campo_estructura_por_posicion_llvm(programa, idx_est, pos_c)
+        si idx_c >= 0:
+            retornar tipo_canonico(programa[idx_c].detalle) == "puntero"
+        retornar falso
+    si nodo.tipo == 43:
+        retornar tipo_canonico(nodo.valor) == "puntero"
+    si nodo.tipo == 6:
+        sea nombre_ll: texto = nombre_llamada_ast_llvm(programa, nodo)
+        si nombre_ll == "reservar" o nombre_ll == "alloc":
+            retornar verdadero
+        sea fn_ll: entero = buscar_funcion_llvm(programa, nombre_ll)
+        si fn_ll >= 0:
+            retornar tipo_canonico(programa[fn_ll].detalle) == "puntero"
+        retornar falso
+    retornar falso
 
 funcion expresion_es_booleano_llvm(programa: lista, indice: entero, funcion_actual: entero, ambito_actual: entero, limite: entero) -> booleano:
     si indice < 0 o indice >= longitud(programa):

@@ -47,7 +47,7 @@ funcion emitir_funcion_llvm(programa: lista, indice_funcion: entero) -> ValorLLV
     sea retorno: texto = "i64"
     si es_vacia:
         retorno = "void"
-    sino si ret_can == "texto" o ret_can == "lista":
+    sino si ret_can == "texto" o ret_can == "lista" o ret_can == "puntero":
         retorno = "ptr"
     sino si ret_can == "flotante":
         retorno = "double"
@@ -77,7 +77,7 @@ funcion emitir_funcion_llvm(programa: lista, indice_funcion: entero) -> ValorLLV
         si nodo.tipo == 20 y nodo.padre == indice_funcion:
             sea tipo_param_can: texto = tipo_canonico(nodo.detalle)
             sea tipo_parametro: texto = "i64"
-            si tipo_param_can == "texto" o tipo_param_can == "lista":
+            si tipo_param_can == "texto" o tipo_param_can == "lista" o tipo_param_can == "puntero":
                 tipo_parametro = "ptr"
             sino si tipo_param_can == "flotante":
                 tipo_parametro = "double"
@@ -106,7 +106,7 @@ funcion emitir_funcion_llvm(programa: lista, indice_funcion: entero) -> ValorLLV
             agregar_elemento(partes_fn, "  ret void\n")
         sino si ret_can == "texto":
             agregar_elemento(partes_fn, "  ret ptr getelementptr inbounds ([1 x i8], ptr @.zen_empty_str, i64 0, i64 0)\n")
-        sino si ret_can == "lista":
+        sino si ret_can == "lista" o ret_can == "puntero":
             agregar_elemento(partes_fn, "  ret ptr null\n")
         sino si ret_can == "flotante":
             agregar_elemento(partes_fn, "  ret double 0.000000e+00\n")
@@ -167,11 +167,11 @@ funcion preparar_codegen_llvm(programa: lista) -> lista:
             agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite parámetros en principal/main"), -1))
         si nodo.tipo == 16:
             sea tipo_retorno_funcion: texto = tipo_canonico(nodo.detalle)
-            si nodo.detalle != "" y tipo_retorno_funcion != "entero" y tipo_retorno_funcion != "booleano" y tipo_retorno_funcion != "flotante" y tipo_retorno_funcion != "texto" y tipo_retorno_funcion != "lista" y tipo_retorno_funcion != "vacio" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
+            si nodo.detalle != "" y tipo_retorno_funcion != "entero" y tipo_retorno_funcion != "booleano" y tipo_retorno_funcion != "flotante" y tipo_retorno_funcion != "texto" y tipo_retorno_funcion != "lista" y tipo_retorno_funcion != "puntero" y tipo_retorno_funcion != "vacio" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
                 agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite retornos enteros, booleanos, flotantes, texto, lista, estructuras o vacios"), -1))
         si nodo.tipo == 20:
             sea tipo_parametro: texto = tipo_canonico(nodo.detalle)
-            si nodo.detalle != "" y tipo_parametro != "entero" y tipo_parametro != "booleano" y tipo_parametro != "flotante" y tipo_parametro != "texto" y tipo_parametro != "lista" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
+            si nodo.detalle != "" y tipo_parametro != "entero" y tipo_parametro != "booleano" y tipo_parametro != "flotante" y tipo_parametro != "texto" y tipo_parametro != "lista" y tipo_parametro != "puntero" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
                 agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite parámetros enteros, booleanos, flotantes, texto o lista"), -1))
         si nodo.tipo >= 10 y nodo.tipo <= 18 y nodo.tipo != 16:
             si buscar_funcion_ambito(programa, nodo.padre) < 0:
@@ -179,7 +179,7 @@ funcion preparar_codegen_llvm(programa: lista) -> lista:
             si nodo.tipo != 10 y nodo.tipo != 11 y nodo.tipo != 12 y nodo.tipo != 13 y nodo.tipo != 14 y nodo.tipo != 15 y nodo.tipo != 17 y nodo.tipo != 18:
                 agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "sentencia todavía no soportada por el backend LLVM"), -1))
         si nodo.tipo == 10 y buscar_funcion_ambito(programa, nodo.padre) >= 0 y nodo.detalle != "":
-            si nodo.detalle != "inferir" y tipo_canonico(nodo.detalle) != "entero" y tipo_canonico(nodo.detalle) != "booleano" y tipo_canonico(nodo.detalle) != "flotante" y tipo_canonico(nodo.detalle) != "texto" y tipo_canonico(nodo.detalle) != "lista" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
+            si nodo.detalle != "inferir" y tipo_canonico(nodo.detalle) != "entero" y tipo_canonico(nodo.detalle) != "booleano" y tipo_canonico(nodo.detalle) != "flotante" y tipo_canonico(nodo.detalle) != "texto" y tipo_canonico(nodo.detalle) != "lista" y tipo_canonico(nodo.detalle) != "puntero" y buscar_estructura_llvm(programa, nodo.detalle) < 0:
                 agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM solo admite variables enteras, booleanas, flotantes, texto o lista"), -1))
     si longitud(errores_val) > 0:
         retornar errores_val
@@ -311,7 +311,7 @@ funcion emitir_pie_main_llvm(programa: lista) -> texto:
     si tipo_ret_main == "vacio":
         agregar_elemento(partes_pie, "  call void @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
         agregar_elemento(partes_pie, "  ret i32 0\n")
-    sino si tipo_ret_main == "texto" o tipo_ret_main == "lista":
+    sino si tipo_ret_main == "texto" o tipo_ret_main == "lista" o tipo_ret_main == "puntero":
         agregar_elemento(partes_pie, "  %result = call ptr @zen_fn_" + entero_a_cadena(indice_principal) + "()\n")
         agregar_elemento(partes_pie, "  ret i32 0\n")
     sino si tipo_ret_main == "flotante":

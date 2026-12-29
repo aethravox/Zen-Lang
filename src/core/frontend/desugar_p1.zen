@@ -211,6 +211,8 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
     sea out: lista = []
     sea enum_claves: lista = []
     sea enum_reemps: lista = []
+    sea alias_claves: lista = []
+    sea alias_reemps: lista = []
     sea var_noms: lista = []
     sea var_tipos: lista = []
     sea metodos_impl: lista = []
@@ -383,6 +385,14 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
             continuar
 
         si empieza_con(trim, "type ") o empieza_con(trim, "tipo "):
+            sea rest_ta: texto = recortar_espacios(subcadena(trim, 5, longitud_cadena(trim)))
+            sea p_eq_ta: entero = buscar_cadena(rest_ta, "=", 0)
+            si p_eq_ta > 0:
+                sea ak_ta: texto = recortar_espacios(subcadena(rest_ta, 0, p_eq_ta))
+                sea av_ta: texto = recortar_espacios(subcadena(rest_ta, p_eq_ta + 1, longitud_cadena(rest_ta)))
+                si longitud_cadena(ak_ta) > 0 y longitud_cadena(av_ta) > 0 y buscar_cadena(ak_ta, " ", 0) < 0:
+                    agregar_elemento(alias_claves, ak_ta)
+                    agregar_elemento(alias_reemps, av_ta)
             agregar_elemento(out, espacios_indent(ind) + "# alias: " + trim)
             i = i + 1
             continuar
@@ -401,17 +411,24 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
         i = i + 1
 
     sea n_ec: entero = longitud(enum_claves)
+    sea n_al: entero = longitud(alias_claves)
     sea tiene_mets: booleano = longitud(metodos_impl) > 0 y longitud(var_noms) > 0
-    si n_ec == 0 y no tiene_mets:
+    si n_ec == 0 y no tiene_mets y n_al == 0:
         retornar unir_lineas_ds(out)
     sea k: entero = 0
     mientras k < longitud(out):
         sea ln_f: texto = out[k]
-        si n_ec > 0 y no empieza_con(recortar_espacios(ln_f), "funcion "):
+        sea ln_trim_f: texto = recortar_espacios(ln_f)
+        si n_ec > 0 y no empieza_con(ln_trim_f, "funcion "):
             sea ei: entero = 0
             mientras ei < n_ec:
                 ln_f = reemplazar_token_fuente(ln_f, enum_claves[ei], enum_reemps[ei])
                 ei = ei + 1
+        si n_al > 0 y no empieza_con(ln_trim_f, "#"):
+            sea ai_ta: entero = 0
+            mientras ai_ta < n_al:
+                ln_f = reemplazar_ident_exacto_ds(ln_f, alias_claves[ai_ta], alias_reemps[ai_ta], falso)
+                ai_ta = ai_ta + 1
         si tiene_mets:
             ln_f = reescribir_llamadas_metodo_linea(ln_f, var_noms, var_tipos, metodos_impl)
         out[k] = ln_f
@@ -419,10 +436,19 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
     retornar unir_lineas_ds(out)
 
 funcion desazucarar_linea_compuesta(linea: texto) -> texto:
-    si buscar_cadena(linea, "=", 0) < 0:
-        retornar linea
     sea t: texto = recortar_espacios(linea)
     si longitud_cadena(t) == 0 o empieza_con(t, "#"):
+        retornar linea
+    sea lt: entero = longitud_cadena(t)
+    si lt > 2 y (termina_en(t, "++") o termina_en(t, "--")):
+        sea lhs_inc: texto = recortar_espacios(subcadena(t, 0, lt - 2))
+        si longitud_cadena(lhs_inc) > 0 y buscar_cadena(lhs_inc, "\"", 0) < 0 y buscar_cadena(lhs_inc, " ", 0) < 0 y buscar_cadena(lhs_inc, ";", 0) < 0 y buscar_cadena(lhs_inc, "(", 0) < 0:
+            sea ind_i: entero = contar_indent_linea(linea)
+            sea pref_i: texto = espacios_indent(ind_i)
+            si termina_en(t, "++"):
+                retornar pref_i + lhs_inc + " = " + lhs_inc + " + 1"
+            retornar pref_i + lhs_inc + " = " + lhs_inc + " - 1"
+    si buscar_cadena(linea, "=", 0) < 0:
         retornar linea
     sea ops: lista = ["+=", "-=", "*=", "/=", "%="]
     sea bin_ops: lista = ["+", "-", "*", "/", "%"]

@@ -85,15 +85,25 @@ funcion compilar_ir_a_objeto_target(ir_code: texto, ir_path: texto, obj_path: te
         mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo escribir IR: " + ir_path
         retornar 1
 
-    sea rc_nat: entero = llvm_compilar_ir_objeto(ir_code, obj_path, triple, flags)
-    si rc_nat == 0 y existe_archivo(obj_path):
-        retornar 0
+    sea necesita_pic: booleano = buscar_cadena(triple, "android", 0) >= 0
+    si no necesita_pic:
+        sea rc_nat: entero = llvm_compilar_ir_objeto(ir_code, obj_path, triple, flags)
+        si rc_nat == 0 y existe_archivo(obj_path):
+            retornar 0
 
     sea llc_bin: texto = buscar_llc_target_host()
     si longitud_cadena(llc_bin) > 0:
-        sea cmd_llc: texto = env_llvm_lib_prefijo_target() + escapar_sh_simple(llc_bin) + " -mtriple=" + escapar_sh_simple(triple) + " -filetype=obj -" + opt_tag + " " + escapar_sh_simple(ir_path) + " -o " + escapar_sh_simple(obj_path)
+        sea pic_flag: texto = ""
+        si necesita_pic:
+            pic_flag = " -relocation-model=pic"
+        sea cmd_llc: texto = env_llvm_lib_prefijo_target() + escapar_sh_simple(llc_bin) + " -mtriple=" + escapar_sh_simple(triple) + " -filetype=obj -" + opt_tag + pic_flag + " " + escapar_sh_simple(ir_path) + " -o " + escapar_sh_simple(obj_path)
         sea rc_llc: entero = ejecutar_comando(cmd_llc)
         si rc_llc == 0 y existe_archivo(obj_path):
+            retornar 0
+
+    si necesita_pic:
+        sea rc_nat_fb: entero = llvm_compilar_ir_objeto(ir_code, obj_path, triple, flags)
+        si rc_nat_fb == 0 y existe_archivo(obj_path):
             retornar 0
 
     mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo emitir objeto para " + triple + " (verifica libLLVM.so o llc)"
@@ -134,6 +144,8 @@ funcion ejecutar_enlace_target(spec: texto, obj_ruta: texto, out_dir: texto, bas
         si info.nombre == "macos-x86_64":
             arch_m = "x86_64"
         cmd_final = pfx + escapar_sh_simple(linker_bin) + " -arch " + arch_m + " -platform_version macos 13.0 13.0 -dylib " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
+    sino si info.nombre == "linux-arm64":
+        cmd_final = pfx + escapar_sh_simple(linker_bin) + " --gc-sections -e main " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
     sino:
         cmd_final = pfx + escapar_sh_simple(linker_bin) + " --gc-sections " + escapar_sh_simple(obj_ruta) + " -o " + escapar_sh_simple(out_bin)
 

@@ -413,5 +413,11 @@ funcion vm_llamar_builtin(nombre: texto, arg_tipos: lista, arg_nums: lista, ctrl
     si nombre == "conectar_servidor":
         retornar ValorVM(1, 1)
 
+    si nombre == "reservar" o nombre == "alloc":
+        retornar ValorVM(0, 1024)
+
+    si nombre == "liberar" o nombre == "free":
+        retornar ValorVM(0, 0)
+
     retornar ValorVM(0, 0)
 

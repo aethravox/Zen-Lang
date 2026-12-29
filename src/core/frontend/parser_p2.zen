@@ -425,7 +425,8 @@ funcion anexar_linea_ast(programa: lista, linea_ast: lista, bloques: lista, nive
     sea raiz: NodoAST = linea_ast[indice_local_raiz]
     sea padre: entero = -1
     sea indice_if: entero = -1
-    si (raiz.tipo == 22 o raiz.tipo == 23 o raiz.tipo == 27) y indentacion != 0:
+    sea es_dir_memoria: booleano = raiz.tipo == 22 y (raiz.valor == "Memoria" o raiz.valor == "memoria" o raiz.valor == "Memory" o raiz.valor == "memory")
+    si ((raiz.tipo == 22 y no es_dir_memoria) o raiz.tipo == 23 o raiz.tipo == 27) y indentacion != 0:
         retornar crear_error_nodo(raiz, "las directivas y los imports solo pueden ir al nivel superior")
     si raiz.tipo == 17:
         mientras longitud(bloques) > 0 y niveles[longitud(niveles) - 1] > indentacion:
