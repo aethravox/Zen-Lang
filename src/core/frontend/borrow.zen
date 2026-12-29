@@ -158,8 +158,9 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
             sea ei: entero = 0
             mientras ei < longitud(extern_fns_decl):
                 sea exf: texto = extern_fns_decl[ei]
-                si buscar_cadena(tr_sin_cad, exf + "(", 0) >= 0 y no empieza_con(tr, "extern ") y no ctx.modo_inseguro y no ctx.modo_manual:
-                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": llamada FFI a '" + exf + "' requiere bloque 'inseguro:' / 'unsafe:'")
+                si no es_fn_hdr y no empieza_con(tr, "extern ") y no ctx.modo_inseguro y no ctx.modo_manual:
+                    si contiene_llamada_directa_own(tr_sin_cad, exf):
+                        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": llamada FFI a '" + exf + "' requiere bloque 'inseguro:' / 'unsafe:'")
                 ei = ei + 1
 
             si buscar_cadena(tr_sin_cad, "hilo_lanzar(", 0) >= 0 o buscar_cadena(tr_sin_cad, "spawn(", 0) >= 0:
@@ -174,11 +175,13 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                     vi_s = vi_s + 1
 
             sea es_decl_linea: booleano = empieza_con(tr, "sea ") o empieza_con(tr, "let ") o empieza_con(tr, "constante ") o empieza_con(tr, "const ")
+            sea es_ctrl_linea: booleano = empieza_con(tr, "si ") o empieza_con(tr, "if ") o empieza_con(tr, "sino si ") o empieza_con(tr, "else if ") o empieza_con(tr, "mientras ") o empieza_con(tr, "while ") o empieza_con(tr, "para ") o empieza_con(tr, "for ") o empieza_con(tr, "retornar ") o empieza_con(tr, "return ") o empieza_con(tr, "según ") o empieza_con(tr, "match ") o empieza_con(tr, "caso ") o empieza_con(tr, "case ")
             sea lhs_asig_linea: texto = ""
             sea p_eq_l: entero = buscar_cadena(tr_sin_cad, "=", 0)
-            si no es_decl_linea y p_eq_l > 0:
-                sea es_cmp_eq: booleano = (buscar_cadena(tr_sin_cad, "==", 0) == p_eq_l) o (buscar_cadena(tr_sin_cad, "!=", 0) == p_eq_l - 1) o (buscar_cadena(tr_sin_cad, "<=", 0) == p_eq_l - 1) o (buscar_cadena(tr_sin_cad, ">=", 0) == p_eq_l - 1)
-                si no es_cmp_eq:
+            si no es_decl_linea y no es_ctrl_linea y p_eq_l > 0:
+                sea es_cmp_eq: booleano = (buscar_cadena(tr_sin_cad, "==", 0) == p_eq_l) o (buscar_cadena(tr_sin_cad, "!=", 0) == p_eq_l - 1) o (buscar_cadena(tr_sin_cad, "<=", 0) == p_eq_l - 1) o (buscar_cadena(tr_sin_cad, ">=", 0) == p_eq_l - 1) o (p_eq_l + 1 < longitud_cadena(tr_sin_cad) y caracter_en(tr_sin_cad, p_eq_l + 1) == 62)
+                sea p_par_eq: entero = buscar_cadena(tr_sin_cad, "(", 0)
+                si no es_cmp_eq y (p_par_eq < 0 o p_eq_l < p_par_eq):
                     lhs_asig_linea = extraer_ident_antes_own(tr_sin_cad, 0)
 
             ctx = verificar_usos_post_movimiento_own(ctx, tr_sin_cad, lhs_asig_linea, es_decl_linea, linea)
@@ -272,9 +275,13 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 sino si longitud_cadena(rhs_dec) > 0 y buscar_cadena(rhs_dec, "|", 0) >= 0:
                     ctx = analizar_captura_closure_own(ctx, rhs_dec, v_dec, ult_uso_nll, linea, fn_base_ambito)
 
-            si buscar_cadena(tr, "retornar &", 0) == 0 o buscar_cadena(tr, "return &", 0) == 0:
-                sea p_amp_r: entero = buscar_cadena(tr, "&", 0)
-                sea var_ret_r: texto = extraer_ident_antes_own(tr, p_amp_r + 1)
+            si buscar_cadena(tr_sin_cad, "retornar &", 0) == 0 o buscar_cadena(tr_sin_cad, "return &", 0) == 0:
+                sea p_amp_r: entero = buscar_cadena(tr_sin_cad, "&", 0)
+                sea off_ref_r: entero = p_amp_r + 1
+                sea resto_ref_r: texto = recortar_espacios(subcadena(tr_sin_cad, off_ref_r, longitud_cadena(tr_sin_cad)))
+                si empieza_con(resto_ref_r, "mut "):
+                    resto_ref_r = recortar_espacios(subcadena(resto_ref_r, 4, longitud_cadena(resto_ref_r)))
+                sea var_ret_r: texto = extraer_ident_antes_own(resto_ref_r, 0)
                 sea ret_parts_r: lista = es_raiz_o_campo_own(var_ret_r)
                 sea idx_vr_r: entero = buscar_indice_var_own(ctx, ret_parts_r[0])
                 si idx_vr_r >= 0:

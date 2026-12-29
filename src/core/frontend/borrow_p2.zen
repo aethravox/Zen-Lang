@@ -130,6 +130,49 @@ funcion extraer_ident_antes_own(texto_in: texto, inicio: entero) -> texto:
         i = i + 1
     retornar subcadena(texto_in, s0, i)
 
+funcion es_char_ident_own(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+
+funcion contiene_llamada_directa_own(texto_in: texto, fn_nom: texto) -> booleano:
+    sea aguja: texto = fn_nom + "("
+    sea n: entero = longitud_cadena(texto_in)
+    sea p: entero = buscar_cadena(texto_in, aguja, 0)
+    mientras p >= 0:
+        sea ok_izq: booleano = verdadero
+        si p > 0:
+            sea c_prev: entero = caracter_en(texto_in, p - 1)
+            si es_char_ident_own(c_prev) o c_prev == 46:
+                ok_izq = falso
+        si ok_izq:
+            retornar verdadero
+        p = buscar_cadena(texto_in, aguja, p + 1)
+    retornar falso
+
+funcion contiene_asignacion_var_own(cuerpo: texto, nombre: texto) -> booleano:
+    sea n: entero = longitud_cadena(cuerpo)
+    sea lnom: entero = longitud_cadena(nombre)
+    sea p: entero = buscar_cadena(cuerpo, nombre, 0)
+    mientras p >= 0:
+        sea ok_izq: booleano = verdadero
+        si p > 0 y es_char_ident_own(caracter_en(cuerpo, p - 1)):
+            ok_izq = falso
+        sea i: entero = p + lnom
+        si ok_izq y (i >= n o no es_char_ident_own(caracter_en(cuerpo, i))):
+            mientras i < n y (caracter_en(cuerpo, i) == 32 o caracter_en(cuerpo, i) == 9):
+                i = i + 1
+            si i < n:
+                sea c1: entero = caracter_en(cuerpo, i)
+                si c1 == 61:
+                    sea c2: entero = 0
+                    si i + 1 < n:
+                        c2 = caracter_en(cuerpo, i + 1)
+                    si c2 != 61 y c2 != 62:
+                        retornar verdadero
+                sino si (c1 == 43 o c1 == 45 o c1 == 42 o c1 == 47 o c1 == 37) y i + 1 < n y caracter_en(cuerpo, i + 1) == 61:
+                    retornar verdadero
+        p = buscar_cadena(cuerpo, nombre, p + 1)
+    retornar falso
+
 funcion analizar_captura_closure_own(ctx: ContextoOwnership, rhs: texto, titular: texto, ult_uso_nll: entero, linea: entero, ambitos_bucle_min: entero) -> ContextoOwnership:
     sea r: texto = recortar_espacios(rhs)
     sea es_mover_cl: booleano = falso
@@ -161,7 +204,7 @@ funcion analizar_captura_closure_own(ctx: ContextoOwnership, rhs: texto, titular
                     si no es_tipo_copia(v.tipo):
                         ctx = mover_variable_own(ctx, v.nombre, linea)
                 sino:
-                    sea muta_cap: booleano = (buscar_cadena(cuerpo_cl, v.nombre + " =", 0) >= 0) o (buscar_cadena(cuerpo_cl, v.nombre + "+=", 0) >= 0) o (buscar_cadena(cuerpo_cl, v.nombre + " +=", 0) >= 0) o (buscar_cadena(cuerpo_cl, v.nombre + "-=", 0) >= 0)
+                    sea muta_cap: booleano = contiene_asignacion_var_own(cuerpo_cl, v.nombre)
                     ctx = prestar_variable_own(ctx, v.nombre, titular, muta_cap, "'closure", linea, ult_uso_nll)
         vi = vi + 1
     retornar ctx

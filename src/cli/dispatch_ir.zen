@@ -116,7 +116,14 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         mostrar formatear_reporte_genericos(rg_rc)
         mostrar formatear_reporte_borrow(ctx_rc)
         mostrar formatear_reporte_raii(rr_rc)
-        si longitud(rg_rc.errores) > 0 o longitud(ctx_rc.errores) > 0:
+        sea hay_err_mir: booleano = falso
+        sea mi_rc: entero = 0
+        mientras mi_rc < longitud(rr_rc.avisos):
+            sea av_rc: texto = rr_rc.avisos[mi_rc]
+            si empieza_con(av_rc, "[E_MIR_"):
+                hay_err_mir = verdadero
+            mi_rc = mi_rc + 1
+        si longitud(rg_rc.errores) > 0 o longitud(ctx_rc.errores) > 0 o hay_err_mir:
             retornar 1
         retornar 0
     si cmd == "layout":

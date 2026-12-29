@@ -29,16 +29,47 @@ funcion es_terminador_valido_mir(term: texto) -> booleano:
 
 funcion tiene_div_cero_literal_mir(expr: texto) -> booleano:
     sea t: texto = recortar_espacios(expr)
-    sea p_div: entero = buscar_cadena(t, " / 0", 0)
-    si p_div > 0:
-        sea fin_d: entero = p_div + 4
-        si fin_d >= longitud_cadena(t) o caracter_en(t, fin_d) == 32 o caracter_en(t, fin_d) == 41:
-            retornar verdadero
-    sea p_mod: entero = buscar_cadena(t, " % 0", 0)
-    si p_mod > 0:
-        sea fin_m: entero = p_mod + 4
-        si fin_m >= longitud_cadena(t) o caracter_en(t, fin_m) == 32 o caracter_en(t, fin_m) == 41:
-            retornar verdadero
+    sea n: entero = longitud_cadena(t)
+    sea i: entero = 0
+    sea en_cad: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si en_cad:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_cad = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_cad = verdadero
+            i = i + 1
+            continuar
+        si (c == 47 o c == 37) y i > 0:
+            sea sig_c: entero = 0
+            si i + 1 < n:
+                sig_c = caracter_en(t, i + 1)
+            si sig_c != 47:
+                sea j: entero = i + 1
+                mientras j < n y (caracter_en(t, j) == 32 o caracter_en(t, j) == 9):
+                    j = j + 1
+                si j < n y caracter_en(t, j) == 48:
+                    sea k: entero = j + 1
+                    sea es_cero_lit: booleano = verdadero
+                    si k < n y caracter_en(t, k) == 46:
+                        k = k + 1
+                        si k >= n o caracter_en(t, k) != 48:
+                            es_cero_lit = falso
+                        mientras k < n y caracter_en(t, k) == 48:
+                            k = k + 1
+                    si es_cero_lit y k < n:
+                        sea ck: entero = caracter_en(t, k)
+                        si (ck >= 48 y ck <= 57) o (ck >= 65 y ck <= 90) o (ck >= 97 y ck <= 122) o ck == 95 o ck == 46:
+                            es_cero_lit = falso
+                    si es_cero_lit:
+                        retornar verdadero
+        i = i + 1
     retornar falso
 
 funcion clonar_txt_mir(xs: lista) -> lista:
@@ -141,6 +172,9 @@ funcion verificar_funcion_mir(fn_mir: FuncionMIR, diags: lista) -> entero:
         si blk0.terminador == "switchInt" y (blk0.sucesor_a < 0 o blk0.sucesor_b < 0):
             agregar_elemento(diags, DiagnosticoMIR("E_MIR_SW", fn_mir.nombre, 0, verdadero, "Terminador switchInt incompleto en " + blk0.etiqueta))
             n_err = n_err + 1
+        si blk0.terminador == "goto" y blk0.sucesor_a < 0:
+            agregar_elemento(diags, DiagnosticoMIR("E_MIR_EDGE", fn_mir.nombre, 0, verdadero, "Terminador goto sin destino en " + blk0.etiqueta))
+            n_err = n_err + 1
         agregar_elemento(estados, nuevo_estado_flow_mir())
         bi0 = bi0 + 1
 
@@ -160,22 +194,22 @@ funcion verificar_funcion_mir(fn_mir: FuncionMIR, diags: lista) -> entero:
                 sea in_mf: lista = []
                 sea in_mbf: lista = []
                 sea n_preds: entero = 0
-                si bi_f > 0:
-                    sea pi: entero = 0
-                    mientras pi < nb:
-                        sea pb: BloqueBasicoMIR = fn_mir.bloques[pi]
-                        si pb.alcanzable y (pb.sucesor_a == blk_f.id o pb.sucesor_b == blk_f.id):
-                            sea est_p: EstadoFlowBloqueMIR = estados[pi]
-                            in_mbm = unir_txt_mir(in_mbm, est_p.out_maybe_mov)
-                            in_mbf = unir_txt_mir(in_mbf, est_p.out_maybe_free)
+                sea pi: entero = 0
+                mientras pi < nb:
+                    sea pb: BloqueBasicoMIR = fn_mir.bloques[pi]
+                    si pb.alcanzable y (pb.sucesor_a == blk_f.id o pb.sucesor_b == blk_f.id):
+                        sea est_p: EstadoFlowBloqueMIR = estados[pi]
+                        in_mbm = unir_txt_mir(in_mbm, est_p.out_maybe_mov)
+                        in_mbf = unir_txt_mir(in_mbf, est_p.out_maybe_free)
+                        si bi_f > 0:
                             si n_preds == 0:
                                 in_mm = clonar_txt_mir(est_p.out_must_mov)
                                 in_mf = clonar_txt_mir(est_p.out_must_free)
                             sino:
                                 in_mm = intersecar_txt_mir(in_mm, est_p.out_must_mov)
                                 in_mf = intersecar_txt_mir(in_mf, est_p.out_must_free)
-                            n_preds = n_preds + 1
-                        pi = pi + 1
+                        n_preds = n_preds + 1
+                    pi = pi + 1
                 sea c_mm: lista = clonar_txt_mir(in_mm)
                 sea c_mbm: lista = clonar_txt_mir(in_mbm)
                 sea c_mf: lista = clonar_txt_mir(in_mf)
@@ -207,10 +241,10 @@ funcion verificar_funcion_mir(fn_mir: FuncionMIR, diags: lista) -> entero:
             sea ii: entero = 0
             mientras ii < longitud(blk.instrucciones):
                 sea ins: InstruccionMIR = blk.instrucciones[ii]
-                si tiene_div_cero_literal_mir(ins.origen_izq):
+                si tiene_div_cero_literal_mir(ins.origen_izq) o tiene_div_cero_literal_mir(ins.origen_der):
                     agregar_elemento(diags, DiagnosticoMIR("E_MIR_DIV0", fn_mir.nombre, ins.linea, verdadero, "División o módulo por cero literal en '" + ins.origen_izq + "'"))
                     n_err = n_err + 1
-                si ins.op == "deref_read" y no fn_mir.es_insegura:
+                si (ins.op == "deref_read" o ins.op == "deref_write") y no fn_mir.es_insegura:
                     agregar_elemento(diags, DiagnosticoMIR("W_MIR_DEREF", fn_mir.nombre, ins.linea, falso, "Desreferencia de puntero '*" + ins.origen_izq + "' fuera de función insegura (se emitirá chequeo nulo)"))
                 sea check_uam: booleano = (ins.op != "assign" o ins.destino != "")
                 sea k_m: entero = 0

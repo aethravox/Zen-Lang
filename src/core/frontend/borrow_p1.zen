@@ -256,10 +256,23 @@ funcion verificar_mutacion_variable_own(ctx: ContextoOwnership, objetivo: texto,
         si v.estado == 2:
             agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": escritura después de liberar '" + objetivo + "' (use-after-free)")
             retornar ctx
-        si longitud_cadena(campo) == 0 y (v.estado == 1 o v.estado == 4):
+        si longitud_cadena(campo) == 0 y (v.estado == 1 o v.estado == 3 o v.estado == 4):
             v.estado = 0
             v.linea_movida = 0
             v.campos_movidos = []
+            ctx.variables[idx] = v
+        sino si longitud_cadena(campo) > 0 y v.estado == 3 y campo_esta_movido_own(v, campo):
+            sea rem_cm: lista = []
+            sea ci_r: entero = 0
+            mientras ci_r < longitud(v.campos_movidos):
+                sea cm_r: texto = v.campos_movidos[ci_r]
+                si cm_r != campo:
+                    agregar_elemento(rem_cm, cm_r)
+                ci_r = ci_r + 1
+            v.campos_movidos = rem_cm
+            si longitud(rem_cm) == 0:
+                v.estado = 0
+                v.linea_movida = 0
             ctx.variables[idx] = v
     si tiene_prestamo_activo(ctx, objetivo, falso):
         agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mutar '" + objetivo + "' mientras tiene un préstamo activo por '" + titular_prestamo(ctx, objetivo) + "'")
@@ -350,6 +363,12 @@ funcion liberar_variable_own(ctx: ContextoOwnership, nombre: texto, linea: enter
     si v.estado == 2:
         agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": doble liberación (double-free) detectada sobre '" + nombre + "'")
         retornar ctx
+    si v.estado == 1:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede liberar '" + nombre + "' porque ya fue movida (línea " + entero_a_cadena(v.linea_movida) + ")")
+        retornar ctx
+    si v.estado == 4:
+        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede liberar '" + nombre + "' porque pudo haberse movido condicionalmente (línea " + entero_a_cadena(v.linea_movida) + ")")
+        retornar ctx
     si tiene_prestamo_activo(ctx, nombre, falso):
         agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede liberar '" + nombre + "' mientras está prestada por '" + titular_prestamo(ctx, nombre) + "'")
         retornar ctx
@@ -382,7 +401,7 @@ funcion verificar_usos_post_movimiento_own(ctx: ContextoOwnership, tr_sin_cad: t
                     mientras ci < longitud(v.campos_movidos):
                         sea cm: texto = v.campos_movidos[ci]
                         sea acceso_cmp: texto = v.nombre + "." + cm
-                        si lhs_asig != acceso_cmp y buscar_cadena(tr_sin_cad, acceso_cmp, 0) >= 0:
+                        si lhs_asig != acceso_cmp y buscar_cadena(texto_chk_uso, acceso_cmp, 0) >= 0:
                             agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso de campo movido '" + acceso_cmp + "' (movido en línea " + entero_a_cadena(v.linea_movida) + ")")
                         ci = ci + 1
         i = i + 1
