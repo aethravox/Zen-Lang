@@ -512,7 +512,80 @@ funcion emitir_runtime_target_llvmz(spec: texto) -> texto:
         retornar emitir_runtime_nostd_windows_x64_ir()
     retornar emitir_runtime_portable_ir(info.nombre)
 
-funcion limpiar_cabecera_modulo_ir_llvmz(ir: texto) -> texto:
+funcion extraer_nombre_fn_ir_llvmz(trim: texto) -> texto:
+    sea arr: entero = buscar_cadena(trim, "@", 0)
+    si arr < 0:
+        retornar ""
+    sea par: entero = buscar_cadena(trim, "(", arr)
+    si par <= arr + 1:
+        retornar ""
+    retornar subcadena(trim, arr + 1, par)
+
+funcion extraer_lhs_def_ir_llvmz(trim: texto) -> texto:
+    sea eq: entero = buscar_cadena(trim, " = ", 0)
+    si eq <= 1:
+        retornar ""
+    retornar recortar_espacios(subcadena(trim, 0, eq))
+
+funcion contiene_texto_ir_llvmz(lista_t: lista, val: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(lista_t):
+        si lista_t[i] == val:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion recolectar_simbolos_ir_llvmz(ir: texto, defs_out: lista, decls_out: lista, types_out: lista, globals_out: lista) -> entero:
+    sea n: entero = longitud_cadena(ir)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(ir, i) == 10:
+            sea ln: texto = subcadena(ir, ini, i)
+            sea trim: texto = recortar_espacios(ln)
+            si empieza_con(trim, "define "):
+                sea fn_d: texto = extraer_nombre_fn_ir_llvmz(trim)
+                si longitud_cadena(fn_d) > 0 y no contiene_texto_ir_llvmz(defs_out, fn_d):
+                    agregar_elemento(defs_out, fn_d)
+            sino si empieza_con(trim, "declare "):
+                sea fn_dc: texto = extraer_nombre_fn_ir_llvmz(trim)
+                si longitud_cadena(fn_dc) > 0 y no contiene_texto_ir_llvmz(decls_out, fn_dc):
+                    agregar_elemento(decls_out, fn_dc)
+            sino si empieza_con(trim, "%") y buscar_cadena(trim, " = type ", 0) > 0:
+                sea tp_n: texto = extraer_lhs_def_ir_llvmz(trim)
+                si longitud_cadena(tp_n) > 0 y no contiene_texto_ir_llvmz(types_out, tp_n):
+                    agregar_elemento(types_out, tp_n)
+            sino si empieza_con(trim, "@") y buscar_cadena(trim, " = ", 0) > 0:
+                sea gl_n: texto = extraer_lhs_def_ir_llvmz(trim)
+                si longitud_cadena(gl_n) > 0 y no contiene_texto_ir_llvmz(globals_out, gl_n):
+                    agregar_elemento(globals_out, gl_n)
+            ini = i + 1
+        i = i + 1
+    retornar longitud(defs_out)
+
+funcion filtrar_rt_ir_llvmz(rt_ir: texto, user_defs: lista) -> texto:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(rt_ir)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(rt_ir, i) == 10:
+            sea ln: texto = subcadena(rt_ir, ini, i)
+            sea trim: texto = recortar_espacios(ln)
+            sea omitir: booleano = falso
+            si empieza_con(trim, "declare "):
+                sea fn_dc: texto = extraer_nombre_fn_ir_llvmz(trim)
+                si longitud_cadena(fn_dc) > 0 y contiene_texto_ir_llvmz(user_defs, fn_dc):
+                    omitir = verdadero
+            si no omitir:
+                agregar_elemento(out, ln)
+                si i < n:
+                    agregar_elemento(out, "\n")
+            ini = i + 1
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion limpiar_cabecera_modulo_ir_llvmz(ir: texto, rt_defs: lista, rt_decls: lista, rt_types: lista, rt_globals: lista) -> texto:
     sea out: lista = []
     sea n: entero = longitud_cadena(ir)
     sea ini: entero = 0
@@ -521,14 +594,41 @@ funcion limpiar_cabecera_modulo_ir_llvmz(ir: texto) -> texto:
         si i == n o caracter_en(ir, i) == 10:
             sea ln: texto = subcadena(ir, ini, i)
             sea trim: texto = recortar_espacios(ln)
-            sea es_hdr: booleano = empieza_con(trim, "target triple =") o empieza_con(trim, "target datalayout =") o empieza_con(trim, "source_filename =")
-            si no es_hdr:
+            sea omitir: booleano = empieza_con(trim, "target triple =") o empieza_con(trim, "target datalayout =") o empieza_con(trim, "source_filename =")
+            si no omitir y empieza_con(trim, "declare "):
+                sea fn_dc: texto = extraer_nombre_fn_ir_llvmz(trim)
+                si longitud_cadena(fn_dc) > 0 y (contiene_texto_ir_llvmz(rt_defs, fn_dc) o contiene_texto_ir_llvmz(rt_decls, fn_dc)):
+                    omitir = verdadero
+            si no omitir y empieza_con(trim, "%") y buscar_cadena(trim, " = type ", 0) > 0:
+                sea tp_n: texto = extraer_lhs_def_ir_llvmz(trim)
+                si longitud_cadena(tp_n) > 0 y contiene_texto_ir_llvmz(rt_types, tp_n):
+                    omitir = verdadero
+            si no omitir y empieza_con(trim, "@") y buscar_cadena(trim, " = ", 0) > 0:
+                sea gl_n: texto = extraer_lhs_def_ir_llvmz(trim)
+                si longitud_cadena(gl_n) > 0 y contiene_texto_ir_llvmz(rt_globals, gl_n):
+                    omitir = verdadero
+            si no omitir:
                 agregar_elemento(out, ln)
                 si i < n:
                     agregar_elemento(out, "\n")
             ini = i + 1
         i = i + 1
     retornar unir_textos(out)
+
+funcion fusionar_rt_y_user_ir_llvmz(rt_ir: texto, user_ir_raw: texto, triple: texto) -> texto:
+    sea rt_defs: lista = []
+    sea rt_decls: lista = []
+    sea rt_types: lista = []
+    sea rt_globals: lista = []
+    recolectar_simbolos_ir_llvmz(rt_ir, rt_defs, rt_decls, rt_types, rt_globals)
+    sea user_defs: lista = []
+    sea user_decls: lista = []
+    sea user_types: lista = []
+    sea user_globals: lista = []
+    recolectar_simbolos_ir_llvmz(user_ir_raw, user_defs, user_decls, user_types, user_globals)
+    sea rt_limpio: texto = filtrar_rt_ir_llvmz(rt_ir, user_defs)
+    sea user_limpio: texto = limpiar_cabecera_modulo_ir_llvmz(user_ir_raw, rt_defs, rt_decls, rt_types, rt_globals)
+    retornar rt_limpio + "\n; === Zen User IR (" + triple + ") ===\n" + user_limpio
 
 funcion compilar_proyecto_target_ir(entrada: texto, target_spec: texto, salida_ll: texto) -> entero:
     sea info: InfoTarget = resolver_target_zen(target_spec)
@@ -541,9 +641,8 @@ funcion compilar_proyecto_target_ir(entrada: texto, target_spec: texto, salida_l
         retornar rc
     sea user_ir_raw: texto = leer_archivo(tmp_user)
     borrar_archivo(tmp_user)
-    sea user_ir: texto = limpiar_cabecera_modulo_ir_llvmz(user_ir_raw)
     sea rt_ir: texto = emitir_runtime_target_llvmz(info.nombre)
-    sea combinado: texto = rt_ir + "\n; === Zen User IR (" + info.triple + ") ===\n" + user_ir
+    sea combinado: texto = fusionar_rt_y_user_ir_llvmz(rt_ir, user_ir_raw, info.triple)
     sea rep: ReporteIR = verificar_modulo_ir(combinado)
     sea libs_v: lista = []
     sea pl: PlanEnlace = construir_plan_enlace(info.nombre, "app.o", nombre_base_sin_ext(entrada), libs_v)
