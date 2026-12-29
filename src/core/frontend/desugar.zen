@@ -551,8 +551,20 @@ funcion desazucarar_ternarios_y_bucles_c_ds(codigo: texto) -> texto:
                 si ind <= lp_inds[top_idx]:
                     sea top_ind: entero = lp_inds[top_idx]
                     sea top_step: texto = lp_steps[top_idx]
-                    quitar_ultimo(lp_inds)
-                    quitar_ultimo(lp_steps)
+                    sea n_li: entero = longitud(lp_inds)
+                    sea cp_li: lista = []
+                    sea k_li: entero = 0
+                    mientras k_li < n_li - 1:
+                        agregar_elemento(cp_li, lp_inds[k_li])
+                        k_li = k_li + 1
+                    lp_inds = cp_li
+                    sea n_ls: entero = longitud(lp_steps)
+                    sea cp_ls: lista = []
+                    sea k_ls: entero = 0
+                    mientras k_ls < n_ls - 1:
+                        agregar_elemento(cp_ls, lp_steps[k_ls])
+                        k_ls = k_ls + 1
+                    lp_steps = cp_ls
                     si longitud_cadena(top_step) > 0:
                         agregar_elemento(out, espacios_indent(top_ind + 4) + top_step)
                 sino:
@@ -607,8 +619,20 @@ funcion desazucarar_ternarios_y_bucles_c_ds(codigo: texto) -> texto:
         sea end_idx: entero = longitud(lp_inds) - 1
         sea end_ind: entero = lp_inds[end_idx]
         sea end_step: texto = lp_steps[end_idx]
-        quitar_ultimo(lp_inds)
-        quitar_ultimo(lp_steps)
+        sea n_li2: entero = longitud(lp_inds)
+        sea cp_li2: lista = []
+        sea k_li2: entero = 0
+        mientras k_li2 < n_li2 - 1:
+            agregar_elemento(cp_li2, lp_inds[k_li2])
+            k_li2 = k_li2 + 1
+        lp_inds = cp_li2
+        sea n_ls2: entero = longitud(lp_steps)
+        sea cp_ls2: lista = []
+        sea k_ls2: entero = 0
+        mientras k_ls2 < n_ls2 - 1:
+            agregar_elemento(cp_ls2, lp_steps[k_ls2])
+            k_ls2 = k_ls2 + 1
+        lp_steps = cp_ls2
         si longitud_cadena(end_step) > 0:
             agregar_elemento(out, espacios_indent(end_ind + 4) + end_step)
 

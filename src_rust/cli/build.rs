@@ -14,7 +14,7 @@ use zen_lang::hz::manifest::{emit_platform_manifest, load_or_create_app_manifest
 use zen_lang::hz::registry::ensure_target_installed;
 use zen_lang::hz::{find_manifest, parse_make_zen};
 use zen_lang::llvmz::{
-    assemble_link_linux_x64, assemble_link_linux_x64_with_opt, compile_target_with_progress,
+    assemble_link_linux_x64, assemble_link_linux_x64_with_opt, compile_target_with_profile,
     TargetPlatform,
 };
 use zen_lang::load_project_with_deps;
@@ -152,7 +152,7 @@ fn cmd_build_with_summary(
             .as_ref()
             .map(|c| c.version.as_str())
             .unwrap_or(&app_manifest.version);
-        let res = compile_target_with_progress(
+        let res = compile_target_with_profile(
             &project.programs,
             &project.checked_map,
             &entry,
@@ -161,8 +161,6 @@ fn cmd_build_with_summary(
             flags.jobs,
             flags.rebuild,
             flags.release,
-            Some(pkg_name),
-            Some(pkg_ver),
         )?;
         if flags.verbose {
             let profile_label = if flags.release { "release (-O3)" } else { "dev (-O2)" };

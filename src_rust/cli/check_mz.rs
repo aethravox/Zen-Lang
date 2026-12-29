@@ -8,7 +8,7 @@ use zen_lang::core::color::{
 };
 use zen_lang::core::WorkspaceProgress;
 use zen_lang::hz::{
-    expand_workspace_members, find_manifest, parse_make_zen, run_czl_with_filters,
+    expand_workspace_members, find_manifest, parse_make_zen,
 };
 use zen_lang::{load_project_with_deps, LoadedProject};
 use zen_lang::sz::ZenShader;
@@ -47,76 +47,9 @@ pub(crate) fn cmd_czl(args: &[String]) -> Result<(), String> {
         paths.push(PathBuf::from("."));
     }
 
-    let summary = run_czl_with_filters(&paths, zen_only, &excludes)?;
-    if show_files {
-        println!(
-            "{}",
-            cyan_bold("=== HZ · CZL (Contador de Líneas Multilenguaje) ===", color)
-        );
-        for f in &summary.files {
-            if f.language == "Zen" {
-                println!(
-                    "[{}] {} | total: {} | código: {} | comentarios: {} | blancas: {} | funciones: {} | ES:{} / EN:{} (cambios: {})",
-                    dim(&f.language, color),
-                    bold(&f.path, color),
-                    f.total_lines,
-                    f.code_lines,
-                    f.comment_lines,
-                    f.blank_lines,
-                    f.functions,
-                    f.spanish_tokens,
-                    f.english_tokens,
-                    f.language_switches
-                );
-            } else {
-                println!(
-                    "[{}] {} | total: {} | código: {} | comentarios: {} | blancas: {} | funciones: {}",
-                    dim(&f.language, color),
-                    bold(&f.path, color),
-                    f.total_lines,
-                    f.code_lines,
-                    f.comment_lines,
-                    f.blank_lines,
-                    f.functions
-                );
-            }
-        }
-        println!();
-    }
-
-    let heavy = "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
-    let thin = "─────────────────────────────────────────────────────────────────────────────";
-    println!("{}", dim(heavy, color));
+    let summary = zen_lang::hz::run_czl(&paths)?;
     println!(
-        "{} {} {} {} {} {} {}",
-        bold(&format!("{:<14}", "Lenguaje"), color),
-        bold(&format!("{:>8}", "Archivos"), color),
-        bold(&format!("{:>9}", "Líneas"), color),
-        bold(&format!("{:>9}", "Código"), color),
-        bold(&format!("{:>9}", "Coment."), color),
-        bold(&format!("{:>9}", "Blancas"), color),
-        bold(&format!("{:>9}", "Funciones"), color)
-    );
-    println!("{}", dim(heavy, color));
-    for (idx, lang) in summary.by_language.iter().enumerate() {
-        if idx > 0 {
-            println!("{}", dim(thin, color));
-        }
-        println!(
-            "{:<14} {:>8} {:>9} {:>9} {:>9} {:>9} {:>9}",
-            lang.language,
-            lang.files,
-            lang.total_lines,
-            lang.code_lines,
-            lang.comment_lines,
-            lang.blank_lines,
-            lang.functions
-        );
-    }
-    println!("{}", dim(heavy, color));
-    println!(
-        "{} {:>8} {:>9} {:>9} {:>9} {:>9} {:>9}",
-        green_bold(&format!("{:<14}", "Total"), color),
+        "HZ · CZL: {} archivo(s) | total: {} líneas | código: {} | comentarios: {} | blancas: {} | funciones: {}",
         summary.files.len(),
         summary.total_lines,
         summary.total_code,
@@ -124,13 +57,6 @@ pub(crate) fn cmd_czl(args: &[String]) -> Result<(), String> {
         summary.total_blank,
         summary.total_functions
     );
-    println!("{}", dim(heavy, color));
-    if summary.total_spanish_tokens > 0 || summary.total_english_tokens > 0 {
-        println!(
-            "Zen ES/EN: {} tokens ES / {} tokens EN",
-            summary.total_spanish_tokens, summary.total_english_tokens
-        );
-    }
     Ok(())
 }
 
