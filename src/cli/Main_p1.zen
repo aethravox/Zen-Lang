@@ -120,6 +120,10 @@ importar "ZenParserInfer"
 importar "ZenParserMatchStmt"
 importar "ZenParserSubstVars"
 importar "ZenMIR"
+importar "ZenAutoFix"
+importar "ZenHIR"
+importar "ZenTHIR"
+importar "ZenPipeline"
 
 funcion zen_ayuda() -> entero:
     mostrar "Zen Lang (versión modular escrita en Zen) — CLI"
@@ -128,7 +132,9 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen check|revisar [archivo.zen | carpeta]      Sintaxis + semántica + borrow + RAII"
     mostrar "  zen test|probar [ruta] [--llvm] [--filtro k]   Ejecuta suite de pruebas (*_test.zen, tests/)"
     mostrar "  zen fmt|formatear [ruta] [--check]             Formatea código fuente .zen"
+    mostrar "  zen fix|corregir [ruta] [--dry-run]            Aplica correcciones seguras de advertencias"
     mostrar "  zen llvm <entrada.zen> [salida.ll] [mod...]    Genera LLVM IR (autodescubre módulos)"
+    mostrar "  zen hir|thir|pipeline|pipeline-ir <archivo>    Pipeline unificado AST->HIR->THIR->MIR->LLVM IR"
     mostrar "  zen vm|run|ejecutar <entrada.zen> [-- args...] Ejecuta en ZenVM (o binario con --compilar)"
     mostrar "  zen studio|ide [dir] [archivo] [out.ppm] [-i]  Renderiza o abre bucle interactivo VGZ"
     mostrar "  zen apk [Main.zen] [--keystore ruta]           Empaqueta APK Android (src/tools/apk.zen)"
@@ -200,13 +206,20 @@ funcion revisar_archivo_completo_cli(ruta: texto) -> entero:
     retornar verificar_seguridad_archivo_cli(ruta, falso)
 
 funcion revisar_ruta_cli(ruta: texto) -> entero:
+    sea es_mz: booleano = es_modo_mazen_cli()
     si no existe_archivo(ruta):
-        mostrar texto_rojo("[ZenCLI] No existe la ruta:") + " " + ruta
+        si es_mz:
+            mostrar texto_rojo("error:") + " no existe la ruta: " + ruta
+        sino:
+            mostrar "error: path not found: " + ruta
         retornar 1
     si no es_directorio(ruta):
-        mostrar texto_verde(" Verificando") + " " + ruta
+        si es_mz:
+            mostrar texto_verde(" Verificando") + " " + ruta
+        sino:
+            mostrar "zen: checking " + ruta
         retornar revisar_archivo_completo_cli(ruta)
-    si es_modo_mazen_cli():
+    si es_mz:
         sea mz_ruta: texto = buscar_make_mz_en_dir(ruta)
         si longitud_cadena(mz_ruta) > 0:
             sea cfg_chk: ConfigMakeMz = parsear_make_mz(mz_ruta)
@@ -217,19 +230,28 @@ funcion revisar_ruta_cli(ruta: texto) -> entero:
                 retornar revisar_archivo_completo_cli(ent_mz)
     sea main_ruta: texto = unir_ruta(ruta, "Main.zen")
     si existe_archivo(main_ruta):
-        mostrar texto_verde(" Verificando") + " " + main_ruta
+        si es_mz:
+            mostrar texto_verde(" Verificando") + " " + main_ruta
+        sino:
+            mostrar "zen: checking " + main_ruta
         retornar revisar_archivo_completo_cli(main_ruta)
     sea archivos: lista = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta))
     sea n: entero = longitud(archivos)
     si n == 0:
-        mostrar texto_rojo("[ZenCLI] No se encontraron archivos .zen en") + " " + ruta
+        si es_mz:
+            mostrar texto_rojo("error:") + " no se encontraron archivos .zen en " + ruta
+        sino:
+            mostrar "error: no .zen files in " + ruta
         retornar 1
     sea t_dir_ini: entero = tiempo_ms()
     sea errores: entero = 0
     sea i: entero = 0
     mientras i < n:
         sea arch: texto = archivos[i]
-        mostrar texto_verde(" Verificando") + " " + arch
+        si es_mz:
+            mostrar texto_verde(" Verificando") + " " + arch
+        sino:
+            mostrar "zen: checking " + arch
         sea rc: entero = revisar_archivo_completo_cli(arch)
         si rc != 0:
             errores = errores + 1
@@ -237,6 +259,9 @@ funcion revisar_ruta_cli(ruta: texto) -> entero:
     sea dt_dir: entero = tiempo_ms() - t_dir_ini
     si errores > 0:
         retornar 2
-    mostrar texto_verde("   Terminado") + " `check` · " + entero_a_cadena(n) + " objetivo(s) + Borrow/RAII en " + formatear_duracion_ms(dt_dir)
+    si es_mz:
+        mostrar texto_verde("   Terminado") + " `check` · " + entero_a_cadena(n) + " objetivo(s) + Borrow/RAII en " + formatear_duracion_ms(dt_dir)
+    sino:
+        mostrar "zen: check ok " + entero_a_cadena(n) + " file(s) (" + entero_a_cadena(dt_dir) + "ms)"
     retornar 0
 

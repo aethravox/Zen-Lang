@@ -40,6 +40,19 @@ funcion acortar_ruta_prog(ruta: texto, max_len: entero) -> texto:
         retornar limpia
     retornar "..." + subcadena(limpia, n - (max_len - 3), n)
 
+funcion formatear_ms_prog(ms: entero) -> texto:
+    sea v: entero = ms
+    si v < 0:
+        v = 0
+    si v < 1000:
+        retornar entero_a_cadena(v) + " ms"
+    sea segs: entero = v / 1000
+    sea cent: entero = (v % 1000) / 10
+    sea c_txt: texto = entero_a_cadena(cent)
+    si cent < 10:
+        c_txt = "0" + c_txt
+    retornar entero_a_cadena(segs) + "." + c_txt + "s"
+
 funcion barra_progreso_texto(done: entero, total: entero, ancho: entero) -> texto:
     sea safe_total: entero = total
     si safe_total < 1:
@@ -51,7 +64,9 @@ funcion barra_progreso_texto(done: entero, total: entero, ancho: entero) -> text
         clamped = safe_total
     sea llenos: entero = (clamped * ancho) / safe_total
     sea vacios: entero = ancho - llenos
-    retornar repetir_texto_prog("#", llenos) + repetir_texto_prog("-", vacios)
+    si color_habilitado():
+        retornar repetir_texto_prog("█", llenos) + repetir_texto_prog("░", vacios)
+    retornar ""
 
 funcion iniciar_progreso_build(paquete: texto, version: texto, total: entero, num_hilos: entero) -> ProgresoBuild:
     sea slots: entero = num_hilos
@@ -65,10 +80,13 @@ funcion iniciar_progreso_build(paquete: texto, version: texto, total: entero, nu
     mientras i < slots:
         agregar_elemento(hilos, "")
         i = i + 1
-    sea titulo: texto = negrita(paquete)
-    si longitud_cadena(version) > 0:
-        titulo = titulo + " v" + version
-    mostrar verde_negrita("  Compilando") + " " + titulo
+    si es_modo_mazen_color():
+        sea titulo: texto = negrita(paquete)
+        si longitud_cadena(version) > 0:
+            titulo = titulo + " v" + version
+        mostrar verde_negrita("  Compilando") + " " + titulo
+    sino:
+        mostrar "zen: building " + paquete
     sea p: ProgresoBuild = ProgresoBuild(paquete, version, "Preparando compilación...", safe_total, 0, 0, hilos, 0, tiempo_ms(), falso)
     retornar p
 
@@ -101,11 +119,11 @@ funcion establecer_estado_progreso(p: ProgresoBuild, nuevo_estado: texto) -> Pro
     retornar p
 
 funcion dibujar_progreso_build(p: ProgresoBuild) -> ProgresoBuild:
-    si p.terminado:
+    si p.terminado o no color_habilitado():
         retornar p
     sea esc: texto = codigo_a_cadena(27)
     sea bloque: texto = ""
-    si color_habilitado() y p.lineas_dibujadas > 0:
+    si p.lineas_dibujadas > 0:
         bloque = bloque + esc + "[" + entero_a_cadena(p.lineas_dibujadas) + "A"
 
     sea lineas: entero = 0
@@ -114,24 +132,22 @@ funcion dibujar_progreso_build(p: ProgresoBuild) -> ProgresoBuild:
         sea nombre_h: texto = p.hilos[i]
         si longitud_cadena(nombre_h) > 0:
             sea etiqueta_h: texto = "H" + entero_a_cadena(i + 1) + ":"
-            si color_habilitado():
-                bloque = bloque + esc + "[2K    " + cian_negrita(etiqueta_h) + " " + nombre_h + "\n"
-            sino:
-                bloque = bloque + "    " + etiqueta_h + " " + nombre_h + "\n"
+            bloque = bloque + esc + "[2K    " + cian_negrita(etiqueta_h) + " " + nombre_h + "\n"
             lineas = lineas + 1
         i = i + 1
 
     sea pct: entero = (p.completados * 100) / p.total
+    sea pct_txt: texto = entero_a_cadena(pct)
+    si pct < 10:
+        pct_txt = "  " + pct_txt
+    sino si pct < 100:
+        pct_txt = " " + pct_txt
     sea bar: texto = barra_progreso_texto(p.completados, p.total, 28)
-    si color_habilitado():
-        bloque = bloque + esc + "[2K  " + tenue("Estado:") + " " + p.estado + "\n"
-        bloque = bloque + esc + "[2K  [" + verde_negrita(bar) + "] " + entero_a_cadena(pct) + "% (" + entero_a_cadena(p.completados) + "/" + entero_a_cadena(p.total) + ")"
-    sino:
-        bloque = bloque + "  Estado: " + p.estado + "\n"
-        bloque = bloque + "  [" + bar + "] " + entero_a_cadena(pct) + "% (" + entero_a_cadena(p.completados) + "/" + entero_a_cadena(p.total) + ")"
+    bloque = bloque + esc + "[2K  " + tenue("Estado:") + " " + p.estado + "\n"
+    bloque = bloque + esc + "[2K  [" + verde_negrita(bar) + "] " + pct_txt + "% (" + entero_a_cadena(p.completados) + "/" + entero_a_cadena(p.total) + ")"
     lineas = lineas + 2
 
-    si color_habilitado() y p.lineas_dibujadas > lineas:
+    si p.lineas_dibujadas > lineas:
         sea extra: entero = p.lineas_dibujadas - lineas
         sea e: entero = 0
         mientras e < extra:
@@ -148,10 +164,17 @@ funcion finalizar_progreso_build(p: ProgresoBuild, destino: texto) -> ProgresoBu
         retornar p
     p.terminado = verdadero
     sea dt_ms: entero = tiempo_ms() - p.inicio_ms
+    sea dt_txt: texto = formatear_ms_prog(dt_ms)
+    si no es_modo_mazen_color():
+        sea out_plain: texto = "zen: done " + p.paquete
+        si longitud_cadena(destino) > 0:
+            out_plain = out_plain + " -> " + acortar_ruta_prog(destino, 80)
+        mostrar out_plain + " (" + entero_a_cadena(dt_ms) + "ms)"
+        retornar p
     sea compilados: entero = p.completados - p.en_cache
-    sea detalle_stats: texto = entero_a_cadena(compilados) + " compilado(s), " + entero_a_cadena(p.en_cache) + " en caché · " + entero_a_cadena(dt_ms) + " ms"
+    sea detalle_stats: texto = entero_a_cadena(compilados) + " compilado(s), " + entero_a_cadena(p.en_cache) + " en caché · " + dt_txt
     si p.en_cache == p.total:
-        detalle_stats = "sin cambios · " + entero_a_cadena(dt_ms) + " ms"
+        detalle_stats = "sin cambios · " + dt_txt
     sea ver_txt: texto = ""
     si longitud_cadena(p.version) > 0:
         ver_txt = " v" + p.version
@@ -160,7 +183,7 @@ funcion finalizar_progreso_build(p: ProgresoBuild, destino: texto) -> ProgresoBu
         dst_txt = " -> " + acortar_ruta_prog(destino, 80)
     sea linea_listo: texto = verde_negrita("       Listo") + " " + negrita(p.paquete) + ver_txt + dst_txt + " " + tenue("(" + detalle_stats + ")")
     sea esc: texto = codigo_a_cadena(27)
-    si color_habilitado():
+    si color_habilitado() y p.lineas_dibujadas > 0:
         sea total_borrar: entero = p.lineas_dibujadas + 1
         sea clear_seq: texto = esc + "[" + entero_a_cadena(total_borrar) + "A"
         sea c: entero = 0
@@ -183,15 +206,18 @@ funcion abortar_progreso_build(p: ProgresoBuild, motivo_resumen: texto) -> Progr
         retornar p
     p.terminado = verdadero
     sea dt_ms: entero = tiempo_ms() - p.inicio_ms
+    sea info_err: texto = motivo_resumen
+    si longitud_cadena(info_err) == 0:
+        info_err = formatear_ms_prog(dt_ms)
+    si no es_modo_mazen_color():
+        mostrar "zen: failed " + p.paquete + " (" + info_err + ")"
+        retornar p
     sea ver_txt: texto = ""
     si longitud_cadena(p.version) > 0:
         ver_txt = " v" + p.version
-    sea info_err: texto = motivo_resumen
-    si longitud_cadena(info_err) == 0:
-        info_err = entero_a_cadena(dt_ms) + " ms"
     sea linea_fallo: texto = rojo_negrita("       Fallo") + " " + negrita(p.paquete) + ver_txt + " " + tenue("(" + info_err + ")")
     sea esc: texto = codigo_a_cadena(27)
-    si color_habilitado():
+    si color_habilitado() y p.lineas_dibujadas > 0:
         sea total_borrar: entero = p.lineas_dibujadas + 1
         sea clear_seq: texto = esc + "[" + entero_a_cadena(total_borrar) + "A"
         sea c: entero = 0
@@ -208,4 +234,16 @@ funcion abortar_progreso_build(p: ProgresoBuild, motivo_resumen: texto) -> Progr
     sino:
         mostrar linea_fallo
     retornar p
+
+funcion dibujar_progreso_workspace(actual_idx: entero, total_libs: entero, etiqueta: texto) -> entero:
+    si no color_habilitado():
+        retornar 0
+    sea bar: texto = barra_progreso_texto(actual_idx, total_libs, 28)
+    sea safe_t: entero = total_libs
+    si safe_t < 1:
+        safe_t = 1
+    sea pct: entero = (actual_idx * 100) / safe_t
+    mostrar "  " + tenue("Workspace:") + " Librería " + entero_a_cadena(actual_idx + 1) + "/" + entero_a_cadena(safe_t) + " · " + negrita(etiqueta)
+    mostrar "  [" + cian_negrita(bar) + "] " + entero_a_cadena(pct) + "% (" + entero_a_cadena(actual_idx) + "/" + entero_a_cadena(safe_t) + ")"
+    retornar 0
 

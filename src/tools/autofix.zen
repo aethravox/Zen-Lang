@@ -1,0 +1,449 @@
+Lenguaje "español"
+Registrar "ZenAutoFix"
+
+importar "../tools/fs.zen"
+importar "../core/color.zen"
+importar "../core/diagnostics.zen"
+
+# ZenAutoFix — Analizador de advertencias seguras (cero cambio semántico) y comando `mazen fix`.
+# Solo sugiere/aplica reglas que NO pueden romper el comportamiento en ejecución:
+#   W001: espacios en blanco al final de línea -> recortar
+#   W002: tabulador inicial -> 4 espacios
+#   W003: fin de línea CRLF (\r\n) -> LF (\n)
+#   W004: 3 o más líneas en blanco seguidas -> máximo 2
+#   W005: falta salto de línea final -> añadir \n
+#   W006: línea `importar "..."` exacta duplicada -> eliminar duplicado
+#   W007: variable local `sea x: T = ...` sin usar (1 sola aparición en la función) -> prefijar `_x`
+
+estructura AvisoFixZen:
+    codigo: texto
+    ruta: texto
+    linea: entero
+    columna: entero
+    largo: entero
+    mensaje: texto
+    ayuda: texto
+    seguro: booleano
+
+estructura ReporteAvisosFix:
+    ruta: texto
+    avisos: lista
+    total_seguros: entero
+
+estructura ResultadoFixTexto:
+    texto_nuevo: texto
+    cambios: entero
+    reglas: lista
+
+funcion es_char_ident_fix(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95 o c >= 128
+
+funcion contar_ocurrencias_ident_fix(src: texto, ident: texto) -> entero:
+    sea n: entero = longitud_cadena(src)
+    sea m: entero = longitud_cadena(ident)
+    si m == 0 o n < m:
+        retornar 0
+    sea cnt: entero = 0
+    sea pos: entero = buscar_cadena(src, ident, 0)
+    mientras pos >= 0:
+        sea izq_ok: booleano = (pos == 0)
+        si no izq_ok:
+            izq_ok = no es_char_ident_fix(caracter_en(src, pos - 1))
+        sea der_ok: booleano = (pos + m == n)
+        si no der_ok:
+            der_ok = no es_char_ident_fix(caracter_en(src, pos + m))
+        si izq_ok y der_ok:
+            cnt = cnt + 1
+        pos = buscar_cadena(src, ident, pos + 1)
+    retornar cnt
+
+funcion dividir_lineas_lf_fix(src: texto) -> lista:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(src, i) == 10:
+            si i < n o ini < n:
+                agregar_elemento(out, subcadena(src, ini, i))
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion quitar_cr_final_fix(ln: texto) -> texto:
+    sea n: entero = longitud_cadena(ln)
+    si n > 0 y caracter_en(ln, n - 1) == 13:
+        retornar subcadena(ln, 0, n - 1)
+    retornar ln
+
+funcion quitar_espacios_final_fix(ln: texto) -> texto:
+    sea n: entero = longitud_cadena(ln)
+    mientras n > 0 y (caracter_en(ln, n - 1) == 32 o caracter_en(ln, n - 1) == 9):
+        n = n - 1
+    retornar subcadena(ln, 0, n)
+
+funcion reemplazar_tabs_iniciales_fix(ln: texto) -> texto:
+    sea n: entero = longitud_cadena(ln)
+    sea i: entero = 0
+    sea pref: texto = ""
+    mientras i < n y caracter_en(ln, i) == 9:
+        pref = pref + "    "
+        i = i + 1
+    si i == 0:
+        retornar ln
+    retornar pref + subcadena(ln, i, n)
+
+funcion es_linea_import_exacta_fix(trim_ln: texto) -> booleano:
+    retornar empieza_con(trim_ln, "importar \"") o empieza_con(trim_ln, "import \"")
+
+funcion extraer_var_local_sin_usar_fix(ln: texto) -> texto:
+    sea tr: texto = recortar_espacios(ln)
+    sea resto: texto = ""
+    si empieza_con(tr, "sea "):
+        resto = recortar_espacios(subcadena(tr, 4, longitud_cadena(tr)))
+    sino si empieza_con(tr, "let "):
+        resto = recortar_espacios(subcadena(tr, 4, longitud_cadena(tr)))
+    sino:
+        retornar ""
+    si empieza_con(resto, "mut "):
+        resto = recortar_espacios(subcadena(resto, 4, longitud_cadena(resto)))
+    sea i: entero = 0
+    sea nr: entero = longitud_cadena(resto)
+    mientras i < nr y es_char_ident_fix(caracter_en(resto, i)):
+        i = i + 1
+    si i == 0:
+        retornar ""
+    sea nom: texto = subcadena(resto, 0, i)
+    si empieza_con(nom, "_"):
+        retornar ""
+    # Solo aplicar cuando tiene inicializador puro (`=` sin llamada que pueda ocultarse)
+    sea p_eq: entero = buscar_cadena(tr, "=", 0)
+    si p_eq < 0:
+        retornar ""
+    retornar nom
+
+funcion es_inicio_funcion_fix(ln: texto) -> booleano:
+    sea tr: texto = recortar_espacios(ln)
+    retornar empieza_con(tr, "funcion ") o empieza_con(tr, "fn ") o empieza_con(tr, "inseguro funcion ") o empieza_con(tr, "asincrono funcion ")
+
+funcion analizar_avisos_seguros_zen(ruta: texto, src: texto) -> ReporteAvisosFix:
+    sea avisos: lista = []
+    sea n_src: entero = longitud_cadena(src)
+    si n_src == 0:
+        retornar ReporteAvisosFix(ruta, avisos, 0)
+
+    sea lineas: lista = dividir_lineas_lf_fix(src)
+    sea nl: entero = longitud(lineas)
+    sea imports_vistos: lista = []
+    sea en_blancas: entero = 0
+    sea crlf_reportado: booleano = falso
+
+    # Recolectar rangos de funciones para W007
+    sea fn_inis: lista = []
+    sea fn_fins: lista = []
+    sea fi_s: entero = 0
+    mientras fi_s < nl:
+        sea l_s: texto = quitar_cr_final_fix(lineas[fi_s])
+        si es_inicio_funcion_fix(l_s):
+            si longitud(fn_inis) > 0:
+                agregar_elemento(fn_fins, fi_s)
+            agregar_elemento(fn_inis, fi_s)
+        fi_s = fi_s + 1
+    si longitud(fn_inis) > 0:
+        agregar_elemento(fn_fins, nl)
+
+    sea i: entero = 0
+    mientras i < nl:
+        sea raw: texto = lineas[i]
+        sea nr: entero = longitud_cadena(raw)
+        si nr > 0 y caracter_en(raw, nr - 1) == 13:
+            si no crlf_reportado:
+                agregar_elemento(avisos, AvisoFixZen("W003", ruta, i + 1, nr, 1, "fin de línea CRLF (\\r\\n) detectado", "normalizar a LF (\\n) no altera la ejecución", verdadero))
+                crlf_reportado = verdadero
+            raw = subcadena(raw, 0, nr - 1)
+            nr = nr - 1
+
+        # W001: trailing whitespace
+        si nr > 0 y (caracter_en(raw, nr - 1) == 32 o caracter_en(raw, nr - 1) == 9):
+            sea trimmed_end: texto = quitar_espacios_final_fix(raw)
+            sea col_w1: entero = longitud_cadena(trimmed_end) + 1
+            sea len_w1: entero = nr - longitud_cadena(trimmed_end)
+            agregar_elemento(avisos, AvisoFixZen("W001", ruta, i + 1, col_w1, len_w1, "espacios en blanco sobrantes al final de la línea", "recortar espacios finales mantiene la misma semántica", verdadero))
+
+        # W002: leading tab
+        si nr > 0 y caracter_en(raw, 0) == 9:
+            agregar_elemento(avisos, AvisoFixZen("W002", ruta, i + 1, 1, 1, "tabulador al inicio de la línea", "reemplazar por 4 espacios evita inconsistencias de indentación", verdadero))
+
+        sea tr: texto = recortar_espacios(raw)
+        # W004: 3+ blank lines
+        si longitud_cadena(tr) == 0:
+            en_blancas = en_blancas + 1
+            si en_blancas == 3:
+                agregar_elemento(avisos, AvisoFixZen("W004", ruta, i + 1, 1, 1, "demasiadas líneas en blanco consecutivas", "compactar a máximo 2 líneas en blanco", verdadero))
+        sino:
+            en_blancas = 0
+
+        # W006: duplicate exact import
+        si es_linea_import_exacta_fix(tr):
+            sea dup_imp: booleano = falso
+            sea k_imp: entero = 0
+            mientras k_imp < longitud(imports_vistos):
+                si imports_vistos[k_imp] == tr:
+                    dup_imp = verdadero
+                    romper
+                k_imp = k_imp + 1
+            si dup_imp:
+                agregar_elemento(avisos, AvisoFixZen("W006", ruta, i + 1, 1, longitud_cadena(tr), "importación duplicada: " + tr, "eliminar la copia exacta duplicada es 100% seguro", verdadero))
+            sino:
+                agregar_elemento(imports_vistos, tr)
+        i = i + 1
+
+    # W005: missing trailing newline
+    si caracter_en(src, n_src - 1) != 10:
+        agregar_elemento(avisos, AvisoFixZen("W005", ruta, nl, 1, 1, "falta salto de línea al final del archivo", "añadir '\\n' final evita avisos en herramientas POSIX", verdadero))
+
+    # W007: unused local variable inside each function (strictly 1 word-boundary occurrence)
+    sea f_idx: entero = 0
+    mientras f_idx < longitud(fn_inis):
+        sea f_a: entero = fn_inis[f_idx]
+        sea f_b: entero = fn_fins[f_idx]
+        sea cuerpo_fn: texto = ""
+        sea li_f: entero = f_a
+        mientras li_f < f_b:
+            cuerpo_fn = cuerpo_fn + quitar_cr_final_fix(lineas[li_f]) + codigo_a_cadena(10)
+            li_f = li_f + 1
+        sea li_c: entero = f_a + 1
+        mientras li_c < f_b:
+            sea ln_c: texto = quitar_cr_final_fix(lineas[li_c])
+            sea v_nom: texto = extraer_var_local_sin_usar_fix(ln_c)
+            si longitud_cadena(v_nom) > 0:
+                sea occ: entero = contar_ocurrencias_ident_fix(cuerpo_fn, v_nom)
+                si occ == 1:
+                    sea col_v: entero = buscar_cadena(ln_c, v_nom, 0) + 1
+                    si col_v < 1:
+                        col_v = 1
+                    agregar_elemento(avisos, AvisoFixZen("W007", ruta, li_c + 1, col_v, longitud_cadena(v_nom), "variable local '" + v_nom + "' declarada pero nunca leída", "renombrar a '_" + v_nom + "' silencia el aviso sin eliminar efectos secundarios", verdadero))
+            li_c = li_c + 1
+        f_idx = f_idx + 1
+
+    retornar ReporteAvisosFix(ruta, avisos, longitud(avisos))
+
+funcion formatear_reporte_avisos_fix(rep: ReporteAvisosFix, src: texto) -> texto:
+    sea n_av: entero = longitud(rep.avisos)
+    si n_av == 0:
+        retornar ""
+    sea sm: SourceMapZen = crear_sourcemap()
+    sm = agregar_fuente_sm(sm, rep.ruta, src)
+    sea nl: texto = codigo_a_cadena(10)
+    sea max_show: entero = n_av
+    si max_show > 12:
+        max_show = 12
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < max_show:
+        sea av: AvisoFixZen = rep.avisos[i]
+        sea sp: SpanZen = SpanZen(0, av.linea, av.columna, av.largo)
+        sea dg: DiagnosticoZen = DiagnosticoZen("warning", "[" + av.codigo + "] " + av.mensaje, sp)
+        agregar_elemento(out, formatear_diagnostico_con_ayuda(sm, dg, av.ayuda, "") + nl)
+        i = i + 1
+    si n_av > max_show:
+        agregar_elemento(out, "  ... y " + entero_a_cadena(n_av - max_show) + " advertencia(s) más" + nl)
+    agregar_elemento(out, formatear_resumen_avisos_fix(rep.total_seguros, rep.ruta))
+    retornar unir_textos(out)
+
+funcion aplicar_correcciones_seguras_texto(src: texto) -> ResultadoFixTexto:
+    sea n_src: entero = longitud_cadena(src)
+    si n_src == 0:
+        retornar ResultadoFixTexto("", 0, [])
+
+    sea lineas: lista = dividir_lineas_lf_fix(src)
+    sea nl: entero = longitud(lineas)
+    sea nuevas: lista = []
+    sea imports_vistos: lista = []
+    sea reglas: lista = []
+    sea cambios: entero = 0
+    sea en_blancas: entero = 0
+
+    sea i: entero = 0
+    mientras i < nl:
+        sea raw: texto = lineas[i]
+        sea ln: texto = quitar_cr_final_fix(raw)
+        si ln != raw:
+            cambios = cambios + 1
+            agregar_elemento(reglas, "W003")
+
+        sea sin_tab: texto = reemplazar_tabs_iniciales_fix(ln)
+        si sin_tab != ln:
+            cambios = cambios + 1
+            agregar_elemento(reglas, "W002")
+            ln = sin_tab
+
+        sea sin_end: texto = quitar_espacios_final_fix(ln)
+        si sin_end != ln:
+            cambios = cambios + 1
+            agregar_elemento(reglas, "W001")
+            ln = sin_end
+
+        sea tr: texto = recortar_espacios(ln)
+        sea saltar: booleano = falso
+        si longitud_cadena(tr) == 0:
+            en_blancas = en_blancas + 1
+            si en_blancas > 2:
+                cambios = cambios + 1
+                agregar_elemento(reglas, "W004")
+                saltar = verdadero
+        sino:
+            en_blancas = 0
+
+        si no saltar y es_linea_import_exacta_fix(tr):
+            sea dup_imp: booleano = falso
+            sea k_imp: entero = 0
+            mientras k_imp < longitud(imports_vistos):
+                si imports_vistos[k_imp] == tr:
+                    dup_imp = verdadero
+                    romper
+                k_imp = k_imp + 1
+            si dup_imp:
+                cambios = cambios + 1
+                agregar_elemento(reglas, "W006")
+                saltar = verdadero
+            sino:
+                agregar_elemento(imports_vistos, tr)
+
+        si no saltar:
+            agregar_elemento(nuevas, ln)
+        i = i + 1
+
+    # W007: prefix unused local variables with `_` inside each function
+    sea nn: entero = longitud(nuevas)
+    sea fn_inis: lista = []
+    sea fn_fins: lista = []
+    sea fs_i: entero = 0
+    mientras fs_i < nn:
+        si es_inicio_funcion_fix(nuevas[fs_i]):
+            si longitud(fn_inis) > 0:
+                agregar_elemento(fn_fins, fs_i)
+            agregar_elemento(fn_inis, fs_i)
+        fs_i = fs_i + 1
+    si longitud(fn_inis) > 0:
+        agregar_elemento(fn_fins, nn)
+
+    sea f_idx: entero = 0
+    mientras f_idx < longitud(fn_inis):
+        sea fa: entero = fn_inis[f_idx]
+        sea fb: entero = fn_fins[f_idx]
+        sea cuerpo_fn: texto = ""
+        sea lf: entero = fa
+        mientras lf < fb:
+            cuerpo_fn = cuerpo_fn + nuevas[lf] + codigo_a_cadena(10)
+            lf = lf + 1
+        sea lc: entero = fa + 1
+        mientras lc < fb:
+            sea ln_c: texto = nuevas[lc]
+            sea v_nom: texto = extraer_var_local_sin_usar_fix(ln_c)
+            si longitud_cadena(v_nom) > 0 y contar_ocurrencias_ident_fix(cuerpo_fn, v_nom) == 1:
+                sea p_v: entero = buscar_cadena(ln_c, v_nom, 0)
+                si p_v >= 0:
+                    nuevas[lc] = subcadena(ln_c, 0, p_v) + "_" + v_nom + subcadena(ln_c, p_v + longitud_cadena(v_nom), longitud_cadena(ln_c))
+                    cambios = cambios + 1
+                    agregar_elemento(reglas, "W007")
+            lc = lc + 1
+        f_idx = f_idx + 1
+
+    sea nl_ch: texto = codigo_a_cadena(10)
+    sea partes: lista = []
+    sea j: entero = 0
+    mientras j < nn:
+        si j > 0:
+            agregar_elemento(partes, nl_ch)
+        agregar_elemento(partes, nuevas[j])
+        j = j + 1
+    sea out_txt: texto = unir_textos(partes)
+    si longitud_cadena(out_txt) > 0:
+        out_txt = out_txt + nl_ch
+    si caracter_en(src, n_src - 1) != 10:
+        cambios = cambios + 1
+        agregar_elemento(reglas, "W005")
+    retornar ResultadoFixTexto(out_txt, cambios, reglas)
+
+funcion ejecutar_fix_archivo_cli(ruta: texto, dry_run: booleano) -> entero:
+    sea src: texto = leer_archivo(ruta)
+    sea rep: ReporteAvisosFix = analizar_avisos_seguros_zen(ruta, src)
+    si dry_run:
+        si rep.total_seguros == 0:
+            retornar 0
+        mostrar formatear_reporte_avisos_fix(rep, src)
+        retornar rep.total_seguros
+    sea res: ResultadoFixTexto = aplicar_correcciones_seguras_texto(src)
+    si res.cambios > 0 y res.texto_nuevo != src:
+        si escribir_archivo(ruta, res.texto_nuevo) != 1:
+            mostrar error_cargo("no se pudo escribir " + ruta)
+            retornar -1
+        si color_habilitado():
+            mostrar estado_cargo("Corregido", ruta + " (" + entero_a_cadena(res.cambios) + " cambio(s) seguro(s))")
+        sino:
+            mostrar "zen: fixed " + ruta + " (" + entero_a_cadena(res.cambios) + ")"
+        retornar res.cambios
+    retornar 0
+
+funcion ejecutar_fix_cmd_cli(args: lista) -> entero:
+    sea ruta: texto = "."
+    sea dry_run: booleano = falso
+    sea i: entero = 0
+    mientras i < longitud(args):
+        sea a: texto = args[i]
+        si a == "--dry-run" o a == "--check" o a == "--simular":
+            dry_run = verdadero
+        sino si no empieza_con(a, "-"):
+            ruta = a
+        i = i + 1
+
+    si no existe_archivo(ruta):
+        mostrar error_cargo("no existe la ruta: " + ruta)
+        retornar 1
+
+    sea archivos: lista = []
+    si es_directorio(ruta):
+        archivos = ordenar_textos_asc_fs(recolectar_zen_en_dir(ruta))
+    sino:
+        agregar_elemento(archivos, ruta)
+
+    sea n_arch: entero = longitud(archivos)
+    si n_arch == 0:
+        mostrar aviso_cargo("no se encontraron archivos .zen en " + ruta)
+        retornar 0
+
+    sea es_mz: booleano = color_habilitado()
+    sea t_ini: entero = tiempo_ms()
+    sea total_cambios: entero = 0
+    sea tocados: entero = 0
+    sea k: entero = 0
+    mientras k < n_arch:
+        sea arch: texto = archivos[k]
+        sea rc_f: entero = ejecutar_fix_archivo_cli(arch, dry_run)
+        si rc_f < 0:
+            retornar 1
+        si rc_f > 0:
+            total_cambios = total_cambios + rc_f
+            tocados = tocados + 1
+        k = k + 1
+    sea dt_ms: entero = tiempo_ms() - t_ini
+
+    si dry_run:
+        si total_cambios > 0:
+            si es_mz:
+                mostrar estado_cargo("Simulación", entero_a_cadena(total_cambios) + " corrección(es) segura(s) en " + entero_a_cadena(tocados) + " archivo(s). Ejecuta `mazen fix " + ruta + "` para aplicarlas.")
+            sino:
+                mostrar "zen: fix --dry-run found " + entero_a_cadena(total_cambios) + " change(s) in " + entero_a_cadena(tocados) + " file(s)"
+            retornar 1
+        si es_mz:
+            mostrar estado_cargo("Terminado", "`fix --dry-run` · sin advertencias corregibles en " + entero_a_cadena(n_arch) + " archivo(s)")
+        sino:
+            mostrar "zen: fix ok (0 changes)"
+        retornar 0
+
+    si es_mz:
+        mostrar estado_cargo("Terminado", "`fix` · " + entero_a_cadena(total_cambios) + " corrección(es) segura(s) en " + entero_a_cadena(tocados) + "/" + entero_a_cadena(n_arch) + " archivo(s) en " + entero_a_cadena(dt_ms) + " ms")
+    sino:
+        mostrar "zen: fix done changes=" + entero_a_cadena(total_cambios) + " files=" + entero_a_cadena(tocados)
+    retornar 0

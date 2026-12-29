@@ -22,6 +22,7 @@ importar "mod_p1.zen"
 
 funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
     sea t_bin_ini: entero = tiempo_ms()
+    sea es_mz: booleano = obtener_env("ZEN_MAZEN") == "1"
     sea dest_ll: texto = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
     sea rc_ir: entero = compilar_proyecto_ir(entrada, dest_ll, [])
     si rc_ir != 0:
@@ -29,15 +30,28 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
 
     sea ir_code: texto = leer_archivo(dest_ll)
     si longitud_cadena(ir_code) == 0:
-        mostrar texto_rojo("[LLVMZ] Error:") + " IR vacío en " + dest_ll
+        mostrar texto_rojo("error:") + " IR vacío en " + dest_ll
         retornar 1
 
     sea out_dir: texto = "zentarget/linux-x86_64"
+    si es_release y es_mz:
+        out_dir = "zentarget/release/linux-x86_64"
     sea ir_dir: texto = unir_ruta(out_dir, "ir")
     sea obj_dir: texto = unir_ruta(out_dir, "obj")
-    crear_dir(out_dir)
-    crear_dir(ir_dir)
-    crear_dir(obj_dir)
+    asegurar_dir_recursivo_fs(out_dir)
+    asegurar_dir_recursivo_fs(ir_dir)
+    asegurar_dir_recursivo_fs(obj_dir)
+
+    sea nom_paq_b: texto = nombre_base_sin_ext(entrada)
+    sea perfil_corto: texto = "dev (sin optimizar)"
+    sea opt_lbl: texto = "dev (-O2)"
+    si es_release:
+        perfil_corto = "release (optimizado -O3)"
+        opt_lbl = "release (-O3)"
+    sea prog_b: ProgresoBuild = iniciar_progreso_build(nom_paq_b, "0.1.0", 3, 1)
+    prog_b = asignar_hilo_progreso(prog_b, 0, entrada)
+    prog_b = establecer_estado_progreso(prog_b, "Compilando IR [" + opt_lbl + "]...")
+    prog_b = dibujar_progreso_build(prog_b)
 
     sea ir_code_eff: texto = ir_code
     sea user_tag: texto = "user-v1-rel"
@@ -52,7 +66,11 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
     sea ir_hash: texto = unir_ruta(obj_dir, "zen_backend_generated.hash")
     sea rc_user: entero = compilar_modulo_ir_objeto_llvmz(user_ir_path, ir_obj, ir_hash, ir_code_eff, user_tag, es_release, escribir_user_ir)
     si rc_user == 1:
+        prog_b = abortar_progreso_build(prog_b, "fallo compilando módulo principal")
         retornar 1
+    prog_b = completar_archivo_progreso(prog_b, 0, rc_user == 2)
+    prog_b = establecer_estado_progreso(prog_b, "Compilando runtime no_std...")
+    prog_b = dibujar_progreso_build(prog_b)
 
     sea rt_ir: texto = emitir_runtime_nostd_linux_x64_ir()
     sea rt_tag: texto = "nostd-v2-mt-reactor"
@@ -97,9 +115,13 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
     sea rt_hash: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.hash")
     sea rc_rt: entero = compilar_modulo_ir_objeto_llvmz(rt_ll, rt_obj, rt_hash, rt_ir, rt_tag, es_release, verdadero)
     si rc_rt == 1:
+        prog_b = abortar_progreso_build(prog_b, "fallo compilando runtime")
         retornar 1
+    prog_b = completar_archivo_progreso(prog_b, 0, rc_rt == 2)
+    prog_b = establecer_estado_progreso(prog_b, "Enlazando binario...")
+    prog_b = dibujar_progreso_build(prog_b)
 
-    sea bin_path: texto = unir_ruta(out_dir, nombre_base_sin_ext(entrada))
+    sea bin_path: texto = unir_ruta(out_dir, nom_paq_b)
     sea usa_llvm_so: booleano = buscar_cadena(ir_code, "call i64 @zen_rt_llvm_", 0) >= 0 o buscar_cadena(ir_code, "call ptr @zen_rt_llvm_", 0) >= 0
 
     si usa_llvm_so:
@@ -109,6 +131,7 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
         sea ffi_hash: texto = unir_ruta(obj_dir, "0b_zen_ffi_entry.hash")
         sea rc_ffi: entero = compilar_modulo_ir_objeto_llvmz(ffi_ll, ffi_obj, ffi_hash, ffi_ir, "ffi-entry-v1", es_release, verdadero)
         si rc_ffi == 1:
+            prog_b = abortar_progreso_build(prog_b, "fallo en bridge FFI")
             retornar 1
 
         sea so_ir: texto = emitir_llvm_so_bridge_linux_x64_ir()
@@ -117,35 +140,48 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
         sea so_hash: texto = unir_ruta(obj_dir, "0c_zen_llvm_so.hash")
         sea rc_so: entero = compilar_modulo_ir_objeto_llvmz(so_ll, so_obj, so_hash, so_ir, "llvm-so-v1", es_release, verdadero)
         si rc_so == 1:
+            prog_b = abortar_progreso_build(prog_b, "fallo en puente libLLVM")
             retornar 1
 
         si no (rc_user == 2 y rc_rt == 2 y rc_ffi == 2 y rc_so == 2 y existe_archivo(bin_path)):
             sea linker_dyn: texto = buscar_enlazador_nativo_llvmz()
             si longitud_cadena(linker_dyn) == 0:
-                mostrar texto_rojo("[LLVMZ] Error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
+                prog_b = abortar_progreso_build(prog_b, "linker no encontrado")
+                mostrar texto_rojo("error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
                 retornar 1
             sea cmd_dyn: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_dyn) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _zen_ffi_start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ffi_obj) + " " + escapar_sh_simple(so_obj) + " " + escapar_sh_simple(ir_obj) + " -lc -o " + escapar_sh_simple(bin_path)
             sea rc_ld_dyn: entero = ejecutar_comando(cmd_dyn)
             si rc_ld_dyn != 0:
+                prog_b = abortar_progreso_build(prog_b, "error en enlazador")
                 retornar rc_ld_dyn
     sino:
         si no (rc_user == 2 y rc_rt == 2 y existe_archivo(bin_path)):
             sea linker_st: texto = buscar_enlazador_nativo_llvmz()
             si longitud_cadena(linker_st) == 0:
-                mostrar texto_rojo("[LLVMZ] Error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
+                prog_b = abortar_progreso_build(prog_b, "linker no encontrado")
+                mostrar texto_rojo("error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
                 retornar 1
             sea cmd_st: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_st) + " -static -e _start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ir_obj) + " -o " + escapar_sh_simple(bin_path)
             sea rc_ld_st: entero = ejecutar_comando(cmd_st)
             si rc_ld_st != 0:
+                prog_b = abortar_progreso_build(prog_b, "error en enlazador")
                 retornar rc_ld_st
 
+    prog_b = completar_archivo_progreso(prog_b, 0, rc_user == 2 y rc_rt == 2)
+    prog_b = finalizar_progreso_build(prog_b, bin_path)
     sea dt_bin: entero = tiempo_ms() - t_bin_ini
-    si usa_llvm_so:
-        mostrar texto_verde("  Enlazado") + " " + texto_cian(bin_path) + " (ELF x86_64 + libLLVM.so) en " + formatear_duracion_ms(dt_bin)
+    si es_mz:
+        sea modo_lnk: texto = "no_std estático x86_64, sin libc"
+        si usa_llvm_so:
+            modo_lnk = "ELF x86_64 + libLLVM.so"
+        mostrar texto_verde("  Enlazado") + " " + texto_cian(bin_path) + " (" + modo_lnk + ") en " + formatear_duracion_ms(dt_bin)
+        mostrar estado_cargo("Terminado", "`" + perfil_corto + "` en " + formatear_duracion_ms(dt_bin))
     sino:
-        mostrar texto_verde("  Enlazado") + " " + texto_cian(bin_path) + " (no_std estático x86_64, sin libc) en " + formatear_duracion_ms(dt_bin)
+        mostrar "zen: linked " + bin_path + " (" + entero_a_cadena(dt_bin) + "ms)"
 
     si ejecutar_despues:
+        si es_mz:
+            mostrar texto_cian("--- Ejecución nativa no_std (" + bin_path + ") ---")
         sea cmd_run: texto = escapar_sh_simple(bin_path)
         si longitud_cadena(extra_args) > 0:
             cmd_run = cmd_run + " " + extra_args

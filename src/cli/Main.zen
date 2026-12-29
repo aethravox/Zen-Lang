@@ -121,6 +121,10 @@ importar "ZenParserInfer"
 importar "ZenParserMatchStmt"
 importar "ZenParserSubstVars"
 importar "ZenMIR"
+importar "ZenAutoFix"
+importar "ZenHIR"
+importar "ZenTHIR"
+importar "ZenPipeline"
 
 # CLI principal de Zen escrito en Zen (src/cli/Main.zen).
 # Agrupa el compilador (src/core/), la VM (src/VMZ/), el backend (src/LLVMZ/),
@@ -151,6 +155,8 @@ funcion principal() -> entero:
         retornar ejecutar_test_cmd_cli(sub_args)
     si cmd == "fmt" o cmd == "formatear":
         retornar ejecutar_fmt_cmd_cli(sub_args)
+    si cmd == "fix" o cmd == "corregir" o cmd == "autofix":
+        retornar ejecutar_fix_cmd_cli(sub_args)
 
     si cmd == "czl" o cmd == "contar":
         sea ruta_czl: texto = "."

@@ -11,6 +11,7 @@ importar "../core/frontend/borrow.zen"
 importar "../core/frontend/generics.zen"
 importar "../tools/fs.zen"
 importar "../tools/mz_parse.zen"
+importar "../tools/autofix.zen"
 
 # ZenCLIBuild — Orquestador de build multi-target, --bootstrap y auditoría RAII/Borrow para `zen`.
 # Port extendido de src_rust/cli/build.rs.
@@ -29,7 +30,10 @@ funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) ->
         retornar 2
     sea rr: ReporteRAII = analizar_raii_codigo(src)
     si rr.posibles_fugas > 0 o longitud(rr.avisos) > 0:
-        mostrar texto_amarillo("[ZenRAII]") + " " + ruta + ": " + entero_a_cadena(rr.posibles_fugas) + " posible(s) fuga(s)"
+        si color_habilitado():
+            mostrar texto_amarillo("advertencia") + " (RAII) " + ruta + ": " + entero_a_cadena(rr.posibles_fugas) + " posible(s) fuga(s)"
+        sino:
+            mostrar "warning: " + ruta + ": " + entero_a_cadena(rr.posibles_fugas) + " possible leak(s)"
         sea i: entero = 0
         mientras i < longitud(rr.avisos):
             sea av: texto = rr.avisos[i]
@@ -37,6 +41,9 @@ funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) ->
             i = i + 1
         si estricto_raii:
             retornar 2
+    sea r_fix: ReporteAvisosFix = analizar_avisos_seguros_zen(ruta, src)
+    si r_fix.total_seguros > 0:
+        mostrar formatear_reporte_avisos_fix(r_fix, src)
     retornar 0
 
 funcion buscar_mz_para_build_cli(entrada: texto) -> texto:
@@ -69,9 +76,48 @@ funcion resolver_targets_desde_mz_cli(entrada: texto, es_release: booleano) -> t
     retornar ""
 
 funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
+    sea es_mz: booleano = color_habilitado()
     si no existe_archivo(entrada):
-        mostrar texto_rojo("[ZenBuild] Error:") + " no existe la entrada: " + entrada
+        si es_mz:
+            mostrar texto_rojo("error:") + " no existe la entrada: " + entrada
+        sino:
+            mostrar "error: input not found: " + entrada
         retornar 1
+
+    # Soporte para compilación de workspace si `entrada` apunta a un Make.mz con miembros_ws
+    si termina_en(entrada, ".mz"):
+        sea cfg_ws: ConfigCompletaMZ = parsear_make_mz_completo(entrada)
+        si cfg_ws.valida y longitud(cfg_ws.miembros_ws) > 0:
+            sea base_ws: texto = directorio_padre(entrada)
+            sea tot_ws: entero = longitud(cfg_ws.miembros_ws)
+            sea t_ws_ini: entero = tiempo_ms()
+            sea wi: entero = 0
+            mientras wi < tot_ws:
+                sea m_rel: texto = cfg_ws.miembros_ws[wi]
+                sea m_dir: texto = unir_ruta(base_ws, m_rel)
+                sea m_mz: texto = buscar_make_mz_en_dir(m_dir)
+                sea m_ent: texto = unir_ruta(m_dir, "Main.zen")
+                si longitud_cadena(m_mz) > 0:
+                    sea m_cfg: ConfigCompletaMZ = parsear_make_mz_completo(m_mz)
+                    si m_cfg.valida y existe_archivo(m_cfg.ruta_entrada):
+                        m_ent = m_cfg.ruta_entrada
+                si es_mz:
+                    dibujar_progreso_workspace(wi, tot_ws, m_rel)
+                sino:
+                    mostrar "zen: workspace " + entero_a_cadena(wi + 1) + "/" + entero_a_cadena(tot_ws) + " " + m_rel
+                sea rc_m: entero = ejecutar_build_completo_cli(m_ent, target_spec, jobs, es_release, es_bootstrap, falso, "")
+                si rc_m != 0:
+                    retornar rc_m
+                wi = wi + 1
+            sea dt_ws: entero = tiempo_ms() - t_ws_ini
+            si es_mz:
+                sea p_lbl: texto = "dev (sin optimizar)"
+                si es_release:
+                    p_lbl = "release (optimizado -O3)"
+                mostrar estado_cargo("Terminado", "`" + p_lbl + "` workspace (" + entero_a_cadena(tot_ws) + " miembro(s)) en " + formatear_duracion_ms(dt_ws))
+            sino:
+                mostrar "zen: workspace done (" + entero_a_cadena(tot_ws) + ")"
+            retornar 0
 
     sea rc_seg: entero = verificar_seguridad_archivo_cli(entrada, falso)
     si rc_seg != 0:

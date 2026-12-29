@@ -255,6 +255,7 @@ funcion mostrar_ayuda_mazen() -> entero:
     mostrar "  mazen build [--release] [--target <lista>] [-j <N>]"
     mostrar "  mazen run [--release] [-- <args...>]"
     mostrar "  mazen check [ruta]"
+    mostrar "  mazen fix [ruta] [--dry-run]             Aplica correcciones seguras de advertencias"
     mostrar "  mazen traduct|traducir <es|español|spanish|en|ingles|english> <ruta> [salida|-w]"
     mostrar "  mazen apk [Main.zen] [--keystore <ruta>]"
     mostrar "  mazen new <carpeta> | add | install | uninstall | list | clean"
@@ -268,6 +269,8 @@ funcion es_comando_valido(cmd: texto) -> booleano:
     si cmd == "build" o cmd == "compilar" o cmd == "run" o cmd == "ejecutar":
         retornar verdadero
     si cmd == "check" o cmd == "revisar" o cmd == "verificar" o cmd == "comprobar":
+        retornar verdadero
+    si cmd == "fix" o cmd == "corregir" o cmd == "autofix":
         retornar verdadero
     si cmd == "traduct" o cmd == "traducir" o cmd == "translate":
         retornar verdadero

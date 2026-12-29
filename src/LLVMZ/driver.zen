@@ -65,14 +65,24 @@ funcion calcular_sha256_archivo(ruta: texto) -> texto:
     retornar txt
 
 funcion ejecutar_bootstrap_stage2(pc: PlanCompilacion, stage1_bin: texto) -> entero:
+    sea es_mz: booleano = obtener_env("ZEN_MAZEN") == "1"
     si no existe_archivo(stage1_bin):
-        mostrar texto_rojo("[Bootstrap] Error:") + " no existe binario Stage-1 en " + stage1_bin
+        si es_mz:
+            mostrar texto_rojo("error:") + " no existe binario Stage-1 en " + stage1_bin
+        sino:
+            mostrar "error: stage1 binary not found: " + stage1_bin
         retornar 1
-    mostrar texto_cian("[Bootstrap] Stage-2 check con " + stage1_bin + "...")
+    si es_mz:
+        mostrar texto_cian("[Bootstrap]") + " Stage-2 check con " + stage1_bin + "..."
+    sino:
+        mostrar "zen: bootstrap stage2 check " + stage1_bin
     sea cmd_chk: texto = escapar_sh_simple(stage1_bin) + " check " + escapar_sh_simple(pc.entrada)
     sea rc_chk: entero = ejecutar_comando(cmd_chk)
     si rc_chk != 0:
-        mostrar texto_rojo("[Bootstrap] Falló verificación Stage-2 check") + " (rc=" + entero_a_cadena(rc_chk) + ")"
+        si es_mz:
+            mostrar texto_rojo("error:") + " falló verificación Stage-2 check (rc=" + entero_a_cadena(rc_chk) + ")"
+        sino:
+            mostrar "error: stage2 check failed rc=" + entero_a_cadena(rc_chk)
         retornar rc_chk
     sea base_nom: texto = nombre_base_sin_ext(pc.entrada)
     sea s1_copia_dir: texto = "zentarget/bootstrap_stage1"
@@ -80,7 +90,7 @@ funcion ejecutar_bootstrap_stage2(pc: PlanCompilacion, stage1_bin: texto) -> ent
     sea s1_copia: texto = unir_ruta(s1_copia_dir, base_nom)
     sea rc_cp: entero = ejecutar_comando("cp " + escapar_sh_simple(stage1_bin) + " " + escapar_sh_simple(s1_copia))
     si rc_cp != 0:
-        mostrar texto_rojo("[Bootstrap] No se pudo respaldar Stage-1 en ") + s1_copia
+        mostrar "error: no se pudo respaldar Stage-1 en " + s1_copia
         retornar rc_cp
     sea perfil_flag: texto = ""
     si buscar_cadena(pc.perfil, "O3", 0) >= 0:
@@ -88,37 +98,53 @@ funcion ejecutar_bootstrap_stage2(pc: PlanCompilacion, stage1_bin: texto) -> ent
     sea target_flag: texto = ""
     si longitud_cadena(pc.target) > 0:
         target_flag = " --target " + escapar_sh_simple(pc.target)
-    mostrar texto_cian("[Bootstrap] Compilando Stage-2 usando Stage-1...")
+    si es_mz:
+        mostrar texto_cian("[Bootstrap]") + " Compilando Stage-2 usando Stage-1..."
+    sino:
+        mostrar "zen: bootstrap stage2 build"
     sea cmd_s2: texto = escapar_sh_simple(s1_copia) + " build " + escapar_sh_simple(pc.entrada) + target_flag + perfil_flag
     sea rc_s2: entero = ejecutar_comando(cmd_s2)
     si rc_s2 != 0:
-        mostrar texto_rojo("[Bootstrap] Falló compilación Stage-2") + " (rc=" + entero_a_cadena(rc_s2) + ")"
+        mostrar "error: falló compilación Stage-2 (rc=" + entero_a_cadena(rc_s2) + ")"
         retornar rc_s2
     sea stage2_bin: texto = unir_ruta("zentarget/" + pc.target, base_nom)
     si no existe_archivo(stage2_bin):
-        mostrar texto_rojo("[Bootstrap] No se generó binario Stage-2 en ") + stage2_bin
+        mostrar "error: no se generó binario Stage-2 en " + stage2_bin
         retornar 1
     sea hash1: texto = calcular_sha256_archivo(s1_copia)
     sea hash2: texto = calcular_sha256_archivo(stage2_bin)
     si longitud_cadena(hash1) == 0 o longitud_cadena(hash2) == 0:
-        mostrar texto_amarillo("[Bootstrap] Aviso:") + " no se encontró sha256sum/shasum; Stage-2 compilado correctamente."
+        si es_mz:
+            mostrar texto_amarillo("aviso:") + " no se encontró sha256sum/shasum; Stage-2 compilado correctamente."
+        sino:
+            mostrar "warning: sha256sum not found; stage2 built"
         retornar 0
     si hash1 != hash2:
-        mostrar texto_rojo("[Bootstrap] Paridad FALLÓ:")
+        mostrar "error: paridad Stage-1 != Stage-2"
         mostrar "  Stage-1 SHA-256: " + hash1
         mostrar "  Stage-2 SHA-256: " + hash2
         retornar 2
-    mostrar texto_verde("[Bootstrap] Paridad Stage-1 == Stage-2 verificada (SHA-256):") + " " + hash2
+    si es_mz:
+        mostrar texto_verde("  Listo") + " paridad Stage-1 == Stage-2 verificada (SHA-256): " + hash2
+    sino:
+        mostrar "zen: bootstrap parity ok " + hash2
     retornar 0
 
 funcion ejecutar_plan_compilacion_llvmz(pc: PlanCompilacion, out_dir: texto, ejecutar_despues: booleano, extra_args: texto) -> entero:
+    sea es_mz: booleano = obtener_env("ZEN_MAZEN") == "1"
     sea es_rel: booleano = buscar_cadena(pc.perfil, "O3", 0) >= 0
     sea info: InfoTarget = resolver_target_zen(pc.target)
     si no info.valido:
-        mostrar texto_rojo("[ZenDriver] Target desconocido:") + " " + pc.target
+        si es_mz:
+            mostrar texto_rojo("error:") + " target desconocido: " + pc.target
+        sino:
+            mostrar "error: unknown target: " + pc.target
         retornar 1
     si no existe_archivo(pc.entrada):
-        mostrar texto_rojo("[ZenDriver] No existe entrada:") + " " + pc.entrada
+        si es_mz:
+            mostrar texto_rojo("error:") + " no existe la entrada: " + pc.entrada
+        sino:
+            mostrar "error: missing input: " + pc.entrada
         retornar 1
 
     si info.nombre == "linux-x86_64":

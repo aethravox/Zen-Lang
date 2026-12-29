@@ -254,6 +254,10 @@ funcion obtener_valor_tras_espacio(linea: texto, clave: texto) -> texto:
     retornar quitar_comillas(subcadena(t, nk + 1, longitud_cadena(t)))
 
 funcion envolver_ansi_fs(codigo: texto, s: texto) -> texto:
+    si obtener_env("ZEN_MAZEN") != "1":
+        retornar s
+    si longitud_cadena(obtener_env("NO_COLOR")) > 0 o obtener_env("TERM") == "dumb":
+        retornar s
     sea esc: texto = codigo_a_cadena(27)
     retornar esc + "[" + codigo + "m" + s + esc + "[0m"
 

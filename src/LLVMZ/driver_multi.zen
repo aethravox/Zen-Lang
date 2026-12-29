@@ -5,6 +5,7 @@ importar "platform.zen"
 importar "driver.zen"
 importar "../tools/fs.zen"
 importar "../core/color.zen"
+importar "../core/progress.zen"
 
 # ZenDriverMulti — Compilación por lotes multi-target y detección de núcleos.
 
@@ -55,15 +56,30 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
     si j_eff < 1:
         j_eff = detectar_nucleos_host_zen()
 
+    sea es_mz: booleano = obtener_env("ZEN_MAZEN") == "1"
+    sea t_ini: entero = tiempo_ms()
+    sea total_t: entero = longitud(lista_t)
+    sea perfil_short: texto = "dev (sin optimizar)"
+    si es_release:
+        perfil_short = "release (optimizado -O3)"
+
+    si es_mz y total_t > 1:
+        mostrar texto_cian("[HZ · Multi-Target]") + " " + entero_a_cadena(total_t) + " plataforma(s) · " + perfil_short + " · -j" + entero_a_cadena(j_eff)
+
     sea ok_n: entero = 0
     sea fail_n: entero = 0
     sea i: entero = 0
-    mientras i < longitud(lista_t):
+    mientras i < total_t:
         sea tgt: texto = lista_t[i]
         sea info: InfoTarget = resolver_target_zen(tgt)
-        mostrar texto_cian("[LLVMZ Multi]") + " Target " + entero_a_cadena(i + 1) + "/" + entero_a_cadena(longitud(lista_t)) + ": " + info.nombre
+        si es_mz:
+            dibujar_progreso_workspace(i, total_t, info.nombre + " (" + info.triple + ")")
+        sino:
+            mostrar "zen: target " + entero_a_cadena(i + 1) + "/" + entero_a_cadena(total_t) + " " + info.nombre
         sea pc: PlanCompilacion = construir_plan_compilacion(entrada, tgt, j_eff, es_release, bootstrap)
         sea dest: texto = unir_ruta("zentarget", info.nombre)
+        si es_release y es_mz:
+            dest = unir_ruta("zentarget/release", info.nombre)
         sea rc: entero = ejecutar_plan_compilacion_llvmz(pc, dest, falso, "")
         si rc == 0:
             ok_n = ok_n + 1
@@ -71,7 +87,11 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
             fail_n = fail_n + 1
         i = i + 1
 
-    mostrar texto_verde("[LLVMZ Multi] Resumen:") + " " + entero_a_cadena(ok_n) + " OK / " + entero_a_cadena(fail_n) + " error(es)"
+    sea dt_all: entero = tiempo_ms() - t_ini
+    si es_mz:
+        mostrar estado_cargo("Terminado", "`" + perfil_short + "` · " + entero_a_cadena(ok_n) + " objetivo(s) OK, " + entero_a_cadena(fail_n) + " fallo(s) en " + formatear_duracion_ms(dt_all))
+    sino:
+        mostrar "zen: multi done ok=" + entero_a_cadena(ok_n) + " fail=" + entero_a_cadena(fail_n) + " (" + entero_a_cadena(dt_all) + "ms)"
     si fail_n > 0:
         retornar 1
     retornar 0

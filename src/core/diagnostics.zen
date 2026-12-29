@@ -1,5 +1,6 @@
 Lenguaje "español"
 Registrar "ZenDiagnostics"
+importar "color.zen"
 
 # ZenDiagnostics — SourceMap, Spans y formateador de diagnósticos (port de src_rust/core/diagnostics.rs).
 
@@ -98,3 +99,70 @@ funcion formatear_diagnostico(sm: SourceMapZen, diag: DiagnosticoZen) -> texto:
         k = k + 1
     out = out + "  " + sep + " | " + crear_caret_linea(sp.columna, sp.largo)
     retornar out
+
+funcion formatear_diagnostico_con_ayuda(sm: SourceMapZen, diag: DiagnosticoZen, ayuda: texto, comando_fix: texto) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea es_mz: booleano = color_habilitado()
+    sea ruta: texto = "<fuente>"
+    sea linea_src: texto = ""
+    sea sp: SpanZen = diag.span
+    si sp.archivo_id >= 0 y sp.archivo_id < longitud(sm.rutas):
+        ruta = sm.rutas[sp.archivo_id]
+        sea fuente_diag: texto = sm.fuentes[sp.archivo_id]
+        linea_src = extraer_linea_texto(fuente_diag, sp.linea)
+    sea sev_raw: texto = diag.severidad
+    sea es_warn: booleano = (sev_raw == "aviso" o sev_raw == "warning" o sev_raw == "advertencia")
+    sea ln_s: texto = entero_a_cadena(sp.linea)
+    sea col_s: texto = entero_a_cadena(sp.columna)
+    si no es_mz:
+        sea p_sev: texto = "error"
+        si es_warn:
+            p_sev = "warning"
+        sea out_p: texto = p_sev + ": " + diag.mensaje + " (" + ruta + ":" + ln_s + ":" + col_s + ")"
+        si longitud_cadena(linea_src) > 0:
+            sea sp_p: texto = ""
+            sea kp: entero = 0
+            mientras kp < longitud_cadena(ln_s):
+                sp_p = sp_p + " "
+                kp = kp + 1
+            out_p = out_p + nl + "  " + ln_s + " | " + linea_src + nl + "  " + sp_p + " | " + crear_caret_linea(sp.columna, sp.largo)
+        si longitud_cadena(ayuda) > 0:
+            out_p = out_p + nl + "  help: " + ayuda
+        si longitud_cadena(comando_fix) > 0:
+            out_p = out_p + nl + "  fix: " + comando_fix
+        retornar out_p
+    sea etiq_sev: texto = envolver_color("1;31", "error")
+    si es_warn:
+        etiq_sev = envolver_color("1;33", "advertencia")
+    sea pad: texto = ""
+    sea km: entero = 0
+    mientras km < longitud_cadena(ln_s):
+        pad = pad + " "
+        km = km + 1
+    sea out_m: texto = etiq_sev + ": " + envolver_color("1", diag.mensaje)
+    out_m = out_m + nl + envolver_color("1;34", "  --> ") + ruta + ":" + ln_s + ":" + col_s
+    si longitud_cadena(linea_src) > 0:
+        sea caret: texto = crear_caret_linea(sp.columna, sp.largo)
+        sea caret_c: texto = envolver_color("1;31", caret)
+        si es_warn:
+            caret_c = envolver_color("1;33", caret)
+        out_m = out_m + nl + envolver_color("1;34", "  " + pad + " |")
+        out_m = out_m + nl + envolver_color("1;34", "  " + ln_s + " | ") + linea_src
+        out_m = out_m + nl + envolver_color("1;34", "  " + pad + " | ") + caret_c
+    si longitud_cadena(ayuda) > 0:
+        out_m = out_m + nl + envolver_color("1;34", "  " + pad + " = ") + envolver_color("1;36", "ayuda: ") + ayuda
+    si longitud_cadena(comando_fix) > 0:
+        out_m = out_m + nl + envolver_color("1;34", "  " + pad + " = ") + envolver_color("1;32", "sugerencia: ") + "ejecuta `" + comando_fix + "` (cambio seguro)"
+    retornar out_m
+
+funcion formatear_resumen_avisos_fix(total: entero, ruta: texto) -> texto:
+    si total <= 0:
+        retornar ""
+    sea es_mz: booleano = color_habilitado()
+    sea cmd_s: texto = "mazen fix " + ruta
+    si longitud_cadena(ruta) == 0:
+        cmd_s = "mazen fix"
+    si no es_mz:
+        retornar "warning: " + entero_a_cadena(total) + " warning(s) found; run `" + cmd_s + "` to apply safe fixes"
+    retornar envolver_color("1;33", "advertencia: ") + entero_a_cadena(total) + " advertencia(s) con corrección segura; ejecuta " + envolver_color("1;32", "`" + cmd_s + "`") + " para corregirlas sin romper tu código"
+

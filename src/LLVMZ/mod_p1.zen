@@ -5,6 +5,7 @@ importar "ZenLoader"
 importar "ZenFS"
 importar "ZenRTNostd"
 importar "ZenProgress"
+importar "ZenDiagnostics"
 importar "platform.zen"
 importar "rt_linux.zen"
 importar "rt_windows.zen"
@@ -140,6 +141,33 @@ funcion compilar_modulo_ir_objeto_llvmz(ir_path: texto, obj_path: texto, hash_pa
     mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo compilar " + ir_path + " con libLLVM.so ni llc"
     retornar 1
 
+funcion extraer_ruta_prefijo_error_llvmz(detalle: texto) -> texto:
+    si no empieza_con(detalle, "["):
+        retornar ""
+    sea p_fin: entero = buscar_cadena(detalle, "]", 1)
+    si p_fin <= 1:
+        retornar ""
+    retornar recortar_espacios(subcadena(detalle, 1, p_fin))
+
+funcion limpiar_detalle_error_llvmz(detalle: texto) -> texto:
+    si no empieza_con(detalle, "["):
+        retornar detalle
+    sea p_fin: entero = buscar_cadena(detalle, "]", 1)
+    si p_fin <= 1:
+        retornar detalle
+    retornar recortar_espacios(subcadena(detalle, p_fin + 1, longitud_cadena(detalle)))
+
+funcion sugerir_ayuda_error_llvmz(detalle: texto) -> texto:
+    si buscar_cadena(detalle, "no existe", 0) >= 0:
+        retornar "verifica que la ruta del archivo o módulo exista"
+    si buscar_cadena(detalle, "no declarada", 0) >= 0 o buscar_cadena(detalle, "no definid", 0) >= 0:
+        retornar "declara la variable/función antes de usarla o importa el módulo correspondiente"
+    si buscar_cadena(detalle, "tipo", 0) >= 0:
+        retornar "revisa que los tipos de los operandos, parámetros o retorno coincidan"
+    si buscar_cadena(detalle, "duplicad", 0) >= 0:
+        retornar "elimina la declaración o importación repetida"
+    retornar ""
+
 funcion imprimir_errores_llvmz(nodos: lista) -> entero:
     sea total_res: entero = longitud(nodos)
     sea max_mostrar: entero = total_res
@@ -148,16 +176,34 @@ funcion imprimir_errores_llvmz(nodos: lista) -> entero:
     sea err_i: entero = 0
     mientras err_i < max_mostrar:
         sea nodo_err: NodoAST = nodos[err_i]
-        sea ubicacion: texto = ""
-        si nodo_err.linea > 0:
-            ubicacion = " (línea " + entero_a_cadena(nodo_err.linea)
-            si longitud_cadena(nodo_err.valor) > 0:
-                ubicacion = ubicacion + ", cerca de '" + nodo_err.valor + "'"
-            ubicacion = ubicacion + ")"
-        mostrar texto_rojo("[LLVMZ] Error de compilación" + ubicacion + ":") + " " + nodo_err.detalle
+        sea ruta_e: texto = extraer_ruta_prefijo_error_llvmz(nodo_err.detalle)
+        sea msg_e: texto = limpiar_detalle_error_llvmz(nodo_err.detalle)
+        sea ln_e: entero = nodo_err.linea
+        si ln_e < 1:
+            ln_e = 1
+        sea col_e: entero = 1
+        sea largo_e: entero = 1
+        sea src_e: texto = ""
+        si longitud_cadena(ruta_e) > 0 y existe_archivo(ruta_e) y no es_directorio(ruta_e):
+            src_e = leer_archivo(ruta_e)
+            si nodo_err.linea > 0 y longitud_cadena(nodo_err.valor) > 0:
+                sea ln_txt: texto = extraer_linea_texto(src_e, nodo_err.linea)
+                sea pos_v: entero = buscar_cadena(ln_txt, nodo_err.valor, 0)
+                si pos_v >= 0:
+                    col_e = pos_v + 1
+                    largo_e = longitud_cadena(nodo_err.valor)
+        sea sm_e: SourceMapZen = crear_sourcemap()
+        sea ruta_disp: texto = ruta_e
+        si longitud_cadena(ruta_disp) == 0:
+            ruta_disp = "<fuente>"
+        sm_e = agregar_fuente_sm(sm_e, ruta_disp, src_e)
+        sea sp_e: SpanZen = SpanZen(0, ln_e, col_e, largo_e)
+        sea dg_e: DiagnosticoZen = DiagnosticoZen("error", msg_e, sp_e)
+        sea ayuda_e: texto = sugerir_ayuda_error_llvmz(msg_e)
+        mostrar formatear_diagnostico_con_ayuda(sm_e, dg_e, ayuda_e, "")
         err_i = err_i + 1
     si total_res > max_mostrar:
-        mostrar texto_rojo("[LLVMZ] ...") + " y " + entero_a_cadena(total_res - max_mostrar) + " error(es) más"
+        mostrar "error: ... y " + entero_a_cadena(total_res - max_mostrar) + " error(es) más"
     retornar total_res
 
 funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -> entero:

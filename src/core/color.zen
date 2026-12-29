@@ -21,7 +21,12 @@ funcion env_fuerza_color() -> booleano:
         retornar verdadero
     retornar falso
 
+funcion es_modo_mazen_color() -> booleano:
+    retornar obtener_env("ZEN_MAZEN") == "1"
+
 funcion color_habilitado() -> booleano:
+    si no es_modo_mazen_color():
+        retornar falso
     si env_desactiva_color():
         retornar falso
     si env_fuerza_color():
@@ -56,10 +61,16 @@ funcion tenue(s: texto) -> texto:
     retornar envolver_color("2", s)
 
 funcion estado_cargo(verbo: texto, detalle: texto) -> texto:
+    si no es_modo_mazen_color():
+        retornar "zen: " + verbo + ": " + detalle
     retornar verde_negrita(verbo) + " " + detalle
 
 funcion aviso_cargo(mensaje: texto) -> texto:
+    si no es_modo_mazen_color():
+        retornar "warning: " + mensaje
     retornar ambar_negrita("aviso:") + " " + mensaje
 
 funcion error_cargo(mensaje: texto) -> texto:
+    si no es_modo_mazen_color():
+        retornar "error: " + mensaje
     retornar rojo_negrita("error:") + " " + mensaje

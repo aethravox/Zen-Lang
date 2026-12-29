@@ -1,0 +1,297 @@
+Lenguaje "español"
+Registrar "ZenTHIR"
+
+importar "../../tools/fs.zen"
+importar "../../LLVMZ/ir_types.zen"
+importar "hir.zen"
+
+# ZenTHIR — Typed High-level Intermediate Representation.
+# Segunda etapa del pipeline unificado: AST -> HIR -> THIR -> MIR -> LLVM IR.
+# Resuelve tabla de símbolos, propaga tipos concretos, calcula tamaños/alineación
+# y valida aridad de llamadas, variables indefinidas y tipos de retorno.
+
+estructura LocalTHIR:
+    nombre: texto
+    tipo: texto
+    bytes: entero
+    align: entero
+    es_mut: booleano
+    es_param: booleano
+
+estructura NodoTHIR:
+    id: entero
+    clase: texto
+    nombre: texto
+    tipo: texto
+    expr: texto
+    bytes: entero
+    align: entero
+    es_move: booleano
+    es_borrow: booleano
+    linea: entero
+    indent: entero
+
+estructura FuncionTHIR:
+    id: entero
+    nombre: texto
+    params_nombres: lista
+    params_tipos: lista
+    retorno: texto
+    es_insegura: booleano
+    es_asincrona: booleano
+    linea: entero
+    locales: lista
+    nodos: lista
+
+estructura ProgramaTHIR:
+    ruta: texto
+    funciones: lista
+    errores: lista
+    avisos: lista
+
+funcion es_ident_char_thir(c: entero) -> booleano:
+    retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+
+funcion buscar_tipo_local_thir(locales: lista, nom: texto) -> texto:
+    sea i: entero = longitud(locales) - 1
+    mientras i >= 0:
+        sea loc: LocalTHIR = locales[i]
+        si loc.nombre == nom:
+            retornar loc.tipo
+        i = i - 1
+    retornar ""
+
+funcion buscar_fn_hir_por_nombre(h: ProgramaHIR, nom: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(h.funciones):
+        sea f: FuncionHIR = h.funciones[i]
+        si f.nombre == nom:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion contar_args_llamada_thir(expr: texto) -> entero:
+    sea p1: entero = buscar_cadena(expr, "(", 0)
+    sea p2: entero = buscar_cadena(expr, ")", p1)
+    si p1 < 0 o p2 <= p1 + 1:
+        retornar 0
+    sea seg: texto = recortar_espacios(subcadena(expr, p1 + 1, p2))
+    si longitud_cadena(seg) == 0:
+        retornar 0
+    sea cnt: entero = 1
+    sea prof: entero = 0
+    sea i: entero = 0
+    mientras i < longitud_cadena(seg):
+        sea c: entero = caracter_en(seg, i)
+        si c == 40 o c == 91:
+            prof = prof + 1
+        sino si (c == 41 o c == 93) y prof > 0:
+            prof = prof - 1
+        sino si c == 44 y prof == 0:
+            cnt = cnt + 1
+        i = i + 1
+    retornar cnt
+
+funcion es_numero_entero_thir(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar falso
+    sea i: entero = 0
+    si caracter_en(t, 0) == 45:
+        si n == 1:
+            retornar falso
+        i = 1
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c < 48 o c > 57:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion es_numero_float_thir(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    si buscar_cadena(t, ".", 0) < 0:
+        retornar falso
+    sea i: entero = 0
+    sea n: entero = longitud_cadena(t)
+    si n > 0 y caracter_en(t, 0) == 45:
+        i = 1
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si (c < 48 o c > 57) y c != 46:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion inferir_tipo_expr_thir(expr: texto, locales: lista, h: ProgramaHIR) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    si longitud_cadena(t) == 0:
+        retornar "nada"
+    si t == "verdadero" o t == "falso" o t == "true" o t == "false":
+        retornar "booleano"
+    si empieza_con(t, "\"") y termina_en(t, "\""):
+        retornar "texto"
+    si empieza_con(t, "[") y termina_en(t, "]"):
+        retornar "lista"
+    si empieza_con(t, "{") y termina_en(t, "}"):
+        retornar "mapa"
+    si empieza_con(t, "&mut "):
+        sea base_m: texto = recortar_espacios(subcadena(t, 5, longitud_cadena(t)))
+        sea tm: texto = buscar_tipo_local_thir(locales, base_m)
+        si longitud_cadena(tm) > 0:
+            retornar "&mut " + tm
+        retornar "&mut entero"
+    si empieza_con(t, "&"):
+        sea base_s: texto = recortar_espacios(subcadena(t, 1, longitud_cadena(t)))
+        sea ts: texto = buscar_tipo_local_thir(locales, base_s)
+        si longitud_cadena(ts) > 0:
+            retornar "&" + ts
+        retornar "&entero"
+    si es_numero_entero_thir(t):
+        retornar "entero"
+    si es_numero_float_thir(t):
+        retornar "decimal"
+    si buscar_cadena(t, " == ", 0) > 0 o buscar_cadena(t, " != ", 0) > 0 o buscar_cadena(t, " < ", 0) > 0 o buscar_cadena(t, " > ", 0) > 0 o buscar_cadena(t, " <= ", 0) > 0 o buscar_cadena(t, " >= ", 0) > 0:
+        retornar "booleano"
+    si buscar_cadena(t, " y ", 0) > 0 o buscar_cadena(t, " o ", 0) > 0 o buscar_cadena(t, " && ", 0) > 0 o buscar_cadena(t, " || ", 0) > 0:
+        retornar "booleano"
+    sea p_op: entero = buscar_cadena(t, "(", 0)
+    si p_op > 0 y termina_en(t, ")"):
+        sea c_nom: texto = recortar_espacios(subcadena(t, 0, p_op))
+        sea fi_c: entero = buscar_fn_hir_por_nombre(h, c_nom)
+        si fi_c >= 0:
+            sea fc: FuncionHIR = h.funciones[fi_c]
+            retornar fc.retorno_raw
+        si c_nom == "entero_a_cadena" o c_nom == "leer_archivo" o c_nom == "subcadena" o c_nom == "recortar_espacios":
+            retornar "texto"
+        si c_nom == "longitud" o c_nom == "longitud_cadena" o c_nom == "convertir_entero":
+            retornar "entero"
+        si c_nom == "existe_archivo" o c_nom == "empieza_con" o c_nom == "termina_en":
+            retornar "booleano"
+    sea loc_t: texto = buscar_tipo_local_thir(locales, t)
+    si longitud_cadena(loc_t) > 0:
+        retornar loc_t
+    retornar "entero"
+
+funcion es_tipo_copy_thir(t: texto) -> booleano:
+    retornar t == "entero" o t == "decimal" o t == "booleano" o t == "nada" o t == "i8" o t == "i16" o t == "i32" o t == "i64" o t == "i128" o t == "u8" o t == "u16" o t == "u32" o t == "u64" o t == "u128" o t == "f32" o t == "f64"
+
+funcion es_tipo_compatible_thir(esp: texto, real: texto) -> booleano:
+    si esp == real o esp == "" o real == "":
+        retornar verdadero
+    si (esp == "entero" o esp == "i64") y (real == "entero" o real == "i64" o real == "i32" o real == "u64"):
+        retornar verdadero
+    si (esp == "decimal" o esp == "f64") y (real == "decimal" o real == "f64" o real == "f32"):
+        retornar verdadero
+    retornar falso
+
+funcion bajar_hir_a_thir(h: ProgramaHIR) -> ProgramaTHIR:
+    sea fns_out: lista = []
+    sea errs: lista = []
+    sea avisos: lista = []
+
+    sea ei_h: entero = 0
+    mientras ei_h < longitud(h.errores):
+        agregar_elemento(errs, h.errores[ei_h])
+        ei_h = ei_h + 1
+
+    sea fi: entero = 0
+    mientras fi < longitud(h.funciones):
+        sea fh: FuncionHIR = h.funciones[fi]
+        sea locales: lista = []
+        sea p_noms: lista = []
+        sea p_tips: lista = []
+        sea pi: entero = 0
+        mientras pi < longitud(fh.params):
+            sea pr: ParamHIR = fh.params[pi]
+            sea pt: texto = normalizar_tipo_hir(pr.tipo_raw)
+            sea p_sz: entero = tamano_tipo_bytes_ir(pt)
+            sea p_al: entero = alineacion_tipo_bytes_ir(pt)
+            agregar_elemento(p_noms, pr.nombre)
+            agregar_elemento(p_tips, pt)
+            agregar_elemento(locales, LocalTHIR(pr.nombre, pt, p_sz, p_al, pr.es_mut, verdadero))
+            pi = pi + 1
+
+        sea nodos_t: lista = []
+        sea ni: entero = fh.nodo_inicio
+        mientras ni < fh.nodo_fin y ni < longitud(h.nodos):
+            sea nh: NodoHIR = h.nodos[ni]
+            sea tp: texto = normalizar_tipo_hir(nh.tipo_raw)
+            si longitud_cadena(tp) == 0:
+                tp = inferir_tipo_expr_thir(nh.expr, locales, h)
+            sea sz: entero = tamano_tipo_bytes_ir(tp)
+            sea al: entero = alineacion_tipo_bytes_ir(tp)
+            sea es_br: booleano = empieza_con(recortar_espacios(nh.expr), "&")
+            sea es_mv: booleano = falso
+
+            si nh.clase == "let":
+                sea t_inf: texto = inferir_tipo_expr_thir(nh.expr, locales, h)
+                si longitud_cadena(nh.tipo_raw) > 0 y longitud_cadena(nh.expr) > 0 y no es_tipo_compatible_thir(tp, t_inf):
+                    agregar_elemento(avisos, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] tipo declarado '" + tp + "' distinto de inferido '" + t_inf + "' para '" + nh.nombre + "'")
+                si longitud_cadena(nh.expr) > 0 y no es_br y no es_tipo_copy_thir(tp):
+                    sea rhs_loc: texto = buscar_tipo_local_thir(locales, recortar_espacios(nh.expr))
+                    si longitud_cadena(rhs_loc) > 0:
+                        es_mv = verdadero
+                agregar_elemento(locales, LocalTHIR(nh.nombre, tp, sz, al, nh.aux == "mut", falso))
+            sino si nh.clase == "assign":
+                sea prev_t: texto = buscar_tipo_local_thir(locales, nh.nombre)
+                si longitud_cadena(prev_t) == 0:
+                    agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] asignación a variable no declarada '" + nh.nombre + "' en " + fh.nombre + "()")
+                sino:
+                    tp = prev_t
+                    sz = tamano_tipo_bytes_ir(tp)
+                    al = alineacion_tipo_bytes_ir(tp)
+            sino si nh.clase == "return":
+                sea r_inf: texto = inferir_tipo_expr_thir(nh.expr, locales, h)
+                tp = r_inf
+                si fh.retorno_raw != "nada" y longitud_cadena(nh.expr) == 0:
+                    agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] return vacío en función '" + fh.nombre + "()' que retorna '" + fh.retorno_raw + "'")
+            sino si nh.clase == "call":
+                sea idx_c: entero = buscar_fn_hir_por_nombre(h, nh.nombre)
+                si idx_c >= 0:
+                    sea callee: FuncionHIR = h.funciones[idx_c]
+                    sea argc_real: entero = contar_args_llamada_thir(nh.expr)
+                    sea argc_esp: entero = longitud(callee.params)
+                    si argc_real != argc_esp:
+                        agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] aridad inválida llamando a '" + nh.nombre + "()': se esperaban " + entero_a_cadena(argc_esp) + " arg(s), se recibieron " + entero_a_cadena(argc_real))
+                    tp = callee.retorno_raw
+                    sz = tamano_tipo_bytes_ir(tp)
+                    al = alineacion_tipo_bytes_ir(tp)
+
+            agregar_elemento(nodos_t, NodoTHIR(nh.id, nh.clase, nh.nombre, tp, nh.expr, sz, al, es_mv, es_br, nh.linea, nh.indent))
+            ni = ni + 1
+
+        agregar_elemento(fns_out, FuncionTHIR(fh.id, fh.nombre, p_noms, p_tips, fh.retorno_raw, fh.es_insegura, fh.es_asincrona, fh.linea, locales, nodos_t))
+        fi = fi + 1
+
+    retornar ProgramaTHIR(h.ruta, fns_out, errs, avisos)
+
+funcion formatear_thir_programa(t: ProgramaTHIR) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea out: lista = []
+    agregar_elemento(out, "[ZenTHIR] " + t.ruta + " (" + entero_a_cadena(longitud(t.funciones)) + " fn, " + entero_a_cadena(longitud(t.errores)) + " error(es), " + entero_a_cadena(longitud(t.avisos)) + " aviso(s))" + nl)
+    sea fi: entero = 0
+    mientras fi < longitud(t.funciones):
+        sea ft: FuncionTHIR = t.funciones[fi]
+        agregar_elemento(out, "  fn " + ft.nombre + " -> " + ft.retorno + " (" + entero_a_cadena(longitud(ft.locales)) + " locales, " + entero_a_cadena(longitud(ft.nodos)) + " nodos THIR)" + nl)
+        sea ni: entero = 0
+        mientras ni < longitud(ft.nodos):
+            sea nd: NodoTHIR = ft.nodos[ni]
+            sea tag_t: texto = ""
+            si nd.es_move:
+                tag_t = " [move]"
+            sino si nd.es_borrow:
+                tag_t = " [borrow]"
+            agregar_elemento(out, "    #" + entero_a_cadena(nd.id) + " L" + entero_a_cadena(nd.linea) + " " + nd.clase + " " + nd.nombre + ": " + nd.tipo + " (" + entero_a_cadena(nd.bytes) + "B, align " + entero_a_cadena(nd.align) + "B)" + tag_t + " <- " + nd.expr + nl)
+            ni = ni + 1
+        fi = fi + 1
+    sea ei: entero = 0
+    mientras ei < longitud(t.errores):
+        agregar_elemento(out, "  error: " + t.errores[ei] + nl)
+        ei = ei + 1
+    sea ai: entero = 0
+    mientras ai < longitud(t.avisos):
+        agregar_elemento(out, "  aviso: " + t.avisos[ai] + nl)
+        ai = ai + 1
+    retornar unir_textos(out)

@@ -26,6 +26,7 @@ importar "../LLVMZ/driver.zen"
 importar "../core/frontend/desugar.zen"
 importar "../core/tokens.zen"
 importar "../core/mir.zen"
+importar "../core/pipeline/mod.zen"
 importar "../core/checker/expr.zen"
 importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
@@ -207,7 +208,10 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         si no existe_archivo(f_mi):
             mostrar "Error: no existe " + f_mi
             retornar 1
-        mostrar bajar_mir_a_llvm_ir(optimizar_mir_programa(construir_mir_codigo(leer_archivo(f_mi))))
+        sea res_mi: ResultadoPipelineZen = ejecutar_pipeline_unificado_zen(f_mi, leer_archivo(f_mi))
+        mostrar res_mi.llvm_ir
+        si res_mi.errores_total > 0:
+            retornar 1
         retornar 0
     si cmd == "raii-ir":
         si n < 1:
@@ -403,4 +407,7 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         sea tgt_ei: texto = arg_o_defecto_cli(args, 0, "linux-x86_64")
         sea obj_ei: texto = arg_o_defecto_cli(args, 1, "out.o")
         retornar cli_linker_cmd(tgt_ei, obj_ei, "app_zen")
+    sea rc_pipe: entero = despachar_pipeline_cli(cmd, args)
+    si rc_pipe >= 0:
+        retornar rc_pipe
     retornar -1
