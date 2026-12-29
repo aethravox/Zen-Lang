@@ -97,6 +97,8 @@ jobs:
 
       - name: Stage 2 — Compile Zen compiler with Stage 1 (Zen)
         shell: bash
+        env:
+          ZEN_MAZEN: "1"
         run: |
           rm -rf zentarget
           S1="./bootstrap/stage1/zen${{ matrix.stage_ext }}"
@@ -110,6 +112,8 @@ jobs:
 
       - name: Stage 3 — Compile Zen compiler with Stage 2 (Zen)
         shell: bash
+        env:
+          ZEN_MAZEN: "1"
         run: |
           rm -rf zentarget
           S2="./bootstrap/stage2/zen${{ matrix.stage_ext }}"
@@ -123,6 +127,8 @@ jobs:
 
       - name: Stage 4 — Compile Zen compiler with Stage 3 (Zen)
         shell: bash
+        env:
+          ZEN_MAZEN: "1"
         run: |
           rm -rf zentarget
           S3="./bootstrap/stage3/zen${{ matrix.stage_ext }}"
