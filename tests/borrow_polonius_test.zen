@@ -1,0 +1,50 @@
+Lenguaje "español"
+
+estructura CeldaDato:
+    valor: entero
+
+funcion ajustar_celda(c: &mut CeldaDato, delta: entero) -> entero:
+    c.valor = c.valor + delta
+    retornar c.valor
+
+funcion acumular_bucle(n: entero) -> entero:
+    sea total: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        sea tmp: CeldaDato = CeldaDato(i)
+        si verdadero:
+            sea r: &mut CeldaDato = &mut tmp
+            ajustar_celda(r, 2)
+        total = total + tmp.valor
+        i = i + 1
+    retornar total
+
+funcion probar_ramas_y_coleccion(flag: booleano) -> entero:
+    sea base: CeldaDato = CeldaDato(10)
+    sea alt: CeldaDato = CeldaDato(25)
+    sea res: entero = 0
+    si flag:
+        sea r: &CeldaDato = &base
+        res = r.valor
+    sino:
+        sea r: &CeldaDato = &alt
+        res = r.valor
+    sea xs: lista = [1, 2, 3]
+    agregar_elemento(xs, res)
+    retornar longitud(xs) + xs[3]
+
+funcion principal() -> entero:
+    # (0+2) + (1+2) + (2+2) + (3+2) = 14
+    sea s1: entero = acumular_bucle(4)
+    si s1 != 14:
+        mostrar "FAIL borrow_polonius: s1=" + entero_a_cadena(s1)
+        retornar 1
+
+    sea s2: entero = probar_ramas_y_coleccion(verdadero)
+    sea s3: entero = probar_ramas_y_coleccion(falso)
+    si s2 != 14 o s3 != 29:
+        mostrar "FAIL borrow_polonius: s2/s3=" + entero_a_cadena(s2) + "/" + entero_a_cadena(s3)
+        retornar 1
+
+    mostrar "PASS borrow_polonius_test"
+    retornar 0

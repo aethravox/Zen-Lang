@@ -1,0 +1,428 @@
+Lenguaje "español"
+Registrar "ZenBorrowP5"
+importar "../../tools/fs.zen"
+importar "../mir.zen"
+importar "borrow_p1.zen"
+importar "borrow_p2.zen"
+
+# ZenBorrowP5 — Solver Polonius-lite basado en hechos y punto fijo sobre el CFG real de MIR.
+# Calcula:
+#   1) Liveness hacia atrás de orígenes/referencias (in_live / out_live) por bloque básico.
+#   2) Clausura transitiva de relaciones de subconjunto/alias (subset: r1 -> r2).
+#   3) Propagación hacia adelante de préstamos activos (in_loans / out_loans) matando préstamos
+#      cuando su titular es sobrescrito en una rama.
+#   4) Conflictos en aristas CFG (mutación/movimiento/drop/préstamo incompatible mientras un
+#      préstamo sigue vivo en alguna ruta alcanzable, incluyendo diamantes if/else y bucles).
+
+estructura PrestamoMIRFact:
+    id: entero
+    dueno: texto
+    titular: texto
+    es_mutable: booleano
+    bloque_idx: entero
+    linea: entero
+
+estructura AristaSubsetMIR:
+    origen: texto
+    destino: texto
+
+estructura EstadoBloquePolonius:
+    in_live: lista
+    out_live: lista
+    in_loans: lista
+    out_loans: lista
+
+funcion agregar_ent_unico_pol(xs: lista, val: entero) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        si xs[i] == val:
+            retornar falso
+        i = i + 1
+    agregar_elemento(xs, val)
+    retornar verdadero
+
+funcion agregar_txt_unico_pol(xs: lista, val: texto) -> booleano:
+    si longitud_cadena(val) == 0:
+        retornar falso
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        sea cur: texto = xs[i]
+        si cur == val:
+            retornar falso
+        i = i + 1
+    agregar_elemento(xs, val)
+    retornar verdadero
+
+funcion contiene_txt_pol(xs: lista, val: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        sea cur: texto = xs[i]
+        si cur == val:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion contiene_ent_pol(xs: lista, val: entero) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        si xs[i] == val:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion clonar_txt_pol(xs: lista) -> lista:
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        sea cur: texto = xs[i]
+        agregar_elemento(out, cur)
+        i = i + 1
+    retornar out
+
+funcion clonar_ent_pol(xs: lista) -> lista:
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        agregar_elemento(out, xs[i])
+        i = i + 1
+    retornar out
+
+funcion quitar_txt_pol(xs: lista, val: texto) -> lista:
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        sea cur: texto = xs[i]
+        si cur != val:
+            agregar_elemento(out, cur)
+        i = i + 1
+    retornar out
+
+funcion iguales_txt_pol(a: lista, b: lista) -> booleano:
+    si longitud(a) != longitud(b):
+        retornar falso
+    sea i: entero = 0
+    mientras i < longitud(a):
+        sea ca: texto = a[i]
+        si no contiene_txt_pol(b, ca):
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion iguales_ent_pol(a: lista, b: lista) -> booleano:
+    si longitud(a) != longitud(b):
+        retornar falso
+    sea i: entero = 0
+    mientras i < longitud(a):
+        si no contiene_ent_pol(b, a[i]):
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion quitar_loans_de_titular_pol(loan_ids: lista, loans: lista, titular: texto) -> lista:
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(loan_ids):
+        sea lid: entero = loan_ids[i]
+        si lid >= 0 y lid < longitud(loans):
+            sea lf: PrestamoMIRFact = loans[lid]
+            si lf.titular != titular:
+                agregar_elemento(out, lid)
+        i = i + 1
+    retornar out
+
+funcion expandir_alias_live_pol(live_vars: lista, edges: lista) -> lista:
+    sea out: lista = clonar_txt_pol(live_vars)
+    sea cambio: booleano = verdadero
+    sea pasos: entero = 0
+    mientras cambio y pasos < 12:
+        cambio = falso
+        pasos = pasos + 1
+        sea ei: entero = 0
+        mientras ei < longitud(edges):
+            sea ed: AristaSubsetMIR = edges[ei]
+            si contiene_txt_pol(out, ed.destino) y no contiene_txt_pol(out, ed.origen):
+                agregar_elemento(out, ed.origen)
+                cambio = verdadero
+            ei = ei + 1
+    retornar out
+
+funcion extraer_uso_ref_ins_pol(ins: InstruccionMIR, cand: texto) -> booleano:
+    si ins.op == "borrow_shared" o ins.op == "borrow_mut":
+        retornar falso
+    si contiene_ident_mir(ins.origen_izq, cand) o contiene_ident_mir(ins.origen_der, cand):
+        retornar verdadero
+    retornar falso
+
+funcion ya_reportado_pol(errores: lista, linea: entero, dueno: texto) -> booleano:
+    sea needle_ln: texto = "Línea " + entero_a_cadena(linea) + ":"
+    sea needle_v: texto = "'" + dueno + "'"
+    sea i: entero = 0
+    mientras i < longitud(errores):
+        sea em: texto = errores[i]
+        si buscar_cadena(em, needle_ln, 0) >= 0 y buscar_cadena(em, needle_v, 0) >= 0:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion analizar_funcion_polonius_cfg(fn_mir: FuncionMIR, errores: lista) -> entero:
+    sea nb: entero = longitud(fn_mir.bloques)
+    si nb == 0:
+        retornar 0
+
+    # 1. Recolectar hechos de préstamo, aristas subset (alias/reborrow) y predecesores
+    sea loans: lista = []
+    sea subsets: lista = []
+    sea holders: lista = []
+    sea estados: lista = []
+    sea preds: lista = []
+    sea bi: entero = 0
+    mientras bi < nb:
+        sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
+        agregar_elemento(estados, EstadoBloquePolonius([], [], [], []))
+        agregar_elemento(preds, [])
+        si blk.alcanzable:
+            sea ii: entero = 0
+            mientras ii < longitud(blk.instrucciones):
+                sea ins: InstruccionMIR = blk.instrucciones[ii]
+                si (ins.op == "borrow_shared" o ins.op == "borrow_mut") y longitud_cadena(ins.destino) > 0 y longitud_cadena(ins.origen_izq) > 0:
+                    sea es_mut_l: booleano = (ins.op == "borrow_mut")
+                    sea dueno_l: texto = ins.origen_izq
+                    si empieza_con(dueno_l, "*"):
+                        sea base_rb: texto = recortar_espacios(subcadena(dueno_l, 1, longitud_cadena(dueno_l)))
+                        si longitud_cadena(base_rb) > 0:
+                            agregar_elemento(subsets, AristaSubsetMIR(base_rb, ins.destino))
+                            agregar_txt_unico_pol(holders, base_rb)
+                            agregar_txt_unico_pol(holders, ins.destino)
+                    sino:
+                        sea lid_n: entero = longitud(loans)
+                        agregar_elemento(loans, PrestamoMIRFact(lid_n, dueno_l, ins.destino, es_mut_l, bi, ins.linea))
+                        agregar_txt_unico_pol(holders, ins.destino)
+                sino si ins.op == "assign" y longitud_cadena(ins.destino) > 0:
+                    sea rhs_s: texto = recortar_espacios(ins.origen_izq)
+                    si empieza_con(rhs_s, "&mut *"):
+                        sea sr_m: texto = extraer_ident_antes_own(rhs_s, 6)
+                        si longitud_cadena(sr_m) > 0:
+                            agregar_elemento(subsets, AristaSubsetMIR(sr_m, ins.destino))
+                            agregar_txt_unico_pol(holders, sr_m)
+                            agregar_txt_unico_pol(holders, ins.destino)
+                    sino si empieza_con(rhs_s, "&*"):
+                        sea sr_s: texto = extraer_ident_antes_own(rhs_s, 2)
+                        si longitud_cadena(sr_s) > 0:
+                            agregar_elemento(subsets, AristaSubsetMIR(sr_s, ins.destino))
+                            agregar_txt_unico_pol(holders, sr_s)
+                            agregar_txt_unico_pol(holders, ins.destino)
+                    sino si empieza_con(rhs_s, "&mut "):
+                        sea dm_a: texto = extraer_ident_antes_own(rhs_s, 5)
+                        si longitud_cadena(dm_a) > 0:
+                            sea lid_ma: entero = longitud(loans)
+                            agregar_elemento(loans, PrestamoMIRFact(lid_ma, dm_a, ins.destino, verdadero, bi, ins.linea))
+                            agregar_txt_unico_pol(holders, ins.destino)
+                    sino si empieza_con(rhs_s, "&"):
+                        sea ds_a: texto = extraer_ident_antes_own(rhs_s, 1)
+                        si longitud_cadena(ds_a) > 0:
+                            sea lid_sa: entero = longitud(loans)
+                            agregar_elemento(loans, PrestamoMIRFact(lid_sa, ds_a, ins.destino, falso, bi, ins.linea))
+                            agregar_txt_unico_pol(holders, ins.destino)
+                    sino si contiene_txt_pol(holders, rhs_s) y ins.destino != rhs_s:
+                        agregar_elemento(subsets, AristaSubsetMIR(rhs_s, ins.destino))
+                        agregar_txt_unico_pol(holders, ins.destino)
+                ii = ii + 1
+        bi = bi + 1
+
+    si longitud(loans) == 0:
+        retornar 0
+
+    sea bp: entero = 0
+    mientras bp < nb:
+        sea pblk: BloqueBasicoMIR = fn_mir.bloques[bp]
+        si pblk.alcanzable:
+            si pblk.sucesor_a >= 0:
+                sea ia: entero = buscar_idx_bloque_por_id_mir(fn_mir, pblk.sucesor_a)
+                si ia >= 0:
+                    sea pl_a: lista = preds[ia]
+                    agregar_ent_unico_pol(pl_a, bp)
+            si pblk.sucesor_b >= 0 y pblk.sucesor_b != pblk.sucesor_a:
+                sea ib: entero = buscar_idx_bloque_por_id_mir(fn_mir, pblk.sucesor_b)
+                si ib >= 0:
+                    sea pl_b: lista = preds[ib]
+                    agregar_ent_unico_pol(pl_b, bp)
+        bp = bp + 1
+
+    # 2. Punto fijo hacia atrás: liveness de titulares/alias (in_live / out_live)
+    sea max_it: entero = nb * 3 + 4
+    sea it_b: entero = 0
+    sea ch_b: booleano = verdadero
+    mientras ch_b y it_b < max_it:
+        ch_b = falso
+        it_b = it_b + 1
+        sea bj: entero = nb - 1
+        mientras bj >= 0:
+            sea bl: BloqueBasicoMIR = fn_mir.bloques[bj]
+            si bl.alcanzable:
+                sea out_l: lista = []
+                si bl.sucesor_a >= 0:
+                    sea sa_i: entero = buscar_idx_bloque_por_id_mir(fn_mir, bl.sucesor_a)
+                    si sa_i >= 0:
+                        sea es_a: EstadoBloquePolonius = estados[sa_i]
+                        sea ka: entero = 0
+                        mientras ka < longitud(es_a.in_live):
+                            sea va: texto = es_a.in_live[ka]
+                            agregar_txt_unico_pol(out_l, va)
+                            ka = ka + 1
+                si bl.sucesor_b >= 0:
+                    sea sb_i: entero = buscar_idx_bloque_por_id_mir(fn_mir, bl.sucesor_b)
+                    si sb_i >= 0:
+                        sea es_b: EstadoBloquePolonius = estados[sb_i]
+                        sea kb: entero = 0
+                        mientras kb < longitud(es_b.in_live):
+                            sea vb: texto = es_b.in_live[kb]
+                            agregar_txt_unico_pol(out_l, vb)
+                            kb = kb + 1
+                sea cur_l: lista = clonar_txt_pol(out_l)
+                sea ik: entero = longitud(bl.instrucciones) - 1
+                mientras ik >= 0:
+                    sea ins_k: InstruccionMIR = bl.instrucciones[ik]
+                    si (ins_k.op == "assign" o ins_k.op == "borrow_shared" o ins_k.op == "borrow_mut" o ins_k.op == "call" o ins_k.op == "clone") y longitud_cadena(ins_k.destino) > 0:
+                        si contiene_txt_pol(holders, ins_k.destino) y no contiene_ident_mir(ins_k.origen_izq, ins_k.destino):
+                            cur_l = quitar_txt_pol(cur_l, ins_k.destino)
+                    sea hi: entero = 0
+                    mientras hi < longitud(holders):
+                        sea h_nom: texto = holders[hi]
+                        si extraer_uso_ref_ins_pol(ins_k, h_nom):
+                            agregar_txt_unico_pol(cur_l, h_nom)
+                        hi = hi + 1
+                    ik = ik - 1
+                si longitud_cadena(bl.condicion) > 0:
+                    sea hc: entero = 0
+                    mientras hc < longitud(holders):
+                        sea h_c: texto = holders[hc]
+                        si contiene_ident_mir(bl.condicion, h_c):
+                            agregar_txt_unico_pol(cur_l, h_c)
+                        hc = hc + 1
+                sea prev_eb: EstadoBloquePolonius = estados[bj]
+                si no iguales_txt_pol(prev_eb.in_live, cur_l) o no iguales_txt_pol(prev_eb.out_live, out_l):
+                    ch_b = verdadero
+                prev_eb.in_live = cur_l
+                prev_eb.out_live = out_l
+                estados[bj] = prev_eb
+            bj = bj - 1
+
+    # 3. Punto fijo hacia adelante: préstamos vivos a la entrada/salida de cada bloque
+    sea it_f: entero = 0
+    sea ch_f: booleano = verdadero
+    mientras ch_f y it_f < max_it:
+        ch_f = falso
+        it_f = it_f + 1
+        sea bf: entero = 0
+        mientras bf < nb:
+            sea blf: BloqueBasicoMIR = fn_mir.bloques[bf]
+            si blf.alcanzable:
+                sea in_ln: lista = []
+                sea pf_idxs: lista = preds[bf]
+                sea pk: entero = 0
+                mientras pk < longitud(pf_idxs):
+                    sea pi_f: entero = pf_idxs[pk]
+                    sea ep_f: EstadoBloquePolonius = estados[pi_f]
+                    sea li_p: entero = 0
+                    mientras li_p < longitud(ep_f.out_loans):
+                        agregar_ent_unico_pol(in_ln, ep_f.out_loans[li_p])
+                        li_p = li_p + 1
+                    pk = pk + 1
+                sea cur_ln: lista = clonar_ent_pol(in_ln)
+                sea fi: entero = 0
+                mientras fi < longitud(blf.instrucciones):
+                    sea ins_f: InstruccionMIR = blf.instrucciones[fi]
+                    si (ins_f.op == "assign" o ins_f.op == "borrow_shared" o ins_f.op == "borrow_mut" o ins_f.op == "call" o ins_f.op == "clone") y longitud_cadena(ins_f.destino) > 0:
+                        si contiene_txt_pol(holders, ins_f.destino) y no contiene_ident_mir(ins_f.origen_izq, ins_f.destino):
+                            cur_ln = quitar_loans_de_titular_pol(cur_ln, loans, ins_f.destino)
+                    si ins_f.op == "borrow_shared" o ins_f.op == "borrow_mut" o (ins_f.op == "assign" y empieza_con(recortar_espacios(ins_f.origen_izq), "&")):
+                        sea ml: entero = 0
+                        mientras ml < longitud(loans):
+                            sea lf_m: PrestamoMIRFact = loans[ml]
+                            si lf_m.bloque_idx == bf y lf_m.linea == ins_f.linea y lf_m.titular == ins_f.destino:
+                                agregar_ent_unico_pol(cur_ln, lf_m.id)
+                            ml = ml + 1
+                    fi = fi + 1
+                sea prev_ef: EstadoBloquePolonius = estados[bf]
+                si no iguales_ent_pol(prev_ef.in_loans, in_ln) o no iguales_ent_pol(prev_ef.out_loans, cur_ln):
+                    ch_f = verdadero
+                prev_ef.in_loans = in_ln
+                prev_ef.out_loans = cur_ln
+                estados[bf] = prev_ef
+            bf = bf + 1
+
+    # 4. Detección de invalidación de préstamos vivos en el CFG (Polonius)
+    sea n_new: entero = 0
+    sea bc: entero = 0
+    mientras bc < nb:
+        sea blc: BloqueBasicoMIR = fn_mir.bloques[bc]
+        si blc.alcanzable:
+            sea ec: EstadoBloquePolonius = estados[bc]
+            sea active_ln: lista = clonar_ent_pol(ec.in_loans)
+            sea ni_c: entero = longitud(blc.instrucciones)
+            sea ic: entero = 0
+            mientras ic < ni_c:
+                # Liveness exacta en el punto ic hacia el final del bloque
+                sea live_after: lista = clonar_txt_pol(ec.out_live)
+                sea lk: entero = ni_c - 1
+                mientras lk > ic:
+                    sea ins_lk: InstruccionMIR = blc.instrucciones[lk]
+                    si (ins_lk.op == "assign" o ins_lk.op == "borrow_shared" o ins_lk.op == "borrow_mut" o ins_lk.op == "call" o ins_lk.op == "clone") y longitud_cadena(ins_lk.destino) > 0:
+                        si contiene_txt_pol(holders, ins_lk.destino) y no contiene_ident_mir(ins_lk.origen_izq, ins_lk.destino):
+                            live_after = quitar_txt_pol(live_after, ins_lk.destino)
+                    sea hl: entero = 0
+                    mientras hl < longitud(holders):
+                        sea h_l: texto = holders[hl]
+                        si extraer_uso_ref_ins_pol(ins_lk, h_l):
+                            agregar_txt_unico_pol(live_after, h_l)
+                        hl = hl + 1
+                    lk = lk - 1
+                sea live_exp: lista = expandir_alias_live_pol(live_after, subsets)
+                sea ins_c: InstruccionMIR = blc.instrucciones[ic]
+                sea es_inv_op: booleano = (ins_c.op == "assign" o ins_c.op == "move" o ins_c.op == "drop" o ins_c.op == "borrow_mut" o ins_c.op == "borrow_shared")
+                si es_inv_op:
+                    sea obj_inv: texto = ""
+                    si ins_c.op == "assign":
+                        obj_inv = ins_c.destino
+                    sino:
+                        obj_inv = ins_c.origen_izq
+                    si longitud_cadena(obj_inv) > 0 y no empieza_con(obj_inv, "*"):
+                        sea ai_l: entero = 0
+                        mientras ai_l < longitud(active_ln):
+                            sea lid_a: entero = active_ln[ai_l]
+                            sea lf_a: PrestamoMIRFact = loans[lid_a]
+                            sea es_rebind_mismo: booleano = (ins_c.op == "borrow_mut" o ins_c.op == "borrow_shared") y lf_a.titular == ins_c.destino
+                            sea titular_vivo: booleano = contiene_txt_pol(live_exp, lf_a.titular)
+                            si no es_rebind_mismo y titular_vivo y lf_a.titular != obj_inv y prestamos_conflictan_own(lf_a.dueno, obj_inv):
+                                sea hay_conf: booleano = falso
+                                si ins_c.op == "borrow_shared":
+                                    hay_conf = lf_a.es_mutable
+                                sino:
+                                    hay_conf = verdadero
+                                si hay_conf y no ya_reportado_pol(errores, ins_c.linea, obj_inv):
+                                    agregar_elemento(errores, "Línea " + entero_a_cadena(ins_c.linea) + ": conflicto Polonius CFG en " + blc.etiqueta + ": '" + obj_inv + "' invalida el préstamo vivo de '" + lf_a.titular + "' (originado en línea " + entero_a_cadena(lf_a.linea) + ")")
+                                    n_new = n_new + 1
+                            ai_l = ai_l + 1
+                si (ins_c.op == "assign" o ins_c.op == "borrow_shared" o ins_c.op == "borrow_mut" o ins_c.op == "call" o ins_c.op == "clone") y longitud_cadena(ins_c.destino) > 0:
+                    si contiene_txt_pol(holders, ins_c.destino) y no contiene_ident_mir(ins_c.origen_izq, ins_c.destino):
+                        active_ln = quitar_loans_de_titular_pol(active_ln, loans, ins_c.destino)
+                si ins_c.op == "borrow_shared" o ins_c.op == "borrow_mut" o (ins_c.op == "assign" y empieza_con(recortar_espacios(ins_c.origen_izq), "&")):
+                    sea m2: entero = 0
+                    mientras m2 < longitud(loans):
+                        sea lf_2: PrestamoMIRFact = loans[m2]
+                        si lf_2.bloque_idx == bc y lf_2.linea == ins_c.linea y lf_2.titular == ins_c.destino:
+                            agregar_ent_unico_pol(active_ln, lf_2.id)
+                        m2 = m2 + 1
+                ic = ic + 1
+        bc = bc + 1
+    retornar n_new
+
+funcion ejecutar_polonius_cfg_modulo_own(prog_mir: ProgramaMIR, ctx: ContextoOwnership) -> ContextoOwnership:
+    si ctx.modo_inseguro o ctx.modo_manual:
+        retornar ctx
+    sea fi: entero = 0
+    mientras fi < longitud(prog_mir.funciones):
+        sea fn_m: FuncionMIR = prog_mir.funciones[fi]
+        analizar_funcion_polonius_cfg(fn_m, ctx.errores)
+        fi = fi + 1
+    retornar ctx

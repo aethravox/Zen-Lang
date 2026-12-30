@@ -12,6 +12,8 @@ importar "borrow_p1.zen"
 importar "borrow_p2.zen"
 importar "borrow_p3.zen"
 importar "borrow_p4.zen"
+importar "borrow_p5.zen"
+importar "borrow_p6.zen"
 
 funcion extraer_rhs_cuerpo_linea_own(tr_sin_cad: texto) -> texto:
     sea p_eq: entero = buscar_cadena(tr_sin_cad, "=", 0)
@@ -31,6 +33,8 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
     sea line_texts: lista = []
     sea line_indents: lista = []
     ctx = preescanear_modulo_own(codigo, ctx, line_texts, line_indents)
+    sea av_own: EstadoAvanzadoOwn = nuevo_estado_avanzado_own()
+    av_own.firmas = preescanear_firmas_fn_own(line_texts, line_indents)
 
     sea cur_fn_mir: FuncionMIR = FuncionMIR("", [], [], "entero", falso, falso, [])
     sea fn_base_ambito: entero = 1
@@ -52,6 +56,7 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
         sea tr: texto = line_texts[li0]
 
         ctx = liberar_prestamos_expirados_nll(ctx, linea)
+        av_own = expirar_guards_interior_own(av_own, linea)
 
         si ctx.modo_inseguro y unsafe_indent >= 0 y ind <= unsafe_indent y longitud_cadena(tr) > 0 y no empieza_con(tr, "#"):
             ctx.modo_inseguro = falso
@@ -62,6 +67,7 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 sea top_ind: entero = ambito_inds[longitud(ambito_inds) - 1]
                 si ind <= top_ind y no empieza_con(tr, "sino") y no empieza_con(tr, "else"):
                     sacar_elemento(ambito_inds)
+                    av_own = salir_ambito_guards_interior_own(av_own, ctx.ambito_actual)
                     ctx = salir_ambito_drop_check_own(ctx, linea)
                     si longitud(if_own_stack) > 0:
                         sea top_if_chk: MarcoIfOwn = if_own_stack[longitud(if_own_stack) - 1]
@@ -123,12 +129,14 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
             si es_fn_hdr:
                 mientras longitud(ambito_inds) > 0:
                     sacar_elemento(ambito_inds)
+                    av_own = salir_ambito_guards_interior_own(av_own, ctx.ambito_actual)
                     ctx = salir_ambito_drop_check_own(ctx, linea)
                 if_own_stack = []
                 match_inds_stack = []
                 match_seen_arm = []
                 loop_own_stack = []
                 rama_terminada = falso
+                av_own = salir_ambito_guards_interior_own(av_own, ctx.ambito_actual)
                 ctx = salir_ambito_drop_check_own(ctx, linea)
                 ctx.ambito_actual = ctx.ambito_actual + 1
                 fn_base_ambito = ctx.ambito_actual
@@ -244,15 +252,23 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 si no es_cmp_eq y (p_par_eq < 0 o p_eq_l < p_par_eq):
                     lhs_asig_linea = extraer_ident_antes_own(tr_sin_cad, 0)
 
+            si empieza_con(tr, "impl<") o empieza_con(tr, "implementar<"):
+                ctx = validar_impl_lifetimes_own(ctx, tr, linea)
+
             ctx = verificar_usos_post_movimiento_own(ctx, tr_sin_cad, lhs_asig_linea, es_decl_linea, linea)
             ctx = verificar_uso_referencia_suspendida_own(ctx, tr_sin_cad, lhs_asig_linea, es_decl_linea, linea)
             ctx = verificar_llamadas_y_deref_linea_own(ctx, tr_sin_cad, lhs_asig_linea, es_decl_linea, linea)
             ctx = verificar_invocacion_closure_own(ctx, tr_sin_cad, es_decl_linea, linea)
+            ctx = verificar_coleccion_escape_own(ctx, tr_sin_cad, linea)
 
             sea lp_amb_min: entero = 0
             si longitud(loop_own_stack) > 0:
                 sea top_lp_cur: MarcoLoopOwn = loop_own_stack[longitud(loop_own_stack) - 1]
                 lp_amb_min = top_lp_cur.ambito
+
+            si no es_decl_linea y no es_ctrl_linea y longitud_cadena(lhs_asig_linea) == 0:
+                av_own = procesar_interior_mut_own(ctx, av_own, "", tr_sin_cad, linea, linea)
+                ctx = verificar_llamada_interproc_own(ctx, av_own, "", tr_sin_cad, falso, linea, fn_base_ambito, linea)
 
             si longitud_cadena(lhs_asig_linea) > 0:
                 ctx = verificar_mutacion_variable_own(ctx, lhs_asig_linea, linea)
@@ -262,6 +278,8 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 si longitud_cadena(rhs_asg) > 0:
                     ctx = procesar_rhs_referencia_own(ctx, lhs_asig_linea, rhs_asg, "'local", ult_uso_r, linea)
                     ctx = procesar_constructor_struct_ref_own(ctx, lhs_asig_linea, "", rhs_asg, ult_uso_r, linea)
+                    av_own = procesar_interior_mut_own(ctx, av_own, lhs_asig_linea, rhs_asg, ult_uso_r, linea)
+                    ctx = verificar_llamada_interproc_own(ctx, av_own, lhs_asig_linea, rhs_asg, falso, ult_uso_r, fn_base_ambito, linea)
 
             sea pm: entero = buscar_llamada_directa_own(tr_sin_cad, "mover")
             sea salto_m: entero = 6
@@ -292,10 +310,12 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 sino si empieza_con(tr, "const "):
                     off_dec = 6
                 sea decl_es_inmut: booleano = (off_dec >= 6)
+                sea es_explicito_mut: booleano = falso
                 sea resto_decl: texto = recortar_espacios(subcadena(tr, off_dec, longitud_cadena(tr)))
                 si empieza_con(resto_decl, "mut "):
                     resto_decl = recortar_espacios(subcadena(resto_decl, 4, longitud_cadena(resto_decl)))
                     decl_es_inmut = falso
+                    es_explicito_mut = verdadero
                 sino si empieza_con(resto_decl, "inmut "):
                     resto_decl = recortar_espacios(subcadena(resto_decl, 6, longitud_cadena(resto_decl)))
                     decl_es_inmut = verdadero
@@ -315,7 +335,7 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
 
                 sea rhs_dec: texto = extraer_rhs_cuerpo_linea_own(tr_sin_cad)
                 sea es_ref_inmut_dec: booleano = (empieza_con(rhs_dec, "&") y no empieza_con(rhs_dec, "&mut "))
-                si es_ref_inmut_dec:
+                si es_ref_inmut_dec y no es_explicito_mut:
                     decl_es_inmut = verdadero
 
                 ctx = declarar_variable_own_mut(ctx, v_dec, tipo_dec, linea, decl_es_inmut)
@@ -324,8 +344,11 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 si longitud_cadena(rhs_dec) > 0 y buscar_cadena(rhs_dec, "|", 0) >= 0:
                     ctx = analizar_captura_closure_own(ctx, rhs_dec, v_dec, ult_uso_nll, linea, lp_amb_min)
                 sino si longitud_cadena(rhs_dec) > 0:
+                    ctx = verificar_varianza_decl_own(ctx, tipo_dec, rhs_dec, linea)
                     ctx = procesar_rhs_referencia_own(ctx, v_dec, rhs_dec, reg_dec, ult_uso_nll, linea)
                     ctx = procesar_constructor_struct_ref_own(ctx, v_dec, tipo_dec, rhs_dec, ult_uso_nll, linea)
+                    av_own = procesar_interior_mut_own(ctx, av_own, v_dec, rhs_dec, ult_uso_nll, linea)
+                    ctx = verificar_llamada_interproc_own(ctx, av_own, v_dec, rhs_dec, falso, ult_uso_nll, fn_base_ambito, linea)
 
             si buscar_cadena(tr_sin_cad, "retornar &", 0) == 0 o buscar_cadena(tr_sin_cad, "return &", 0) == 0:
                 sea p_amp_r: entero = buscar_cadena(tr_sin_cad, "&", 0)
@@ -346,6 +369,8 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 sea rhs_ret_e: texto = recortar_espacios(subcadena(tr_sin_cad, off_rv, longitud_cadena(tr_sin_cad)))
                 si buscar_cadena(rhs_ret_e, "|", 0) >= 0:
                     ctx = analizar_captura_closure_own(ctx, rhs_ret_e, "__ret_inline_closure__", linea, linea, lp_amb_min)
+                ctx = verificar_retorno_struct_local_own(ctx, rhs_ret_e, fn_base_ambito, linea)
+                ctx = verificar_llamada_interproc_own(ctx, av_own, "", rhs_ret_e, verdadero, linea, fn_base_ambito, linea)
                 sea ret_ident: texto = extraer_ident_antes_own(tr, off_rv)
                 ctx = verificar_retorno_lifetime_own(ctx, ret_ident, linea)
                 si longitud_cadena(ret_ident) > 0:
@@ -377,13 +402,14 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 rama_terminada = falso
 
     ctx = salir_ambito_drop_check_own(ctx, n_lines + 1)
+    ctx = ejecutar_polonius_cfg_modulo_own(prog_mir, ctx)
     retornar ctx
 
 funcion formatear_reporte_borrow(ctx: ContextoOwnership) -> texto:
     sea ne: entero = longitud(ctx.errores)
     sea na: entero = longitud(ctx.avisos)
     si ne == 0:
-        sea base_ok: texto = "[ZenBorrow/NLL] OK · Lifetimes/outlives, CFG/bucles NLL, reborrows, two-phase, Drop-Check, closures y Send/Sync verificados"
+        sea base_ok: texto = "[ZenBorrow/Polonius-CFG] OK · Regiones CFG, interproc, outlives, reborrows, two-phase, Drop-Check, RefCell, varianza, closures y Send/Sync verificados"
         si na == 0:
             retornar base_ok
         sea av_i: entero = 0
