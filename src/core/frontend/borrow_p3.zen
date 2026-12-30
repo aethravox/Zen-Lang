@@ -1,0 +1,362 @@
+Lenguaje "español"
+Registrar "ZenBorrowP3"
+importar "../../tools/fs.zen"
+importar "../mir.zen"
+importar "../checker/expr.zen"
+importar "borrow_p1.zen"
+importar "borrow_p2.zen"
+
+funcion es_sobrescritura_var_own(tr_sin_cad: texto, nombre_var: texto) -> booleano:
+    sea tr: texto = recortar_espacios(tr_sin_cad)
+    si empieza_con(tr, "si ") o empieza_con(tr, "if ") o empieza_con(tr, "mientras ") o empieza_con(tr, "while "):
+        retornar falso
+    sea p_eq: entero = buscar_cadena(tr, "=", 0)
+    si p_eq <= 0:
+        retornar falso
+    si buscar_cadena(tr, "==", 0) == p_eq o buscar_cadena(tr, "!=", 0) == p_eq - 1 o buscar_cadena(tr, "<=", 0) == p_eq - 1 o buscar_cadena(tr, ">=", 0) == p_eq - 1:
+        retornar falso
+    si p_eq + 1 < longitud_cadena(tr) y caracter_en(tr, p_eq + 1) == 62:
+        retornar falso
+    sea izq: texto = recortar_espacios(subcadena(tr, 0, p_eq))
+    si empieza_con(izq, "sea "):
+        izq = recortar_espacios(subcadena(izq, 4, longitud_cadena(izq)))
+    sino si empieza_con(izq, "let "):
+        izq = recortar_espacios(subcadena(izq, 4, longitud_cadena(izq)))
+    si empieza_con(izq, "mut "):
+        izq = recortar_espacios(subcadena(izq, 4, longitud_cadena(izq)))
+    sea p_dp: entero = buscar_cadena(izq, ":", 0)
+    si p_dp > 0:
+        izq = recortar_espacios(subcadena(izq, 0, p_dp))
+    si izq != nombre_var:
+        retornar falso
+    sea der: texto = recortar_espacios(subcadena(tr, p_eq + 1, longitud_cadena(tr)))
+    retornar no contiene_ident_mir(der, nombre_var)
+
+funcion calcular_nll_cfg_own(fn_mir: FuncionMIR, nombre_var: texto, linea_inicio: entero, line_texts: lista, line_indents: lista, fn_indent: entero) -> entero:
+    sea n_tot: entero = longitud(line_texts)
+    sea fn_end_line: entero = n_tot
+    sea li_e: entero = linea_inicio + 1
+    mientras li_e <= n_tot:
+        sea idx_e: entero = li_e - 1
+        sea txt_e: texto = line_texts[idx_e]
+        si longitud_cadena(txt_e) > 0 y no empieza_con(txt_e, "#") y no empieza_con(txt_e, "//") y line_indents[idx_e] <= fn_indent y txt_e != "}":
+            fn_end_line = li_e - 1
+            romper
+        li_e = li_e + 1
+
+    sea kill_line: entero = fn_end_line + 1
+    sea lk: entero = linea_inicio + 1
+    mientras lk <= fn_end_line:
+        sea t_k: texto = quitar_literales_cadena_own(line_texts[lk - 1])
+        si es_sobrescritura_var_own(t_k, nombre_var):
+            kill_line = lk
+            romper
+        lk = lk + 1
+
+    sea ult_mir: entero = -1
+    sea bi: entero = 0
+    mientras bi < longitud(fn_mir.bloques):
+        sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
+        si blk.alcanzable:
+            sea ii: entero = 0
+            mientras ii < longitud(blk.instrucciones):
+                sea ins: InstruccionMIR = blk.instrucciones[ii]
+                si ins.linea > linea_inicio y ins.linea < kill_line:
+                    si contiene_ident_mir(ins.origen_izq, nombre_var) o contiene_ident_mir(ins.origen_der, nombre_var):
+                        si ins.linea > ult_mir:
+                            ult_mir = ins.linea
+                ii = ii + 1
+        bi = bi + 1
+
+    sea ult_src: entero = -1
+    sea ls: entero = linea_inicio + 1
+    mientras ls < kill_line y ls <= fn_end_line:
+        sea t_s: texto = line_texts[ls - 1]
+        si longitud_cadena(t_s) > 0 y no empieza_con(t_s, "#") y no empieza_con(t_s, "//"):
+            sea t_sc: texto = quitar_literales_cadena_own(t_s)
+            si contiene_ident_mir(t_sc, nombre_var):
+                ult_src = ls
+        ls = ls + 1
+
+    sea ult: entero = ult_mir
+    si ult_src > ult:
+        ult = ult_src
+    si ult < 0:
+        retornar linea_inicio
+
+    # Polonius / CFG back-edge check: extender hasta el fin del bucle solo si el préstamo
+    # nació en o antes de la cabecera del bucle (o cruza la condición)
+    sea ult_loop: entero = max_linea_en_bucle_para_uso_mir(fn_mir, ult, linea_inicio)
+    si ult_loop > ult y ult_loop < kill_line:
+        sea b_chk: entero = 0
+        mientras b_chk < longitud(fn_mir.bloques):
+            sea bh: BloqueBasicoMIR = fn_mir.bloques[b_chk]
+            si empieza_con(bh.etiqueta, "bb_loop_hdr_") y bh.sucesor_a >= 0:
+                sea cond_b: booleano = contiene_ident_mir(bh.condicion, nombre_var)
+                sea hdr_ln: entero = 0
+                si longitud(bh.instrucciones) > 0:
+                    hdr_ln = bh.instrucciones[0].linea
+                si cond_b o (hdr_ln > 0 y linea_inicio <= hdr_ln):
+                    si ult_loop > ult:
+                        ult = ult_loop
+            b_chk = b_chk + 1
+    retornar ult
+
+funcion buscar_prestamos_de_titular_own(ctx: ContextoOwnership, titular: texto) -> lista:
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[i]
+        si p.titular == titular:
+            agregar_elemento(out, i)
+        i = i + 1
+    retornar out
+
+funcion suspender_prestamo_titular_own(ctx: ContextoOwnership, src_ref: texto, hasta_linea: entero, req_mut: booleano, linea: entero) -> ContextoOwnership:
+    sea idxs: lista = buscar_prestamos_de_titular_own(ctx, src_ref)
+    sea k: entero = 0
+    mientras k < longitud(idxs):
+        sea pi: entero = idxs[k]
+        sea p: PrestamoActivo = ctx.prestamos[pi]
+        si p.suspendido_hasta >= linea:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede represtar '" + src_ref + "' porque ya está suspendida por otro représtamo activo")
+            retornar ctx
+        si req_mut y no p.es_mutable:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede tomar représtamo mutable '&mut *" + src_ref + "' desde una referencia inmutable")
+            retornar ctx
+        si hasta_linea > p.ultima_linea_uso:
+            p.ultima_linea_uso = hasta_linea
+        si hasta_linea > p.suspendido_hasta:
+            p.suspendido_hasta = hasta_linea
+        ctx.prestamos[pi] = p
+        k = k + 1
+    retornar ctx
+
+funcion procesar_rhs_referencia_own(ctx: ContextoOwnership, lhs_var: texto, rhs_expr: texto, reg_dec: texto, ult_uso_nll: entero, linea: entero) -> ContextoOwnership:
+    sea rhs: texto = recortar_espacios(rhs_expr)
+    si longitud_cadena(rhs) == 0 o longitud_cadena(lhs_var) == 0:
+        retornar ctx
+
+    # Représtamo mutable explícito: &mut *r
+    si empieza_con(rhs, "&mut *"):
+        sea src_m: texto = extraer_ident_antes_own(rhs, 6)
+        si longitud_cadena(src_m) > 0:
+            sea idx_sm: entero = buscar_indice_var_own(ctx, src_m)
+            si idx_sm >= 0:
+                sea v_sm: VariablePropia = ctx.variables[idx_sm]
+                si empieza_con(recortar_espacios(v_sm.tipo), "&") y no es_referencia_mutable_expr(v_sm.tipo):
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede tomar '&mut *" + src_m + "' sobre referencia inmutable")
+                    retornar ctx
+            sea pre_err_m: entero = longitud(ctx.errores)
+            ctx = suspender_prestamo_titular_own(ctx, src_m, ult_uso_nll, verdadero, linea)
+            si longitud(ctx.errores) > pre_err_m:
+                retornar ctx
+            sea idxs_rm: lista = buscar_prestamos_de_titular_own(ctx, src_m)
+            si longitud(idxs_rm) > 0:
+                sea p0: PrestamoActivo = ctx.prestamos[idxs_rm[0]]
+                agregar_elemento(ctx.prestamos, PrestamoActivo(p0.dueno, lhs_var, verdadero, reg_dec, ctx.ambito_actual, linea, ult_uso_nll, src_m, 0))
+            sino:
+                agregar_elemento(ctx.prestamos, PrestamoActivo(src_m, lhs_var, verdadero, reg_dec, ctx.ambito_actual, linea, ult_uso_nll, src_m, 0))
+        retornar ctx
+
+    # Représtamo compartido explícito: &*r
+    si empieza_con(rhs, "&*"):
+        sea src_s: texto = extraer_ident_antes_own(rhs, 2)
+        si longitud_cadena(src_s) > 0:
+            sea pre_err_s: entero = longitud(ctx.errores)
+            ctx = suspender_prestamo_titular_own(ctx, src_s, ult_uso_nll, falso, linea)
+            si longitud(ctx.errores) > pre_err_s:
+                retornar ctx
+            sea idxs_rs: lista = buscar_prestamos_de_titular_own(ctx, src_s)
+            si longitud(idxs_rs) > 0:
+                sea p0s: PrestamoActivo = ctx.prestamos[idxs_rs[0]]
+                agregar_elemento(ctx.prestamos, PrestamoActivo(p0s.dueno, lhs_var, falso, reg_dec, ctx.ambito_actual, linea, ult_uso_nll, src_s, 0))
+            sino:
+                agregar_elemento(ctx.prestamos, PrestamoActivo(src_s, lhs_var, falso, reg_dec, ctx.ambito_actual, linea, ult_uso_nll, src_s, 0))
+        retornar ctx
+
+    # Préstamo normal &mut x o &x
+    si empieza_con(rhs, "&mut "):
+        sea dueno_m: texto = extraer_ident_antes_own(rhs, 5)
+        si longitud_cadena(dueno_m) > 0:
+            ctx = prestar_variable_own(ctx, dueno_m, lhs_var, verdadero, reg_dec, linea, ult_uso_nll)
+        retornar ctx
+    si empieza_con(rhs, "&"):
+        sea dueno_r: texto = extraer_ident_antes_own(rhs, 1)
+        si longitud_cadena(dueno_r) > 0:
+            ctx = prestar_variable_own(ctx, dueno_r, lhs_var, falso, reg_dec, linea, ult_uso_nll)
+        retornar ctx
+
+    # Propagación de alias Polonius: sea r2 = r1 donde r1 sostiene un préstamo
+    sea cand_alias: texto = extraer_ident_antes_own(rhs, 0)
+    si cand_alias == rhs y cand_alias != lhs_var y and_not_lit_own(cand_alias):
+        sea p_idxs: lista = buscar_prestamos_de_titular_own(ctx, cand_alias)
+        sea ai: entero = 0
+        mientras ai < longitud(p_idxs):
+            sea pa: PrestamoActivo = ctx.prestamos[p_idxs[ai]]
+            si pa.es_mutable:
+                # Transferir exclusividad si &mut r1 es movida a r2
+                sea idx_r1: entero = buscar_indice_var_own(ctx, cand_alias)
+                si idx_r1 >= 0:
+                    sea v_r1: VariablePropia = ctx.variables[idx_r1]
+                    si es_referencia_mutable_expr(v_r1.tipo):
+                        v_r1.estado = 1
+                        v_r1.linea_movida = linea
+                        ctx.variables[idx_r1] = v_r1
+                        pa.titular = lhs_var
+                        si ult_uso_nll > pa.ultima_linea_uso:
+                            pa.ultima_linea_uso = ult_uso_nll
+                        ctx.prestamos[p_idxs[ai]] = pa
+            sino:
+                si ult_uso_nll > pa.ultima_linea_uso:
+                    pa.ultima_linea_uso = ult_uso_nll
+                    ctx.prestamos[p_idxs[ai]] = pa
+                agregar_elemento(ctx.prestamos, PrestamoActivo(pa.dueno, lhs_var, falso, reg_dec, ctx.ambito_actual, linea, ult_uso_nll, cand_alias, 0))
+            ai = ai + 1
+    retornar ctx
+
+funcion and_not_lit_own(s: texto) -> booleano:
+    si longitud_cadena(s) == 0:
+        retornar falso
+    sea c0: entero = caracter_en(s, 0)
+    si c0 >= 48 y c0 <= 57:
+        retornar falso
+    si s == "verdadero" o s == "falso" o s == "true" o s == "false":
+        retornar falso
+    retornar verdadero
+
+funcion verificar_uso_referencia_suspendida_own(ctx: ContextoOwnership, tr_sin_cad: texto, lhs_asig: texto, es_decl: booleano, linea: entero) -> ContextoOwnership:
+    sea i: entero = 0
+    mientras i < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[i]
+        si p.suspendido_hasta >= linea y linea > p.linea:
+            sea chk_txt: texto = tr_sin_cad
+            si no es_decl y lhs_asig == p.titular:
+                chk_txt = p.titular
+            si contiene_ident_mir(chk_txt, p.titular):
+                sea es_reborrow_mismo: booleano = buscar_cadena(tr_sin_cad, "&*" + p.titular, 0) >= 0 o buscar_cadena(tr_sin_cad, "&mut *" + p.titular, 0) >= 0
+                si no es_reborrow_mismo:
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede usar '" + p.titular + "' mientras su préstamo está temporalmente suspendido por un représtamo")
+        i = i + 1
+    retornar ctx
+
+funcion extraer_receptor_metodo_antes_own(s: texto, p_open: entero) -> texto:
+    sea j: entero = p_open - 1
+    mientras j >= 0 y es_char_ident_own(caracter_en(s, j)):
+        j = j - 1
+    si j < 0:
+        retornar ""
+    si caracter_en(s, j) != 46:
+        retornar ""
+    sea k: entero = j - 1
+    mientras k >= 0 y (es_char_ident_own(caracter_en(s, k)) o caracter_en(s, k) == 46):
+        k = k - 1
+    retornar recortar_espacios(subcadena(s, k + 1, j))
+
+funcion separar_args_call_own(args_raw: texto) -> lista:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(args_raw)
+    sea prof: entero = 0
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_fin_a: booleano = (i == n)
+        si no es_fin_a:
+            sea c: entero = caracter_en(args_raw, i)
+            si c == 40 o c == 91 o c == 60:
+                prof = prof + 1
+            sino si (c == 41 o c == 93 o c == 62) y prof > 0:
+                prof = prof - 1
+            sino si c == 44 y prof == 0:
+                es_fin_a = verdadero
+        si es_fin_a:
+            sea it: texto = recortar_espacios(subcadena(args_raw, ini, i))
+            si longitud_cadena(it) > 0:
+                agregar_elemento(out, it)
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion verificar_deref_move_own(ctx: ContextoOwnership, tr_sin_cad: texto, linea: entero) -> ContextoOwnership:
+    sea p_star: entero = buscar_cadena(tr_sin_cad, "= *", 0)
+    sea nom_ptr: texto = ""
+    si p_star > 0:
+        nom_ptr = extraer_ident_antes_own(tr_sin_cad, p_star + 3)
+    sino:
+        sea pm_st: entero = buscar_cadena(tr_sin_cad, "mover(*", 0)
+        si pm_st >= 0:
+            nom_ptr = extraer_ident_antes_own(tr_sin_cad, pm_st + 7)
+        sino:
+            sea pm_en: entero = buscar_cadena(tr_sin_cad, "move(*", 0)
+            si pm_en >= 0:
+                nom_ptr = extraer_ident_antes_own(tr_sin_cad, pm_en + 6)
+    si longitud_cadena(nom_ptr) == 0:
+        retornar ctx
+    sea parts: lista = es_raiz_o_campo_own(nom_ptr)
+    sea idx_v: entero = buscar_indice_var_own(ctx, parts[0])
+    si idx_v >= 0:
+        sea v: VariablePropia = ctx.variables[idx_v]
+        sea vt: texto = recortar_espacios(v.tipo)
+        si empieza_con(vt, "&"):
+            sea inner: texto = quitar_referencia_expr(vt)
+            si inner != "desconocido" y inner != "any" y no es_tipo_copia(inner):
+                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mover el valor fuera de la referencia prestada '*" + nom_ptr + "' (tipo '" + inner + "' no es Copy; usa '.clonar()')")
+    retornar ctx
+
+funcion verificar_llamadas_y_deref_linea_own(ctx: ContextoOwnership, tr_sin_cad: texto, lhs_asig: texto, es_decl: booleano, linea: entero) -> ContextoOwnership:
+    ctx = verificar_deref_move_own(ctx, tr_sin_cad, linea)
+    sea n: entero = longitud_cadena(tr_sin_cad)
+    sea i: entero = 0
+    mientras i < n:
+        si caracter_en(tr_sin_cad, i) == 40:
+            sea prof: entero = 1
+            sea j: entero = i + 1
+            mientras j < n y prof > 0:
+                sea cj: entero = caracter_en(tr_sin_cad, j)
+                si cj == 40:
+                    prof = prof + 1
+                sino si cj == 41:
+                    prof = prof - 1
+                j = j + 1
+            si prof == 0:
+                sea args_txt: texto = subcadena(tr_sin_cad, i + 1, j - 1)
+                sea args_l: lista = separar_args_call_own(args_txt)
+                sea recv_metodo: texto = extraer_receptor_metodo_antes_own(tr_sin_cad, i)
+                sea rutas_arg: lista = []
+                sea muts_arg: lista = []
+                sea ai: entero = 0
+                mientras ai < longitud(args_l):
+                    sea ag: texto = recortar_espacios(args_l[ai])
+                    sea es_m_ag: booleano = falso
+                    sea ruta_ag: texto = ""
+                    si empieza_con(ag, "&mut "):
+                        es_m_ag = verdadero
+                        ruta_ag = extraer_ident_antes_own(ag, 5)
+                    sino si empieza_con(ag, "&") y no empieza_con(ag, "&*"):
+                        es_m_ag = falso
+                        ruta_ag = extraer_ident_antes_own(ag, 1)
+                    si longitud_cadena(ruta_ag) > 0:
+                        sea rp_ag: lista = es_raiz_o_campo_own(ruta_ag)
+                        sea idx_ra: entero = buscar_indice_var_own(ctx, rp_ag[0])
+                        si idx_ra >= 0:
+                            sea vr_ag: VariablePropia = ctx.variables[idx_ra]
+                            si es_m_ag y vr_ag.es_inmutable:
+                                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede pasar préstamo mutable '&mut " + ruta_ag + "' de un enlace inmutable")
+                        # Two-phase borrow: un método `recv.m(args)` reserva `&mut recv`, permitiendo lecturas compartidas de `recv` en `args`, pero rechazando otro `&mut recv` en `args`
+                        si longitud_cadena(recv_metodo) > 0 y es_m_ag y prestamos_conflictan_own(recv_metodo, ruta_ag):
+                            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": conflicto two-phase borrow: '" + ruta_ag + "' ya está reservada por el receptor '" + recv_metodo + "'")
+                        sea hay_act: booleano = tiene_prestamo_activo(ctx, ruta_ag, no es_m_ag)
+                        si hay_act y no (longitud_cadena(recv_metodo) > 0 y no es_m_ag):
+                            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": préstamo en argumento '" + ruta_ag + "' conflicta con préstamo activo de '" + titular_prestamo(ctx, ruta_ag) + "'")
+                        sea bi_a: entero = 0
+                        mientras bi_a < longitud(rutas_arg):
+                            sea r_prev: texto = rutas_arg[bi_a]
+                            sea m_prev: booleano = muts_arg[bi_a]
+                            si (es_m_ag o m_prev) y prestamos_conflictan_own(r_prev, ruta_ag):
+                                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": conflicto de préstamos incompatibles en llamada sobre '" + ruta_ag + "'")
+                            bi_a = bi_a + 1
+                        agregar_elemento(rutas_arg, ruta_ag)
+                        agregar_elemento(muts_arg, es_m_ag)
+                    ai = ai + 1
+        i = i + 1
+    retornar ctx

@@ -1,0 +1,20 @@
+# Zen Manifest (ZM) — Metadatos multiplataforma y permisos de la aplicación
+# Si este archivo no existe al compilar, Zen genera uno por defecto automáticamente.
+nombre "pipeline_cfg_test"
+paquete "com.zen.pipeline_cfg_test"
+version "1.0"
+codigo_version 1
+orientacion "auto"
+sdk_min 21
+sdk_destino 34
+
+[permisos]
+# Descomenta los permisos que necesite tu app (alias bilingües o nombres Android completos):
+# internet
+# camara
+# microfono
+# almacenamiento
+# ubicacion
+# vibracion
+# bluetooth
+# notificaciones

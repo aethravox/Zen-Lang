@@ -5,16 +5,38 @@ importar "../mir.zen"
 importar "../checker/expr.zen"
 importar "borrow_p1.zen"
 
+funcion agregar_campo_unico_own(dst: lista, campo: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(dst):
+        si dst[i] == campo:
+            retornar 0
+        i = i + 1
+    agregar_elemento(dst, campo)
+    retornar 0
+
+funcion unir_campos_movidos_own(dst: lista, src: lista) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(src):
+        agregar_campo_unico_own(dst, src[i])
+        i = i + 1
+    retornar 0
+
 funcion fusionar_ramas_if_own(ctx: ContextoOwnership, marco: MarcoIfOwn) -> ContextoOwnership:
     sea ramas: lista = []
+    sea ramas_p: lista = []
     sea terms: lista = []
     sea ri: entero = 0
     mientras ri < longitud(marco.ramas_vars):
         agregar_elemento(ramas, marco.ramas_vars[ri])
+        si ri < longitud(marco.ramas_prestamos):
+            agregar_elemento(ramas_p, marco.ramas_prestamos[ri])
+        sino:
+            agregar_elemento(ramas_p, [])
         agregar_elemento(terms, marco.ramas_terminadas[ri])
         ri = ri + 1
     si no marco.tiene_else:
         agregar_elemento(ramas, marco.pre_vars)
+        agregar_elemento(ramas_p, marco.pre_prestamos)
         agregar_elemento(terms, falso)
 
     sea n_vivas: entero = 0
@@ -37,8 +59,10 @@ funcion fusionar_ramas_if_own(ctx: ContextoOwnership, marco: MarcoIfOwn) -> Cont
             sea cnt_act: entero = 0
             sea cnt_mov: entero = 0
             sea cnt_lib: entero = 0
+            sea cnt_part: entero = 0
             sea cnt_cond: entero = 0
             sea max_lm: entero = pv.linea_movida
+            sea campos_union: lista = []
             sea bi: entero = 0
             mientras bi < longitud(ramas):
                 si no terms[bi]:
@@ -54,33 +78,218 @@ funcion fusionar_ramas_if_own(ctx: ContextoOwnership, marco: MarcoIfOwn) -> Cont
                             cnt_mov = cnt_mov + 1
                         sino si bv.estado == 2:
                             cnt_lib = cnt_lib + 1
+                        sino si bv.estado == 3:
+                            cnt_part = cnt_part + 1
+                            unir_campos_movidos_own(campos_union, bv.campos_movidos)
                         sino si bv.estado == 4:
                             cnt_cond = cnt_cond + 1
+                            unir_campos_movidos_own(campos_union, bv.campos_movidos)
                 bi = bi + 1
             sea est_fin: entero = pv.estado
+            sea campos_fin: lista = clonar_lista_texto_own(pv.campos_movidos)
             si cnt_mov == n_vivas:
                 est_fin = 1
+                campos_fin = []
             sino si cnt_lib == n_vivas:
                 est_fin = 2
+                campos_fin = []
             sino si cnt_mov > 0 o cnt_lib > 0 o cnt_cond > 0:
-                si cnt_act > 0 o cnt_cond > 0:
-                    est_fin = 4
+                est_fin = 4
+                campos_fin = campos_union
+            sino si cnt_part > 0:
+                est_fin = 3
+                campos_fin = campos_union
             sino si cnt_act == n_vivas:
                 est_fin = 0
-            agregar_elemento(merged_vars, VariablePropia(pv.nombre, pv.tipo, est_fin, pv.ambito, max_lm, clonar_lista_texto_own(pv.campos_movidos), pv.es_inmutable))
+                campos_fin = []
+            agregar_elemento(merged_vars, VariablePropia(pv.nombre, pv.tipo, est_fin, pv.ambito, max_lm, campos_fin, pv.es_inmutable, pv.orden_decl))
         vi = vi + 1
     ctx.variables = merged_vars
-    ctx.prestamos = clonar_lista_prestamos_own(marco.pre_prestamos)
+
+    # Conservar préstamos cuyo titular pertenece al ámbito exterior y sobreviven en alguna rama viva
+    sea merged_p: lista = clonar_lista_prestamos_own(marco.pre_prestamos)
+    sea rpi: entero = 0
+    mientras rpi < longitud(ramas):
+        si no terms[rpi] y rpi < longitud(ramas_p):
+            sea br_ps: lista = ramas_p[rpi]
+            sea pj: entero = 0
+            mientras pj < longitud(br_ps):
+                sea pr_b: PrestamoActivo = br_ps[pj]
+                sea idx_tit_pre: entero = buscar_var_en_lista_own(merged_vars, pr_b.titular, marco.pre_ambito)
+                si idx_tit_pre >= 0:
+                    sea ya_ex: booleano = falso
+                    sea mi: entero = 0
+                    mientras mi < longitud(merged_p):
+                        sea pm_e: PrestamoActivo = merged_p[mi]
+                        si pm_e.dueno == pr_b.dueno y pm_e.titular == pr_b.titular y pm_e.es_mutable == pr_b.es_mutable:
+                            si pr_b.ultima_linea_uso > pm_e.ultima_linea_uso:
+                                pm_e.ultima_linea_uso = pr_b.ultima_linea_uso
+                            merged_p[mi] = pm_e
+                            ya_ex = verdadero
+                        mi = mi + 1
+                    si no ya_ex:
+                        agregar_elemento(merged_p, PrestamoActivo(pr_b.dueno, pr_b.titular, pr_b.es_mutable, pr_b.region, pr_b.ambito, pr_b.linea, pr_b.ultima_linea_uso, pr_b.origen, pr_b.suspendido_hasta))
+                pj = pj + 1
+        rpi = rpi + 1
+    ctx.prestamos = merged_p
     retornar ctx
 
+funcion extraer_todos_lifetimes_txt_own(s: texto) -> lista:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n:
+        si caracter_en(s, i) == 39:
+            sea j: entero = i + 1
+            mientras j < n:
+                sea c: entero = caracter_en(s, j)
+                si (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95:
+                    j = j + 1
+                sino:
+                    romper
+            si j > i + 1:
+                agregar_campo_unico_own(out, subcadena(s, i, j))
+            i = j
+        sino:
+            i = i + 1
+    retornar out
+
+funcion agregar_aristas_outlives_seg_own(edges: lista, seg: texto) -> entero:
+    sea p_col: entero = buscar_cadena(seg, ":", 0)
+    si p_col <= 0:
+        retornar 0
+    sea izq: texto = recortar_espacios(subcadena(seg, 0, p_col))
+    sea der: texto = recortar_espacios(subcadena(seg, p_col + 1, longitud_cadena(seg)))
+    si no empieza_con(izq, "'"):
+        retornar 0
+    sea ls_izq: lista = extraer_todos_lifetimes_txt_own(izq)
+    sea ls_der: lista = extraer_todos_lifetimes_txt_own(der)
+    si longitud(ls_izq) > 0:
+        sea sub_lt: texto = ls_izq[0]
+        sea di: entero = 0
+        mientras di < longitud(ls_der):
+            sea arista: texto = sub_lt + ":" + ls_der[di]
+            agregar_campo_unico_own(edges, arista)
+            di = di + 1
+    retornar 0
+
+funcion lifetime_supera_a_own(edges: lista, sub: texto, sup: texto) -> booleano:
+    si sub == sup:
+        retornar verdadero
+    si sub == "'static" o sub == "'estatico":
+        retornar verdadero
+    si sup == "'local" o sub == "'local":
+        retornar sub == sup o sup == "'local"
+    sea vis: lista = [sub]
+    sea cola: lista = [sub]
+    sea qi: entero = 0
+    mientras qi < longitud(cola) y qi < 32:
+        sea cur: texto = cola[qi]
+        sea ei: entero = 0
+        mientras ei < longitud(edges):
+            sea ed: texto = edges[ei]
+            sea p_dp: entero = buscar_cadena(ed, ":", 0)
+            si p_dp > 0:
+                sea a_lt: texto = subcadena(ed, 0, p_dp)
+                sea b_lt: texto = subcadena(ed, p_dp + 1, longitud_cadena(ed))
+                si a_lt == cur:
+                    si b_lt == sup:
+                        retornar verdadero
+                    sea ya_v: booleano = falso
+                    sea vi: entero = 0
+                    mientras vi < longitud(vis):
+                        si vis[vi] == b_lt:
+                            ya_v = verdadero
+                        vi = vi + 1
+                    si no ya_v:
+                        agregar_elemento(vis, b_lt)
+                        agregar_elemento(cola, b_lt)
+            ei = ei + 1
+        qi = qi + 1
+    retornar falso
+
+funcion parsear_outlives_cabecera_own(cab: texto, edges: lista) -> entero:
+    sea p_lt: entero = buscar_cadena(cab, "<", 0)
+    sea p_par: entero = buscar_cadena(cab, "(", 0)
+    si p_lt > 0 y (p_par < 0 o p_lt < p_par):
+        sea p_gt: entero = buscar_cadena(cab, ">", p_lt)
+        si p_gt > p_lt:
+            sea gen_seg: texto = subcadena(cab, p_lt + 1, p_gt)
+            sea n_g: entero = longitud_cadena(gen_seg)
+            sea ini_g: entero = 0
+            sea ig: entero = 0
+            mientras ig <= n_g:
+                si ig == n_g o caracter_en(gen_seg, ig) == 44:
+                    agregar_aristas_outlives_seg_own(edges, recortar_espacios(subcadena(gen_seg, ini_g, ig)))
+                    ini_g = ig + 1
+                ig = ig + 1
+    sea p_wh: entero = buscar_cadena(cab, " donde ", 0)
+    sea off_w: entero = 7
+    si p_wh < 0:
+        p_wh = buscar_cadena(cab, " where ", 0)
+        off_w = 7
+    si p_wh > 0:
+        sea wh_seg: texto = recortar_espacios(subcadena(cab, p_wh + off_w, longitud_cadena(cab)))
+        si termina_en(wh_seg, ":") o termina_en(wh_seg, "{"):
+            wh_seg = recortar_espacios(subcadena(wh_seg, 0, longitud_cadena(wh_seg) - 1))
+        sea nw: entero = longitud_cadena(wh_seg)
+        sea ini_w: entero = 0
+        sea iw: entero = 0
+        mientras iw <= nw:
+            si iw == nw o caracter_en(wh_seg, iw) == 44:
+                agregar_aristas_outlives_seg_own(edges, recortar_espacios(subcadena(wh_seg, ini_w, iw)))
+                ini_w = iw + 1
+            iw = iw + 1
+    retornar longitud(edges)
+
 funcion validar_lifetimes_cabecera_own(ctx: ContextoOwnership, linea_txt: texto, linea_num: entero) -> ContextoOwnership:
+    ctx.outlives_edges = []
+    ctx.param_lifetimes = []
+    ctx.fn_ret_region = ""
+    ctx.fn_ret_es_mut = falso
+    ctx.closures_kind = []
+    parsear_outlives_cabecera_own(linea_txt, ctx.outlives_edges)
+
+    sea p_noms: lista = []
+    sea p_tips: lista = []
+    parsear_params_fn_mir(linea_txt, p_noms, p_tips)
+    sea n_ref_params: entero = 0
+    sea first_ref_reg: texto = ""
+    sea self_ref_reg: texto = ""
+    sea pi: entero = 0
+    mientras pi < longitud(p_noms):
+        sea pn: texto = p_noms[pi]
+        sea pt: texto = recortar_espacios(p_tips[pi])
+        sea reg_p: texto = extraer_region_lifetime_own(pt)
+        sea es_mut_p: texto = "0"
+        si es_referencia_mutable_expr(pt):
+            es_mut_p = "1"
+        si empieza_con(pt, "&"):
+            n_ref_params = n_ref_params + 1
+            si reg_p == "'local":
+                reg_p = "'elided_" + pn
+            si longitud_cadena(first_ref_reg) == 0:
+                first_ref_reg = reg_p
+            si pn == "yo" o pn == "self" o pn == "propio":
+                self_ref_reg = reg_p
+        agregar_elemento(ctx.param_lifetimes, pn + "|" + reg_p + "|" + es_mut_p + "|" + pt)
+        pi = pi + 1
+
     sea p_ret: entero = buscar_cadena(linea_txt, "->", 0)
     si p_ret < 0:
         retornar ctx
     sea ret_seg: texto = recortar_espacios(subcadena(linea_txt, p_ret + 2, longitud_cadena(linea_txt)))
+    sea p_wh_r: entero = buscar_cadena(ret_seg, " donde ", 0)
+    si p_wh_r < 0:
+        p_wh_r = buscar_cadena(ret_seg, " where ", 0)
+    si p_wh_r > 0:
+        ret_seg = recortar_espacios(subcadena(ret_seg, 0, p_wh_r))
+    si termina_en(ret_seg, ":") o termina_en(ret_seg, "{"):
+        ret_seg = recortar_espacios(subcadena(ret_seg, 0, longitud_cadena(ret_seg) - 1))
+
+    ctx.fn_ret_es_mut = es_referencia_mutable_expr(ret_seg)
     sea p_sq_r: entero = buscar_cadena(ret_seg, "'", 0)
     si p_sq_r < 0:
-        # Si retorna una referencia sin lifetime explícito, exigir al menos un parámetro referencia (&)
         si empieza_con(ret_seg, "&"):
             sea cab_sin: texto = subcadena(linea_txt, 0, p_ret)
             sea pp_s: entero = buscar_cadena(cab_sin, "(", 0)
@@ -88,8 +297,14 @@ funcion validar_lifetimes_cabecera_own(ctx: ContextoOwnership, linea_txt: texto,
                 sea ps_s: texto = subcadena(cab_sin, pp_s, longitud_cadena(cab_sin))
                 si buscar_cadena(ps_s, "&", 0) < 0:
                     agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea_num) + ": no se puede retornar una referencia sin un parámetro prestado de entrada (posible referencia colgante)")
+                sino si longitud_cadena(self_ref_reg) > 0:
+                    ctx.fn_ret_region = self_ref_reg
+                sino si n_ref_params == 1:
+                    ctx.fn_ret_region = first_ref_reg
         retornar ctx
+
     sea reg_ret: texto = extraer_region_lifetime_own(ret_seg)
+    ctx.fn_ret_region = reg_ret
     si reg_ret == "'static" o reg_ret == "'estatico" o reg_ret == "'local":
         retornar ctx
     sea cab_params: texto = subcadena(linea_txt, 0, p_ret)
@@ -105,6 +320,35 @@ funcion validar_lifetimes_cabecera_own(ctx: ContextoOwnership, linea_txt: texto,
             agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea_num) + ": el lifetime de retorno " + reg_ret + " no aparece en un parámetro prestado (&) ni tiene relación 'b: " + reg_ret)
     sino si buscar_cadena(params_solo, "&", 0) < 0:
         agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea_num) + ": el lifetime de retorno " + reg_ret + " requiere al menos un parámetro de referencia (&)")
+    retornar ctx
+
+funcion buscar_info_param_lt_own(ctx: ContextoOwnership, nom: texto) -> lista:
+    sea pref: texto = nom + "|"
+    sea i: entero = 0
+    mientras i < longitud(ctx.param_lifetimes):
+        sea entry: texto = ctx.param_lifetimes[i]
+        si empieza_con(entry, pref):
+            sea p1: entero = buscar_cadena(entry, "|", 0)
+            sea p2: entero = buscar_cadena(entry, "|", p1 + 1)
+            sea p3: entero = buscar_cadena(entry, "|", p2 + 1)
+            si p2 > p1 y p3 > p2:
+                retornar [subcadena(entry, p1 + 1, p2), subcadena(entry, p2 + 1, p3), subcadena(entry, p3 + 1, longitud_cadena(entry))]
+        i = i + 1
+    retornar []
+
+funcion verificar_retorno_lifetime_own(ctx: ContextoOwnership, ret_ident: texto, linea: entero) -> ContextoOwnership:
+    si longitud_cadena(ret_ident) == 0:
+        retornar ctx
+    sea p_inf: lista = buscar_info_param_lt_own(ctx, ret_ident)
+    si longitud(p_inf) >= 3:
+        sea reg_var: texto = p_inf[0]
+        sea es_mut_v: booleano = (p_inf[1] == "1")
+        sea tip_v: texto = p_inf[2]
+        si ctx.fn_ret_es_mut y empieza_con(tip_v, "&") y no es_mut_v:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede retornar '" + ret_ident + "' como referencia mutable '&mut' desde una referencia inmutable '&'")
+        si longitud_cadena(ctx.fn_ret_region) > 0 y empieza_con(ctx.fn_ret_region, "'") y reg_var != "'local":
+            si no lifetime_supera_a_own(ctx.outlives_edges, reg_var, ctx.fn_ret_region):
+                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": conflicto de lifetimes (outlives): '" + ret_ident + "' tiene región " + reg_var + " pero el retorno exige que viva al menos como " + ctx.fn_ret_region)
     retornar ctx
 
 funcion buscar_funcion_mir_por_nombre(prog: ProgramaMIR, nombre: texto) -> FuncionMIR:
@@ -186,28 +430,45 @@ funcion analizar_captura_closure_own(ctx: ContextoOwnership, rhs: texto, titular
         es_mover_cl = verdadero
         rest_cl = recortar_espacios(subcadena(r, 4, longitud_cadena(r)))
 
-    si no empieza_con(rest_cl, "|"):
+    sea p_pipe1: entero = buscar_cadena(rest_cl, "|", 0)
+    si p_pipe1 < 0:
         retornar ctx
-    sea p_pipe2: entero = buscar_cadena(rest_cl, "|", 1)
-    si p_pipe2 <= 0:
+    sea pref_pipe1: texto = recortar_espacios(subcadena(rest_cl, 0, p_pipe1))
+    si longitud_cadena(pref_pipe1) > 0:
         retornar ctx
-    sea params_cl: texto = subcadena(rest_cl, 1, p_pipe2)
+    sea p_pipe2: entero = buscar_cadena(rest_cl, "|", p_pipe1 + 1)
+    si p_pipe2 <= p_pipe1:
+        retornar ctx
+    sea params_cl: texto = subcadena(rest_cl, p_pipe1 + 1, p_pipe2)
     sea cuerpo_cl: texto = recortar_espacios(subcadena(rest_cl, p_pipe2 + 1, longitud_cadena(rest_cl)))
     si longitud_cadena(cuerpo_cl) == 0:
         retornar ctx
 
+    sea clase_fn: texto = "Fn"
     sea vi: entero = 0
     sea vars_snap: lista = clonar_lista_vars_own(ctx.variables)
     mientras vi < longitud(vars_snap):
         sea v: VariablePropia = vars_snap[vi]
         si v.nombre != titular y no contiene_ident_mir(params_cl, v.nombre):
             si contiene_ident_mir(cuerpo_cl, v.nombre):
+                sea usa_mover_en_c: booleano = (buscar_cadena(cuerpo_cl, "mover(" + v.nombre, 0) >= 0 o buscar_cadena(cuerpo_cl, "move(" + v.nombre, 0) >= 0)
                 si es_mover_cl:
                     si no es_tipo_copia(v.tipo):
+                        si ambitos_bucle_min > 0 y v.ambito < ambitos_bucle_min y v.estado == 0:
+                            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": la closure 'mover' captura por movimiento a '" + v.nombre + "' dentro de un bucle y la agotaría en la primera iteración")
                         ctx = mover_variable_own(ctx, v.nombre, linea)
+                    si usa_mover_en_c:
+                        clase_fn = "FnOnce"
+                sino si usa_mover_en_c y no es_tipo_copia(v.tipo):
+                    clase_fn = "FnOnce"
+                    ctx = mover_variable_own(ctx, v.nombre, linea)
                 sino:
-                    sea muta_cap: booleano = contiene_asignacion_var_own(cuerpo_cl, v.nombre)
-                    ctx = prestar_variable_own(ctx, v.nombre, titular, muta_cap, "'closure", linea, ult_uso_nll)
+                    sea muta_cap: booleano = contiene_asignacion_var_own(cuerpo_cl, v.nombre) o buscar_cadena(cuerpo_cl, "&mut " + v.nombre, 0) >= 0
+                    si muta_cap:
+                        clase_fn = "FnMut"
+                    si muta_cap o no es_tipo_copia(v.tipo) o titular != "__ret_inline_closure__":
+                        ctx = prestar_variable_own(ctx, v.nombre, titular, muta_cap, "'closure", linea, ult_uso_nll)
         vi = vi + 1
+    si longitud_cadena(titular) > 0 y titular != "__ret_inline_closure__":
+        agregar_elemento(ctx.closures_kind, titular + "|" + clase_fn)
     retornar ctx
-

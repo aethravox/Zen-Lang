@@ -1,0 +1,300 @@
+Lenguaje "español"
+Registrar "ZenBorrowP4"
+importar "../../tools/fs.zen"
+importar "../mir.zen"
+importar "../checker/expr.zen"
+importar "borrow_p1.zen"
+importar "borrow_p2.zen"
+importar "borrow_p3.zen"
+
+estructura StructDefOwn:
+    nombre: texto
+    tiene_lifetime: booleano
+    campos_tipos: lista
+
+funcion base_nombre_tipo_own(tipo: texto) -> texto:
+    sea nt: texto = normalizar_alias_exacto_expr(limpiar_lifetime_ref_expr(tipo))
+    si empieza_con(nt, "&mut "):
+        nt = recortar_espacios(subcadena(nt, 5, longitud_cadena(nt)))
+    sino si empieza_con(nt, "&"):
+        nt = recortar_espacios(subcadena(nt, 1, longitud_cadena(nt)))
+    sea plt: entero = buscar_cadena(nt, "<", 0)
+    si plt > 0:
+        nt = recortar_espacios(subcadena(nt, 0, plt))
+    retornar nt
+
+funcion agregar_drop_tipo_unico_own(drop_tipos: lista, t: texto) -> entero:
+    sea bn: texto = base_nombre_tipo_own(t)
+    si longitud_cadena(bn) == 0:
+        retornar 0
+    sea i: entero = 0
+    mientras i < longitud(drop_tipos):
+        si drop_tipos[i] == bn:
+            retornar 0
+        i = i + 1
+    agregar_elemento(drop_tipos, bn)
+    retornar 0
+
+funcion preescanear_modulo_own(codigo: texto, ctx: ContextoOwnership, out_lines: lista, out_indents: lista) -> ContextoOwnership:
+    sea n: entero = longitud_cadena(codigo)
+    sea pos: entero = 0
+    sea en_struct: booleano = falso
+    sea st_ind: entero = 0
+    sea cur_st: StructDefOwn = StructDefOwn("", falso, [])
+    sea en_impl: booleano = falso
+    sea im_ind: entero = 0
+    sea cur_im_tipo: texto = ""
+    sea cur_im_drop: booleano = falso
+
+    mientras pos < n:
+        sea fin_l: entero = pos
+        mientras fin_l < n y caracter_en(codigo, fin_l) != 10:
+            fin_l = fin_l + 1
+        sea raw: texto = subcadena(codigo, pos, fin_l)
+        sea ind: entero = contar_indent_mir(raw)
+        sea tr: texto = recortar_espacios(raw)
+        agregar_elemento(out_lines, tr)
+        agregar_elemento(out_indents, ind)
+
+        si longitud_cadena(tr) > 0 y no empieza_con(tr, "#") y no empieza_con(tr, "//"):
+            si en_struct y (ind <= st_ind o tr == "}"):
+                agregar_elemento(ctx.structs_info, cur_st)
+                en_struct = falso
+            si en_impl y (ind <= im_ind o tr == "}"):
+                si cur_im_drop y longitud_cadena(cur_im_tipo) > 0:
+                    agregar_drop_tipo_unico_own(ctx.drop_tipos, cur_im_tipo)
+                en_impl = falso
+                cur_im_tipo = ""
+                cur_im_drop = falso
+
+            si empieza_con(tr, "estructura ") o empieza_con(tr, "struct "):
+                sea off_s: entero = 11
+                si empieza_con(tr, "struct "):
+                    off_s = 7
+                sea rest_s: texto = recortar_espacios(subcadena(tr, off_s, longitud_cadena(tr)))
+                si termina_en(rest_s, ":") o termina_en(rest_s, "{"):
+                    rest_s = recortar_espacios(subcadena(rest_s, 0, longitud_cadena(rest_s) - 1))
+                sea tiene_lt_s: booleano = buscar_cadena(rest_s, "<'", 0) >= 0 o buscar_cadena(rest_s, "'", 0) >= 0
+                sea nom_st: texto = rest_s
+                sea p_lt_s: entero = buscar_cadena(rest_s, "<", 0)
+                si p_lt_s > 0:
+                    nom_st = recortar_espacios(subcadena(rest_s, 0, p_lt_s))
+                cur_st = StructDefOwn(nom_st, tiene_lt_s, [])
+                en_struct = verdadero
+                st_ind = ind
+            sino si en_struct:
+                sea p_dp_f: entero = buscar_cadena(tr, ":", 0)
+                si p_dp_f > 0:
+                    sea ft_raw: texto = recortar_espacios(subcadena(tr, p_dp_f + 1, longitud_cadena(tr)))
+                    si termina_en(ft_raw, ","):
+                        ft_raw = recortar_espacios(subcadena(ft_raw, 0, longitud_cadena(ft_raw) - 1))
+                    si buscar_cadena(ft_raw, "'", 0) >= 0 o empieza_con(ft_raw, "&"):
+                        cur_st.tiene_lifetime = verdadero
+                    agregar_elemento(cur_st.campos_tipos, ft_raw)
+            sino si empieza_con(tr, "impl ") o empieza_con(tr, "implementar ") o empieza_con(tr, "impl<") o empieza_con(tr, "implementar<"):
+                sea r_im: texto = tr
+                sea p_gt_i: entero = buscar_cadena(r_im, ">", 0)
+                si (empieza_con(r_im, "impl<") o empieza_con(r_im, "implementar<")) y p_gt_i > 0:
+                    r_im = recortar_espacios(subcadena(r_im, p_gt_i + 1, longitud_cadena(r_im)))
+                sino si empieza_con(r_im, "implementar "):
+                    r_im = recortar_espacios(subcadena(r_im, 12, longitud_cadena(r_im)))
+                sino:
+                    r_im = recortar_espacios(subcadena(r_im, 5, longitud_cadena(r_im)))
+                si termina_en(r_im, ":") o termina_en(r_im, "{"):
+                    r_im = recortar_espacios(subcadena(r_im, 0, longitud_cadena(r_im) - 1))
+                sea p_pf: entero = buscar_cadena(r_im, " para ", 0)
+                sea sep_pf: entero = 6
+                si p_pf < 0:
+                    p_pf = buscar_cadena(r_im, " for ", 0)
+                    sep_pf = 5
+                si p_pf > 0:
+                    sea tr_im: texto = recortar_espacios(subcadena(r_im, 0, p_pf))
+                    sea rc_im: texto = recortar_espacios(subcadena(r_im, p_pf + sep_pf, longitud_cadena(r_im)))
+                    cur_im_tipo = base_nombre_tipo_own(rc_im)
+                    cur_im_drop = (tr_im == "Soltar" o tr_im == "Drop")
+                sino:
+                    cur_im_tipo = base_nombre_tipo_own(r_im)
+                    cur_im_drop = falso
+                en_impl = verdadero
+                im_ind = ind
+            sino si en_impl:
+                si buscar_cadena(tr, "funcion destruir(", 0) >= 0 o buscar_cadena(tr, "fn drop(", 0) >= 0 o buscar_cadena(tr, "funcion soltar(", 0) >= 0:
+                    cur_im_drop = verdadero
+        pos = fin_l + 1
+
+    si en_struct:
+        agregar_elemento(ctx.structs_info, cur_st)
+    si en_impl y cur_im_drop y longitud_cadena(cur_im_tipo) > 0:
+        agregar_drop_tipo_unico_own(ctx.drop_tipos, cur_im_tipo)
+    retornar ctx
+
+funcion buscar_struct_def_own(structs_info: lista, nombre: texto) -> entero:
+    sea bn: texto = base_nombre_tipo_own(nombre)
+    sea i: entero = 0
+    mientras i < longitud(structs_info):
+        sea sd: StructDefOwn = structs_info[i]
+        si sd.nombre == bn:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion es_tipo_send_profundo_own(tipo: texto, structs_info: lista, visitados: lista) -> booleano:
+    si no es_enviable_send(tipo):
+        retornar falso
+    sea nt: texto = normalizar_alias_exacto_expr(limpiar_lifetime_ref_expr(tipo))
+    sea args: lista = extraer_args_genericos_expr(nt)
+    sea ai: entero = 0
+    mientras ai < longitud(args):
+        si no es_tipo_send_profundo_own(args[ai], structs_info, visitados):
+            retornar falso
+        ai = ai + 1
+    sea bn: texto = base_nombre_tipo_own(nt)
+    sea vi: entero = 0
+    mientras vi < longitud(visitados):
+        si visitados[vi] == bn:
+            retornar verdadero
+        vi = vi + 1
+    sea sidx: entero = buscar_struct_def_own(structs_info, bn)
+    si sidx >= 0:
+        agregar_elemento(visitados, bn)
+        sea sd: StructDefOwn = structs_info[sidx]
+        sea fi: entero = 0
+        mientras fi < longitud(sd.campos_tipos):
+            si no es_tipo_send_profundo_own(sd.campos_tipos[fi], structs_info, visitados):
+                retornar falso
+            fi = fi + 1
+    retornar verdadero
+
+funcion es_tipo_sync_profundo_own(tipo: texto, structs_info: lista, visitados: lista) -> booleano:
+    si no es_sincronizable_sync(tipo):
+        retornar falso
+    sea nt: texto = normalizar_alias_exacto_expr(limpiar_lifetime_ref_expr(tipo))
+    sea args: lista = extraer_args_genericos_expr(nt)
+    sea ai: entero = 0
+    mientras ai < longitud(args):
+        si no es_tipo_sync_profundo_own(args[ai], structs_info, visitados):
+            retornar falso
+        ai = ai + 1
+    sea bn: texto = base_nombre_tipo_own(nt)
+    sea vi: entero = 0
+    mientras vi < longitud(visitados):
+        si visitados[vi] == bn:
+            retornar verdadero
+        vi = vi + 1
+    sea sidx: entero = buscar_struct_def_own(structs_info, bn)
+    si sidx >= 0:
+        agregar_elemento(visitados, bn)
+        sea sd: StructDefOwn = structs_info[sidx]
+        sea fi: entero = 0
+        mientras fi < longitud(sd.campos_tipos):
+            si no es_tipo_sync_profundo_own(sd.campos_tipos[fi], structs_info, visitados):
+                retornar falso
+            fi = fi + 1
+    retornar es_tipo_send_profundo_own(tipo, structs_info, visitados)
+
+funcion tipo_tiene_drop_own(ctx: ContextoOwnership, tipo: texto) -> booleano:
+    sea bn: texto = base_nombre_tipo_own(tipo)
+    sea i: entero = 0
+    mientras i < longitud(ctx.drop_tipos):
+        si ctx.drop_tipos[i] == bn:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion tipo_tiene_lifetime_struct_own(ctx: ContextoOwnership, tipo: texto) -> booleano:
+    sea sidx: entero = buscar_struct_def_own(ctx.structs_info, tipo)
+    si sidx >= 0:
+        sea sd: StructDefOwn = ctx.structs_info[sidx]
+        retornar sd.tiene_lifetime
+    retornar falso
+
+funcion procesar_constructor_struct_ref_own(ctx: ContextoOwnership, lhs_var: texto, tipo_lhs: texto, rhs_expr: texto, ult_uso_nll: entero, linea: entero) -> ContextoOwnership:
+    sea r: texto = recortar_espacios(rhs_expr)
+    sea p_par: entero = buscar_cadena(r, "(", 0)
+    si p_par <= 0 o no termina_en(r, ")"):
+        retornar ctx
+    sea nom_ctor: texto = recortar_espacios(subcadena(r, 0, p_par))
+    sea plt_c: entero = buscar_cadena(nom_ctor, "<", 0)
+    si plt_c > 0:
+        nom_ctor = recortar_espacios(subcadena(nom_ctor, 0, plt_c))
+    sea sidx: entero = buscar_struct_def_own(ctx.structs_info, nom_ctor)
+    si sidx < 0:
+        retornar ctx
+    sea sd: StructDefOwn = ctx.structs_info[sidx]
+    si no sd.tiene_lifetime y no tipo_tiene_drop_own(ctx, nom_ctor):
+        retornar ctx
+    sea args_txt: texto = subcadena(r, p_par + 1, longitud_cadena(r) - 1)
+    sea args_l: lista = separar_args_call_own(args_txt)
+    sea reg_st: texto = extraer_region_lifetime_own(tipo_lhs)
+    sea ai: entero = 0
+    mientras ai < longitud(args_l):
+        sea ag: texto = recortar_espacios(args_l[ai])
+        si empieza_con(ag, "&mut "):
+            sea d_m: texto = extraer_ident_antes_own(ag, 5)
+            si longitud_cadena(d_m) > 0:
+                ctx = prestar_variable_own(ctx, d_m, lhs_var, verdadero, reg_st, linea, ult_uso_nll)
+        sino si empieza_con(ag, "&") y no empieza_con(ag, "&*"):
+            sea d_r: texto = extraer_ident_antes_own(ag, 1)
+            si longitud_cadena(d_r) > 0:
+                ctx = prestar_variable_own(ctx, d_r, lhs_var, falso, reg_st, linea, ult_uso_nll)
+        ai = ai + 1
+    retornar ctx
+
+funcion salir_ambito_drop_check_own(ctx: ContextoOwnership, linea: entero) -> ContextoOwnership:
+    sea pi: entero = 0
+    mientras pi < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[pi]
+        sea partes_d: lista = es_raiz_o_campo_own(p.dueno)
+        sea idx_d: entero = buscar_indice_var_own(ctx, partes_d[0])
+        sea idx_t: entero = buscar_indice_var_own(ctx, p.titular)
+        si idx_d >= 0 y idx_t >= 0:
+            sea vd: VariablePropia = ctx.variables[idx_d]
+            sea vt: VariablePropia = ctx.variables[idx_t]
+            si vd.ambito >= ctx.ambito_actual y vt.ambito < ctx.ambito_actual:
+                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": '" + p.dueno + "' no vive lo suficiente; la referencia en '" + p.titular + "' escaparía del ámbito")
+            sino si vd.ambito == ctx.ambito_actual y vt.ambito == ctx.ambito_actual y vt.orden_decl < vd.orden_decl:
+                sea necesita_dropck: booleano = tipo_tiene_drop_own(ctx, vt.tipo) o tipo_tiene_lifetime_struct_own(ctx, vt.tipo)
+                si necesita_dropck y (p.ultima_linea_uso >= linea - 1 o tipo_tiene_drop_own(ctx, vt.tipo)):
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": violación de Drop-Check LIFO: '" + p.dueno + "' se destruye antes que '" + p.titular + "', que fue declarada antes y aún mantiene un préstamo activo")
+        pi = pi + 1
+    sea nuevos_p: lista = []
+    sea i: entero = 0
+    mientras i < longitud(ctx.prestamos):
+        sea pr: PrestamoActivo = ctx.prestamos[i]
+        si pr.ambito < ctx.ambito_actual:
+            agregar_elemento(nuevos_p, pr)
+        i = i + 1
+    ctx.prestamos = nuevos_p
+    sea nuevas_v: lista = []
+    sea j: entero = 0
+    mientras j < longitud(ctx.variables):
+        sea v: VariablePropia = ctx.variables[j]
+        si v.ambito < ctx.ambito_actual:
+            agregar_elemento(nuevas_v, v)
+        j = j + 1
+    ctx.variables = nuevas_v
+    si ctx.ambito_actual > 0:
+        ctx.ambito_actual = ctx.ambito_actual - 1
+    retornar ctx
+
+funcion verificar_invocacion_closure_own(ctx: ContextoOwnership, tr_sin_cad: texto, es_decl: booleano, linea: entero) -> ContextoOwnership:
+    sea ci: entero = 0
+    mientras ci < longitud(ctx.closures_kind):
+        sea entry: texto = ctx.closures_kind[ci]
+        sea p_pipe: entero = buscar_cadena(entry, "|", 0)
+        si p_pipe > 0:
+            sea nom_cl: texto = subcadena(entry, 0, p_pipe)
+            sea clase_cl: texto = subcadena(entry, p_pipe + 1, longitud_cadena(entry))
+            si contiene_llamada_directa_own(tr_sin_cad, nom_cl):
+                si clase_cl == "CONSUMED":
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": la closure FnOnce '" + nom_cl + "' ya fue consumida y no puede invocarse más de una vez")
+                sino si clase_cl == "FnOnce":
+                    ctx.closures_kind[ci] = nom_cl + "|CONSUMED"
+                sino si clase_cl == "FnMut":
+                    sea idx_v: entero = buscar_indice_var_own(ctx, nom_cl)
+                    si idx_v >= 0:
+                        sea vc: VariablePropia = ctx.variables[idx_v]
+                        si vc.es_inmutable:
+                            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede invocar la closure mutadora FnMut '" + nom_cl + "' usando enlace inmutable")
+        ci = ci + 1
+    retornar ctx

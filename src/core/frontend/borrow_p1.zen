@@ -12,6 +12,8 @@ estructura PrestamoActivo:
     ambito: entero
     linea: entero
     ultima_linea_uso: entero
+    origen: texto
+    suspendido_hasta: entero
 
 estructura VariablePropia:
     nombre: texto
@@ -21,6 +23,7 @@ estructura VariablePropia:
     linea_movida: entero
     campos_movidos: lista
     es_inmutable: booleano
+    orden_decl: entero
 
 estructura ContextoOwnership:
     variables: lista
@@ -30,6 +33,14 @@ estructura ContextoOwnership:
     modo_inseguro: booleano
     errores: lista
     avisos: lista
+    outlives_edges: lista
+    param_lifetimes: lista
+    fn_ret_region: texto
+    fn_ret_es_mut: booleano
+    structs_info: lista
+    drop_tipos: lista
+    closures_kind: lista
+    seq_decl: entero
 
 estructura MarcoIfOwn:
     indent: entero
@@ -37,6 +48,7 @@ estructura MarcoIfOwn:
     pre_vars: lista
     pre_prestamos: lista
     ramas_vars: lista
+    ramas_prestamos: lista
     ramas_terminadas: lista
     tiene_else: booleano
 
@@ -51,7 +63,7 @@ funcion nuevo_contexto_ownership() -> ContextoOwnership:
     sea ps: lista = []
     sea es: lista = []
     sea av: lista = []
-    retornar ContextoOwnership(vs, ps, 0, falso, falso, es, av)
+    retornar ContextoOwnership(vs, ps, 0, falso, falso, es, av, [], [], "", falso, [], [], [], 0)
 
 funcion clonar_lista_texto_own(xs: lista) -> lista:
     sea out: lista = []
@@ -66,7 +78,7 @@ funcion clonar_lista_vars_own(vs: lista) -> lista:
     sea i: entero = 0
     mientras i < longitud(vs):
         sea v: VariablePropia = vs[i]
-        agregar_elemento(out, VariablePropia(v.nombre, v.tipo, v.estado, v.ambito, v.linea_movida, clonar_lista_texto_own(v.campos_movidos), v.es_inmutable))
+        agregar_elemento(out, VariablePropia(v.nombre, v.tipo, v.estado, v.ambito, v.linea_movida, clonar_lista_texto_own(v.campos_movidos), v.es_inmutable, v.orden_decl))
         i = i + 1
     retornar out
 
@@ -75,7 +87,7 @@ funcion clonar_lista_prestamos_own(ps: lista) -> lista:
     sea i: entero = 0
     mientras i < longitud(ps):
         sea p: PrestamoActivo = ps[i]
-        agregar_elemento(out, PrestamoActivo(p.dueno, p.titular, p.es_mutable, p.region, p.ambito, p.linea, p.ultima_linea_uso))
+        agregar_elemento(out, PrestamoActivo(p.dueno, p.titular, p.es_mutable, p.region, p.ambito, p.linea, p.ultima_linea_uso, p.origen, p.suspendido_hasta))
         i = i + 1
     retornar out
 
@@ -158,10 +170,14 @@ funcion buscar_var_en_lista_own(vs: lista, nombre: texto, max_ambito: entero) ->
 
 funcion es_raiz_o_campo_own(ruta: texto) -> lista:
     sea p_dot: entero = buscar_cadena(ruta, ".", 0)
+    sea p_brk: entero = buscar_cadena(ruta, "[", 0)
     sea out: lista = []
-    si p_dot > 0:
+    si p_dot > 0 y (p_brk < 0 o p_dot < p_brk):
         agregar_elemento(out, subcadena(ruta, 0, p_dot))
         agregar_elemento(out, subcadena(ruta, p_dot + 1, longitud_cadena(ruta)))
+    sino si p_brk > 0:
+        agregar_elemento(out, subcadena(ruta, 0, p_brk))
+        agregar_elemento(out, subcadena(ruta, p_brk, longitud_cadena(ruta)))
     sino:
         agregar_elemento(out, ruta)
         agregar_elemento(out, "")
@@ -171,7 +187,7 @@ funcion campo_esta_movido_own(v: VariablePropia, campo: texto) -> booleano:
     sea i: entero = 0
     mientras i < longitud(v.campos_movidos):
         sea cm: texto = v.campos_movidos[i]
-        si cm == campo:
+        si cm == campo o empieza_con(campo, cm + ".") o empieza_con(cm, campo + "."):
             retornar verdadero
         i = i + 1
     retornar falso
@@ -185,6 +201,8 @@ funcion liberar_prestamos_expirados_nll(ctx: ContextoOwnership, linea_actual: en
         si p.ultima_linea_uso >= 0 y linea_actual > p.ultima_linea_uso:
             sigue_vivo = falso
         si sigue_vivo:
+            si p.suspendido_hasta > 0 y linea_actual > p.suspendido_hasta:
+                p.suspendido_hasta = 0
             agregar_elemento(activos, p)
         i = i + 1
     ctx.prestamos = activos
@@ -198,11 +216,14 @@ funcion prestamos_conflictan_own(ruta_a: texto, ruta_b: texto) -> booleano:
     # Distinta variable raíz -> nunca conflictan
     si pa[0] != pb[0]:
         retornar falso
-    # Préstamo sobre la raíz entera (campo == "") conflicta con cualquier subcampo
+    # Préstamo sobre la raíz entera (campo == "") conflicta con cualquier subcampo/índice
     si longitud_cadena(pa[1]) == 0 o longitud_cadena(pb[1]) == 0:
         retornar verdadero
-    # Subcampo anidado: x.a conflicta con x.a.b, pero x.a y x.b son disjuntos (split borrow estilo Rust)
-    si empieza_con(pa[1], pb[1] + ".") o empieza_con(pb[1], pa[1] + "."):
+    # Subcampo anidado o índice sobre el mismo prefijo: x.a vs x.a.b o x.a[i] vs x.a
+    si empieza_con(pa[1], pb[1] + ".") o empieza_con(pb[1], pa[1] + ".") o empieza_con(pa[1], pb[1] + "[") o empieza_con(pb[1], pa[1] + "["):
+        retornar verdadero
+    # Dos indexaciones sobre la misma raíz (arr[i] vs arr[j]) pueden aliarse en tiempo de ejecución
+    si empieza_con(pa[1], "[") y empieza_con(pb[1], "["):
         retornar verdadero
     retornar falso
 
@@ -239,10 +260,13 @@ funcion declarar_variable_own_mut(ctx: ContextoOwnership, nombre: texto, tipo: t
             act.es_inmutable = es_inmut
             si longitud_cadena(tipo) > 0:
                 act.tipo = tipo
+            ctx.seq_decl = ctx.seq_decl + 1
+            act.orden_decl = ctx.seq_decl
             ctx.variables[idx] = act
             retornar ctx
     sea vac_campos: lista = []
-    agregar_elemento(ctx.variables, VariablePropia(nombre, tipo, 0, ctx.ambito_actual, 0, vac_campos, es_inmut))
+    ctx.seq_decl = ctx.seq_decl + 1
+    agregar_elemento(ctx.variables, VariablePropia(nombre, tipo, 0, ctx.ambito_actual, 0, vac_campos, es_inmut, ctx.seq_decl))
     retornar ctx
 
 funcion declarar_variable_own(ctx: ContextoOwnership, nombre: texto, tipo: texto, linea: entero) -> ContextoOwnership:
@@ -271,7 +295,7 @@ funcion verificar_mutacion_variable_own(ctx: ContextoOwnership, objetivo: texto,
             sea ci_r: entero = 0
             mientras ci_r < longitud(v.campos_movidos):
                 sea cm_r: texto = v.campos_movidos[ci_r]
-                si cm_r != campo:
+                si cm_r != campo y no empieza_con(cm_r, campo + "."):
                     agregar_elemento(rem_cm, cm_r)
                 ci_r = ci_r + 1
             v.campos_movidos = rem_cm
@@ -313,7 +337,7 @@ funcion prestar_variable_own(ctx: ContextoOwnership, dueno: texto, titular: text
     si no es_mutable y hay_mut:
         agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": préstamo inmutable '&' inválido sobre '" + dueno + "' (préstamo mutable activo por '" + titular_prestamo(ctx, dueno) + "')")
         retornar ctx
-    agregar_elemento(ctx.prestamos, PrestamoActivo(dueno, titular, es_mutable, region, ctx.ambito_actual, linea, ultima_linea_nll))
+    agregar_elemento(ctx.prestamos, PrestamoActivo(dueno, titular, es_mutable, region, ctx.ambito_actual, linea, ultima_linea_nll, "", 0))
     retornar ctx
 
 funcion mover_variable_own(ctx: ContextoOwnership, nombre: texto, linea: entero) -> ContextoOwnership:
