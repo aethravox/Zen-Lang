@@ -175,13 +175,12 @@ funcion instrumentar_seguridad_completa_ir(ir_code: texto, checked_arith: boolea
     sea paso2: texto = instrumentar_seguridad_ir_llvm(paso1, verdadero)
     retornar instrumentar_bin_mir_ir(paso2)
 
-funcion verificar_no_panic_mangled_ir(ir_code: texto, fn_no_panic: lista, fn_nombres: lista) -> lista:
+funcion verificar_no_panic_ir(ir_code: texto, fn_no_panic: lista) -> lista:
     sea violaciones: lista = []
     si longitud(fn_no_panic) == 0:
         retornar violaciones
     sea cur_fn: texto = ""
     sea cur_es_np: booleano = falso
-    sea seq_zen_fn: entero = 0
     sea n: entero = longitud_cadena(ir_code)
     sea ini: entero = 0
     sea i: entero = 0
@@ -194,19 +193,11 @@ funcion verificar_no_panic_mangled_ir(ir_code: texto, fn_no_panic: lista, fn_nom
                 cur_fn = ""
                 cur_es_np = falso
                 si arr >= 0 y par > arr + 1:
-                    sea sym_raw: texto = subcadena(ln, arr + 1, par)
-                    cur_fn = sym_raw
-                    sea nombre_logico: texto = sym_raw
-                    si empieza_con(sym_raw, "zen_fn_"):
-                        si seq_zen_fn < longitud(fn_nombres):
-                            sea fn_ord: texto = fn_nombres[seq_zen_fn]
-                            nombre_logico = fn_ord
-                            cur_fn = fn_ord + " (@" + sym_raw + ")"
-                        seq_zen_fn = seq_zen_fn + 1
+                    cur_fn = subcadena(ln, arr + 1, par)
                     sea k: entero = 0
                     mientras k < longitud(fn_no_panic):
                         sea target_np: texto = fn_no_panic[k]
-                        si nombre_logico == target_np o sym_raw == target_np o sym_raw == "zen_mir_" + target_np:
+                        si cur_fn == target_np o cur_fn == "zen_mir_" + target_np:
                             cur_es_np = verdadero
                             romper
                         k = k + 1
@@ -218,9 +209,6 @@ funcion verificar_no_panic_mangled_ir(ir_code: texto, fn_no_panic: lista, fn_nom
             ini = i + 1
         i = i + 1
     retornar violaciones
-
-funcion verificar_no_panic_ir(ir_code: texto, fn_no_panic: lista) -> lista:
-    retornar verificar_no_panic_mangled_ir(ir_code, fn_no_panic, [])
 
 funcion emitir_cabecera_dwarf_modulo_ir(archivo: texto, fn_nombres: lista, fn_lineas: lista) -> texto:
     sea out: lista = []
@@ -241,67 +229,10 @@ funcion emitir_cabecera_dwarf_modulo_ir(archivo: texto, fn_nombres: lista, fn_li
         i = i + 1
     retornar unir_textos(out)
 
-funcion extraer_linea_comentario_ir_sp(ln: texto) -> entero:
-    sea t: texto = recortar_espacios(ln)
-    si no empieza_con(t, ";"):
-        retornar -1
-    sea p: entero = buscar_cadena(t, "MIR L", 0)
-    sea off: entero = 5
-    si p < 0:
-        p = buscar_cadena(t, "line ", 0)
-        off = 5
-    si p < 0:
-        p = buscar_cadena(t, "linea ", 0)
-        off = 6
-    si p < 0:
-        p = buscar_cadena(t, "Línea ", 0)
-        off = 6
-    si p < 0:
-        retornar -1
-    sea n: entero = longitud_cadena(t)
-    sea ini: entero = p + off
-    sea j: entero = ini
-    mientras j < n:
-        sea ch: entero = caracter_en(t, j)
-        si ch < 48 o ch > 57:
-            romper
-        j = j + 1
-    si j > ini:
-        sea v: entero = convertir_entero(subcadena(t, ini, j))
-        si v > 0:
-            retornar v
-    retornar -1
-
-funcion obtener_o_crear_loc_id_sp(locs_keys: lista, locs_meta: lista, next_id_box: lista, sp_id: entero, ln_num: entero) -> entero:
-    sea key: texto = entero_a_cadena(sp_id) + ":" + entero_a_cadena(ln_num)
-    sea i: entero = 0
-    mientras i < longitud(locs_keys):
-        sea lk: texto = locs_keys[i]
-        si lk == key:
-            retornar next_id_box[0] + i
-        i = i + 1
-    sea new_id: entero = next_id_box[0] + longitud(locs_keys)
-    agregar_elemento(locs_keys, key)
-    agregar_elemento(locs_meta, "!" + entero_a_cadena(new_id) + " = !DILocation(line: " + entero_a_cadena(ln_num) + ", column: 1, scope: !" + entero_a_cadena(sp_id) + ")\n")
-    retornar new_id
-
-funcion es_inst_dwarf_lineable_sp(ln_c: texto) -> booleano:
-    sea t: texto = recortar_espacios(ln_c)
-    si longitud_cadena(t) == 0 o empieza_con(t, ";") o termina_en(t, ":") o buscar_cadena(t, ";", 0) >= 0:
-        retornar falso
-    si buscar_cadena(t, "alloca ", 0) >= 0:
-        retornar falso
-    si buscar_cadena(t, "call ", 0) >= 0:
-        retornar verdadero
-    si empieza_con(t, "store ") o empieza_con(t, "ret "):
-        retornar verdadero
-    retornar falso
-
 funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_lineas: lista) -> texto:
     si longitud(fn_nombres) == 0 o longitud_cadena(ir_code) == 0:
         retornar ir_code
     sea out: lista = []
-    sea locs_keys: lista = []
     sea locs_meta: lista = []
     sea n: entero = longitud_cadena(ir_code)
     sea run_ini: entero = 0
@@ -309,10 +240,8 @@ funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_linea
     sea i: entero = 0
     sea seq_zen_fn: entero = 0
     sea cur_sp_id: entero = -1
-    sea cur_ln: entero = 1
-    sea next_line_auto: entero = 1
-    sea vio_comentario_linea: booleano = falso
-    sea next_id_box: lista = [5 + longitud(fn_nombres)]
+    sea cur_loc_id: entero = -1
+    sea next_meta_id: entero = 5 + longitud(fn_nombres)
     mientras i <= n:
         si i == n o caracter_en(ir_code, i) == 10:
             sea len_ln: entero = i - ini
@@ -320,7 +249,7 @@ funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_linea
                 sea c0: entero = caracter_en(ir_code, ini)
                 si c0 == 125:
                     cur_sp_id = -1
-                    vio_comentario_linea = falso
+                    cur_loc_id = -1
                 sino si len_ln >= 8 y c0 == 100:
                     sea ln: texto = subcadena(ir_code, ini, i)
                     si empieza_con(ln, "define ") y buscar_cadena(ln, "!dbg !", 0) < 0 y termina_en(ln, "{"):
@@ -342,32 +271,23 @@ funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_linea
                                 seq_zen_fn = seq_zen_fn + 1
                             si match_idx >= 0:
                                 cur_sp_id = 5 + match_idx
-                                cur_ln = 1
+                                cur_loc_id = next_meta_id
+                                next_meta_id = next_meta_id + 1
+                                sea ln_f: entero = 1
                                 si match_idx < longitud(fn_lineas) y fn_lineas[match_idx] > 0:
-                                    cur_ln = fn_lineas[match_idx]
-                                next_line_auto = cur_ln + 1
-                                vio_comentario_linea = falso
+                                    ln_f = fn_lineas[match_idx]
+                                agregar_elemento(locs_meta, "!" + entero_a_cadena(cur_loc_id) + " = !DILocation(line: " + entero_a_cadena(ln_f) + ", column: 1, scope: !" + entero_a_cadena(cur_sp_id) + ")\n")
                                 si ini > run_ini:
                                     agregar_elemento(out, subcadena(ir_code, run_ini, ini))
                                 sea pref: texto = recortar_espacios(subcadena(ln, 0, longitud_cadena(ln) - 1))
                                 agregar_elemento(out, pref + " !dbg !" + entero_a_cadena(cur_sp_id) + " {\n")
                                 run_ini = i + 1
-                sino si cur_sp_id > 0 y len_ln >= 3 y c0 == 32:
+                sino si cur_loc_id > 0 y len_ln >= 6 y c0 == 32:
                     sea ln_c: texto = subcadena(ir_code, ini, i)
-                    sea cm_ln: entero = extraer_linea_comentario_ir_sp(ln_c)
-                    si cm_ln > 0:
-                        cur_ln = cm_ln
-                        vio_comentario_linea = verdadero
-                    sino si buscar_cadena(ln_c, "!dbg !", 0) < 0 y es_inst_dwarf_lineable_sp(ln_c):
-                        sea es_call_d: booleano = buscar_cadena(ln_c, "call ", 0) >= 0
-                        sea loc_ln: entero = cur_ln
-                        si no vio_comentario_linea y (es_call_d o empieza_con(recortar_espacios(ln_c), "store ") o empieza_con(recortar_espacios(ln_c), "ret ")):
-                            loc_ln = next_line_auto
-                            next_line_auto = next_line_auto + 1
-                        sea lid: entero = obtener_o_crear_loc_id_sp(locs_keys, locs_meta, next_id_box, cur_sp_id, loc_ln)
+                    si buscar_cadena(ln_c, "call ", 0) >= 0 y buscar_cadena(ln_c, "!dbg !", 0) < 0:
                         si ini > run_ini:
                             agregar_elemento(out, subcadena(ir_code, run_ini, ini))
-                        agregar_elemento(out, ln_c + ", !dbg !" + entero_a_cadena(lid) + "\n")
+                        agregar_elemento(out, ln_c + ", !dbg !" + entero_a_cadena(cur_loc_id) + "\n")
                         run_ini = i + 1
             ini = i + 1
         i = i + 1
