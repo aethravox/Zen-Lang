@@ -6,6 +6,7 @@ importar "../LLVMZ/mod.zen"
 importar "../tools/fs.zen"
 importar "../tools/loader.zen"
 importar "../core/color.zen"
+importar "build_cmd.zen"
 
 # ZenCLITest — Ejecutor de pruebas unitarias e integración (`zen test`), equivalente a `cargo test`.
 
@@ -44,6 +45,8 @@ funcion ejecutar_test_cmd_cli(args: lista) -> entero:
     sea ruta: texto = "."
     sea filtro: texto = ""
     sea usar_llvm: booleano = falso
+    sea usar_ambos: booleano = falso
+    sea con_seguridad: booleano = verdadero
     sea hay_ruta: booleano = falso
     sea n: entero = longitud(args)
     sea i: entero = 0
@@ -51,6 +54,10 @@ funcion ejecutar_test_cmd_cli(args: lista) -> entero:
         sea a: texto = args[i]
         si a == "--llvm" o a == "--nativo" o a == "--native":
             usar_llvm = verdadero
+        sino si a == "--ambos" o a == "--both" o a == "--all":
+            usar_ambos = verdadero
+        sino si a == "--sin-seguridad" o a == "--fast":
+            con_seguridad = falso
         sino si (a == "--filtro" o a == "--filter" o a == "-k") y i + 1 < n:
             i = i + 1
             filtro = args[i]
@@ -72,7 +79,9 @@ funcion ejecutar_test_cmd_cli(args: lista) -> entero:
 
     sea t_ini: entero = tiempo_ms()
     sea modo: texto = "VMZ"
-    si usar_llvm:
+    si usar_ambos:
+        modo = "VMZ + LLVMZ"
+    sino si usar_llvm:
         modo = "LLVMZ"
     mostrar texto_cian("Ejecutando ") + entero_a_cadena(total) + " prueba(s) en modo " + modo + "..."
 
@@ -84,12 +93,21 @@ funcion ejecutar_test_cmd_cli(args: lista) -> entero:
         sea arch: texto = pruebas[pi]
         sea tp_ini: entero = tiempo_ms()
         sea rc: entero = 0
-        si usar_llvm:
-            rc = compilar_binario_llvmz(arch, falso, verdadero, "")
-        sino:
-            rc = revisar_archivo_vm(arch)
-            si rc == 0:
-                rc = ejecutar_archivo_vm(arch, empty_args)
+        si con_seguridad:
+            rc = verificar_seguridad_archivo_ext_cli(arch, falso, falso)
+        si rc == 0:
+            si usar_ambos:
+                rc = revisar_archivo_vm(arch)
+                si rc == 0:
+                    rc = ejecutar_archivo_vm(arch, empty_args)
+                si rc == 0:
+                    rc = compilar_binario_llvmz(arch, falso, verdadero, "")
+            sino si usar_llvm:
+                rc = compilar_binario_llvmz(arch, falso, verdadero, "")
+            sino:
+                rc = revisar_archivo_vm(arch)
+                si rc == 0:
+                    rc = ejecutar_archivo_vm(arch, empty_args)
         sea dt_p: entero = tiempo_ms() - tp_ini
         si rc == 0:
             mostrar "  test " + arch + " ... " + texto_verde("ok") + " (" + formatear_duracion_ms(dt_p) + ")"

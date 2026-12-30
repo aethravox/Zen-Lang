@@ -133,7 +133,7 @@ funcion zen_ayuda() -> entero:
     mostrar "Uso:"
     mostrar "  zen build|compilar [entrada] [-r|--release] [--target t|all] [-j N] [--bootstrap]"
     mostrar "  zen check|revisar [archivo.zen | carpeta]      Sintaxis + semántica + borrow + RAII"
-    mostrar "  zen test|probar [ruta] [--llvm] [--filtro k]   Ejecuta suite de pruebas (*_test.zen, tests/)"
+    mostrar "  zen test|probar [ruta] [--llvm|--ambos] [--sin-seguridad] [--filtro k]"
     mostrar "  zen fmt|formatear [ruta] [--check]             Formatea código fuente .zen"
     mostrar "  zen fix|corregir [ruta] [--dry-run]            Aplica correcciones seguras de advertencias"
     mostrar "  zen llvm <entrada.zen> [salida.ll] [mod...]    Genera LLVM IR (autodescubre módulos)"

@@ -1,0 +1,90 @@
+Lenguaje "español"
+Registrar "TestZelibrsE2E"
+
+importar "../Zelibrs/matematicas/mod.zen"
+importar "../Zelibrs/texto/mod.zen"
+importar "../Zelibrs/json/mod.zen"
+importar "../Zelibrs/colecciones/mod.zen"
+importar "../Zelibrs/cripto/mod.zen"
+importar "../Zelibrs/pruebas/mod.zen"
+importar "../Zelibrs/red_http/mod.zen"
+importar "../Zelibrs/tiempo/mod.zen"
+importar "../Zelibrs/VGZ/mod.zen"
+importar "../Zelibrs/SZ/mod.zen"
+importar "../Zelibrs/3DZ/mod.zen"
+importar "../Zelibrs/FZ/mod.zen"
+importar "../Zelibrs/RZ/mod.zen"
+
+funcion principal() -> entero:
+    sea suite: SuitePruebas = crear_suite("Zelibrs_E2E_13")
+
+    # 1. matematicas
+    suite = afirmar_igual_ent(suite, 12, mcd(36, 48), "mat_mcd")
+    suite = afirmar_igual_ent(suite, 144, mcm(36, 48), "mat_mcm")
+    suite = afirmar(suite, es_primo(97), "mat_es_primo")
+    suite = afirmar_igual_ent(suite, 1024, potencia_ent(2, 10), "mat_pot")
+
+    # 2. texto
+    suite = afirmar(suite, txt_empieza_con("zen_lang", "zen"), "txt_empieza")
+    suite = afirmar(suite, txt_termina_con("Main.zen", ".zen"), "txt_termina")
+    suite = afirmar_igual_txt(suite, "0042", txt_rellenar_izq("42", 4, "0"), "txt_pad")
+    suite = afirmar_igual_txt(suite, "ab-ab", txt_repetir("ab", 1) + "-" + txt_repetir("ab", 1), "txt_rep")
+
+    # 3. json
+    suite = afirmar_igual_txt(suite, "\"hola\\nzen\"", json_texto("hola\nzen"), "json_texto")
+    suite = afirmar_igual_txt(suite, "true", json_bool(verdadero), "json_bool")
+
+    # 4. colecciones
+    sea p: Pila = crear_pila()
+    p = pila_apilar(p, 10)
+    p = pila_apilar(p, 25)
+    suite = afirmar_igual_ent(suite, 2, pila_tamano(p), "col_pila_tam")
+    suite = afirmar_igual_ent(suite, 25, pila_desapilar(p), "col_pila_pop")
+
+    # 5. cripto
+    sea h1: entero = fnv1a_32_texto("zen")
+    sea h2: entero = djb2_hash_texto("zen")
+    suite = afirmar(suite, h1 > 0 y h2 > 0, "cripto_hashes")
+
+    # 6. red_http
+    suite = afirmar_igual_txt(suite, "OK", texto_estado_http(200), "http_200")
+    suite = afirmar_igual_txt(suite, "zen-lang.org", parsear_host_url("https://zen-lang.org/docs"), "http_host")
+    suite = afirmar_igual_txt(suite, "/docs", parsear_ruta_url("https://zen-lang.org/docs"), "http_ruta")
+
+    # 7. tiempo
+    suite = afirmar_igual_txt(suite, "01:01:05", formatear_hhmmss(3665), "tiempo_hhmmss")
+    suite = afirmar_igual_txt(suite, "250ms", formatear_duracion_humana(250), "tiempo_ms")
+
+    # 8. VGZ
+    sea win: WindowSpec = crear_ventana_spec(800, 600, "Zen")
+    suite = afirmar_igual_ent(suite, 800, win.ancho, "vgz_win")
+    suite = afirmar_igual_txt(suite, "X11 / Wayland / DRM", backend_hint_vgz("linux"), "vgz_hint")
+
+    # 9. SZ
+    sea sh: ZenShader = shader_pbr_defecto("pbr")
+    sea wgsl: texto = shader_a_wgsl(sh)
+    suite = afirmar(suite, longitud_cadena(wgsl) > 10, "sz_wgsl")
+
+    # 10. 3DZ
+    sea va: Vec3 = crear_vec3(1.0, 2.0, 3.0)
+    sea vb: Vec3 = crear_vec3(4.0, 5.0, 6.0)
+    sea vc: Vec3 = vec3_sumar(va, vb)
+    suite = afirmar(suite, vc.x > 4.9 y vc.z > 8.9, "3dz_vec3")
+
+    # 11. FZ
+    sea rb: RigidBody = crear_cuerpo_rigido(0.0, 10.0, 1.0, 0.0, 2.5)
+    suite = afirmar(suite, rb.masa > 2.0, "fz_body")
+
+    # 12. RZ
+    sea ep: Endpoint = endpoint_tcp("127.0.0.1", 8080)
+    suite = afirmar(suite, endpoint_valido(ep), "rz_endpoint")
+
+    si suite.falladas > 0:
+        sea di: entero = 0
+        mientras di < longitud(suite.detalles):
+            mostrar suite.detalles[di]
+            di = di + 1
+        retornar 1
+
+    mostrar "PASS zelibrs_e2e_test (" + entero_a_cadena(suite.pasadas) + "/" + entero_a_cadena(suite.pasadas) + ")"
+    retornar 0

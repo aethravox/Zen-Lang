@@ -149,11 +149,24 @@ jobs:
           S3="bootstrap/stage3/zen${{ matrix.stage_ext }}"
           S4="bootstrap/stage4/zen${{ matrix.stage_ext }}"
           "./$S4" check src/cli/Main.zen
-          "./$S4" test tests
+          for tool in czl/Main.zen zconv/Main.zen mazen/Main.zen; do
+            "./$S4" check "$tool"
+          done
+          for lib in Zelibrs/*/mod.zen; do
+            "./$S4" check "$lib"
+          done
+          if [ "${{ matrix.zen_target }}" = "linux-x86_64" ]; then
+            bash examples/run_suite.sh "./$S4" --all
+            "./$S4" test tests --ambos
+          else
+            bash examples/run_suite.sh "./$S4" --vm
+            "./$S4" test tests
+          fi
           "./$S4" pipeline tests/pipeline_cfg_test.zen
           "./$S4" pipeline-ir tests/pipeline_cfg_test.zen > /dev/null
           "./$S4" pipeline tests/safety_no_panic_test.zen
           "./$S4" pipeline tests/types_structs_test.zen
+          "./$S4" pipeline tests/rust_50_parity_test.zen
           if command -v sha256sum >/dev/null 2>&1; then
             H2="$(sha256sum "$S2" | awk '{print $1}')"
             H3="$(sha256sum "$S3" | awk '{print $1}')"
