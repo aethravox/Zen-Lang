@@ -25,6 +25,56 @@ funcion contar_indent_hm(s: texto) -> entero:
             romper
     retornar i
 
+funcion recortar_comentario_inline_hm(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 35:
+                retornar recortar_espacios(subcadena(s, 0, i))
+            sino si c == 47 y i + 1 < n y caracter_en(s, i + 1) == 47:
+                retornar recortar_espacios(subcadena(s, 0, i))
+        i = i + 1
+    retornar recortar_espacios(s)
+
+funcion buscar_op_top_hm(expr: texto, op: texto) -> entero:
+    sea n: entero = longitud_cadena(expr)
+    sea m: entero = longitud_cadena(op)
+    si m == 0 o n < m:
+        retornar -1
+    sea i: entero = 0
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i <= n - m:
+        sea c: entero = caracter_en(expr, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40 o c == 91 o c == 123:
+                prof = prof + 1
+            sino si (c == 41 o c == 93 o c == 125) y prof > 0:
+                prof = prof - 1
+            sino si prof == 0 y subcadena(expr, i, i + m) == op:
+                retornar i
+        i = i + 1
+    retornar -1
+
 funcion dividir_args_top_hm(raw: texto) -> lista:
     sea res: lista = []
     sea t: texto = recortar_espacios(raw)
@@ -33,22 +83,37 @@ funcion dividir_args_top_hm(raw: texto) -> lista:
         retornar res
     sea d_ang: entero = 0
     sea d_par: entero = 0
+    sea d_brk: entero = 0
+    sea en_str: booleano = falso
     sea ini: entero = 0
     sea i: entero = 0
     mientras i <= n:
         sea fin_a: booleano = (i == n)
         si no fin_a:
             sea c: entero = caracter_en(t, i)
-            si c == 60:
-                d_ang = d_ang + 1
-            sino si c == 62 y d_ang > 0:
-                d_ang = d_ang - 1
-            sino si c == 40:
-                d_par = d_par + 1
-            sino si c == 41 y d_par > 0:
-                d_par = d_par - 1
-            sino si c == 44 y d_ang == 0 y d_par == 0:
-                fin_a = verdadero
+            si en_str:
+                si c == 92 y i + 1 < n:
+                    i = i + 2
+                    continuar
+                si c == 34:
+                    en_str = falso
+            sino:
+                si c == 34:
+                    en_str = verdadero
+                sino si c == 60:
+                    d_ang = d_ang + 1
+                sino si c == 62 y d_ang > 0:
+                    d_ang = d_ang - 1
+                sino si c == 40:
+                    d_par = d_par + 1
+                sino si c == 41 y d_par > 0:
+                    d_par = d_par - 1
+                sino si c == 91:
+                    d_brk = d_brk + 1
+                sino si c == 93 y d_brk > 0:
+                    d_brk = d_brk - 1
+                sino si c == 44 y d_ang == 0 y d_par == 0 y d_brk == 0:
+                    fin_a = verdadero
         si fin_a:
             sea seg: texto = recortar_espacios(subcadena(t, ini, i))
             si longitud_cadena(seg) > 0:
@@ -91,7 +156,7 @@ funcion eval_ctfe_expr(expr_raw: texto, env_n: lista, env_v: lista, fns: lista, 
     si steps[0] > 512:
         agregar_elemento(errs, "Línea " + entero_a_cadena(linea) + ": [CTFE] límite de pasos de evaluación constante excedido (512)")
         retornar 0
-    sea e: texto = recortar_espacios(expr_raw)
+    sea e: texto = recortar_comentario_inline_hm(expr_raw)
     si longitud_cadena(e) == 0:
         retornar 0
     si empieza_con(e, "(") y termina_en(e, ")"):
@@ -120,7 +185,7 @@ funcion eval_ctfe_expr(expr_raw: texto, env_n: lista, env_v: lista, fns: lista, 
     sea ci: entero = 0
     mientras ci < longitud(cmps):
         sea sep_c: texto = cmps[ci]
-        sea p_c: entero = buscar_cadena(e, sep_c, 0)
+        sea p_c: entero = buscar_op_top_hm(e, sep_c)
         si p_c > 0:
             sea lv_c: entero = eval_ctfe_expr(subcadena(e, 0, p_c), env_n, env_v, fns, errs, linea, steps, prof + 1)
             sea rv_c: entero = eval_ctfe_expr(subcadena(e, p_c + longitud_cadena(sep_c), longitud_cadena(e)), env_n, env_v, fns, errs, linea, steps, prof + 1)
@@ -157,16 +222,16 @@ funcion eval_ctfe_expr(expr_raw: texto, env_n: lista, env_v: lista, fns: lista, 
                     retornar 1
                 retornar 0
         ci = ci + 1
-    sea p_add: entero = buscar_cadena(e, " + ", 0)
+    sea p_add: entero = buscar_op_top_hm(e, " + ")
     si p_add > 0:
         retornar eval_ctfe_expr(subcadena(e, 0, p_add), env_n, env_v, fns, errs, linea, steps, prof + 1) + eval_ctfe_expr(subcadena(e, p_add + 3, longitud_cadena(e)), env_n, env_v, fns, errs, linea, steps, prof + 1)
-    sea p_sub: entero = buscar_cadena(e, " - ", 0)
+    sea p_sub: entero = buscar_op_top_hm(e, " - ")
     si p_sub > 0:
         retornar eval_ctfe_expr(subcadena(e, 0, p_sub), env_n, env_v, fns, errs, linea, steps, prof + 1) - eval_ctfe_expr(subcadena(e, p_sub + 3, longitud_cadena(e)), env_n, env_v, fns, errs, linea, steps, prof + 1)
-    sea p_mul: entero = buscar_cadena(e, " * ", 0)
+    sea p_mul: entero = buscar_op_top_hm(e, " * ")
     si p_mul > 0:
         retornar eval_ctfe_expr(subcadena(e, 0, p_mul), env_n, env_v, fns, errs, linea, steps, prof + 1) * eval_ctfe_expr(subcadena(e, p_mul + 3, longitud_cadena(e)), env_n, env_v, fns, errs, linea, steps, prof + 1)
-    sea p_div: entero = buscar_cadena(e, " / ", 0)
+    sea p_div: entero = buscar_op_top_hm(e, " / ")
     si p_div > 0:
         sea ld: entero = eval_ctfe_expr(subcadena(e, 0, p_div), env_n, env_v, fns, errs, linea, steps, prof + 1)
         sea rd: entero = eval_ctfe_expr(subcadena(e, p_div + 3, longitud_cadena(e)), env_n, env_v, fns, errs, linea, steps, prof + 1)
@@ -174,7 +239,7 @@ funcion eval_ctfe_expr(expr_raw: texto, env_n: lista, env_v: lista, fns: lista, 
             agregar_elemento(errs, "Línea " + entero_a_cadena(linea) + ": [CTFE] división por cero en tiempo de compilación")
             retornar 0
         retornar ld / rd
-    sea p_mod: entero = buscar_cadena(e, " % ", 0)
+    sea p_mod: entero = buscar_op_top_hm(e, " % ")
     si p_mod > 0:
         sea lm: entero = eval_ctfe_expr(subcadena(e, 0, p_mod), env_n, env_v, fns, errs, linea, steps, prof + 1)
         sea rm: entero = eval_ctfe_expr(subcadena(e, p_mod + 3, longitud_cadena(e)), env_n, env_v, fns, errs, linea, steps, prof + 1)

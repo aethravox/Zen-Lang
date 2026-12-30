@@ -287,33 +287,59 @@ funcion plegar_constante_binaria_mir(expr: texto) -> texto:
                     retornar entero_a_cadena(a << b)
                 si op == ">>" y b >= 0 y b < 63:
                     retornar entero_a_cadena(a >> b)
-            # Identidades algebraicas y reducción de fuerza seguras
-            si op == "+" y der == "0":
+            # Identidades algebraicas y reducción de fuerza seguras (solo operandos puros)
+            sea izq_puro: booleano = es_operando_puro_mir(izq)
+            sea der_puro: booleano = es_operando_puro_mir(der)
+            si op == "+" y der == "0" y izq_puro:
                 retornar izq
-            si op == "+" y izq == "0":
+            si op == "+" y izq == "0" y der_puro:
                 retornar der
-            si op == "-" y der == "0":
+            si op == "-" y der == "0" y izq_puro:
                 retornar izq
-            si op == "*" y der == "1":
+            si op == "*" y der == "1" y izq_puro:
                 retornar izq
-            si op == "*" y izq == "1":
+            si op == "*" y izq == "1" y der_puro:
                 retornar der
-            si op == "*" y (der == "0" o izq == "0"):
+            si op == "*" y ((der == "0" y izq_puro) o (izq == "0" y der_puro)):
                 retornar "0"
-            si op == "/" y der == "1":
+            si op == "/" y der == "1" y izq_puro:
                 retornar izq
-            si op == "|" y der == "0":
+            si op == "|" y der == "0" y izq_puro:
                 retornar izq
-            si op == "^" y der == "0":
+            si op == "|" y izq == "0" y der_puro:
+                retornar der
+            si op == "^" y der == "0" y izq_puro:
                 retornar izq
-            si (op == "<<" o op == ">>") y der == "0":
+            si op == "^" y izq == "0" y der_puro:
+                retornar der
+            si (op == "<<" o op == ">>") y der == "0" y izq_puro:
                 retornar izq
-            si (op == "-" o op == "^") y izq == der y longitud_cadena(izq) > 0:
+            si (op == "-" o op == "^") y izq == der y izq_puro:
                 retornar "0"
-            si op == "&" y (der == "0" o izq == "0"):
+            si op == "&" y ((der == "0" y izq_puro) o (izq == "0" y der_puro)):
                 retornar "0"
         oi = oi + 1
     retornar t
+
+funcion es_operando_puro_mir(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar falso
+    si es_entero_puro_mir(t):
+        retornar verdadero
+    sea c0: entero = caracter_en(t, 0)
+    sea ini_ok: booleano = (c0 >= 65 y c0 <= 90) o (c0 >= 97 y c0 <= 122) o c0 == 95
+    si no ini_ok:
+        retornar falso
+    sea i: entero = 1
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        sea ok: booleano = es_ident_mir_char(c) o c == 46
+        si no ok:
+            retornar falso
+        i = i + 1
+    retornar verdadero
 
 funcion detectar_deref_puntero_mir(tr: texto) -> texto:
     sea n: entero = longitud_cadena(tr)

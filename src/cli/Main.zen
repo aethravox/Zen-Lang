@@ -128,6 +128,8 @@ importar "ZenPipeline"
 importar "ZenSafetyPass"
 importar "ZenRTArenaAsync"
 importar "ZenRTWorkstealIO"
+importar "ZenDEX"
+importar "ZenFFIC"
 
 # CLI principal de Zen escrito en Zen (src/cli/Main.zen).
 # Agrupa el compilador (src/core/), la VM (src/VMZ/), el backend (src/LLVMZ/),
@@ -251,7 +253,7 @@ funcion principal() -> entero:
 
     si cmd == "doctor" o cmd == "diagnostico":
         mostrar estado_cargo("Entorno", "Zen Lang modular (src/cli/Main.zen)")
-        mostrar "  Herramientas integradas: build (multi-target/--bootstrap), check (AST+Borrow+RAII), test, fmt, studio VGZ, apk, czl"
+        mostrar "  Herramientas integradas: build (multi-target/--bootstrap), check (AST+Borrow+RAII+FFI), pipeline MIR opt, DEXZ (.dex v035), test, fmt, studio VGZ, apk, czl"
         sea lld_bin: texto = buscar_enlazador_nativo_llvmz()
         si longitud_cadena(lld_bin) > 0:
             mostrar estado_cargo("Linker", lld_bin)
@@ -337,6 +339,28 @@ funcion principal() -> entero:
             ai = ai + 1
         entrada_apk = resolver_entrada_cli(entrada_apk)
         retornar ejecutar_apk_con_clave_zen(entrada_apk, ks, ks_pass)
+
+    si cmd == "dex":
+        si total < 3:
+            mostrar "Uso: zen dex <entrada.zen> [salida.dex] [ClaseJava]"
+            retornar 2
+        sea ent_dex: texto = resolver_entrada_cli(obtener_arg(2))
+        si no existe_archivo(ent_dex):
+            mostrar error_cargo("no existe la entrada: " + ent_dex)
+            retornar 1
+        sea sal_dex: texto = unir_ruta("zentarget", nombre_base_sin_ext(ent_dex) + ".dex")
+        sea cls_dex: texto = "Main"
+        si total >= 4:
+            sal_dex = obtener_arg(3)
+        si total >= 5:
+            cls_dex = obtener_arg(4)
+        asegurar_dir_recursivo_fs(directorio_padre(sal_dex))
+        sea rep_dex: ReporteVerifDex = compilar_archivo_zen_a_dex(ent_dex, sal_dex, cls_dex)
+        mostrar formatear_reporte_dex(rep_dex)
+        si no rep_dex.ok:
+            retornar 1
+        mostrar estado_cargo("DEX", sal_dex)
+        retornar 0
 
     si cmd == "llvm":
         si total < 3:

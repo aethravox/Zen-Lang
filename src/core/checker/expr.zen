@@ -270,10 +270,25 @@ funcion es_asignacion_compatible_estricta(esperado: texto, encontrado: texto) ->
 
 funcion es_enviable_send(tipo: texto) -> booleano:
     sea nt: texto = limpiar_lifetime_ref_expr(tipo)
-    si buscar_cadena(nt, "ptr", 0) >= 0 o buscar_cadena(nt, "puntero", 0) >= 0 o buscar_cadena(nt, "*mut", 0) >= 0 o buscar_cadena(nt, "*const", 0) >= 0:
+    si nt == "ptr" o nt == "puntero" o buscar_cadena(nt, "*mut", 0) >= 0 o buscar_cadena(nt, "*const", 0) >= 0 o empieza_con(nt, "RawPtr"):
         retornar falso
-    si empieza_con(nt, "Rc<") o empieza_con(nt, "CeldaRef<") o empieza_con(nt, "RefCell<") o empieza_con(nt, "MutexGuard<") o empieza_con(nt, "Cell<") o empieza_con(nt, "Celda<"):
+    si empieza_con(nt, "Rc<") o empieza_con(nt, "MutexGuard<") o empieza_con(nt, "RwLockReadGuard<") o empieza_con(nt, "RwLockWriteGuard<"):
         retornar falso
+    si empieza_con(nt, "Arc<"):
+        sea a_args: lista = extraer_args_genericos_expr(nt)
+        si longitud(a_args) > 0:
+            retornar es_enviable_send(a_args[0]) y es_sincronizable_sync(a_args[0])
+        retornar verdadero
+    si empieza_con(nt, "Mutex<") o empieza_con(nt, "Cerrojo<") o empieza_con(nt, "RwLock<") o empieza_con(nt, "Candado<"):
+        sea m_args: lista = extraer_args_genericos_expr(nt)
+        si longitud(m_args) > 0:
+            retornar es_enviable_send(m_args[0])
+        retornar verdadero
+    si empieza_con(nt, "Cell<") o empieza_con(nt, "Celda<") o empieza_con(nt, "RefCell<") o empieza_con(nt, "CeldaRef<"):
+        sea c_args: lista = extraer_args_genericos_expr(nt)
+        si longitud(c_args) > 0:
+            retornar es_enviable_send(c_args[0])
+        retornar verdadero
     sea args: lista = extraer_args_genericos_expr(nt)
     sea i: entero = 0
     mientras i < longitud(args):
@@ -288,8 +303,15 @@ funcion es_sincronizable_sync(tipo: texto) -> booleano:
     sea nt: texto = limpiar_lifetime_ref_expr(tipo)
     si not_es_ptr_mut(nt) == falso:
         retornar falso
+    si nt == "ptr" o nt == "puntero" o buscar_cadena(nt, "*mut", 0) >= 0 o buscar_cadena(nt, "*const", 0) >= 0 o empieza_con(nt, "RawPtr"):
+        retornar falso
     si empieza_con(nt, "Cell<") o empieza_con(nt, "Celda<") o empieza_con(nt, "RefCell<") o empieza_con(nt, "CeldaRef<") o empieza_con(nt, "Rc<"):
         retornar falso
+    si empieza_con(nt, "Mutex<") o empieza_con(nt, "Cerrojo<") o empieza_con(nt, "RwLock<") o empieza_con(nt, "Candado<"):
+        sea m_args: lista = extraer_args_genericos_expr(nt)
+        si longitud(m_args) > 0:
+            retornar es_enviable_send(m_args[0])
+        retornar verdadero
     sea args: lista = extraer_args_genericos_expr(nt)
     sea i: entero = 0
     mientras i < longitud(args):

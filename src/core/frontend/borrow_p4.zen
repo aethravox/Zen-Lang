@@ -143,14 +143,18 @@ funcion es_tipo_send_profundo_own(tipo: texto, structs_info: lista, visitados: l
     si no es_enviable_send(tipo):
         retornar falso
     sea nt: texto = normalizar_alias_exacto_expr(limpiar_lifetime_ref_expr(tipo))
+    sea bn: texto = base_nombre_tipo_own(nt)
     sea args: lista = extraer_args_genericos_expr(nt)
+    si bn == "Arc" y longitud(args) > 0:
+        sea v_send: lista = clonar_lista_texto_own(visitados)
+        sea v_sync: lista = clonar_lista_texto_own(visitados)
+        retornar es_tipo_send_profundo_own(args[0], structs_info, v_send) y es_tipo_sync_profundo_own(args[0], structs_info, v_sync)
     sea ai: entero = 0
     mientras ai < longitud(args):
         sea arg_s: texto = args[ai]
-        si no es_tipo_send_profundo_own(arg_s, structs_info, visitados):
+        si no es_tipo_send_profundo_own(arg_s, structs_info, clonar_lista_texto_own(visitados)):
             retornar falso
         ai = ai + 1
-    sea bn: texto = base_nombre_tipo_own(nt)
     sea vi: entero = 0
     mientras vi < longitud(visitados):
         sea vis_s: texto = visitados[vi]
@@ -159,12 +163,13 @@ funcion es_tipo_send_profundo_own(tipo: texto, structs_info: lista, visitados: l
         vi = vi + 1
     sea sidx: entero = buscar_struct_def_own(structs_info, bn)
     si sidx >= 0:
-        agregar_elemento(visitados, bn)
+        sea next_vis: lista = clonar_lista_texto_own(visitados)
+        agregar_elemento(next_vis, bn)
         sea sd: StructDefOwn = structs_info[sidx]
         sea fi: entero = 0
         mientras fi < longitud(sd.campos_tipos):
             sea cmp_s: texto = sd.campos_tipos[fi]
-            si no es_tipo_send_profundo_own(cmp_s, structs_info, visitados):
+            si no es_tipo_send_profundo_own(cmp_s, structs_info, clonar_lista_texto_own(next_vis)):
                 retornar falso
             fi = fi + 1
     retornar verdadero
@@ -173,14 +178,16 @@ funcion es_tipo_sync_profundo_own(tipo: texto, structs_info: lista, visitados: l
     si no es_sincronizable_sync(tipo):
         retornar falso
     sea nt: texto = normalizar_alias_exacto_expr(limpiar_lifetime_ref_expr(tipo))
+    sea bn: texto = base_nombre_tipo_own(nt)
     sea args: lista = extraer_args_genericos_expr(nt)
+    si (bn == "Mutex" o bn == "Cerrojo" o bn == "RwLock" o bn == "Candado") y longitud(args) > 0:
+        retornar es_tipo_send_profundo_own(args[0], structs_info, clonar_lista_texto_own(visitados))
     sea ai: entero = 0
     mientras ai < longitud(args):
         sea arg_y: texto = args[ai]
-        si no es_tipo_sync_profundo_own(arg_y, structs_info, visitados):
+        si no es_tipo_sync_profundo_own(arg_y, structs_info, clonar_lista_texto_own(visitados)):
             retornar falso
         ai = ai + 1
-    sea bn: texto = base_nombre_tipo_own(nt)
     sea vi: entero = 0
     mientras vi < longitud(visitados):
         sea vis_y: texto = visitados[vi]
@@ -189,15 +196,16 @@ funcion es_tipo_sync_profundo_own(tipo: texto, structs_info: lista, visitados: l
         vi = vi + 1
     sea sidx: entero = buscar_struct_def_own(structs_info, bn)
     si sidx >= 0:
-        agregar_elemento(visitados, bn)
+        sea next_vis_y: lista = clonar_lista_texto_own(visitados)
+        agregar_elemento(next_vis_y, bn)
         sea sd: StructDefOwn = structs_info[sidx]
         sea fi: entero = 0
         mientras fi < longitud(sd.campos_tipos):
             sea cmp_y: texto = sd.campos_tipos[fi]
-            si no es_tipo_sync_profundo_own(cmp_y, structs_info, visitados):
+            si no es_tipo_sync_profundo_own(cmp_y, structs_info, clonar_lista_texto_own(next_vis_y)):
                 retornar falso
             fi = fi + 1
-    retornar es_tipo_send_profundo_own(tipo, structs_info, visitados)
+    retornar es_tipo_send_profundo_own(tipo, structs_info, clonar_lista_texto_own(visitados))
 
 funcion tipo_tiene_drop_own(ctx: ContextoOwnership, tipo: texto) -> booleano:
     sea bn: texto = base_nombre_tipo_own(tipo)

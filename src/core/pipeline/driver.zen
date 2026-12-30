@@ -96,7 +96,7 @@ funcion compilar_binario_pipeline_mir(entrada: texto, es_release: booleano, ejec
         retornar 1
     sea src: texto = leer_archivo(entrada)
     sea t0: entero = tiempo_ms()
-    sea res: ResultadoPipelineZen = ejecutar_pipeline_unificado_zen(entrada, src)
+    sea res: ResultadoPipelineZen = ejecutar_pipeline_unificado_modo_zen(entrada, src, es_release)
     si res.errores_total > 0:
         mostrar formatear_resumen_pipeline_zen(res)
         retornar 1

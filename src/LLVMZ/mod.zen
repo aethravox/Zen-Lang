@@ -18,6 +18,7 @@ importar "rt_arena_async.zen"
 importar "rt_worksteal_io.zen"
 importar "../core/backend/safety_pass.zen"
 importar "../core/pipeline/hir.zen"
+importar "../core/frontend/ffi_c.zen"
 
 # ZenLLVMZ — Módulo driver de backend LLVM escrito en Zen (vive en src/LLVMZ/).
 # Compila IR LLVM directamente en proceso via libLLVM.so (con fallback opcional a llc)
@@ -47,6 +48,36 @@ funcion preparar_ir_usuario_llvmz(entrada: texto, ir_code: texto, checked_arith:
     si incluir_dwarf y buscar_cadena(ir_eff, "!llvm.dbg.cu", 0) < 0 y longitud(fns_nom_u) > 0:
         ir_eff = anotar_dwarf_subprogramas_ir(ir_eff, fns_nom_u, fns_lin_u)
         ir_eff = ir_eff + "\n" + emitir_cabecera_dwarf_modulo_ir(entrada, fns_nom_u, fns_lin_u)
+    sea rep_ffi_u: ReporteFFIC = analizar_ffi_c_codigo(src_u)
+    si longitud(rep_ffi_u.errores) > 0:
+        mostrar formatear_reporte_ffi_c(rep_ffi_u)
+        retornar ""
+    si longitud(rep_ffi_u.externs) > 0 o longitud(rep_ffi_u.structs_c) > 0:
+        sea ffi_decls_raw: texto = emitir_decl_llvm_ffi_c(rep_ffi_u)
+        sea ffi_extra: lista = []
+        sea fi_n: entero = longitud_cadena(ffi_decls_raw)
+        sea fi_ini: entero = 0
+        sea fi_i: entero = 0
+        mientras fi_i <= fi_n:
+            si fi_i == fi_n o caracter_en(ffi_decls_raw, fi_i) == 10:
+                sea fln: texto = recortar_espacios(subcadena(ffi_decls_raw, fi_ini, fi_i))
+                si empieza_con(fln, "declare "):
+                    sea p_at: entero = buscar_cadena(fln, "@", 0)
+                    sea p_pa: entero = buscar_cadena(fln, "(", 0)
+                    si p_at >= 0 y p_pa > p_at:
+                        sea sig_ag: texto = subcadena(fln, p_at, p_pa + 1)
+                        si buscar_cadena(ir_eff, "declare ", 0) < 0 o buscar_cadena(ir_eff, sig_ag, 0) < 0:
+                            agregar_elemento(ffi_extra, fln + "\n")
+                sino si empieza_con(fln, "%struct."):
+                    sea p_eq_s: entero = buscar_cadena(fln, " = ", 0)
+                    si p_eq_s > 0:
+                        sea st_ag: texto = subcadena(fln, 0, p_eq_s + 3)
+                        si buscar_cadena(ir_eff, st_ag, 0) < 0:
+                            agregar_elemento(ffi_extra, fln + "\n")
+                fi_ini = fi_i + 1
+            fi_i = fi_i + 1
+        si longitud(ffi_extra) > 0:
+            ir_eff = unir_textos(ffi_extra) + "\n" + ir_eff
     sea viol_np_u: lista = verificar_no_panic_mangled_ir(ir_eff, fns_np_u, fns_nom_u)
     si longitud(viol_np_u) > 0:
         sea vi_u: entero = 0
@@ -204,6 +235,10 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
 
     sea bin_path: texto = unir_ruta(out_dir, nom_paq_b)
     sea usa_llvm_so: booleano = buscar_cadena(ir_code, "call i64 @zen_rt_llvm_", 0) >= 0 o buscar_cadena(ir_code, "call ptr @zen_rt_llvm_", 0) >= 0
+    sea src_link_b: texto = leer_archivo(entrada)
+    sea libs_ffi_b: lista = extraer_libs_link_ffi(src_link_b)
+    sea flags_ffi_b: texto = flags_link_ffi_para_libs(libs_ffi_b)
+    sea usa_ffi_dyn: booleano = longitud(libs_ffi_b) > 0
 
     si usa_llvm_so:
         sea ffi_ir: texto = emitir_ffi_entry_linux_x64_ir()
@@ -230,11 +265,23 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
                 prog_b = abortar_progreso_build(prog_b, "linker no encontrado")
                 mostrar texto_rojo("error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
                 retornar 1
-            sea cmd_dyn: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_dyn) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _zen_ffi_start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ffi_obj) + " " + escapar_sh_simple(so_obj) + " " + escapar_sh_simple(ir_obj) + " -lc -o " + escapar_sh_simple(bin_path)
+            sea cmd_dyn: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_dyn) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _zen_ffi_start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ffi_obj) + " " + escapar_sh_simple(so_obj) + " " + escapar_sh_simple(ir_obj) + " -lc" + flags_ffi_b + " -o " + escapar_sh_simple(bin_path)
             sea rc_ld_dyn: entero = ejecutar_comando(cmd_dyn)
             si rc_ld_dyn != 0:
                 prog_b = abortar_progreso_build(prog_b, "error en enlazador")
                 retornar rc_ld_dyn
+    sino si usa_ffi_dyn:
+        si no (rc_user == 2 y rc_rt == 2 y existe_archivo(bin_path)):
+            sea linker_ffi: texto = buscar_enlazador_nativo_llvmz()
+            si longitud_cadena(linker_ffi) == 0:
+                prog_b = abortar_progreso_build(prog_b, "linker no encontrado")
+                mostrar texto_rojo("error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
+                retornar 1
+            sea cmd_ffi: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_ffi) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ir_obj) + " -lc" + flags_ffi_b + " -o " + escapar_sh_simple(bin_path)
+            sea rc_ld_ffi: entero = ejecutar_comando(cmd_ffi)
+            si rc_ld_ffi != 0:
+                prog_b = abortar_progreso_build(prog_b, "error en enlazador")
+                retornar rc_ld_ffi
     sino:
         si no (rc_user == 2 y rc_rt == 2 y existe_archivo(bin_path)):
             sea linker_st: texto = buscar_enlazador_nativo_llvmz()

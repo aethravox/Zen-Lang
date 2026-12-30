@@ -6,11 +6,12 @@ importar "apk_crypto.zen"
 importar "apk_dex_axml.zen"
 importar "apk_zip.zen"
 importar "apk_keystore.zen"
+importar "../DEXZ/mod.zen"
 
 # ZenAPKBuilder — Constructor binario real de paquetes Android (.apk) firmados v2 en disco.
 # Port coordinador de src_rust/HZ/apk/mod.rs.
 
-funcion construir_artefactos_apk_con_clave(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto, pass_explicito: texto) -> entero:
+funcion construir_artefactos_apk_desde_fuente(ruta_zen: texto, nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto, pass_explicito: texto) -> entero:
     crear_dir(dir_salida)
     sea perms: lista = []
     agregar_elemento(perms, "android.permission.INTERNET")
@@ -21,7 +22,19 @@ funcion construir_artefactos_apk_con_clave(nombre_app: texto, paquete: texto, ab
 
     sea axml_bin: lista = construir_axml_binario_bytes(axml_desc, verdadero)
     sea arsc_bin: lista = construir_resources_arsc_bytes(paquete, nombre_app)
-    sea dex_bin: lista = generar_dex_minimal_bytes()
+    sea dex_bin: lista = []
+    sea dex_modo: texto = "stub"
+    si longitud_cadena(ruta_zen) > 0 y existe_archivo(ruta_zen):
+        sea src_apk: texto = leer_archivo(ruta_zen)
+        sea cls_apk: texto = paquete + ".Main"
+        sea dex_cand: lista = compilar_zen_a_dex_bytes(src_apk, cls_apk)
+        sea ver_cand: ReporteVerifDex = verificar_dex_basico_bytes(dex_cand)
+        si ver_cand.ok:
+            dex_bin = dex_cand
+            dex_modo = "DEXZ nativo v035"
+            mostrar "  " + formatear_reporte_dex(ver_cand)
+    si longitud(dex_bin) == 0:
+        dex_bin = generar_dex_minimal_bytes()
 
     sea ruta_dex: texto = unir_ruta(dir_salida, "classes.dex")
     escribir_archivo_bytes_b64(ruta_dex, dex_bin)
@@ -66,10 +79,13 @@ funcion construir_artefactos_apk_con_clave(nombre_app: texto, paquete: texto, ab
     mostrar "  - APK: " + ruta_apk + " (" + entero_a_cadena(longitud(apk_bytes)) + " bytes, " + v2_estado + ")"
     mostrar "  - AXML: " + ruta_axml + " (" + entero_a_cadena(longitud(axml_bin)) + " bytes)"
     mostrar "  - ARSC: " + ruta_arsc + " (" + entero_a_cadena(longitud(arsc_bin)) + " bytes)"
-    mostrar "  - DEX:  " + ruta_dex + " (" + entero_a_cadena(longitud(dex_bin)) + " bytes)"
+    mostrar "  - DEX:  " + ruta_dex + " (" + entero_a_cadena(longitud(dex_bin)) + " bytes, " + dex_modo + ")"
     si no ok_apk:
         retornar 1
     retornar 0
+
+funcion construir_artefactos_apk_con_clave(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto, pass_explicito: texto) -> entero:
+    retornar construir_artefactos_apk_desde_fuente("", nombre_app, paquete, abi, dir_salida, dir_proyecto, keystore_explicito, pass_explicito)
 
 funcion construir_artefactos_apk_con_keystore(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto) -> entero:
     retornar construir_artefactos_apk_con_clave(nombre_app, paquete, abi, dir_salida, dir_proyecto, keystore_explicito, "")

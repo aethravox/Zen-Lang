@@ -19,10 +19,16 @@ funcion texto_estado_http(codigo: entero) -> texto:
         retornar "OK"
     si codigo == 201:
         retornar "Created"
+    si codigo == 202:
+        retornar "Accepted"
     si codigo == 204:
         retornar "No Content"
     si codigo == 301:
         retornar "Moved Permanently"
+    si codigo == 302:
+        retornar "Found"
+    si codigo == 304:
+        retornar "Not Modified"
     si codigo == 400:
         retornar "Bad Request"
     si codigo == 401:
@@ -31,8 +37,20 @@ funcion texto_estado_http(codigo: entero) -> texto:
         retornar "Forbidden"
     si codigo == 404:
         retornar "Not Found"
+    si codigo == 405:
+        retornar "Method Not Allowed"
+    si codigo == 409:
+        retornar "Conflict"
+    si codigo == 422:
+        retornar "Unprocessable Entity"
+    si codigo == 429:
+        retornar "Too Many Requests"
     si codigo == 500:
         retornar "Internal Server Error"
+    si codigo == 502:
+        retornar "Bad Gateway"
+    si codigo == 503:
+        retornar "Service Unavailable"
     retornar "Status"
 
 funcion construir_peticion_get(host: texto, ruta: texto) -> texto:
@@ -69,3 +87,34 @@ funcion parsear_host_url(url: texto) -> texto:
     si barra < 0:
         retornar subcadena(url, inicio, longitud_cadena(url))
     retornar subcadena(url, inicio, barra)
+
+funcion http_es_exitoso(codigo: entero) -> booleano:
+    retornar codigo >= 200 y codigo < 300
+
+funcion http_parsear_estado(resp_raw: texto) -> entero:
+    sea sp: entero = buscar_cadena(resp_raw, " ", 0)
+    si sp < 0:
+        retornar 0
+    sea i: entero = sp + 1
+    sea n: entero = longitud_cadena(resp_raw)
+    sea code: entero = 0
+    sea digitos: entero = 0
+    mientras i < n y digitos < 3:
+        sea c: entero = caracter_en(resp_raw, i)
+        si c < 48 o c > 57:
+            romper
+        code = code * 10 + (c - 48)
+        digitos = digitos + 1
+        i = i + 1
+    si digitos == 3:
+        retornar code
+    retornar 0
+
+funcion http_parsear_cuerpo(resp_raw: texto) -> texto:
+    sea sep: entero = buscar_cadena(resp_raw, "\r\n\r\n", 0)
+    si sep >= 0:
+        retornar subcadena(resp_raw, sep + 4, longitud_cadena(resp_raw))
+    sea sep_lf: entero = buscar_cadena(resp_raw, "\n\n", 0)
+    si sep_lf >= 0:
+        retornar subcadena(resp_raw, sep_lf + 2, longitud_cadena(resp_raw))
+    retornar ""

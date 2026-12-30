@@ -204,30 +204,151 @@ funcion poblar_params_fn_hm(tr: texto, env_n: lista, env_t: lista) -> entero:
         i = i + 1
     retornar longitud(raw_ps)
 
+funcion es_envuelta_parens_hm(e: texto) -> booleano:
+    sea n: entero = longitud_cadena(e)
+    si n < 2 o caracter_en(e, 0) != 40 o caracter_en(e, n - 1) != 41:
+        retornar falso
+    sea i: entero = 0
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(e, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40:
+                prof = prof + 1
+            sino si c == 41:
+                prof = prof - 1
+                si prof == 0:
+                    retornar i == n - 1
+        i = i + 1
+    retornar falso
+
+funcion extraer_llamada_top_hm(e: texto) -> texto:
+    sea n: entero = longitud_cadena(e)
+    si n < 3:
+        retornar ""
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(e, i)
+        sea ok_c: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+        si ok_c:
+            i = i + 1
+        sino:
+            romper
+    si i == 0 o i >= n o caracter_en(e, i) != 40:
+        retornar ""
+    sea c0: entero = caracter_en(e, 0)
+    si c0 >= 48 y c0 <= 57:
+        retornar ""
+    sea nom: texto = subcadena(e, 0, i)
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    sea j: entero = i
+    mientras j < n:
+        sea ch: entero = caracter_en(e, j)
+        si en_str:
+            si ch == 92 y j + 1 < n:
+                j = j + 2
+                continuar
+            si ch == 34:
+                en_str = falso
+        sino:
+            si ch == 34:
+                en_str = verdadero
+            sino si ch == 40:
+                prof = prof + 1
+            sino si ch == 41:
+                prof = prof - 1
+                si prof == 0:
+                    si j == n - 1:
+                        retornar nom
+                    retornar ""
+        j = j + 1
+    retornar ""
+
 funcion inferir_tipo_expr_hm(expr_raw: texto, env_n: lista, env_t: lista, fn_noms: lista, fn_rets: lista) -> texto:
-    sea e: texto = recortar_espacios(expr_raw)
+    sea e: texto = recortar_comentario_inline_hm(expr_raw)
     si longitud_cadena(e) == 0:
         retornar "desconocido"
+    si es_envuelta_parens_hm(e):
+        retornar inferir_tipo_expr_hm(subcadena(e, 1, longitud_cadena(e) - 1), env_n, env_t, fn_noms, fn_rets)
     si es_literal_cadena_simple_hm(e):
         retornar "texto"
     si e == "verdadero" o e == "falso" o e == "true" o e == "false":
         retornar "booleano"
-    si buscar_cadena(e, " == ", 0) >= 0 o buscar_cadena(e, " != ", 0) >= 0 o buscar_cadena(e, " < ", 0) >= 0 o buscar_cadena(e, " > ", 0) >= 0 o buscar_cadena(e, " <= ", 0) >= 0 o buscar_cadena(e, " >= ", 0) >= 0 o buscar_cadena(e, " && ", 0) >= 0 o buscar_cadena(e, " || ", 0) >= 0:
-        retornar "booleano"
+    si empieza_con(e, "[") y termina_en(e, "]"):
+        retornar "lista"
+    si empieza_con(e, "{") y termina_en(e, "}"):
+        retornar "mapa"
+    si empieza_con(e, "|") o empieza_con(e, "move |") o empieza_con(e, "mover |"):
+        retornar "Closure"
+    si es_expr_entera_hm(e):
+        retornar "entero"
     sea c0: entero = caracter_en(e, 0)
     si (c0 >= 48 y c0 <= 57) o (c0 == 45 y longitud_cadena(e) > 1 y caracter_en(e, 1) >= 48 y caracter_en(e, 1) <= 57):
-        si buscar_cadena(e, ".", 0) > 0:
+        si buscar_cadena(e, " ", 0) < 0 y buscar_cadena(e, ".", 0) > 0:
             retornar "flotante"
-        retornar "entero"
-    sea p_op: entero = buscar_cadena(e, "(", 0)
-    si p_op > 0 y termina_en(e, ")") y buscar_cadena(e, " + ", 0) < 0 y buscar_cadena(e, " - ", 0) < 0 y buscar_cadena(e, " * ", 0) < 0 y and_not_space_hm(subcadena(e, 0, p_op)):
-        sea fnom: texto = recortar_espacios(subcadena(e, 0, p_op))
+
+    # Comparaciones y operadores lógicos SOLO a profundidad 0 y fuera de comillas
+    si buscar_op_top_hm(e, " || ") > 0 o buscar_op_top_hm(e, " o ") > 0 o buscar_op_top_hm(e, " && ") > 0 o buscar_op_top_hm(e, " y ") > 0:
+        retornar "booleano"
+    si buscar_op_top_hm(e, " == ") > 0 o buscar_op_top_hm(e, " != ") > 0 o buscar_op_top_hm(e, " <= ") > 0 o buscar_op_top_hm(e, " >= ") > 0 o buscar_op_top_hm(e, " < ") > 0 o buscar_op_top_hm(e, " > ") > 0:
+        retornar "booleano"
+    si empieza_con(e, "no ") o (empieza_con(e, "!") y no empieza_con(e, "!=")):
+        retornar "booleano"
+
+    # Aritmética y concatenación a profundidad 0
+    sea p_add: entero = buscar_op_top_hm(e, " + ")
+    si p_add > 0:
+        sea tl_a: texto = inferir_tipo_expr_hm(subcadena(e, 0, p_add), env_n, env_t, fn_noms, fn_rets)
+        sea tr_a: texto = inferir_tipo_expr_hm(subcadena(e, p_add + 3, longitud_cadena(e)), env_n, env_t, fn_noms, fn_rets)
+        si tl_a == "texto" o tr_a == "texto":
+            retornar "texto"
+        si tl_a == "flotante" o tr_a == "flotante":
+            retornar "flotante"
+        si tl_a == "entero" y tr_a == "entero":
+            retornar "entero"
+        retornar "desconocido"
+
+    sea b_ops: lista = [" - ", " * ", " / ", " % "]
+    sea boi: entero = 0
+    mientras boi < longitud(b_ops):
+        sea p_bo: entero = buscar_op_top_hm(e, b_ops[boi])
+        si p_bo > 0:
+            sea tl_b: texto = inferir_tipo_expr_hm(subcadena(e, 0, p_bo), env_n, env_t, fn_noms, fn_rets)
+            sea tr_b: texto = inferir_tipo_expr_hm(subcadena(e, p_bo + 3, longitud_cadena(e)), env_n, env_t, fn_noms, fn_rets)
+            si tl_b == "flotante" o tr_b == "flotante":
+                retornar "flotante"
+            si tl_b == "entero" y tr_b == "entero":
+                retornar "entero"
+            retornar "desconocido"
+        boi = boi + 1
+
+    # Llamadas de primer nivel balanceadas
+    sea fnom: texto = extraer_llamada_top_hm(e)
+    si longitud_cadena(fnom) > 0:
         sea fi: entero = longitud(fn_noms) - 1
         mientras fi >= 0:
             sea fn_cur: texto = fn_noms[fi]
             si fn_cur == fnom:
                 retornar fn_rets[fi]
             fi = fi - 1
+        si fnom == "entero_a_cadena" o fnom == "int_to_str" o fnom == "leer_archivo" o fnom == "subcadena" o fnom == "recortar_espacios" o fnom == "unir_textos" o fnom == "codigo_a_cadena":
+            retornar "texto"
+        si fnom == "longitud" o fnom == "longitud_cadena" o fnom == "string_len" o fnom == "convertir_entero" o fnom == "caracter_en" o fnom == "buscar_cadena":
+            retornar "entero"
+        si fnom == "existe_archivo" o fnom == "es_directorio" o fnom == "empieza_con" o fnom == "termina_en":
+            retornar "booleano"
+        retornar "desconocido"
+
     sea i: entero = longitud(env_n) - 1
     mientras i >= 0:
         sea en_i: texto = env_n[i]

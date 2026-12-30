@@ -10,6 +10,7 @@ importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
 importar "../core/frontend/generics.zen"
 importar "../core/frontend/hm_ctfe.zen"
+importar "../core/frontend/ffi_c.zen"
 importar "../core/pipeline/mod.zen"
 importar "../core/pipeline/driver.zen"
 importar "../tools/fs.zen"
@@ -36,6 +37,10 @@ funcion verificar_seguridad_archivo_ext_cli(ruta: texto, estricto_raii: booleano
     sea ctx_b: ContextoOwnership = verificar_borrow_archivo(ruta, src)
     si longitud(ctx_b.errores) > 0:
         mostrar formatear_reporte_borrow(ctx_b)
+        retornar 2
+    sea rep_ffi_s: ReporteFFIC = analizar_ffi_c_codigo(src)
+    si longitud(rep_ffi_s.errores) > 0:
+        mostrar formatear_reporte_ffi_c(rep_ffi_s)
         retornar 2
     sea rr: ReporteRAII = analizar_raii_codigo(src)
     si rr.posibles_fugas > 0 o longitud(rr.avisos) > 0:

@@ -232,6 +232,152 @@ funcion recalcular_alcanzabilidad_mir(fn_mir: FuncionMIR) -> FuncionMIR:
         bi = bi + 1
     retornar fn_mir
 
+funcion es_ident_simple_mir(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar falso
+    si t == "verdadero" o t == "falso" o t == "true" o t == "false" o t == "nulo" o t == "null" o t == "ninguno":
+        retornar falso
+    sea c0: entero = caracter_en(t, 0)
+    sea ini_ok: booleano = (c0 >= 65 y c0 <= 90) o (c0 >= 97 y c0 <= 122) o c0 == 95
+    si no ini_ok:
+        retornar falso
+    sea i: entero = 1
+    mientras i < n:
+        si no es_ident_mir_char(caracter_en(t, i)):
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion invalidar_copias_mir(cp_keys: lista, cp_vals: lista, nombre_var: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(cp_keys):
+        si cp_keys[i] == nombre_var o cp_vals[i] == nombre_var:
+            cp_vals[i] = ""
+        i = i + 1
+    retornar 0
+
+funcion resolver_operando_mir(op_s: texto, c_keys: lista, c_vals: lista, cp_keys: lista, cp_vals: lista) -> texto:
+    sea t: texto = recortar_espacios(op_s)
+    sea sub_c: texto = buscar_const_mir(c_keys, c_vals, t)
+    si longitud_cadena(sub_c) > 0:
+        retornar sub_c
+    sea sub_cp: texto = buscar_const_mir(cp_keys, cp_vals, t)
+    si longitud_cadena(sub_cp) > 0:
+        retornar sub_cp
+    retornar t
+
+funcion propagar_en_expr_mir(expr: texto, c_keys: lista, c_vals: lista, cp_keys: lista, cp_vals: lista) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    si es_ident_simple_mir(t):
+        retornar resolver_operando_mir(t, c_keys, c_vals, cp_keys, cp_vals)
+    sea ops: lista = ["==", "!=", "<=", ">=", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"]
+    sea oi: entero = 0
+    mientras oi < longitud(ops):
+        sea op_s: texto = ops[oi]
+        sea pat: texto = " " + op_s + " "
+        sea pos: entero = buscar_cadena(t, pat, 0)
+        si pos > 0:
+            sea izq: texto = recortar_espacios(subcadena(t, 0, pos))
+            sea der: texto = recortar_espacios(subcadena(t, pos + longitud_cadena(pat), longitud_cadena(t)))
+            sea izq_r: texto = izq
+            sea der_r: texto = der
+            si es_ident_simple_mir(izq):
+                izq_r = resolver_operando_mir(izq, c_keys, c_vals, cp_keys, cp_vals)
+            si es_ident_simple_mir(der):
+                der_r = resolver_operando_mir(der, c_keys, c_vals, cp_keys, cp_vals)
+            si izq_r != izq o der_r != der:
+                retornar izq_r + pat + der_r
+            retornar t
+        oi = oi + 1
+    retornar t
+
+funcion es_asignacion_pura_mir(ins: InstruccionMIR) -> booleano:
+    si ins.op != "assign":
+        retornar falso
+    si no es_ident_simple_mir(ins.destino):
+        retornar falso
+    sea src: texto = recortar_espacios(ins.origen_izq)
+    si buscar_cadena(src, "(", 0) >= 0:
+        retornar falso
+    si longitud_cadena(detectar_deref_puntero_mir(src)) > 0:
+        retornar falso
+    retornar verdadero
+
+funcion eliminar_asignaciones_muertas_bloque_mir(blk: BloqueBasicoMIR) -> BloqueBasicoMIR:
+    sea n: entero = longitud(blk.instrucciones)
+    si n <= 1:
+        retornar blk
+    sea nuevas: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea ins: InstruccionMIR = blk.instrucciones[i]
+        sea es_muerta: booleano = falso
+        si es_asignacion_pura_mir(ins):
+            sea dst: texto = ins.destino
+            sea j: entero = i + 1
+            mientras j < n:
+                sea nxt: InstruccionMIR = blk.instrucciones[j]
+                si nxt.op == "call" o nxt.op == "drop" o nxt.op == "move" o nxt.op == "borrow_shared" o nxt.op == "borrow_mut" o nxt.op == "deref_read":
+                    romper
+                si contiene_ident_mir(nxt.origen_izq, dst) o contiene_ident_mir(nxt.origen_der, dst):
+                    romper
+                si nxt.op == "assign" y nxt.destino == dst:
+                    es_muerta = verdadero
+                    romper
+                j = j + 1
+        si no es_muerta:
+            agregar_elemento(nuevas, ins)
+        i = i + 1
+    blk.instrucciones = nuevas
+    retornar blk
+
+funcion compactar_bloques_inalcanzables_mir(fn_mir: FuncionMIR) -> FuncionMIR:
+    fn_mir = recalcular_alcanzabilidad_mir(fn_mir)
+    sea vivos_ids: lista = []
+    sea vivos: lista = []
+    sea bi: entero = 0
+    mientras bi < longitud(fn_mir.bloques):
+        sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
+        si blk.alcanzable:
+            agregar_elemento(vivos_ids, blk.id)
+            agregar_elemento(vivos, blk)
+        bi = bi + 1
+    sea vi: entero = 0
+    mientras vi < longitud(vivos):
+        sea vb: BloqueBasicoMIR = vivos[vi]
+        si vb.sucesor_a >= 0 y no contiene_entero_lista_mir(vivos_ids, vb.sucesor_a):
+            vb.sucesor_a = -1
+        si vb.sucesor_b >= 0 y no contiene_entero_lista_mir(vivos_ids, vb.sucesor_b):
+            vb.sucesor_b = -1
+        vivos[vi] = vb
+        vi = vi + 1
+    fn_mir.bloques = vivos
+    retornar fn_mir
+
+funcion contar_instrucciones_mir(prog: ProgramaMIR) -> entero:
+    sea total: entero = 0
+    sea fi: entero = 0
+    mientras fi < longitud(prog.funciones):
+        sea fn_m: FuncionMIR = prog.funciones[fi]
+        sea bi: entero = 0
+        mientras bi < longitud(fn_m.bloques):
+            sea blk: BloqueBasicoMIR = fn_m.bloques[bi]
+            total = total + longitud(blk.instrucciones)
+            bi = bi + 1
+        fi = fi + 1
+    retornar total
+
+funcion contar_bloques_mir(prog: ProgramaMIR) -> entero:
+    sea total: entero = 0
+    sea fi: entero = 0
+    mientras fi < longitud(prog.funciones):
+        sea fn_m: FuncionMIR = prog.funciones[fi]
+        total = total + longitud(fn_m.bloques)
+        fi = fi + 1
+    retornar total
+
 funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
     sea nuevas_fns: lista = []
     sea fi: entero = 0
@@ -245,29 +391,38 @@ funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
             sea nuevas_ins: lista = []
             sea c_keys: lista = []
             sea c_vals: lista = []
+            sea cp_keys: lista = []
+            sea cp_vals: lista = []
             sea ii: entero = 0
             mientras ii < longitud(blk.instrucciones):
                 sea ins: InstruccionMIR = blk.instrucciones[ii]
                 si ins.op == "assign" o ins.op == "return_val":
                     sea folded: texto = plegar_constante_binaria_mir(ins.origen_izq)
-                    sea sub_c: texto = buscar_const_mir(c_keys, c_vals, folded)
-                    si longitud_cadena(sub_c) > 0:
-                        folded = sub_c
+                    sea prop: texto = propagar_en_expr_mir(folded, c_keys, c_vals, cp_keys, cp_vals)
+                    si prop != folded:
+                        folded = plegar_constante_binaria_mir(prop)
                     ins.origen_izq = folded
                     si ins.op == "assign" y longitud_cadena(ins.destino) > 0:
+                        invalidar_copias_mir(cp_keys, cp_vals, ins.destino)
                         si es_entero_puro_mir(folded):
                             actualizar_const_mir(c_keys, c_vals, ins.destino, folded)
                         sino:
                             actualizar_const_mir(c_keys, c_vals, ins.destino, "")
+                            si es_ident_simple_mir(folded) y folded != ins.destino:
+                                actualizar_const_mir(cp_keys, cp_vals, ins.destino, folded)
                 sino si ins.op == "call" o ins.op == "move" o ins.op == "drop" o ins.op == "deref_read":
                     si longitud_cadena(ins.destino) > 0:
                         actualizar_const_mir(c_keys, c_vals, ins.destino, "")
+                        invalidar_copias_mir(cp_keys, cp_vals, ins.destino)
                     si ins.op == "call":
                         c_keys = []
                         c_vals = []
+                        cp_keys = []
+                        cp_vals = []
                 agregar_elemento(nuevas_ins, ins)
                 ii = ii + 1
             blk.instrucciones = nuevas_ins
+            blk = eliminar_asignaciones_muertas_bloque_mir(blk)
             si blk.terminador == "switchInt" y blk.sucesor_a >= 0 y blk.sucesor_b >= 0:
                 sea sw_e: texto = recortar_espacios(blk.condicion)
                 si empieza_con(sw_e, "si "):
@@ -280,9 +435,7 @@ funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
                     sw_e = recortar_espacios(subcadena(sw_e, 8, longitud_cadena(sw_e)))
                 si termina_en(sw_e, ":") o termina_en(sw_e, "{"):
                     sw_e = recortar_espacios(subcadena(sw_e, 0, longitud_cadena(sw_e) - 1))
-                sea sw_sub: texto = buscar_const_mir(c_keys, c_vals, sw_e)
-                si longitud_cadena(sw_sub) > 0:
-                    sw_e = sw_sub
+                sw_e = propagar_en_expr_mir(sw_e, c_keys, c_vals, cp_keys, cp_vals)
                 sea sw_fold: texto = plegar_constante_binaria_mir(sw_e)
                 si sw_fold == "verdadero" o sw_fold == "true" o sw_fold == "1":
                     blk.terminador = "goto"
@@ -298,6 +451,17 @@ funcion optimizar_mir_programa(prog: ProgramaMIR) -> ProgramaMIR:
         agregar_elemento(nuevas_fns, fn_m)
         fi = fi + 1
     retornar ProgramaMIR(nuevas_fns, prog.errores, prog.avisos)
+
+funcion optimizar_mir_release_programa(prog: ProgramaMIR) -> ProgramaMIR:
+    sea opt: ProgramaMIR = optimizar_mir_programa(prog)
+    opt = optimizar_mir_programa(opt)
+    sea fns_cmp: lista = []
+    sea fi: entero = 0
+    mientras fi < longitud(opt.funciones):
+        sea fn_m: FuncionMIR = compactar_bloques_inalcanzables_mir(opt.funciones[fi])
+        agregar_elemento(fns_cmp, fn_m)
+        fi = fi + 1
+    retornar ProgramaMIR(fns_cmp, opt.errores, opt.avisos)
 
 funcion max_linea_en_bucle_para_uso_mir(fn_mir: FuncionMIR, linea_uso: entero, linea_inicio_prestamo: entero) -> entero:
     sea res_max: entero = linea_uso

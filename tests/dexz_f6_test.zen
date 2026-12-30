@@ -1,0 +1,150 @@
+Lenguaje "español"
+Registrar "TestDEXZF6"
+
+importar "../src/tools/fs.zen"
+importar "../src/tools/apk_crypto.zen"
+importar "../src/DEXZ/uleb128.zen"
+importar "../src/DEXZ/opcodes.zen"
+importar "../src/DEXZ/builder.zen"
+importar "../src/DEXZ/mod.zen"
+
+funcion prueba_1_uleb128_y_sleb128() -> booleano:
+    sea u: lista = []
+    push_uleb128_dex(u, 0)
+    push_uleb128_dex(u, 127)
+    push_uleb128_dex(u, 128)
+    push_uleb128_dex(u, 624485)
+    # 0 -> [0], 127 -> [127], 128 -> [0x80, 0x01], 624485 -> [0xE5, 0x8E, 0x26]
+    sea ok_u: booleano = longitud(u) == 7 y u[0] == 0 y u[1] == 127 y u[2] == 128 y u[3] == 1 y u[4] == 229 y u[5] == 142 y u[6] == 38
+    sea s: lista = []
+    push_sleb128_dex(s, 0)
+    push_sleb128_dex(s, -1)
+    push_sleb128_dex(s, 127)
+    push_sleb128_dex(s, -128)
+    # 0 -> [0x00], -1 -> [0x7f], 127 -> [0xff, 0x00], -128 -> [0x80, 0x7f]
+    sea ok_s: booleano = longitud(s) == 6 y s[0] == 0 y s[1] == 127 y s[2] == 255 y s[3] == 0 y s[4] == 128 y s[5] == 127
+    retornar ok_u y ok_s
+
+funcion prueba_2_sha1_puro_rfc3174() -> booleano:
+    # SHA-1("abc") = a9993e36 4706816a ba3e2571 7850c26c 9cd0d89d
+    sea datos: lista = []
+    push_bytes_texto(datos, "abc")
+    sea dg: lista = sha1_bytes_desde_dex(datos, 0)
+    retornar longitud(dg) == 20 y dg[0] == 169 y dg[1] == 153 y dg[2] == 62 y dg[3] == 54 y dg[19] == 157
+
+funcion prueba_3_opcodes_dalvik_exactos() -> booleano:
+    sea ins: lista = []
+    dex_const4(ins, 0, 5)
+    dex_const16(ins, 1, 1000)
+    dex_binop_int(ins, dex_opcode_bin_int("+"), 2, 0, 1)
+    dex_return(ins, 2)
+    # const/4 v0, 5 => 0x5012 (20498)
+    # const/16 v1, 1000 => 0x0113 (275), 1000
+    # add-int v2, v0, v1 => 0x0290 (656), 0x0100 (256)
+    # return v2 => 0x020f (527)
+    retornar longitud(ins) == 6 y ins[0] == 20498 y ins[1] == 275 y ins[2] == 1000 y ins[3] == 656 y ins[4] == 256 y ins[5] == 527
+
+funcion prueba_4_dex_minimo_compilado() -> booleano:
+    sea cod: texto = "funcion principal() -> vacio:\n    mostrar \"Hola desde Zen en Android\"\n    retornar\n"
+    sea dex: lista = compilar_zen_a_dex_bytes(cod, "com.zen.Hola")
+    sea rep: ReporteVerifDex = verificar_dex_basico_bytes(dex)
+    si no rep.ok:
+        mostrar formatear_reporte_dex(rep)
+        retornar falso
+    retornar rep.sha1_ok y rep.adler_ok y rep.num_classes == 1 y rep.num_methods >= 4 y rep.num_fields >= 1
+
+funcion prueba_5_dex_aritmetica_y_llamadas() -> booleano:
+    sea cod: texto = "funcion sumar(a: entero, b: entero) -> entero:\n    retornar a + b\nfuncion principal() -> entero:\n    sea x: entero = sumar(20, 22)\n    mostrar x\n    retornar x\n"
+    sea dex: lista = compilar_zen_a_dex_bytes(cod, "com.zen.Calc")
+    sea rep: ReporteVerifDex = verificar_dex_basico_bytes(dex)
+    si no rep.ok:
+        mostrar formatear_reporte_dex(rep)
+        retornar falso
+    retornar rep.num_methods >= 5 y rep.num_protos >= 3
+
+funcion prueba_6_dex_if_else_y_while() -> booleano:
+    sea cod: texto = "funcion contar(n: entero) -> entero:\n    sea i: entero = 0\n    sea total: entero = 0\n    mientras i < n:\n        si i > 2:\n            total = total + i\n        sino:\n            total = total + 1\n        i = i + 1\n    retornar total\nfuncion principal() -> entero:\n    retornar contar(6)\n"
+    sea dex: lista = compilar_zen_a_dex_bytes(cod, "com.zen.Loops")
+    sea rep: ReporteVerifDex = verificar_dex_basico_bytes(dex)
+    si no rep.ok:
+        mostrar formatear_reporte_dex(rep)
+        retornar falso
+    retornar rep.tamano > 300 y rep.sha1_ok y rep.adler_ok
+
+funcion prueba_7_dex_detecta_corrupcion() -> booleano:
+    sea cod: texto = "funcion principal() -> vacio:\n    retornar\n"
+    sea dex: lista = compilar_zen_a_dex_bytes(cod, "Main")
+    dex[longitud(dex) - 1] = (dex[longitud(dex) - 1] + 1) % 256
+    sea rep: ReporteVerifDex = verificar_dex_basico_bytes(dex)
+    retornar no rep.ok y no rep.sha1_ok y no rep.adler_ok
+
+funcion prueba_8_dex_normalizacion_clase_java() -> booleano:
+    sea d1: texto = normalizar_clase_java_dex("com.zen.miapp.Main")
+    sea d2: texto = normalizar_clase_java_dex("LMain;")
+    sea d3: texto = normalizar_clase_java_dex("")
+    retornar d1 == "Lcom/zen/miapp/Main;" y d2 == "LMain;" y d3 == "LMain;"
+
+funcion prueba_9_dex_escribe_archivo_real() -> booleano:
+    sea ruta_src: texto = "/tmp/_zen_f6_demo.zen"
+    sea ruta_dex: texto = "/tmp/_zen_f6_demo.dex"
+    sea cod: texto = "funcion doble(n: entero) -> entero:\n    retornar n * 2\nfuncion principal() -> vacio:\n    sea r: entero = doble(21)\n    mostrar \"Resultado Zen DEX\"\n    mostrar r\n    retornar\n"
+    escribir_archivo(ruta_src, cod)
+    sea rep: ReporteVerifDex = compilar_archivo_zen_a_dex(ruta_src, ruta_dex, "com.zen.DemoApp")
+    si no rep.ok o no existe_archivo(ruta_dex):
+        mostrar formatear_reporte_dex(rep)
+        retornar falso
+    sea bytes_disco: lista = leer_archivo_bytes_od(ruta_dex)
+    sea rep2: ReporteVerifDex = verificar_dex_basico_bytes(bytes_disco)
+    retornar rep2.ok y rep2.tamano == rep.tamano
+
+funcion prueba_10_dex_map_list_y_tablas_ordenadas() -> booleano:
+    sea cod: texto = "funcion z_fn(a: entero) -> entero:\n    retornar a + 100000\nfuncion a_fn(s: texto) -> texto:\n    retornar s\nfuncion principal() -> vacio:\n    mostrar z_fn(1)\n    retornar\n"
+    sea dex: lista = compilar_zen_a_dex_bytes(cod, "com.zen.Sorted")
+    sea map_off: entero = leer_u32_le_dex(dex, 52)
+    sea map_cnt: entero = leer_u32_le_dex(dex, map_off)
+    si map_cnt < 8:
+        retornar falso
+    # Verificar que los offsets de map_list estén en orden estrictamente creciente
+    sea prev_off: entero = -1
+    sea i: entero = 0
+    mientras i < map_cnt:
+        sea cur_off: entero = leer_u32_le_dex(dex, map_off + 4 + (i * 12) + 8)
+        si cur_off <= prev_off:
+            retornar falso
+        prev_off = cur_off
+        i = i + 1
+    retornar verdadero
+
+funcion principal() -> entero:
+    si no prueba_1_uleb128_y_sleb128():
+        mostrar "FAIL: 1_uleb128_y_sleb128"
+        retornar 1
+    si no prueba_2_sha1_puro_rfc3174():
+        mostrar "FAIL: 2_sha1_puro_rfc3174"
+        retornar 1
+    si no prueba_3_opcodes_dalvik_exactos():
+        mostrar "FAIL: 3_opcodes_dalvik_exactos"
+        retornar 1
+    si no prueba_4_dex_minimo_compilado():
+        mostrar "FAIL: 4_dex_minimo_compilado"
+        retornar 1
+    si no prueba_5_dex_aritmetica_y_llamadas():
+        mostrar "FAIL: 5_dex_aritmetica_y_llamadas"
+        retornar 1
+    si no prueba_6_dex_if_else_y_while():
+        mostrar "FAIL: 6_dex_if_else_y_while"
+        retornar 1
+    si no prueba_7_dex_detecta_corrupcion():
+        mostrar "FAIL: 7_dex_detecta_corrupcion"
+        retornar 1
+    si no prueba_8_dex_normalizacion_clase_java():
+        mostrar "FAIL: 8_dex_normalizacion_clase_java"
+        retornar 1
+    si no prueba_9_dex_escribe_archivo_real():
+        mostrar "FAIL: 9_dex_escribe_archivo_real"
+        retornar 1
+    si no prueba_10_dex_map_list_y_tablas_ordenadas():
+        mostrar "FAIL: 10_dex_map_list_y_tablas_ordenadas"
+        retornar 1
+    mostrar "PASS: dexz_f6_test (10/10)"
+    retornar 0

@@ -1,0 +1,157 @@
+Lenguaje "español"
+Registrar "TestErgonomicsF4"
+
+importar "../src/tools/fs.zen"
+importar "../src/core/frontend/hm_ctfe.zen"
+importar "../src/core/frontend/loops_closure.zen"
+importar "../src/core/frontend/generics.zen"
+importar "../src/core/frontend/raii.zen"
+importar "../src/core/frontend/borrow.zen"
+
+funcion prueba_1_hm_unificacion_y_alias() -> booleano:
+    sea k: lista = []
+    sea v: lista = []
+    sea errs: lista = []
+    sea ok1: booleano = unificar_hm("?T1", "int", k, v, errs, 1)
+    sea ok2: booleano = unificar_hm("Vec<?T1>", "Lista<entero>", k, v, errs, 2)
+    sea res: texto = aplicar_subst_hm(k, v, "Option<?T1>", 0)
+    sea bad_inf: booleano = unificar_hm("?T2", "Lista<?T2>", k, v, errs, 3)
+    sea bad_mix: booleano = unificar_hm("entero", "texto", k, v, errs, 4)
+    retornar ok1 y ok2 y res == "Opcion<entero>" y no bad_inf y no bad_mix y longitud(errs) >= 2
+
+funcion prueba_2_hm_sin_falsos_positivos_y_expr() -> booleano:
+    sea cod: texto = "funcion demo(a: entero, b: entero) -> texto:\n    sea msg: texto = \"a == b && c > d\" # comentario >\n    sea pats: lista = [\"_ si x > 0\", \"a != b\"]\n    sea dic: mapa = {\"k\": \"v\"}\n    sea cb: Closure = mover |x: entero| -> entero: x + 1\n    sea suma: entero = (a + b) * 2 # calc\n    sea s: texto = \"n=\" + entero_a_cadena(suma)\n    sea ok: booleano = (a == b) o (a > 0)\n    retornar msg + s\n"
+    sea rep: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod)
+    si longitud(rep.errores) != 0:
+        mostrar formatear_reporte_hm_ctfe(rep)
+        retornar falso
+    retornar rep.unificaciones >= 6
+
+funcion prueba_3_ctfe_expr_y_div_cero() -> booleano:
+    sea cod_ok: texto = "constante funcion escala(x: entero) -> entero:\n    si (x > 5):\n        retornar (x + 2) * 3 # scaled\n    sino:\n        retornar x * 2\nconstante R1: entero = escala(8) + 4\nconstante R2: entero = escala(3)\n"
+    sea rep_ok: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod_ok)
+    si longitud(rep_ok.errores) != 0 o rep_ok.const_evaluadas != 2:
+        mostrar formatear_reporte_hm_ctfe(rep_ok)
+        retornar falso
+    sea v0: entero = rep_ok.const_valores[0]
+    sea v1: entero = rep_ok.const_valores[1]
+    si v0 != 34 o v1 != 6:
+        retornar falso
+    sea cod_div0: texto = "constante MAL: entero = 10 / 0\n"
+    sea rep_bad: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod_div0)
+    retornar longitud(rep_bad.errores) >= 1
+
+funcion prueba_4_hrtb_validacion() -> booleano:
+    sea cod_ok: texto = "funcion aplicar(f: for<'a> fn(&'a entero)) -> vacio:\n    retornar\naplicar(cb)\n"
+    sea rep_ok: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod_ok)
+    si longitud(rep_ok.errores) != 0 o rep_ok.instancias_hrtb != 1:
+        retornar falso
+    sea cod_st: texto = "funcion aplicar(f: for<'a> fn(&'a entero)) -> vacio:\n    retornar\naplicar(&'static x)\n"
+    sea rep_st: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod_st)
+    sea cod_loc: texto = "funcion aplicar(f: for<'a> fn(&'a entero)) -> vacio:\n    retornar\naplicar(&local)\n"
+    sea rep_loc: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod_loc)
+    retornar longitud(rep_st.errores) >= 1 y longitud(rep_loc.errores) >= 1
+
+funcion prueba_5_genericos_pub_const_y_orphan() -> booleano:
+    sea cod_ok: texto = "rasgo Mostrar:\n    funcion fmt(yo) -> texto:\n#[derivar(Mostrar)]\nestructura Punto:\n    x: entero\npublica funcion identidad<T: Mostrar>(v: T) -> T:\n    retornar v\nconstante funcion eco<T>(v: T) -> T:\n    retornar v\nsea p: Punto = Punto(1)\nsea q: Punto = identidad<Punto>(p)\n"
+    sea rg_ok: ReporteGenericos = verificar_rasgos_y_genericos_codigo(cod_ok)
+    si longitud(rg_ok.errores) != 0:
+        mostrar formatear_reporte_genericos(rg_ok)
+        retornar falso
+    sea cod_bad: texto = "impl Display para entero:\n    funcion fmt(yo) -> texto:\n        retornar \"\"\n"
+    sea rg_bad: ReporteGenericos = verificar_rasgos_y_genericos_codigo(cod_bad)
+    retornar longitud(rg_bad.errores) >= 1
+
+funcion prueba_6_lambda_detallada_y_compat() -> booleano:
+    sea l1: InfoLambdaDetallada = parsear_lambda_detallada("|x| x + 1")
+    sea l2: InfoLambdaDetallada = parsear_lambda_detallada("move |x| => x * 2")
+    sea l3: InfoLambdaDetallada = parsear_lambda_detallada("mover |x: entero, y: entero| -> entero: (x > 0) || (y > 0)")
+    sea lc: InfoLambda = parsear_lambda_barra("|a, b| a + b")
+    si no l1.valida o l1.es_move o l1.params_raw != "x" o l1.cuerpo != "x + 1":
+        retornar falso
+    si no l2.valida o no l2.es_move o l2.params_raw != "x" o l2.cuerpo != "x * 2":
+        retornar falso
+    si no l3.valida o no l3.es_move o l3.tipo_retorno != "entero" o buscar_cadena(l3.cuerpo, "||", 0) < 0:
+        retornar falso
+    retornar lc.valida y lc.params_raw == "a, b" y lc.cuerpo == "a + b"
+
+funcion prueba_7_for_c_desugaring() -> booleano:
+    sea f1: texto = desazucarar_for_c("for (i: entero = 0; i < 10; i = i + 1)")
+    sea f2: texto = desazucarar_for_c("para (sea j: entero = 0; j < 5; j = j + 1)")
+    sea f3: texto = desazucarar_for_c("for (k: entero = 0; k < 3; )")
+    sea ok1: booleano = empieza_con(f1, "sea i: entero = 0\nmientras i < 10:") y buscar_cadena(f1, "i = i + 1", 0) > 0
+    sea ok2: booleano = empieza_con(f2, "sea j: entero = 0\nmientras j < 5:") y buscar_cadena(f2, "sea sea ", 0) < 0 y buscar_cadena(f2, "j = j + 1", 0) > 0
+    sea ok3: booleano = empieza_con(f3, "sea k: entero = 0\nmientras k < 3:")
+    retornar ok1 y ok2 y ok3
+
+funcion prueba_8_ternario_seguro_comillas() -> booleano:
+    sea t1: texto = desazucarar_ternario_simple("x > 0 ? \"a:b\" : \"c?d\"")
+    sea t2: texto = desazucarar_ternario_simple("fn_a(p ? 1 : 2) ? 10 : 20")
+    sea t3: texto = desazucarar_ternario_simple("\"hola? mundo: ok\"")
+    sea ok1: booleano = empieza_con(t1, "si x > 0:") y buscar_cadena(t1, "\"a:b\"", 0) > 0 y buscar_cadena(t1, "\"c?d\"", 0) > 0
+    sea ok2: booleano = empieza_con(t2, "si fn_a(p ? 1 : 2):") y buscar_cadena(t2, "    10", 0) > 0 y buscar_cadena(t2, "    20", 0) > 0
+    sea ok3: booleano = t3 == "\"hola? mundo: ok\""
+    retornar ok1 y ok2 y ok3
+
+funcion prueba_9_raii_lifo_fugas_drop_flags() -> booleano:
+    sea cod_ok: texto = "funcion ok() -> vacio:\n    sea a: texto = Caja::nueva(1)\n    sea b: texto = Caja::nueva(2)\n    retornar\n"
+    sea r_ok: ReporteRAII = analizar_raii_codigo(cod_ok)
+    si r_ok.posibles_fugas != 0 o longitud(r_ok.drops_sugeridos) < 2:
+        retornar falso
+    sea d0: texto = r_ok.drops_sugeridos[0]
+    sea d1: texto = r_ok.drops_sugeridos[1]
+    sea orden_lifo: booleano = buscar_cadena(d0, "'b'", 0) >= 0 y buscar_cadena(d1, "'a'", 0) >= 0
+    sea cod_leak: texto = "funcion fuga() -> vacio:\n    manual:\n        sea p: entero = reservar(64)\n    retornar\n"
+    sea r_leak: ReporteRAII = analizar_raii_codigo(cod_leak)
+    sea cod_df: texto = "funcion cond(flag: booleano) -> vacio:\n    sea s: texto = \"hola\"\n    si flag:\n        sea t: texto = mover(s)\n    retornar\n"
+    sea r_df: ReporteRAII = analizar_raii_codigo(cod_df)
+    retornar orden_lifo y r_leak.posibles_fugas == 1 y r_df.drop_flags >= 1
+
+funcion prueba_10_borrow_campos_y_diagnostics() -> booleano:
+    sea cod_disj: texto = "estructura Par:\n    a: entero\n    b: entero\nfuncion ok() -> vacio:\n    sea mut p: Par = Par(1, 2)\n    sea r1: &mut entero = &mut p.a\n    sea r2: &mut entero = &mut p.b\n    *r1 = 10\n    *r2 = 20\n    retornar\n"
+    sea ctx_ok: ContextoOwnership = verificar_borrow_archivo("ok.zen", cod_disj)
+    si longitud(ctx_ok.errores) != 0:
+        mostrar formatear_reporte_borrow(ctx_ok)
+        retornar falso
+    sea cod_conf: texto = "funcion mal() -> vacio:\n    sea mut x: entero = 1\n    sea r1: &mut entero = &mut x\n    sea r2: &entero = &x\n    mostrar *r1\n    mostrar *r2\n    retornar\n"
+    sea ctx_bad: ContextoOwnership = verificar_borrow_archivo("bad.zen", cod_conf)
+    si longitud(ctx_bad.errores) == 0:
+        retornar falso
+    sea diag_cod: texto = leer_archivo("src/core/diagnostics.zen")
+    sea rg_d: ReporteGenericos = verificar_rasgos_y_genericos_codigo(diag_cod)
+    sea rh_d: ReporteHMCTFE = verificar_hm_ctfe_codigo(diag_cod)
+    retornar longitud(rg_d.errores) == 0 y longitud(rh_d.errores) == 0
+
+funcion principal() -> entero:
+    si no prueba_1_hm_unificacion_y_alias():
+        mostrar "FAIL: 1_hm_unificacion_y_alias"
+        retornar 1
+    si no prueba_2_hm_sin_falsos_positivos_y_expr():
+        mostrar "FAIL: 2_hm_sin_falsos_positivos_y_expr"
+        retornar 1
+    si no prueba_3_ctfe_expr_y_div_cero():
+        mostrar "FAIL: 3_ctfe_expr_y_div_cero"
+        retornar 1
+    si no prueba_4_hrtb_validacion():
+        mostrar "FAIL: 4_hrtb_validacion"
+        retornar 1
+    si no prueba_5_genericos_pub_const_y_orphan():
+        mostrar "FAIL: 5_genericos_pub_const_y_orphan"
+        retornar 1
+    si no prueba_6_lambda_detallada_y_compat():
+        mostrar "FAIL: 6_lambda_detallada_y_compat"
+        retornar 1
+    si no prueba_7_for_c_desugaring():
+        mostrar "FAIL: 7_for_c_desugaring"
+        retornar 1
+    si no prueba_8_ternario_seguro_comillas():
+        mostrar "FAIL: 8_ternario_seguro_comillas"
+        retornar 1
+    si no prueba_9_raii_lifo_fugas_drop_flags():
+        mostrar "FAIL: 9_raii_lifo_fugas_drop_flags"
+        retornar 1
+    si no prueba_10_borrow_campos_y_diagnostics():
+        mostrar "FAIL: 10_borrow_campos_y_diagnostics"
+        retornar 1
+    mostrar "PASS: ergonomics_f4_test (10/10)"
+    retornar 0

@@ -302,6 +302,34 @@ funcion emitir_funcion_async_sm_ir(nombre_fn: texto, n_awaits: entero) -> texto:
     agregar_elemento(p, "}\n")
     retornar unir_textos(p)
 
+funcion limpiar_linea_async_sm(raw: texto) -> texto:
+    sea n: entero = longitud_cadena(raw)
+    sea out: lista = []
+    sea i: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(raw, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            agregar_elemento(out, " ")
+            i = i + 1
+            continuar
+        si c == 35:
+            romper
+        si c == 47 y i + 1 < n y caracter_en(raw, i + 1) == 47:
+            romper
+        agregar_elemento(out, subcadena(raw, i, i + 1))
+        i = i + 1
+    retornar recortar_espacios(unir_textos(out))
+
 funcion bajar_fuente_async_sm_cuerpo_ir(src: texto, incluir_runtime: booleano) -> texto:
     sea out: lista = []
     si incluir_runtime:
@@ -316,7 +344,7 @@ funcion bajar_fuente_async_sm_cuerpo_ir(src: texto, incluir_runtime: booleano) -
     mientras i <= n:
         si i == n o caracter_en(src, i) == 10:
             sea ln: texto = recortar_espacios(subcadena(src, ini, i))
-            sea es_async_hdr: booleano = empieza_con(ln, "asincrono funcion ") o empieza_con(ln, "async funcion ") o empieza_con(ln, "async fn ")
+            sea es_async_hdr: booleano = empieza_con(ln, "asincrono funcion ") o empieza_con(ln, "async funcion ") o empieza_con(ln, "async fn ") o empieza_con(ln, "publica asincrono funcion ") o empieza_con(ln, "pub async fn ")
             si es_async_hdr:
                 si longitud_cadena(fn_act) > 0:
                     agregar_elemento(out, "\n" + emitir_funcion_async_sm_ir(fn_act, await_cnt))
@@ -334,13 +362,16 @@ funcion bajar_fuente_async_sm_cuerpo_ir(src: texto, incluir_runtime: booleano) -
                     fn_act = recortar_espacios(rest_f)
                 await_cnt = 0
             sino si longitud_cadena(fn_act) > 0:
-                si empieza_con(ln, "funcion ") o empieza_con(ln, "fn ") o empieza_con(ln, "estructura ") o empieza_con(ln, "struct "):
+                sea es_otro_hdr: booleano = empieza_con(ln, "funcion ") o empieza_con(ln, "fn ") o empieza_con(ln, "publica funcion ") o empieza_con(ln, "pub fn ") o empieza_con(ln, "constante funcion ") o empieza_con(ln, "const fn ") o empieza_con(ln, "inseguro funcion ") o empieza_con(ln, "unsafe fn ") o empieza_con(ln, "estructura ") o empieza_con(ln, "struct ")
+                si es_otro_hdr:
                     agregar_elemento(out, "\n" + emitir_funcion_async_sm_ir(fn_act, await_cnt))
                     emitidas = emitidas + 1
                     fn_act = ""
                     await_cnt = 0
-                sino si buscar_cadena(ln, "esperar ", 0) >= 0 o buscar_cadena(ln, "await ", 0) >= 0 o buscar_cadena(ln, ".await", 0) >= 0:
-                    await_cnt = await_cnt + 1
+                sino:
+                    sea ln_lim: texto = limpiar_linea_async_sm(ln)
+                    si buscar_cadena(ln_lim, "esperar ", 0) >= 0 o buscar_cadena(ln_lim, "await ", 0) >= 0 o buscar_cadena(ln_lim, ".await", 0) >= 0 o buscar_cadena(ln_lim, "esperar(", 0) >= 0 o buscar_cadena(ln_lim, "await(", 0) >= 0:
+                        await_cnt = await_cnt + 1
             ini = i + 1
         i = i + 1
     si longitud_cadena(fn_act) > 0:

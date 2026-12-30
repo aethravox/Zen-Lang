@@ -1,0 +1,187 @@
+Lenguaje "español"
+Registrar "ZenDEXOpcodes"
+
+# ZenDEXOpcodes — Emisores de instrucciones Dalvik (unidades de 16 bits, DEX 035).
+# Todos los emisores agregan enteros u16 al arreglo `insns`.
+
+funcion u16_norm_dex(v: entero) -> entero:
+    sea r: entero = v % 65536
+    si r < 0:
+        r = r + 65536
+    retornar r
+
+funcion dex_nop(insns: lista) -> entero:
+    agregar_elemento(insns, 0)
+    retornar 1
+
+funcion dex_move(insns: lista, dst: entero, src: entero) -> entero:
+    # 0x01 format 12x: B|A|01
+    agregar_elemento(insns, 1 + ((dst % 16) * 256) + ((src % 16) * 4096))
+    retornar 1
+
+funcion dex_move_object(insns: lista, dst: entero, src: entero) -> entero:
+    # 0x07 format 12x: B|A|07
+    agregar_elemento(insns, 7 + ((dst % 16) * 256) + ((src % 16) * 4096))
+    retornar 1
+
+funcion dex_move_result(insns: lista, dst: entero) -> entero:
+    # 0x0a format 11x
+    agregar_elemento(insns, 10 + ((dst % 256) * 256))
+    retornar 1
+
+funcion dex_move_result_object(insns: lista, dst: entero) -> entero:
+    # 0x0c format 11x
+    agregar_elemento(insns, 12 + ((dst % 256) * 256))
+    retornar 1
+
+funcion dex_return_void(insns: lista) -> entero:
+    # 0x0e format 10x
+    agregar_elemento(insns, 14)
+    retornar 1
+
+funcion dex_return(insns: lista, reg: entero) -> entero:
+    # 0x0f format 11x
+    agregar_elemento(insns, 15 + ((reg % 256) * 256))
+    retornar 1
+
+funcion dex_return_object(insns: lista, reg: entero) -> entero:
+    # 0x11 format 11x
+    agregar_elemento(insns, 17 + ((reg % 256) * 256))
+    retornar 1
+
+funcion dex_const4(insns: lista, reg: entero, lit4: entero) -> entero:
+    # 0x12 format 11n: B|A|12
+    sea nib: entero = lit4 % 16
+    si nib < 0:
+        nib = nib + 16
+    agregar_elemento(insns, 18 + ((reg % 16) * 256) + (nib * 4096))
+    retornar 1
+
+funcion dex_const16(insns: lista, reg: entero, lit16: entero) -> entero:
+    # 0x13 format 21s
+    agregar_elemento(insns, 19 + ((reg % 256) * 256))
+    agregar_elemento(insns, u16_norm_dex(lit16))
+    retornar 2
+
+funcion dex_const32(insns: lista, reg: entero, lit32: entero) -> entero:
+    # 0x14 format 31i
+    sea val: entero = lit32 % 4294967296
+    si val < 0:
+        val = val + 4294967296
+    agregar_elemento(insns, 20 + ((reg % 256) * 256))
+    agregar_elemento(insns, val % 65536)
+    agregar_elemento(insns, val / 65536)
+    retornar 3
+
+funcion dex_emit_load_int(insns: lista, reg: entero, val: entero) -> entero:
+    si val >= -8 y val <= 7 y reg < 16:
+        retornar dex_const4(insns, reg, val)
+    si val >= -32768 y val <= 32767:
+        retornar dex_const16(insns, reg, val)
+    retornar dex_const32(insns, reg, val)
+
+funcion dex_const_string(insns: lista, reg: entero, str_idx: entero) -> entero:
+    # 0x1a format 21c (const-string vAA, string@BBBB)
+    agregar_elemento(insns, 26 + ((reg % 256) * 256))
+    agregar_elemento(insns, u16_norm_dex(str_idx))
+    retornar 2
+
+funcion dex_goto16(insns: lista, offset_units: entero) -> entero:
+    # 0x29 format 20t
+    agregar_elemento(insns, 41)
+    agregar_elemento(insns, u16_norm_dex(offset_units))
+    retornar 2
+
+funcion dex_parchear_goto16(insns: lista, pos_opcode: entero, destino_pos: entero) -> entero:
+    insns[pos_opcode + 1] = u16_norm_dex(destino_pos - pos_opcode)
+    retornar 1
+
+funcion dex_if_cmp(insns: lista, op_hex: entero, reg_a: entero, reg_b: entero, offset_units: entero) -> entero:
+    # 0x32 eq, 0x33 ne, 0x34 lt, 0x35 ge, 0x36 gt, 0x37 le (format 22t)
+    agregar_elemento(insns, op_hex + ((reg_a % 16) * 256) + ((reg_b % 16) * 4096))
+    agregar_elemento(insns, u16_norm_dex(offset_units))
+    retornar 2
+
+funcion dex_parchear_if(insns: lista, pos_opcode: entero, destino_pos: entero) -> entero:
+    insns[pos_opcode + 1] = u16_norm_dex(destino_pos - pos_opcode)
+    retornar 1
+
+funcion dex_sget_object(insns: lista, dst: entero, field_idx: entero) -> entero:
+    # 0x62 format 21c (sget-object vAA, field@BBBB)
+    agregar_elemento(insns, 98 + ((dst % 256) * 256))
+    agregar_elemento(insns, u16_norm_dex(field_idx))
+    retornar 2
+
+funcion dex_invoke_35c(insns: lista, op_hex: entero, arg_regs: lista, method_idx: entero) -> entero:
+    # format 35c: A|G|op BBBB F|E|D|C (0x6e virtual, 0x70 direct, 0x71 static)
+    sea argc: entero = longitud(arg_regs)
+    si argc > 5:
+        argc = 5
+    sea r0: entero = 0
+    sea r1: entero = 0
+    sea r2: entero = 0
+    sea r3: entero = 0
+    sea r4: entero = 0
+    si argc > 0:
+        r0 = arg_regs[0] % 16
+    si argc > 1:
+        r1 = arg_regs[1] % 16
+    si argc > 2:
+        r2 = arg_regs[2] % 16
+    si argc > 3:
+        r3 = arg_regs[3] % 16
+    si argc > 4:
+        r4 = arg_regs[4] % 16
+    agregar_elemento(insns, op_hex + (r4 * 256) + (argc * 4096))
+    agregar_elemento(insns, u16_norm_dex(method_idx))
+    agregar_elemento(insns, r0 + (r1 * 16) + (r2 * 256) + (r3 * 4096))
+    retornar 3
+
+funcion dex_invoke_virtual(insns: lista, arg_regs: lista, method_idx: entero) -> entero:
+    retornar dex_invoke_35c(insns, 110, arg_regs, method_idx)
+
+funcion dex_invoke_direct(insns: lista, arg_regs: lista, method_idx: entero) -> entero:
+    retornar dex_invoke_35c(insns, 112, arg_regs, method_idx)
+
+funcion dex_invoke_static(insns: lista, arg_regs: lista, method_idx: entero) -> entero:
+    retornar dex_invoke_35c(insns, 113, arg_regs, method_idx)
+
+funcion dex_neg_int(insns: lista, dst: entero, src: entero) -> entero:
+    # 0x7b format 12x
+    agregar_elemento(insns, 123 + ((dst % 16) * 256) + ((src % 16) * 4096))
+    retornar 1
+
+funcion dex_binop_int(insns: lista, op_hex: entero, dst: entero, src_a: entero, src_b: entero) -> entero:
+    # 0x90 add, 0x91 sub, 0x92 mul, 0x93 div, 0x94 rem (format 23x)
+    agregar_elemento(insns, op_hex + ((dst % 256) * 256))
+    agregar_elemento(insns, (src_a % 256) + ((src_b % 256) * 256))
+    retornar 2
+
+funcion dex_opcode_bin_int(op: texto) -> entero:
+    si op == "+":
+        retornar 144
+    si op == "-":
+        retornar 145
+    si op == "*":
+        retornar 146
+    si op == "/":
+        retornar 147
+    si op == "%":
+        retornar 148
+    retornar 144
+
+funcion dex_opcode_if_inverso(op: texto) -> entero:
+    # Salta cuando la condición es FALSA
+    si op == "==":
+        retornar 51
+    si op == "!=":
+        retornar 50
+    si op == "<":
+        retornar 53
+    si op == "<=":
+        retornar 54
+    si op == ">":
+        retornar 55
+    si op == ">=":
+        retornar 52
+    retornar 51

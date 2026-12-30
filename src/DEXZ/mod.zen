@@ -1,0 +1,660 @@
+Lenguaje "español"
+Registrar "ZenDEX"
+
+importar "../tools/fs.zen"
+importar "../tools/apk_crypto.zen"
+importar "uleb128.zen"
+importar "opcodes.zen"
+importar "builder.zen"
+
+# ZenDEX — Backend compilador nativo Zen -> Android Dalvik Executable (.dex v035).
+# Genera clases .dex válidas con <init>()V, métodos estáticos, aritmética int,
+# cadenas, mostrar/print (System.out.println), llamadas estáticas, if/else, while
+# y lanzador main([Ljava/lang/String;)V para `dalvikvm` / Android ART.
+
+estructura FnFirmaDex:
+    nombre: texto
+    ret_desc: texto
+    params_noms: lista
+    params_descs: lista
+    cuerpo_lineas: lista
+    cuerpo_indents: lista
+
+estructura BloqueCtrlDex:
+    tipo: texto
+    indent: entero
+    pos_if: entero
+    pos_loop_ini: entero
+    pos_goto_fin: entero
+
+funcion contar_indent_dex(raw: texto) -> entero:
+    sea n: entero = longitud_cadena(raw)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(raw, i)
+        si c == 32:
+            i = i + 1
+        sino si c == 9:
+            i = i + 4
+        sino:
+            romper
+    retornar i
+
+funcion recortar_com_inline_dex(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 35:
+                retornar recortar_espacios(subcadena(s, 0, i))
+            sino si c == 47 y i + 1 < n y caracter_en(s, i + 1) == 47:
+                retornar recortar_espacios(subcadena(s, 0, i))
+        i = i + 1
+    retornar recortar_espacios(s)
+
+funcion tipo_zen_a_dex_desc(t_raw: texto) -> texto:
+    sea t: texto = recortar_espacios(t_raw)
+    si t == "entero" o t == "int" o t == "i32" o t == "i64" o t == "u32" o t == "u64" o t == "isize" o t == "usize":
+        retornar "I"
+    si t == "booleano" o t == "bool":
+        retornar "Z"
+    si t == "texto" o t == "str" o t == "string" o t == "String" o t == "cadena":
+        retornar "Ljava/lang/String;"
+    si t == "vacio" o t == "void" o t == "()" o longitud_cadena(t) == 0:
+        retornar "V"
+    retornar "I"
+
+funcion normalizar_clase_java_dex(nombre: texto) -> texto:
+    sea s: texto = recortar_espacios(nombre)
+    si longitud_cadena(s) == 0:
+        retornar "LMain;"
+    si empieza_con(s, "L") y termina_en(s, ";"):
+        retornar s
+    sea out: lista = []
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n:
+        sea ch: texto = subcadena(s, i, i + 1)
+        si ch == ".":
+            agregar_elemento(out, "/")
+        sino:
+            agregar_elemento(out, ch)
+        i = i + 1
+    retornar "L" + unir_textos(out) + ";"
+
+funcion es_entero_lit_dex(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar falso
+    sea i: entero = 0
+    si caracter_en(t, 0) == 45:
+        si n == 1:
+            retornar falso
+        i = 1
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c < 48 o c > 57:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion es_str_lit_dex(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    retornar n >= 2 y caracter_en(t, 0) == 34 y caracter_en(t, n - 1) == 34
+
+funcion desescapar_str_dex(s: texto) -> texto:
+    sea t: texto = subcadena(s, 1, longitud_cadena(s) - 1)
+    sea out: lista = []
+    sea n: entero = longitud_cadena(t)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c == 92 y i + 1 < n:
+            sea sig: entero = caracter_en(t, i + 1)
+            si sig == 110:
+                agregar_elemento(out, "\n")
+            sino si sig == 116:
+                agregar_elemento(out, "\t")
+            sino si sig == 34:
+                agregar_elemento(out, "\"")
+            sino si sig == 92:
+                agregar_elemento(out, "\\")
+            sino:
+                agregar_elemento(out, subcadena(t, i + 1, i + 2))
+            i = i + 2
+        sino:
+            agregar_elemento(out, subcadena(t, i, i + 1))
+            i = i + 1
+    retornar unir_textos(out)
+
+funcion buscar_op_top_dex(expr: texto, op: texto) -> entero:
+    sea n: entero = longitud_cadena(expr)
+    sea m: entero = longitud_cadena(op)
+    si n < m o m == 0:
+        retornar -1
+    sea i: entero = 0
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i <= n - m:
+        sea c: entero = caracter_en(expr, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40:
+                prof = prof + 1
+            sino si c == 41 y prof > 0:
+                prof = prof - 1
+            sino si prof == 0 y subcadena(expr, i, i + m) == op:
+                retornar i
+        i = i + 1
+    retornar -1
+
+funcion dividir_args_dex(raw: texto) -> lista:
+    sea out: lista = []
+    sea t: texto = recortar_espacios(raw)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar out
+    sea ini: entero = 0
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
+            sea c: entero = caracter_en(t, i)
+            si en_str:
+                si c == 92 y i + 1 < n:
+                    i = i + 2
+                    continuar
+                si c == 34:
+                    en_str = falso
+            sino:
+                si c == 34:
+                    en_str = verdadero
+                sino si c == 40:
+                    prof = prof + 1
+                sino si c == 41 y prof > 0:
+                    prof = prof - 1
+                sino si c == 44 y prof == 0:
+                    es_fin = verdadero
+        si es_fin:
+            sea seg: texto = recortar_espacios(subcadena(t, ini, i))
+            si longitud_cadena(seg) > 0:
+                agregar_elemento(out, seg)
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion buscar_var_reg_dex(noms: lista, nom: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(noms):
+        sea cur: texto = noms[i]
+        si cur == nom:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion buscar_firma_dex(firmas: lista, nom: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(firmas):
+        sea f: FnFirmaDex = firmas[i]
+        si f.nombre == nom:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion emitir_expr_dex(dm: DexModulo, expr_raw: texto, dst_reg: entero, var_noms: lista, var_tips: lista, firmas: lista, insns: lista, parches: lista, tmp_base: entero, max_outs_box: lista) -> texto:
+    sea e: texto = recortar_espacios(expr_raw)
+    si longitud_cadena(e) == 0:
+        dex_const4(insns, dst_reg, 0)
+        retornar "I"
+    # Desenvolver paréntesis exteriores
+    si empieza_con(e, "(") y termina_en(e, ")"):
+        sea d: entero = 0
+        sea env: booleano = verdadero
+        sea di: entero = 0
+        mientras di < longitud_cadena(e) - 1:
+            sea cd: entero = caracter_en(e, di)
+            si cd == 40:
+                d = d + 1
+            sino si cd == 41:
+                d = d - 1
+                si d == 0:
+                    env = falso
+                    romper
+            di = di + 1
+        si env:
+            retornar emitir_expr_dex(dm, subcadena(e, 1, longitud_cadena(e) - 1), dst_reg, var_noms, var_tips, firmas, insns, parches, tmp_base, max_outs_box)
+
+    si es_str_lit_dex(e):
+        sea sval: texto = desescapar_str_dex(e)
+        dex_reg_string(dm, sval)
+        sea pos_cs: entero = longitud(insns)
+        dex_const_string(insns, dst_reg, 0)
+        agregar_elemento(parches, DexPatchIdx(pos_cs + 1, "string", sval))
+        retornar "Ljava/lang/String;"
+    si e == "verdadero" o e == "true":
+        dex_const4(insns, dst_reg, 1)
+        retornar "Z"
+    si e == "falso" o e == "false":
+        dex_const4(insns, dst_reg, 0)
+        retornar "Z"
+    si es_entero_lit_dex(e):
+        dex_emit_load_int(insns, dst_reg, convertir_entero(e))
+        retornar "I"
+
+    # Aritmética binaria (precedencia baja primero: +, - luego *, /, %)
+    sea ops_low: lista = [" + ", " - "]
+    sea oi: entero = 0
+    mientras oi < longitud(ops_low):
+        sea op_s: texto = ops_low[oi]
+        sea p_op: entero = buscar_op_top_dex(e, op_s)
+        si p_op > 0:
+            sea op_ch: texto = recortar_espacios(op_s)
+            emitir_expr_dex(dm, subcadena(e, 0, p_op), tmp_base, var_noms, var_tips, firmas, insns, parches, tmp_base + 2, max_outs_box)
+            emitir_expr_dex(dm, subcadena(e, p_op + 3, longitud_cadena(e)), tmp_base + 1, var_noms, var_tips, firmas, insns, parches, tmp_base + 2, max_outs_box)
+            dex_binop_int(insns, dex_opcode_bin_int(op_ch), dst_reg, tmp_base, tmp_base + 1)
+            retornar "I"
+        oi = oi + 1
+
+    sea ops_hi: lista = [" * ", " / ", " % "]
+    oi = 0
+    mientras oi < longitud(ops_hi):
+        sea op_h: texto = ops_hi[oi]
+        sea p_oh: entero = buscar_op_top_dex(e, op_h)
+        si p_oh > 0:
+            sea oh_ch: texto = recortar_espacios(op_h)
+            emitir_expr_dex(dm, subcadena(e, 0, p_oh), tmp_base, var_noms, var_tips, firmas, insns, parches, tmp_base + 2, max_outs_box)
+            emitir_expr_dex(dm, subcadena(e, p_oh + 3, longitud_cadena(e)), tmp_base + 1, var_noms, var_tips, firmas, insns, parches, tmp_base + 2, max_outs_box)
+            dex_binop_int(insns, dex_opcode_bin_int(oh_ch), dst_reg, tmp_base, tmp_base + 1)
+            retornar "I"
+        oi = oi + 1
+
+    si empieza_con(e, "-") y longitud_cadena(e) > 1:
+        emitir_expr_dex(dm, subcadena(e, 1, longitud_cadena(e)), tmp_base, var_noms, var_tips, firmas, insns, parches, tmp_base + 1, max_outs_box)
+        dex_neg_int(insns, dst_reg, tmp_base)
+        retornar "I"
+
+    # Llamada a función estática definida en la clase
+    sea p_par: entero = buscar_cadena(e, "(", 0)
+    si p_par > 0 y termina_en(e, ")"):
+        sea fnom: texto = recortar_espacios(subcadena(e, 0, p_par))
+        sea fidx: entero = buscar_firma_dex(firmas, fnom)
+        si fidx >= 0:
+            sea sig: FnFirmaDex = firmas[fidx]
+            sea args_r: lista = dividir_args_dex(subcadena(e, p_par + 1, longitud_cadena(e) - 1))
+            sea arg_regs: lista = []
+            sea ai: entero = 0
+            mientras ai < longitud(args_r) y ai < 5:
+                sea r_arg: entero = tmp_base + ai
+                emitir_expr_dex(dm, args_r[ai], r_arg, var_noms, var_tips, firmas, insns, parches, tmp_base + longitud(args_r) + 1, max_outs_box)
+                agregar_elemento(arg_regs, r_arg)
+                ai = ai + 1
+            si longitud(arg_regs) > max_outs_box[0]:
+                max_outs_box[0] = longitud(arg_regs)
+            sea mkey: texto = dex_reg_method_ref(dm, dm.clase_desc, sig.ret_desc, sig.params_descs, sig.nombre)
+            sea pos_inv: entero = longitud(insns)
+            dex_invoke_static(insns, arg_regs, 0)
+            agregar_elemento(parches, DexPatchIdx(pos_inv + 1, "method", mkey))
+            si sig.ret_desc == "Ljava/lang/String;":
+                dex_move_result_object(insns, dst_reg)
+            sino si sig.ret_desc != "V":
+                dex_move_result(insns, dst_reg)
+            retornar sig.ret_desc
+
+    # Variable local o parámetro
+    sea vi: entero = buscar_var_reg_dex(var_noms, e)
+    si vi >= 0:
+        sea vtip: texto = var_tips[vi]
+        si vi != dst_reg:
+            si vtip == "Ljava/lang/String;":
+                dex_move_object(insns, dst_reg, vi)
+            sino:
+                dex_move(insns, dst_reg, vi)
+        retornar vtip
+
+    dex_const4(insns, dst_reg, 0)
+    retornar "I"
+
+funcion emitir_cond_salto_falso_dex(dm: DexModulo, cond_raw: texto, var_noms: lista, var_tips: lista, firmas: lista, insns: lista, parches: lista, tmp_base: entero, max_outs_box: lista) -> entero:
+    sea c: texto = recortar_espacios(cond_raw)
+    si termina_en(c, ":"):
+        c = recortar_espacios(subcadena(c, 0, longitud_cadena(c) - 1))
+    sea ops_cmp: lista = [" == ", " != ", " <= ", " >= ", " < ", " > "]
+    sea ci: entero = 0
+    mientras ci < longitud(ops_cmp):
+        sea sep: texto = ops_cmp[ci]
+        sea p_c: entero = buscar_op_top_dex(c, sep)
+        si p_c > 0:
+            emitir_expr_dex(dm, subcadena(c, 0, p_c), tmp_base, var_noms, var_tips, firmas, insns, parches, tmp_base + 2, max_outs_box)
+            emitir_expr_dex(dm, subcadena(c, p_c + longitud_cadena(sep), longitud_cadena(c)), tmp_base + 1, var_noms, var_tips, firmas, insns, parches, tmp_base + 2, max_outs_box)
+            sea pos_if: entero = longitud(insns)
+            dex_if_cmp(insns, dex_opcode_if_inverso(recortar_espacios(sep)), tmp_base, tmp_base + 1, 0)
+            retornar pos_if
+        ci = ci + 1
+    emitir_expr_dex(dm, c, tmp_base, var_noms, var_tips, firmas, insns, parches, tmp_base + 2, max_outs_box)
+    dex_const4(insns, tmp_base + 1, 0)
+    sea pos_nz: entero = longitud(insns)
+    dex_if_cmp(insns, 50, tmp_base, tmp_base + 1, 0)
+    retornar pos_nz
+
+funcion compilar_fn_zen_a_dex(dm: DexModulo, sig: FnFirmaDex, firmas: lista) -> DexMetodoDef:
+    sea var_noms: lista = []
+    sea var_tips: lista = []
+    sea n_params: entero = longitud(sig.params_noms)
+
+    # Pre-registrar variables locales `sea`/`let` para asignar registros fijos
+    sea li: entero = 0
+    mientras li < longitud(sig.cuerpo_lineas):
+        sea tr_p: texto = recortar_com_inline_dex(sig.cuerpo_lineas[li])
+        si empieza_con(tr_p, "sea ") o empieza_con(tr_p, "let "):
+            sea rest_p: texto = recortar_espacios(subcadena(tr_p, 4, longitud_cadena(tr_p)))
+            si empieza_con(rest_p, "mut "):
+                rest_p = recortar_espacios(subcadena(rest_p, 4, longitud_cadena(rest_p)))
+            sea p_sep: entero = buscar_cadena(rest_p, ":", 0)
+            sea p_eq: entero = buscar_cadena(rest_p, "=", 0)
+            sea cut_n: entero = longitud_cadena(rest_p)
+            si p_sep > 0 y (p_eq < 0 o p_sep < p_eq):
+                cut_n = p_sep
+            sino si p_eq > 0:
+                cut_n = p_eq
+            sea v_nom: texto = recortar_espacios(subcadena(rest_p, 0, cut_n))
+            sea v_tip: texto = "I"
+            si p_sep > 0 y p_eq > p_sep:
+                v_tip = tipo_zen_a_dex_desc(subcadena(rest_p, p_sep + 1, p_eq))
+            si longitud_cadena(v_nom) > 0 y buscar_var_reg_dex(var_noms, v_nom) < 0:
+                agregar_elemento(var_noms, v_nom)
+                agregar_elemento(var_tips, v_tip)
+        li = li + 1
+
+    # En Dalvik los parámetros entran en los últimos `ins_size` registros:
+    # ordenamos locales [0..n_loc-1], luego temporales [n_loc..n_loc+7], luego params.
+    sea n_loc: entero = longitud(var_noms)
+    sea tmp_base: entero = n_loc
+    sea reg_params_ini: entero = n_loc + 6
+    # Añadir nombres de parámetros mapeados al registro de entrada
+    sea total_regs: entero = reg_params_ini + n_params
+    si total_regs > 15:
+        total_regs = 15
+    sea full_noms: lista = []
+    sea full_tips: lista = []
+    sea ri: entero = 0
+    mientras ri < reg_params_ini:
+        si ri < n_loc:
+            agregar_elemento(full_noms, var_noms[ri])
+            agregar_elemento(full_tips, var_tips[ri])
+        sino:
+            agregar_elemento(full_noms, "")
+            agregar_elemento(full_tips, "I")
+        ri = ri + 1
+    sea pi: entero = 0
+    mientras pi < n_params:
+        agregar_elemento(full_noms, sig.params_noms[pi])
+        agregar_elemento(full_tips, sig.params_descs[pi])
+        pi = pi + 1
+
+    sea insns: lista = []
+    sea parches: lista = []
+    sea ctrls: lista = []
+    sea max_outs_box: lista = [0]
+    sea vio_ret: booleano = falso
+
+    li = 0
+    mientras li < longitud(sig.cuerpo_lineas):
+        sea ind: entero = sig.cuerpo_indents[li]
+        sea tr: texto = recortar_com_inline_dex(sig.cuerpo_lineas[li])
+        si longitud_cadena(tr) == 0:
+            li = li + 1
+            continuar
+
+        # Cerrar bloques de control según indentación
+        mientras longitud(ctrls) > 0:
+            sea top: BloqueCtrlDex = ctrls[longitud(ctrls) - 1]
+            si ind <= top.indent y no (top.tipo == "if" y (tr == "sino:" o tr == "else:")):
+                sacar_elemento(ctrls)
+                si top.tipo == "if":
+                    dex_parchear_if(insns, top.pos_if, longitud(insns))
+                sino si top.tipo == "else":
+                    dex_parchear_goto16(insns, top.pos_goto_fin, longitud(insns))
+                sino si top.tipo == "while":
+                    sea pg: entero = longitud(insns)
+                    dex_goto16(insns, top.pos_loop_ini - pg)
+                    dex_parchear_if(insns, top.pos_if, longitud(insns))
+            sino:
+                romper
+
+        si empieza_con(tr, "si ") o empieza_con(tr, "if "):
+            sea off_if: entero = 3
+            sea pos_if: entero = emitir_cond_salto_falso_dex(dm, subcadena(tr, off_if, longitud_cadena(tr)), full_noms, full_tips, firmas, insns, parches, tmp_base, max_outs_box)
+            agregar_elemento(ctrls, BloqueCtrlDex("if", ind, pos_if, -1, -1))
+        sino si tr == "sino:" o tr == "else:":
+            si longitud(ctrls) > 0:
+                sea top_if: BloqueCtrlDex = sacar_elemento(ctrls)
+                sea pos_gt: entero = longitud(insns)
+                dex_goto16(insns, 0)
+                dex_parchear_if(insns, top_if.pos_if, longitud(insns))
+                agregar_elemento(ctrls, BloqueCtrlDex("else", ind, -1, -1, pos_gt))
+        sino si empieza_con(tr, "mientras ") o empieza_con(tr, "while "):
+            sea off_w: entero = 9
+            si empieza_con(tr, "while "):
+                off_w = 6
+            sea pos_lp: entero = longitud(insns)
+            sea pos_wf: entero = emitir_cond_salto_falso_dex(dm, subcadena(tr, off_w, longitud_cadena(tr)), full_noms, full_tips, firmas, insns, parches, tmp_base, max_outs_box)
+            agregar_elemento(ctrls, BloqueCtrlDex("while", ind, pos_wf, pos_lp, -1))
+        sino si empieza_con(tr, "mostrar ") o empieza_con(tr, "print("):
+            sea arg_p: texto = ""
+            si empieza_con(tr, "mostrar "):
+                arg_p = recortar_espacios(subcadena(tr, 8, longitud_cadena(tr)))
+            sino:
+                arg_p = recortar_espacios(subcadena(tr, 6, longitud_cadena(tr) - 1))
+            sea f_out: texto = dex_reg_field(dm, "Ljava/lang/System;", "Ljava/io/PrintStream;", "out")
+            sea pos_sg: entero = longitud(insns)
+            dex_sget_object(insns, tmp_base, 0)
+            agregar_elemento(parches, DexPatchIdx(pos_sg + 1, "field", f_out))
+            sea t_arg: texto = emitir_expr_dex(dm, arg_p, tmp_base + 1, full_noms, full_tips, firmas, insns, parches, tmp_base + 2, max_outs_box)
+            sea p_desc: texto = "I"
+            si t_arg == "Ljava/lang/String;":
+                p_desc = "Ljava/lang/String;"
+            sea m_prn: texto = dex_reg_method_ref(dm, "Ljava/io/PrintStream;", "V", [p_desc], "println")
+            sea pos_pr: entero = longitud(insns)
+            dex_invoke_virtual(insns, [tmp_base, tmp_base + 1], 0)
+            agregar_elemento(parches, DexPatchIdx(pos_pr + 1, "method", m_prn))
+            si 2 > max_outs_box[0]:
+                max_outs_box[0] = 2
+        sino si tr == "retornar" o tr == "return":
+            dex_return_void(insns)
+            vio_ret = verdadero
+        sino si empieza_con(tr, "retornar ") o empieza_con(tr, "return "):
+            sea off_rt: entero = 9
+            si empieza_con(tr, "return "):
+                off_rt = 7
+            sea t_ret: texto = emitir_expr_dex(dm, subcadena(tr, off_rt, longitud_cadena(tr)), tmp_base, full_noms, full_tips, firmas, insns, parches, tmp_base + 1, max_outs_box)
+            si sig.ret_desc == "Ljava/lang/String;" o t_ret == "Ljava/lang/String;":
+                dex_return_object(insns, tmp_base)
+            sino si sig.ret_desc == "V":
+                dex_return_void(insns)
+            sino:
+                dex_return(insns, tmp_base)
+            vio_ret = verdadero
+        sino si empieza_con(tr, "sea ") o empieza_con(tr, "let "):
+            sea rest_d: texto = recortar_espacios(subcadena(tr, 4, longitud_cadena(tr)))
+            si empieza_con(rest_d, "mut "):
+                rest_d = recortar_espacios(subcadena(rest_d, 4, longitud_cadena(rest_d)))
+            sea p_eq_d: entero = buscar_cadena(rest_d, "=", 0)
+            si p_eq_d > 0:
+                sea p_col_d: entero = buscar_cadena(rest_d, ":", 0)
+                sea cn: entero = p_eq_d
+                si p_col_d > 0 y p_col_d < p_eq_d:
+                    cn = p_col_d
+                sea vn_d: texto = recortar_espacios(subcadena(rest_d, 0, cn))
+                sea r_dst: entero = buscar_var_reg_dex(full_noms, vn_d)
+                si r_dst >= 0:
+                    sea td_res: texto = emitir_expr_dex(dm, subcadena(rest_d, p_eq_d + 1, longitud_cadena(rest_d)), r_dst, full_noms, full_tips, firmas, insns, parches, tmp_base, max_outs_box)
+                    full_tips[r_dst] = td_res
+        sino:
+            sea p_eq_a: entero = buscar_cadena(tr, "=", 0)
+            si p_eq_a > 0 y buscar_cadena(tr, "==", 0) != p_eq_a:
+                sea vn_a: texto = recortar_espacios(subcadena(tr, 0, p_eq_a))
+                sea r_adst: entero = buscar_var_reg_dex(full_noms, vn_a)
+                si r_adst >= 0:
+                    emitir_expr_dex(dm, subcadena(tr, p_eq_a + 1, longitud_cadena(tr)), r_adst, full_noms, full_tips, firmas, insns, parches, tmp_base, max_outs_box)
+            sino:
+                emitir_expr_dex(dm, tr, tmp_base, full_noms, full_tips, firmas, insns, parches, tmp_base + 1, max_outs_box)
+        li = li + 1
+
+    mientras longitud(ctrls) > 0:
+        sea top_end: BloqueCtrlDex = sacar_elemento(ctrls)
+        si top_end.tipo == "if":
+            dex_parchear_if(insns, top_end.pos_if, longitud(insns))
+        sino si top_end.tipo == "else":
+            dex_parchear_goto16(insns, top_end.pos_goto_fin, longitud(insns))
+        sino si top_end.tipo == "while":
+            sea pg_e: entero = longitud(insns)
+            dex_goto16(insns, top_end.pos_loop_ini - pg_e)
+            dex_parchear_if(insns, top_end.pos_if, longitud(insns))
+
+    si no vio_ret o longitud(insns) == 0:
+        si sig.ret_desc == "V":
+            dex_return_void(insns)
+        sino:
+            dex_const4(insns, tmp_base, 0)
+            dex_return(insns, tmp_base)
+
+    # ACC_PUBLIC (0x1) | ACC_STATIC (0x8) = 0x9
+    retornar DexMetodoDef(dm.clase_desc, sig.nombre, sig.ret_desc, sig.params_descs, 9, total_regs, n_params, max_outs_box[0], insns, parches)
+
+funcion extraer_firmas_zen_dex(codigo: texto) -> lista:
+    sea lineas: lista = dividir_lineas_fs(codigo)
+    sea firmas: lista = []
+    sea en_fn: booleano = falso
+    sea fn_ind: entero = 0
+    sea cur: FnFirmaDex = FnFirmaDex("", "V", [], [], [], [])
+
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea raw: texto = lineas[i]
+        sea ind: entero = contar_indent_dex(raw)
+        sea tr: texto = recortar_espacios(raw)
+        si longitud_cadena(tr) == 0 o empieza_con(tr, "#") o empieza_con(tr, "//"):
+            i = i + 1
+            continuar
+        si en_fn y ind <= fn_ind:
+            agregar_elemento(firmas, cur)
+            en_fn = falso
+        sea es_hdr: booleano = empieza_con(tr, "funcion ") o empieza_con(tr, "fn ") o empieza_con(tr, "publica funcion ") o empieza_con(tr, "pub fn ")
+        si es_hdr:
+            sea p_kw: entero = buscar_cadena(tr, "funcion ", 0)
+            sea off_kw: entero = 8
+            si p_kw < 0:
+                p_kw = buscar_cadena(tr, "fn ", 0)
+                off_kw = 3
+            sea rest_h: texto = subcadena(tr, p_kw + off_kw, longitud_cadena(tr))
+            sea p_op: entero = buscar_cadena(rest_h, "(", 0)
+            sea p_cl: entero = buscar_cadena(rest_h, ")", p_op)
+            sea f_nom: texto = ""
+            sea pnoms: lista = []
+            sea pdescs: lista = []
+            si p_op > 0 y p_cl >= p_op:
+                f_nom = recortar_espacios(subcadena(rest_h, 0, p_op))
+                sea ps_raw: lista = dividir_args_dex(subcadena(rest_h, p_op + 1, p_cl))
+                sea pi: entero = 0
+                mientras pi < longitud(ps_raw):
+                    sea item: texto = recortar_espacios(ps_raw[pi])
+                    sea pc: entero = buscar_cadena(item, ":", 0)
+                    si pc > 0:
+                        agregar_elemento(pnoms, recortar_espacios(subcadena(item, 0, pc)))
+                        agregar_elemento(pdescs, tipo_zen_a_dex_desc(subcadena(item, pc + 1, longitud_cadena(item))))
+                    sino:
+                        agregar_elemento(pnoms, item)
+                        agregar_elemento(pdescs, "I")
+                    pi = pi + 1
+            sea ret_d: texto = "V"
+            sea p_arr: entero = buscar_cadena(tr, "->", p_cl)
+            si p_arr > 0:
+                sea rt_s: texto = recortar_espacios(subcadena(tr, p_arr + 2, longitud_cadena(tr)))
+                si termina_en(rt_s, ":") o termina_en(rt_s, "{"):
+                    rt_s = recortar_espacios(subcadena(rt_s, 0, longitud_cadena(rt_s) - 1))
+                ret_d = tipo_zen_a_dex_desc(rt_s)
+            cur = FnFirmaDex(f_nom, ret_d, pnoms, pdescs, [], [])
+            en_fn = verdadero
+            fn_ind = ind
+        sino si en_fn:
+            agregar_elemento(cur.cuerpo_lineas, raw)
+            agregar_elemento(cur.cuerpo_indents, ind)
+        i = i + 1
+    si en_fn:
+        agregar_elemento(firmas, cur)
+    retornar firmas
+
+funcion compilar_zen_a_dex_bytes(codigo: texto, nombre_clase_java: texto) -> lista:
+    sea cls_desc: texto = normalizar_clase_java_dex(nombre_clase_java)
+    sea dm: DexModulo = nuevo_dex_modulo(cls_desc, "Ljava/lang/Object;", "Main.zen")
+
+    # 1. Constructor <init>()V -> Object.<init>()V
+    sea m_obj_init: texto = dex_reg_method_ref(dm, "Ljava/lang/Object;", "V", [], "<init>")
+    sea init_insns: lista = []
+    sea init_parches: lista = []
+    dex_invoke_direct(init_insns, [0], 0)
+    agregar_elemento(init_parches, DexPatchIdx(1, "method", m_obj_init))
+    dex_return_void(init_insns)
+    # ACC_PUBLIC (1) | ACC_CONSTRUCTOR (65536) = 65537
+    dex_agregar_metodo(dm, DexMetodoDef(cls_desc, "<init>", "V", [], 65537, 1, 1, 1, init_insns, init_parches))
+
+    # 2. Compilar todas las funciones Zen como métodos estáticos
+    sea firmas: lista = extraer_firmas_zen_dex(codigo)
+    sea idx_entry: entero = -1
+    sea fi: entero = 0
+    mientras fi < longitud(firmas):
+        sea sig: FnFirmaDex = firmas[fi]
+        sea m_def: DexMetodoDef = compilar_fn_zen_a_dex(dm, sig, firmas)
+        dex_agregar_metodo(dm, m_def)
+        si (sig.nombre == "principal" o sig.nombre == "main") y longitud(sig.params_descs) == 0:
+            idx_entry = fi
+        fi = fi + 1
+
+    # 3. Generar punto de entrada Android/Dalvik `public static void main(String[])`
+    si idx_entry >= 0:
+        sea sig_e: FnFirmaDex = firmas[idx_entry]
+        sea m_ent_k: texto = dex_reg_method_ref(dm, cls_desc, sig_e.ret_desc, [], sig_e.nombre)
+        sea main_insns: lista = []
+        sea main_parches: lista = []
+        dex_invoke_static(main_insns, [], 0)
+        agregar_elemento(main_parches, DexPatchIdx(1, "method", m_ent_k))
+        dex_return_void(main_insns)
+        dex_agregar_metodo(dm, DexMetodoDef(cls_desc, "main", "V", ["[Ljava/lang/String;"], 9, 1, 1, 0, main_insns, main_parches))
+
+    retornar serializar_dex_bytes(dm)
+
+funcion compilar_archivo_zen_a_dex(ruta_zen: texto, ruta_dex: texto, nombre_clase_java: texto) -> ReporteVerifDex:
+    si no existe_archivo(ruta_zen):
+        retornar ReporteVerifDex(falso, 0, 0, 0, 0, 0, 0, 0, falso, falso, "Archivo fuente no existe: " + ruta_zen)
+    sea codigo: texto = leer_archivo(ruta_zen)
+    sea dex: lista = compilar_zen_a_dex_bytes(codigo, nombre_clase_java)
+    sea ver: ReporteVerifDex = verificar_dex_basico_bytes(dex)
+    si ver.ok:
+        escribir_archivo_bytes_b64(ruta_dex, dex)
+    retornar ver
+
+funcion formatear_reporte_dex(r: ReporteVerifDex) -> texto:
+    si r.ok:
+        retornar "[DEXZ] OK · " + entero_a_cadena(r.tamano) + "B | str=" + entero_a_cadena(r.num_strings) + " | typ=" + entero_a_cadena(r.num_types) + " | pro=" + entero_a_cadena(r.num_protos) + " | fld=" + entero_a_cadena(r.num_fields) + " | mtd=" + entero_a_cadena(r.num_methods) + " | cls=" + entero_a_cadena(r.num_classes)
+    retornar "[DEXZ] ERROR: " + r.mensaje

@@ -313,9 +313,47 @@ funcion extraer_llamada_top_hir(tr: texto) -> texto:
         j = j + 1
     retornar ""
 
+funcion sanitizar_extern_para_ast_hir(src: texto) -> texto:
+    si buscar_cadena(src, "extern ", 0) < 0:
+        retornar src
+    sea out: lista = []
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea en_extern_blk: booleano = falso
+    sea ext_ind: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(src, i) == 10:
+            sea raw: texto = subcadena(src, ini, i)
+            sea ind: entero = contar_indent_hir(raw)
+            sea tr: texto = recortar_espacios(raw)
+            si en_extern_blk:
+                si longitud_cadena(tr) == 0 o empieza_con(tr, "#") o ind > ext_ind:
+                    agregar_elemento(out, "\n")
+                    ini = i + 1
+                    i = i + 1
+                    continuar
+                en_extern_blk = falso
+            sea sin_pub: texto = tr
+            si empieza_con(sin_pub, "publica "):
+                sin_pub = recortar_espacios(subcadena(sin_pub, 8, longitud_cadena(sin_pub)))
+            sino si empieza_con(sin_pub, "pub "):
+                sin_pub = recortar_espacios(subcadena(sin_pub, 4, longitud_cadena(sin_pub)))
+            si empieza_con(sin_pub, "extern "):
+                si termina_en(recortar_comentario_inline_hir(sin_pub), ":"):
+                    en_extern_blk = verdadero
+                    ext_ind = ind
+                agregar_elemento(out, "\n")
+            sino:
+                agregar_elemento(out, raw + "\n")
+            ini = i + 1
+        i = i + 1
+    retornar unir_textos(out)
+
 funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
     sea toks: lista = tokenizar(src)
-    sea ast: lista = parsear_modulo_llvm(src)
+    sea src_ast: texto = sanitizar_extern_para_ast_hir(src)
+    sea ast: lista = parsear_modulo_llvm(src_ast)
     sea errs: lista = []
     si longitud(ast) > 0:
         sea a0: NodoAST = ast[0]

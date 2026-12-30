@@ -1,0 +1,169 @@
+Lenguaje "español"
+importar "../src/tools/fs.zen"
+importar "../src/tools/apk_crypto.zen"
+importar "../src/tools/apk_builder.zen"
+importar "../src/core/frontend/ffi_c.zen"
+importar "../src/core/pipeline/mod.zen"
+importar "../src/core/mir_p3.zen"
+importar "../src/LLVMZ/mod.zen"
+importar "../src/LLVMZ/platform.zen"
+importar "../src/LLVMZ/rt_concur_target.zen"
+importar "../src/cli/build_cmd.zen"
+importar "../src/cli/dispatch_ir.zen"
+importar "../src/DEXZ/builder.zen"
+
+funcion test_ffi_link_directives_y_seguridad() -> booleano:
+    sea cod: texto = "#[link(name = \"m\")]\n#![link(\"pthread\")]\n#[link(name = \"m\")]\n#[link(name = \"evil;rm\")]\n"
+    sea libs: lista = extraer_libs_link_ffi(cod)
+    sea flags: texto = flags_link_ffi_para_libs(libs)
+    retornar longitud(libs) == 2 y flags == " -lm -lpthread"
+
+funcion test_ffi_analisis_y_emision() -> booleano:
+    sea src: texto = "#[repr(C)]\nestructura Vec2:\n    x: f64\n    y: f64\n\nextern \"C\" funcion fabs(v: f64) -> f64\n\nfuncion principal() -> entero:\n    inseguro:\n        sea r: f64 = fabs(-3.5)\n    retornar 0\n"
+    sea rep: ReporteFFIC = analizar_ffi_c_codigo(src)
+    sea ir_d: texto = emitir_decl_llvm_ffi_c(rep)
+    sea h_d: texto = emitir_header_c_ffi(rep, "VEC2_H")
+    retornar longitud(rep.errores) == 0 y buscar_cadena(ir_d, "declare double @fabs(double)", 0) >= 0 y buscar_cadena(ir_d, "%struct.Vec2 = type", 0) >= 0 y buscar_cadena(h_d, "extern double fabs(", 0) >= 0
+
+funcion test_llvmz_prepara_e_inyecta_ffi() -> booleano:
+    sea ruta_ok: texto = "/tmp/_zen_f8_ffi_ok.zen"
+    sea src_ok: texto = "#[repr(C)]\nestructura Par:\n    a: i32\n    b: i32\n\nextern \"C\" funcion c_abs(n: i32) -> i32\n\nfuncion principal() -> entero:\n    inseguro:\n        sea v: i32 = c_abs(-5)\n    retornar 0\n"
+    escribir_archivo(ruta_ok, src_ok)
+    sea base_ir: texto = "define i32 @main() {\n  ret i32 0\n}\n"
+    sea out_ir: texto = preparar_ir_usuario_llvmz(ruta_ok, base_ir, falso, falso)
+    sea ok_inj: booleano = buscar_cadena(out_ir, "declare i32 @c_abs(i32)", 0) >= 0 y buscar_cadena(out_ir, "%struct.Par = type", 0) >= 0
+
+    # Sin duplicar si ya existe declare i32 @c_abs(i32)
+    sea base_dup: texto = "declare i32 @c_abs(i32)\ndefine i32 @main() {\n  ret i32 0\n}\n"
+    sea out_dup: texto = preparar_ir_usuario_llvmz(ruta_ok, base_dup, falso, falso)
+    sea p1: entero = buscar_cadena(out_dup, "declare i32 @c_abs(", 0)
+    sea p2: entero = -1
+    si p1 >= 0:
+        p2 = buscar_cadena(out_dup, "declare i32 @c_abs(", p1 + 1)
+    sea ok_dedup: booleano = (p1 >= 0) y (p2 < 0)
+
+    # Error si se llama sin bloque inseguro
+    sea ruta_bad: texto = "/tmp/_zen_f8_ffi_bad.zen"
+    sea src_bad: texto = "extern \"C\" funcion c_abs(n: i32) -> i32\n\nfuncion principal() -> entero:\n    sea v: i32 = c_abs(-5)\n    retornar 0\n"
+    escribir_archivo(ruta_bad, src_bad)
+    sea out_bad: texto = preparar_ir_usuario_llvmz(ruta_bad, base_ir, falso, falso)
+    borrar_archivo(ruta_ok)
+    borrar_archivo(ruta_bad)
+    retornar ok_inj y ok_dedup y longitud_cadena(out_bad) == 0
+
+funcion test_build_cmd_valida_ffi() -> booleano:
+    sea ruta_ok: texto = "/tmp/_zen_f8_bc_ok.zen"
+    sea ruta_bad: texto = "/tmp/_zen_f8_bc_bad.zen"
+    escribir_archivo(ruta_ok, "extern \"C\" funcion c_uno() -> i32\nfuncion principal() -> entero:\n    inseguro:\n        sea x: i32 = c_uno()\n    retornar 0\n")
+    escribir_archivo(ruta_bad, "extern \"C\" funcion c_uno() -> i32\nfuncion principal() -> entero:\n    sea x: i32 = c_uno()\n    retornar 0\n")
+    sea rc_ok: entero = verificar_seguridad_archivo_ext_cli(ruta_ok, falso, falso)
+    sea rc_bad: entero = verificar_seguridad_archivo_ext_cli(ruta_bad, falso, falso)
+    borrar_archivo(ruta_ok)
+    borrar_archivo(ruta_bad)
+    retornar rc_ok == 0 y rc_bad == 2
+
+funcion test_pipeline_release_vs_debug() -> booleano:
+    sea src: texto = "funcion principal() -> entero:\n    sea k: entero = 10\n    si k > 5:\n        retornar 42\n    sino:\n        retornar 0\n"
+    sea r_dbg: ResultadoPipelineZen = ejecutar_pipeline_unificado_modo_zen("demo.zen", src, falso)
+    sea r_rel: ResultadoPipelineZen = ejecutar_pipeline_unificado_modo_zen("demo.zen", src, verdadero)
+    sea b_dbg: entero = contar_bloques_mir(r_dbg.mir)
+    sea b_rel: entero = contar_bloques_mir(r_rel.mir)
+    retornar r_dbg.errores_total == 0 y r_rel.errores_total == 0 y b_rel <= b_dbg y longitud_cadena(r_rel.llvm_ir) > 0
+
+funcion test_apk_builder_usa_dexz_nativo() -> booleano:
+    sea ruta_zen: texto = "/tmp/_zen_f8_app.zen"
+    sea dir_out: texto = "/tmp/_zen_f8_apk_out"
+    escribir_archivo(ruta_zen, "funcion sumar(a: entero, b: entero) -> entero:\n    retornar a + b\n\nfuncion principal() -> entero:\n    mostrar sumar(20, 22)\n    retornar 0\n")
+    sea rc: entero = construir_artefactos_apk_desde_fuente(ruta_zen, "demo_f8", "com.zen.f8", "arm64-v8a", dir_out, "/tmp", "", "")
+    sea dex_path: texto = unir_ruta(dir_out, "classes.dex")
+    sea apk_path: texto = unir_ruta(dir_out, "demo_f8.apk")
+    sea existe_ok: booleano = existe_archivo(dex_path) y existe_archivo(apk_path)
+    sea ok_tam: booleano = falso
+    si existe_ok:
+        sea dex_bytes: lista = leer_archivo_bytes_od(dex_path)
+        sea ver: ReporteVerifDex = verificar_dex_basico_bytes(dex_bytes)
+        # Un .dex compilado por DEXZ con sumar + principal + <init> + main tiene >= 4 metodos
+        ok_tam = ver.ok y ver.num_methods >= 4
+    borrar_archivo(ruta_zen)
+    retornar rc == 0 y existe_ok y ok_tam
+
+funcion test_apk_builder_fallback_stub() -> booleano:
+    sea dir_out: texto = "/tmp/_zen_f8_apk_stub"
+    sea rc: entero = construir_artefactos_apk_con_clave("stub_f8", "com.zen.stub", "arm64-v8a", dir_out, "/tmp", "", "")
+    sea ok: booleano = existe_archivo(unir_ruta(dir_out, "classes.dex")) y existe_archivo(unir_ruta(dir_out, "stub_f8.apk"))
+    retornar rc == 0 y ok
+
+funcion test_dispatch_ir_nuevos_subcomandos() -> booleano:
+    sea ruta_d: texto = "/tmp/_zen_f8_disp.zen"
+    escribir_archivo(ruta_d, "#[link(name = \"m\")]\nextern \"C\" funcion cos(x: f64) -> f64\nfuncion principal() -> entero:\n    sea a: entero = 10\n    sea b: entero = a + 0\n    inseguro:\n        sea r: f64 = cos(0.0)\n    retornar b\n")
+    sea r1: entero = despachar_comando_ir_cli("ffi-check", [ruta_d])
+    sea r2: entero = despachar_comando_ir_cli("ffi-ir", [ruta_d])
+    sea r3: entero = despachar_comando_ir_cli("ffi-header", [ruta_d, "DEMO_H"])
+    sea r4: entero = despachar_comando_ir_cli("mir-opt", [ruta_d, "--release"])
+    borrar_archivo(ruta_d)
+    retornar r1 == 0 y r2 == 0 y r3 == 0 y r4 == 0
+
+funcion test_targets_y_concur_conectados() -> booleano:
+    sea ts: lista = listar_targets_soportados()
+    sea i: entero = 0
+    mientras i < longitud(ts):
+        sea info: InfoTarget = resolver_target_zen(ts[i])
+        sea c_ir: texto = emitir_concur_para_target_ir(ts[i])
+        si no info.valido o longitud_cadena(c_ir) == 0:
+            retornar falso
+        i = i + 1
+    retornar longitud(ts) == 9
+
+funcion test_limpieza_y_compatibilidad() -> booleano:
+    # Verifica que la firma original de ejecutar_pipeline_unificado_zen sigue operativa
+    sea r: ResultadoPipelineZen = ejecutar_pipeline_unificado_zen("compat.zen", "funcion principal() -> entero:\n    retornar 7\n")
+    retornar r.errores_total == 0 y longitud_cadena(r.llvm_ir) > 0
+
+funcion principal() -> entero:
+    sea ok_cnt: entero = 0
+    si test_ffi_link_directives_y_seguridad():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 1_ffi_link_directives_y_seguridad"
+    si test_ffi_analisis_y_emision():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 2_ffi_analisis_y_emision"
+    si test_llvmz_prepara_e_inyecta_ffi():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 3_llvmz_prepara_e_inyecta_ffi"
+    si test_build_cmd_valida_ffi():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 4_build_cmd_valida_ffi"
+    si test_pipeline_release_vs_debug():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 5_pipeline_release_vs_debug"
+    si test_apk_builder_usa_dexz_nativo():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 6_apk_builder_usa_dexz_nativo"
+    si test_apk_builder_fallback_stub():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 7_apk_builder_fallback_stub"
+    si test_dispatch_ir_nuevos_subcomandos():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 8_dispatch_ir_nuevos_subcomandos"
+    si test_targets_y_concur_conectados():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 9_targets_y_concur_conectados"
+    si test_limpieza_y_compatibilidad():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 10_limpieza_y_compatibilidad"
+
+    si ok_cnt == 10:
+        mostrar "PASS: integration_f8_test (10/10)"
+        retornar 0
+    mostrar "FAIL: integration_f8_test (" + entero_a_cadena(ok_cnt) + "/10)"
+    retornar 1

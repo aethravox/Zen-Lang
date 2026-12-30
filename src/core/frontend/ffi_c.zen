@@ -1,0 +1,536 @@
+Lenguaje "español"
+Registrar "ZenFFIC"
+
+importar "../../tools/fs.zen"
+importar "../checker/expr.zen"
+importar "../../LLVMZ/ir_types.zen"
+
+# ZenFFIC — FFI fluido con C:
+#   - Análisis de declaraciones `extern "C" funcion/fn ...`, `pub extern "C" fn ...` y bloques `extern "C":`
+#   - Validación ABI de tipos C (incluyendo `*const T`, `*mut T`, `c_*`, `size_t`, variádicos `...` y `#[repr(C)]`)
+#   - Detección de llamadas `extern` fuera de bloques `inseguro:` / `unsafe:`
+#   - Generación de declaraciones LLVM IR (`declare ...`) y encabezados C (`.h`) para interop Zen <-> C
+
+estructura DeclExternC:
+    nombre: texto
+    abi: texto
+    params_noms: lista
+    params_tips: lista
+    retorno: texto
+    variadica: booleano
+    linea: entero
+
+estructura StructReprC:
+    nombre: texto
+    campos_noms: lista
+    campos_tips: lista
+    layout_llvm: texto
+    linea: entero
+
+estructura ReporteFFIC:
+    externs: lista
+    structs_c: lista
+    errores: lista
+    avisos: lista
+
+funcion contar_indent_ffi(linea: texto) -> entero:
+    sea n: entero = longitud_cadena(linea)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(linea, i)
+        si c == 32:
+            i = i + 1
+        sino si c == 9:
+            i = i + 4
+        sino:
+            romper
+    retornar i
+
+funcion quitar_cadenas_y_com_ffi(linea: texto) -> texto:
+    sea n: entero = longitud_cadena(linea)
+    sea out: lista = []
+    sea i: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(linea, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si c == 34:
+            en_str = verdadero
+            agregar_elemento(out, " ")
+            i = i + 1
+            continuar
+        si c == 35:
+            romper
+        si c == 47 y i + 1 < n y caracter_en(linea, i + 1) == 47:
+            romper
+        agregar_elemento(out, subcadena(linea, i, i + 1))
+        i = i + 1
+    retornar recortar_espacios(unir_textos(out))
+
+funcion extraer_ident_ffi(s: texto, ini: entero) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = ini
+    mientras i < n y (caracter_en(s, i) == 32 o caracter_en(s, i) == 9):
+        i = i + 1
+    sea p0: entero = i
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        sea ok: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95
+        si no ok:
+            romper
+        i = i + 1
+    retornar subcadena(s, p0, i)
+
+funcion es_tipo_c_seguro_ffi(tipo_raw: texto, structs_c_noms: lista) -> booleano:
+    sea t: texto = recortar_espacios(tipo_raw)
+    si longitud_cadena(t) == 0 o t == "vacio" o t == "void" o t == "()" o t == "c_void":
+        retornar verdadero
+    si t == "ptr" o t == "puntero" o t == "c_str" o empieza_con(t, "*const ") o empieza_con(t, "*mut ") o t == "*const" o t == "*mut":
+        retornar verdadero
+    si t == "c_int" o t == "c_uint" o t == "c_long" o t == "c_ulong" o t == "c_short" o t == "c_ushort" o t == "c_char" o t == "c_schar" o t == "c_uchar" o t == "c_float" o t == "c_double" o t == "c_size_t" o t == "size_t" o t == "ssize_t":
+        retornar verdadero
+    si t == "i8" o t == "i16" o t == "i32" o t == "i64" o t == "i128" o t == "u8" o t == "u16" o t == "u32" o t == "u64" o t == "u128" o t == "isize" o t == "usize" o t == "f32" o t == "f64" o t == "byte":
+        retornar verdadero
+    si t == "entero" o t == "int" o t == "flotante" o t == "decimal" o t == "float" o t == "booleano" o t == "bool":
+        retornar verdadero
+    sea i: entero = 0
+    mientras i < longitud(structs_c_noms):
+        sea sn: texto = structs_c_noms[i]
+        si sn == t:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion tipo_ffi_a_llvm(tipo_raw: texto) -> texto:
+    sea t: texto = recortar_espacios(tipo_raw)
+    si t == "vacio" o t == "void" o t == "()" o t == "c_void":
+        retornar "void"
+    si t == "c_str" o t == "ptr" o t == "puntero" o empieza_con(t, "*const") o empieza_con(t, "*mut"):
+        retornar "ptr"
+    si t == "c_int" o t == "c_uint":
+        retornar "i32"
+    si t == "c_short" o t == "c_ushort":
+        retornar "i16"
+    si t == "c_char" o t == "c_schar" o t == "c_uchar":
+        retornar "i8"
+    si t == "c_long" o t == "c_ulong" o t == "c_size_t" o t == "size_t" o t == "ssize_t":
+        retornar "i64"
+    si t == "c_float" o t == "f32":
+        retornar "float"
+    si t == "c_double" o t == "f64" o t == "flotante" o t == "decimal" o t == "float":
+        retornar "double"
+    retornar tipo_zen_a_llvm(t)
+
+funcion tipo_ffi_a_c(tipo_raw: texto) -> texto:
+    sea t: texto = recortar_espacios(tipo_raw)
+    si t == "vacio" o t == "void" o t == "()" o t == "c_void":
+        retornar "void"
+    si t == "c_str" o empieza_con(t, "*const c_char"):
+        retornar "const char*"
+    si empieza_con(t, "*const "):
+        retornar "const " + tipo_ffi_a_c(subcadena(t, 7, longitud_cadena(t))) + "*"
+    si empieza_con(t, "*mut "):
+        retornar tipo_ffi_a_c(subcadena(t, 5, longitud_cadena(t))) + "*"
+    si t == "ptr" o t == "puntero":
+        retornar "void*"
+    si t == "c_int" o t == "i32":
+        retornar "int32_t"
+    si t == "c_uint" o t == "u32":
+        retornar "uint32_t"
+    si t == "c_short" o t == "i16":
+        retornar "int16_t"
+    si t == "c_ushort" o t == "u16":
+        retornar "uint16_t"
+    si t == "c_char" o t == "c_schar" o t == "i8":
+        retornar "int8_t"
+    si t == "c_uchar" o t == "u8" o t == "byte":
+        retornar "uint8_t"
+    si t == "c_long" o t == "i64" o t == "entero" o t == "int":
+        retornar "int64_t"
+    si t == "c_ulong" o t == "u64":
+        retornar "uint64_t"
+    si t == "c_size_t" o t == "size_t" o t == "usize":
+        retornar "size_t"
+    si t == "c_float" o t == "f32":
+        retornar "float"
+    si t == "c_double" o t == "f64" o t == "flotante" o t == "decimal" o t == "float":
+        retornar "double"
+    si t == "booleano" o t == "bool":
+        retornar "bool"
+    retornar t
+
+funcion dividir_params_ffi(raw: texto) -> lista:
+    sea out: lista = []
+    sea t: texto = recortar_espacios(raw)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar out
+    sea ini: entero = 0
+    sea prof: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_fin: booleano = (i == n)
+        si no es_fin:
+            sea c: entero = caracter_en(t, i)
+            si c == 40 o c == 60 o c == 91:
+                prof = prof + 1
+            sino si (c == 41 o c == 62 o c == 93) y prof > 0:
+                prof = prof - 1
+            sino si c == 44 y prof == 0:
+                es_fin = verdadero
+        si es_fin:
+            sea seg: texto = recortar_espacios(subcadena(t, ini, i))
+            si longitud_cadena(seg) > 0:
+                agregar_elemento(out, seg)
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion parsear_decl_fn_ffi(linea: texto, abi: texto, ln_num: entero) -> DeclExternC:
+    sea tr: texto = recortar_espacios(linea)
+    sea p_fn: entero = buscar_cadena(tr, "funcion ", 0)
+    sea off_fn: entero = 8
+    si p_fn < 0:
+        p_fn = buscar_cadena(tr, "fn ", 0)
+        off_fn = 3
+    si p_fn < 0:
+        retornar DeclExternC("", abi, [], [], "vacio", falso, ln_num)
+    sea nombre: texto = extraer_ident_ffi(tr, p_fn + off_fn)
+    sea p_op: entero = buscar_cadena(tr, "(", p_fn)
+    sea p_cl: entero = buscar_cadena(tr, ")", p_op)
+    sea pnoms: lista = []
+    sea ptips: lista = []
+    sea variadica: booleano = falso
+    si p_op >= 0 y p_cl > p_op + 1:
+        sea raw_ps: lista = dividir_params_ffi(subcadena(tr, p_op + 1, p_cl))
+        sea pi: entero = 0
+        mientras pi < longitud(raw_ps):
+            sea item: texto = recortar_espacios(raw_ps[pi])
+            si item == "...":
+                variadica = verdadero
+            sino:
+                sea pc: entero = buscar_cadena(item, ":", 0)
+                si pc > 0:
+                    agregar_elemento(pnoms, recortar_espacios(subcadena(item, 0, pc)))
+                    agregar_elemento(ptips, recortar_espacios(subcadena(item, pc + 1, longitud_cadena(item))))
+                sino:
+                    agregar_elemento(pnoms, "arg" + entero_a_cadena(pi))
+                    agregar_elemento(ptips, item)
+            pi = pi + 1
+    sea ret_t: texto = "vacio"
+    sea p_arr: entero = buscar_cadena(tr, "->", p_cl)
+    si p_arr > 0:
+        ret_t = recortar_espacios(subcadena(tr, p_arr + 2, longitud_cadena(tr)))
+        si termina_en(ret_t, ":") o termina_en(ret_t, "{") o termina_en(ret_t, ";"):
+            ret_t = recortar_espacios(subcadena(ret_t, 0, longitud_cadena(ret_t) - 1))
+    retornar DeclExternC(nombre, abi, pnoms, ptips, ret_t, variadica, ln_num)
+
+funcion extraer_abi_extern_ffi(tr: texto) -> texto:
+    sea p_q1: entero = buscar_cadena(tr, "\"", 0)
+    si p_q1 < 0:
+        retornar "C"
+    sea p_q2: entero = buscar_cadena(tr, "\"", p_q1 + 1)
+    si p_q2 <= p_q1 + 1:
+        retornar "C"
+    retornar subcadena(tr, p_q1 + 1, p_q2)
+
+funcion contiene_llamada_ffi(ln_clean: texto, fn_nom: texto) -> booleano:
+    sea aguja: texto = fn_nom + "("
+    sea p: entero = buscar_cadena(ln_clean, aguja, 0)
+    mientras p >= 0:
+        sea ok_izq: booleano = verdadero
+        si p > 0:
+            sea cp: entero = caracter_en(ln_clean, p - 1)
+            sea es_id: booleano = (cp >= 65 y cp <= 90) o (cp >= 97 y cp <= 122) o (cp >= 48 y cp <= 57) o cp == 95 o cp == 46
+            si es_id:
+                ok_izq = falso
+        si ok_izq:
+            retornar verdadero
+        p = buscar_cadena(ln_clean, aguja, p + 1)
+    retornar falso
+
+funcion analizar_ffi_c_codigo(codigo: texto) -> ReporteFFIC:
+    sea lineas: lista = dividir_lineas_fs(codigo)
+    sea externs: lista = []
+    sea structs_c: lista = []
+    sea structs_c_noms: lista = []
+    sea errores: lista = []
+    sea avisos: lista = []
+
+    sea en_extern_blk: booleano = falso
+    sea ext_ind: entero = 0
+    sea ext_abi: texto = "C"
+
+    sea repr_c_pend: booleano = falso
+    sea en_struct_c: booleano = falso
+    sea st_ind: entero = 0
+    sea st_nom: texto = ""
+    sea st_ln: entero = 0
+    sea st_cnoms: lista = []
+    sea st_ctips: lista = []
+
+    # Paso 1: recolectar structs #[repr(C)] y declaraciones extern
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea raw: texto = lineas[i]
+        sea ind: entero = contar_indent_ffi(raw)
+        sea tr: texto = recortar_espacios(raw)
+        sea ln_num: entero = i + 1
+
+        si longitud_cadena(tr) == 0:
+            i = i + 1
+            continuar
+        si empieza_con(tr, "#[repr(C)]") o empieza_con(tr, "#[rep_c]") o empieza_con(tr, "#[repr(c)]"):
+            repr_c_pend = verdadero
+            i = i + 1
+            continuar
+        si empieza_con(tr, "#") o empieza_con(tr, "//"):
+            i = i + 1
+            continuar
+
+        si en_struct_c y ind <= st_ind:
+            sea layout_s: texto = calcular_layout_struct_ir(st_ctips, falso)
+            agregar_elemento(structs_c, StructReprC(st_nom, st_cnoms, st_ctips, layout_s, st_ln))
+            agregar_elemento(structs_c_noms, st_nom)
+            en_struct_c = falso
+        si en_extern_blk y ind <= ext_ind:
+            en_extern_blk = falso
+
+        si en_struct_c:
+            sea pc_f: entero = buscar_cadena(tr, ":", 0)
+            si pc_f > 0:
+                sea fn_c: texto = recortar_espacios(subcadena(tr, 0, pc_f))
+                sea ft_c: texto = recortar_espacios(subcadena(tr, pc_f + 1, longitud_cadena(tr)))
+                agregar_elemento(st_cnoms, fn_c)
+                agregar_elemento(st_ctips, ft_c)
+            i = i + 1
+            continuar
+
+        si repr_c_pend y (empieza_con(tr, "estructura ") o empieza_con(tr, "struct ") o empieza_con(tr, "publica estructura ") o empieza_con(tr, "pub struct ")):
+            sea p_st: entero = buscar_cadena(tr, "estructura ", 0)
+            sea off_st: entero = 11
+            si p_st < 0:
+                p_st = buscar_cadena(tr, "struct ", 0)
+                off_st = 7
+            st_nom = extraer_ident_ffi(tr, p_st + off_st)
+            st_ln = ln_num
+            st_ind = ind
+            st_cnoms = []
+            st_ctips = []
+            en_struct_c = verdadero
+            repr_c_pend = falso
+            i = i + 1
+            continuar
+
+        sea es_ext_line: booleano = empieza_con(tr, "extern ") o empieza_con(tr, "publica extern ") o empieza_con(tr, "pub extern ")
+        si en_extern_blk y (empieza_con(tr, "funcion ") o empieza_con(tr, "fn ")):
+            sea d_blk: DeclExternC = parsear_decl_fn_ffi(tr, ext_abi, ln_num)
+            si longitud_cadena(d_blk.nombre) > 0:
+                agregar_elemento(externs, d_blk)
+            i = i + 1
+            continuar
+        si es_ext_line:
+            sea abi_l: texto = extraer_abi_extern_ffi(tr)
+            si buscar_cadena(tr, "funcion ", 0) >= 0 o buscar_cadena(tr, "fn ", 0) >= 0:
+                sea d_one: DeclExternC = parsear_decl_fn_ffi(tr, abi_l, ln_num)
+                si longitud_cadena(d_one.nombre) > 0:
+                    agregar_elemento(externs, d_one)
+            sino si termina_en(tr, ":") o termina_en(tr, "{"):
+                en_extern_blk = verdadero
+                ext_ind = ind
+                ext_abi = abi_l
+        i = i + 1
+
+    si en_struct_c:
+        sea layout_end: texto = calcular_layout_struct_ir(st_ctips, falso)
+        agregar_elemento(structs_c, StructReprC(st_nom, st_cnoms, st_ctips, layout_end, st_ln))
+        agregar_elemento(structs_c_noms, st_nom)
+
+    # Paso 2: validar seguridad ABI de campos #[repr(C)] y firmas extern
+    sea si_c: entero = 0
+    mientras si_c < longitud(structs_c):
+        sea sc: StructReprC = structs_c[si_c]
+        sea fi_c: entero = 0
+        mientras fi_c < longitud(sc.campos_tips):
+            sea ft_chk: texto = sc.campos_tips[fi_c]
+            si no es_tipo_c_seguro_ffi(ft_chk, structs_c_noms):
+                agregar_elemento(errores, "Línea " + entero_a_cadena(sc.linea) + ": [FFI] campo '" + sc.campos_noms[fi_c] + "' de #[repr(C)] '" + sc.nombre + "' tiene tipo no compatible con ABI C ('" + ft_chk + "')")
+            fi_c = fi_c + 1
+        si_c = si_c + 1
+
+    sea ei: entero = 0
+    mientras ei < longitud(externs):
+        sea ex: DeclExternC = externs[ei]
+        si ex.abi != "C" y ex.abi != "system" y ex.abi != "stdcall":
+            agregar_elemento(avisos, "Línea " + entero_a_cadena(ex.linea) + ": [FFI] ABI '" + ex.abi + "' no estándar en '" + ex.nombre + "'")
+        sea pi_e: entero = 0
+        mientras pi_e < longitud(ex.params_tips):
+            sea pt_chk: texto = ex.params_tips[pi_e]
+            si no es_tipo_c_seguro_ffi(pt_chk, structs_c_noms):
+                agregar_elemento(errores, "Línea " + entero_a_cadena(ex.linea) + ": [FFI] parámetro '" + ex.params_noms[pi_e] + "' de extern '" + ex.nombre + "' usa tipo no seguro para ABI C ('" + pt_chk + "')")
+            pi_e = pi_e + 1
+        si no es_tipo_c_seguro_ffi(ex.retorno, structs_c_noms):
+            agregar_elemento(errores, "Línea " + entero_a_cadena(ex.linea) + ": [FFI] retorno de extern '" + ex.nombre + "' usa tipo no seguro para ABI C ('" + ex.retorno + "')")
+        ei = ei + 1
+
+    # Paso 3: verificar que toda llamada extern ocurra dentro de inseguro:/unsafe:
+    sea unsafe_ind: entero = -1
+    sea ext_blk_ind2: entero = -1
+    sea li: entero = 0
+    mientras li < longitud(lineas):
+        sea raw2: texto = lineas[li]
+        sea ind2: entero = contar_indent_ffi(raw2)
+        sea tr2: texto = recortar_espacios(raw2)
+        si longitud_cadena(tr2) > 0 y no empieza_con(tr2, "#") y no empieza_con(tr2, "//"):
+            si unsafe_ind >= 0 y ind2 <= unsafe_ind:
+                unsafe_ind = -1
+            si ext_blk_ind2 >= 0 y ind2 <= ext_blk_ind2:
+                ext_blk_ind2 = -1
+            si tr2 == "inseguro:" o tr2 == "unsafe:" o tr2 == "inseguro {" o tr2 == "unsafe {" o empieza_con(tr2, "inseguro funcion ") o empieza_con(tr2, "unsafe fn "):
+                unsafe_ind = ind2
+            sino si (empieza_con(tr2, "extern ") o empieza_con(tr2, "publica extern ") o empieza_con(tr2, "pub extern ")) y (termina_en(tr2, ":") o termina_en(tr2, "{")):
+                ext_blk_ind2 = ind2
+            sino si unsafe_ind < 0 y ext_blk_ind2 < 0 y no empieza_con(tr2, "extern ") y no empieza_con(tr2, "publica extern ") y no empieza_con(tr2, "pub extern "):
+                sea clean2: texto = quitar_cadenas_y_com_ffi(tr2)
+                sea exj: entero = 0
+                mientras exj < longitud(externs):
+                    sea exd: DeclExternC = externs[exj]
+                    si contiene_llamada_ffi(clean2, exd.nombre):
+                        agregar_elemento(errores, "Línea " + entero_a_cadena(li + 1) + ": [FFI] llamada a función extern '" + exd.nombre + "' requiere bloque 'inseguro:' / 'unsafe:'")
+                    exj = exj + 1
+        li = li + 1
+
+    retornar ReporteFFIC(externs, structs_c, errores, avisos)
+
+funcion emitir_decl_llvm_ffi_c(rep: ReporteFFIC) -> texto:
+    sea out: lista = []
+    agregar_elemento(out, "; Zen Lang FFI C Declarations (LLVM IR)\n")
+    sea s_idx: entero = 0
+    mientras s_idx < longitud(rep.structs_c):
+        sea sc: StructReprC = rep.structs_c[s_idx]
+        agregar_elemento(out, "%struct." + sc.nombre + " = type " + sc.layout_llvm + "\n")
+        s_idx = s_idx + 1
+    sea ei: entero = 0
+    mientras ei < longitud(rep.externs):
+        sea ex: DeclExternC = rep.externs[ei]
+        sea ret_ll: texto = tipo_ffi_a_llvm(ex.retorno)
+        sea args_ll: texto = ""
+        sea pi: entero = 0
+        mientras pi < longitud(ex.params_tips):
+            si pi > 0:
+                args_ll = args_ll + ", "
+            args_ll = args_ll + tipo_ffi_a_llvm(ex.params_tips[pi])
+            pi = pi + 1
+        si ex.variadica:
+            si longitud(ex.params_tips) > 0:
+                args_ll = args_ll + ", "
+            args_ll = args_ll + "..."
+        agregar_elemento(out, "declare " + ret_ll + " @" + ex.nombre + "(" + args_ll + ")\n")
+        ei = ei + 1
+    retornar unir_textos(out)
+
+funcion emitir_header_c_ffi(rep: ReporteFFIC, guard_name: texto) -> texto:
+    sea out: lista = []
+    agregar_elemento(out, "#ifndef " + guard_name + "\n")
+    agregar_elemento(out, "#define " + guard_name + "\n")
+    agregar_elemento(out, "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n\n")
+    sea s_idx: entero = 0
+    mientras s_idx < longitud(rep.structs_c):
+        sea sc: StructReprC = rep.structs_c[s_idx]
+        agregar_elemento(out, "typedef struct {\n")
+        sea fi: entero = 0
+        mientras fi < longitud(sc.campos_noms):
+            agregar_elemento(out, "    " + tipo_ffi_a_c(sc.campos_tips[fi]) + " " + sc.campos_noms[fi] + ";\n")
+            fi = fi + 1
+        agregar_elemento(out, "} " + sc.nombre + ";\n\n")
+        s_idx = s_idx + 1
+    sea ei: entero = 0
+    mientras ei < longitud(rep.externs):
+        sea ex: DeclExternC = rep.externs[ei]
+        sea ret_c: texto = tipo_ffi_a_c(ex.retorno)
+        sea args_c: texto = ""
+        sea pi: entero = 0
+        mientras pi < longitud(ex.params_tips):
+            si pi > 0:
+                args_c = args_c + ", "
+            args_c = args_c + tipo_ffi_a_c(ex.params_tips[pi]) + " " + ex.params_noms[pi]
+            pi = pi + 1
+        si ex.variadica:
+            si longitud(ex.params_tips) > 0:
+                args_c = args_c + ", "
+            args_c = args_c + "..."
+        si longitud_cadena(args_c) == 0:
+            args_c = "void"
+        agregar_elemento(out, "extern " + ret_c + " " + ex.nombre + "(" + args_c + ");\n")
+        ei = ei + 1
+    agregar_elemento(out, "\n#endif\n")
+    retornar unir_textos(out)
+
+funcion formatear_reporte_ffi_c(rep: ReporteFFIC) -> texto:
+    sea ne: entero = longitud(rep.errores)
+    si ne == 0:
+        retornar "[ZenFFIC] OK · externs=" + entero_a_cadena(longitud(rep.externs)) + " | repr_c_structs=" + entero_a_cadena(longitud(rep.structs_c))
+    sea out: texto = "[ZenFFIC] " + entero_a_cadena(ne) + " error(es):\n"
+    sea i: entero = 0
+    mientras i < ne:
+        out = out + "  - " + rep.errores[i] + "\n"
+        i = i + 1
+    retornar out
+
+funcion es_nombre_lib_seguro_ffi(nom: texto) -> booleano:
+    sea n: entero = longitud_cadena(nom)
+    si n == 0:
+        retornar falso
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(nom, i)
+        sea ok: booleano = (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95 o c == 45 o c == 46
+        si no ok:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion extraer_libs_link_ffi(codigo: texto) -> lista:
+    sea libs: lista = []
+    sea n: entero = longitud_cadena(codigo)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(codigo, i) == 10:
+            sea tr: texto = recortar_espacios(subcadena(codigo, ini, i))
+            si empieza_con(tr, "#[link(") o empieza_con(tr, "#![link("):
+                sea p_q1: entero = buscar_cadena(tr, "\"", 0)
+                si p_q1 >= 0:
+                    sea p_q2: entero = buscar_cadena(tr, "\"", p_q1 + 1)
+                    si p_q2 > p_q1 + 1:
+                        sea nom_lib: texto = recortar_espacios(subcadena(tr, p_q1 + 1, p_q2))
+                        si es_nombre_lib_seguro_ffi(nom_lib):
+                            sea ya: booleano = falso
+                            sea li_k: entero = 0
+                            mientras li_k < longitud(libs):
+                                si libs[li_k] == nom_lib:
+                                    ya = verdadero
+                                    romper
+                                li_k = li_k + 1
+                            si no ya:
+                                agregar_elemento(libs, nom_lib)
+            ini = i + 1
+        i = i + 1
+    retornar libs
+
+funcion flags_link_ffi_para_libs(libs: lista) -> texto:
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < longitud(libs):
+        sea nm: texto = libs[i]
+        si es_nombre_lib_seguro_ffi(nm):
+            out = out + " -l" + nm
+        i = i + 1
+    retornar out

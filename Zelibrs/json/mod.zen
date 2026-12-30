@@ -83,6 +83,8 @@ funcion json_extraer_texto(doc: texto, clave: texto) -> texto:
             sea sig: entero = caracter_en(doc, i + 1)
             si sig == 110:
                 out = out + "\n"
+            sino si sig == 114:
+                out = out + "\r"
             sino si sig == 116:
                 out = out + "\t"
             sino:
@@ -94,3 +96,56 @@ funcion json_extraer_texto(doc: texto, clave: texto) -> texto:
         out = out + subcadena(doc, i, i + 1)
         i = i + 1
     retornar out
+
+funcion json_inicio_valor(doc: texto, clave: texto) -> entero:
+    sea patron: texto = "\"" + clave + "\""
+    sea p: entero = buscar_cadena(doc, patron, 0)
+    si p < 0:
+        retornar -1
+    sea dp: entero = buscar_cadena(doc, ":", p + longitud_cadena(patron))
+    si dp < 0:
+        retornar -1
+    sea i: entero = dp + 1
+    sea n: entero = longitud_cadena(doc)
+    mientras i < n y (caracter_en(doc, i) == 32 o caracter_en(doc, i) == 9 o caracter_en(doc, i) == 10 o caracter_en(doc, i) == 13):
+        i = i + 1
+    si i >= n:
+        retornar -1
+    retornar i
+
+funcion json_tiene_clave(doc: texto, clave: texto) -> booleano:
+    retornar json_inicio_valor(doc, clave) >= 0
+
+funcion json_extraer_entero(doc: texto, clave: texto) -> entero:
+    sea ini: entero = json_inicio_valor(doc, clave)
+    si ini < 0:
+        retornar 0
+    sea n: entero = longitud_cadena(doc)
+    sea i: entero = ini
+    sea neg: booleano = falso
+    si caracter_en(doc, i) == 45:
+        neg = verdadero
+        i = i + 1
+    sea val: entero = 0
+    sea vio: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(doc, i)
+        si c < 48 o c > 57:
+            romper
+        val = val * 10 + (c - 48)
+        vio = verdadero
+        i = i + 1
+    si no vio:
+        retornar 0
+    si neg:
+        retornar 0 - val
+    retornar val
+
+funcion json_extraer_bool(doc: texto, clave: texto) -> booleano:
+    sea ini: entero = json_inicio_valor(doc, clave)
+    si ini < 0:
+        retornar falso
+    sea n: entero = longitud_cadena(doc)
+    si ini + 4 <= n y subcadena(doc, ini, ini + 4) == "true":
+        retornar verdadero
+    retornar falso

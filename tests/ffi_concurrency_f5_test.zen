@@ -1,0 +1,124 @@
+Lenguaje "español"
+Registrar "TestFFIConcurrencyF5"
+
+importar "../src/core/checker/expr.zen"
+importar "../src/core/frontend/ffi_c.zen"
+importar "../src/core/frontend/borrow.zen"
+importar "../src/LLVMZ/rt_arena_async.zen"
+
+funcion prueba_1_ffi_extern_bloques_y_variadicos() -> booleano:
+    sea cod: texto = "#[repr(C)]\nestructura PuntoC:\n    x: f64\n    y: f64\nextern \"C\":\n    fn puts(s: *const c_char) -> c_int\n    fn printf(fmt: c_str, ...) -> c_int\npublica extern \"C\" funcion sumar_c(a: c_int, b: c_int) -> c_int\nfuncion usar() -> c_int:\n    inseguro:\n        sea r: c_int = sumar_c(2, 3)\n        puts(\"hola\")\n    retornar 0\n"
+    sea rep: ReporteFFIC = analizar_ffi_c_codigo(cod)
+    si longitud(rep.errores) != 0:
+        mostrar formatear_reporte_ffi_c(rep)
+        retornar falso
+    retornar longitud(rep.externs) == 3 y longitud(rep.structs_c) == 1
+
+funcion prueba_2_ffi_bloquea_llamada_sin_unsafe() -> booleano:
+    sea cod: texto = "extern \"C\" fn c_tick() -> u64\nfuncion mal() -> u64:\n    sea t: u64 = c_tick()\n    retornar t\n"
+    sea rep: ReporteFFIC = analizar_ffi_c_codigo(cod)
+    sea cod_str: texto = "extern \"C\" fn c_tick() -> u64\nfuncion ok() -> texto:\n    retornar \"c_tick()\" # c_tick()\n"
+    sea rep_ok: ReporteFFIC = analizar_ffi_c_codigo(cod_str)
+    retornar longitud(rep.errores) == 1 y longitud(rep_ok.errores) == 0
+
+funcion prueba_3_ffi_rechaza_tipos_no_abi_c() -> booleano:
+    sea cod_bad_st: texto = "#[repr(C)]\nestructura MalC:\n    datos: lista\n"
+    sea rep_st: ReporteFFIC = analizar_ffi_c_codigo(cod_bad_st)
+    sea cod_bad_fn: texto = "extern \"C\" fn rota(m: mapa) -> Closure\n"
+    sea rep_fn: ReporteFFIC = analizar_ffi_c_codigo(cod_bad_fn)
+    retornar longitud(rep_st.errores) >= 1 y longitud(rep_fn.errores) >= 2
+
+funcion prueba_4_ffi_emitir_llvm_y_header_c() -> booleano:
+    sea cod: texto = "#[repr(C)]\nestructura Vec2C:\n    x: f32\n    y: f32\nextern \"C\":\n    fn printf(fmt: c_str, ...) -> c_int\n    fn norm2(v: Vec2C) -> f32\n"
+    sea rep: ReporteFFIC = analizar_ffi_c_codigo(cod)
+    si longitud(rep.errores) != 0:
+        retornar falso
+    sea ll: texto = emitir_decl_llvm_ffi_c(rep)
+    sea hdr: texto = emitir_header_c_ffi(rep, "ZEN_DEMO_H")
+    sea ok_ll: booleano = buscar_cadena(ll, "%struct.Vec2C = type { float, float }", 0) >= 0 y buscar_cadena(ll, "declare i32 @printf(ptr, ...)", 0) >= 0 y buscar_cadena(ll, "declare float @norm2(", 0) >= 0
+    sea ok_h: booleano = buscar_cadena(hdr, "#ifndef ZEN_DEMO_H", 0) >= 0 y buscar_cadena(hdr, "typedef struct {", 0) >= 0 y buscar_cadena(hdr, "extern int32_t printf(const char* fmt, ...);", 0) >= 0 y buscar_cadena(hdr, "extern float norm2(Vec2C v);", 0) >= 0
+    retornar ok_ll y ok_h
+
+funcion prueba_5_send_sync_reglas_exactas() -> booleano:
+    sea ok1: booleano = es_enviable_send("Cell<i64>") y no es_sincronizable_sync("Cell<i64>")
+    sea ok2: booleano = es_enviable_send("RefCell<entero>") y no es_sincronizable_sync("RefCell<entero>")
+    sea ok3: booleano = es_enviable_send("Mutex<Cell<i64>>") y es_sincronizable_sync("Mutex<Cell<i64>>")
+    sea ok4: booleano = es_enviable_send("Cerrojo<RefCell<entero>>") y es_sincronizable_sync("Cerrojo<RefCell<entero>>")
+    sea ok5: booleano = no es_enviable_send("Arc<RefCell<i64>>") y no es_sincronizable_sync("Arc<RefCell<i64>>")
+    sea ok6: booleano = es_enviable_send("Arc<Mutex<Cell<i64>>>") y es_sincronizable_sync("Arc<Mutex<Cell<i64>>>")
+    sea ok7: booleano = no es_enviable_send("Mutex<Rc<i64>>") y no es_sincronizable_sync("Mutex<Rc<i64>>")
+    sea ok8: booleano = no es_enviable_send("ptr") y no es_enviable_send("*mut i64") y es_enviable_send("ConfigPtr")
+    retornar ok1 y ok2 y ok3 y ok4 y ok5 y ok6 y ok7 y ok8
+
+funcion prueba_6_borrow_extern_bloque_y_pub() -> booleano:
+    sea cod_bad: texto = "extern \"C\":\n    fn c_abrir(p: ptr) -> i32\npublica extern \"C\" fn c_cerrar(fd: i32) -> i32\nfuncion sin_unsafe() -> i32:\n    c_abrir(null)\n    retornar c_cerrar(1)\n"
+    sea ctx_bad: ContextoOwnership = verificar_borrow_archivo("ffi_bad.zen", cod_bad)
+    sea cod_ok: texto = "extern \"C\":\n    fn c_abrir(p: ptr) -> i32\nfuncion con_unsafe() -> i32:\n    inseguro:\n        c_abrir(null)\n    retornar 0\n"
+    sea ctx_ok: ContextoOwnership = verificar_borrow_archivo("ffi_ok.zen", cod_ok)
+    retornar longitud(ctx_bad.errores) >= 2 y longitud(ctx_ok.errores) == 0
+
+funcion prueba_7_borrow_concurrencia_spawn_y_canal() -> booleano:
+    sea cod_bad1: texto = "funcion mal_rc() -> vacio:\n    sea rc: Rc<entero> = Rc::new(1)\n    thread::spawn(rc)\n    retornar\n"
+    sea ctx_b1: ContextoOwnership = verificar_borrow_archivo("c1.zen", cod_bad1)
+    sea cod_bad2: texto = "funcion mal_arc() -> vacio:\n    sea a: Arc<RefCell<entero>> = Arc::new(RefCell::new(1))\n    canal_enviar(tx, a)\n    retornar\n"
+    sea ctx_b2: ContextoOwnership = verificar_borrow_archivo("c2.zen", cod_bad2)
+    sea cod_ok: texto = "funcion ok_mux() -> vacio:\n    sea m: Arc<Mutex<Cell<entero>>> = Arc::new(Mutex::new(Cell::new(1)))\n    hilo::lanzar(m)\n    retornar\n"
+    sea ctx_ok: ContextoOwnership = verificar_borrow_archivo("c3.zen", cod_ok)
+    retornar longitud(ctx_b1.errores) >= 1 y longitud(ctx_b2.errores) >= 1 y longitud(ctx_ok.errores) == 0
+
+funcion prueba_8_borrow_send_sync_structs_profundos() -> booleano:
+    sea cod_bad: texto = "estructura Estado:\n    interno: RefCell<entero>\nfuncion mal() -> vacio:\n    sea e: Arc<Estado> = Arc::new(Estado(RefCell::new(0)))\n    tokio::spawn(e)\n    retornar\n"
+    sea ctx_bad: ContextoOwnership = verificar_borrow_archivo("s1.zen", cod_bad)
+    sea cod_ok: texto = "estructura Estado:\n    interno: RefCell<entero>\nfuncion ok() -> vacio:\n    sea e: Mutex<Estado> = Mutex::new(Estado(RefCell::new(0)))\n    sea r: &Mutex<Estado> = &e\n    spawn(r)\n    retornar\n"
+    sea ctx_ok: ContextoOwnership = verificar_borrow_archivo("s2.zen", cod_ok)
+    retornar longitud(ctx_bad.errores) >= 1 y longitud(ctx_ok.errores) == 0
+
+funcion prueba_9_async_sm_ignora_cadenas_y_comentarios() -> booleano:
+    sea cod: texto = "pub async fn fetch_data() -> entero:\n    mostrar \"esperar respuesta await aqui\"\n    # await falso en comentario\n    sea x: entero = esperar leer_red()\n    retornar x\npub fn sync_fn() -> entero:\n    sea y: entero = await otro()\n    retornar y\n"
+    sea ir: texto = bajar_fuente_async_sm_ir(cod)
+    sea ok_hdr: booleano = buscar_cadena(ir, "@zen_sm_poll_fetch_data", 0) >= 0
+    sea ok_cnt: booleano = buscar_cadena(ir, "(1 punto(s) await)", 0) >= 0
+    sea ok_sep: booleano = buscar_cadena(ir, "@zen_sm_poll_sync_fn", 0) < 0
+    retornar ok_hdr y ok_cnt y ok_sep
+
+funcion prueba_10_async_sm_multi_await_y_await_paren() -> booleano:
+    sea cod: texto = "publica asincrono funcion pipeline() -> vacio:\n    sea a: entero = esperar(paso1())\n    sea b: entero = await(paso2(a))\n    sea c: entero = paso3(b).await\n    retornar\n"
+    sea ir: texto = bajar_fuente_async_sm_ir(cod)
+    sea ok_cnt: booleano = buscar_cadena(ir, "(3 punto(s) await)", 0) >= 0
+    sea ok_s2: booleano = buscar_cadena(ir, "state_2:", 0) >= 0 y buscar_cadena(ir, "state_3:", 0) >= 0
+    sea ok_sp: booleano = buscar_cadena(ir, "@zen_sm_spawn_pipeline", 0) >= 0
+    retornar ok_cnt y ok_s2 y ok_sp
+
+funcion principal() -> entero:
+    si no prueba_1_ffi_extern_bloques_y_variadicos():
+        mostrar "FAIL: 1_ffi_extern_bloques_y_variadicos"
+        retornar 1
+    si no prueba_2_ffi_bloquea_llamada_sin_unsafe():
+        mostrar "FAIL: 2_ffi_bloquea_llamada_sin_unsafe"
+        retornar 1
+    si no prueba_3_ffi_rechaza_tipos_no_abi_c():
+        mostrar "FAIL: 3_ffi_rechaza_tipos_no_abi_c"
+        retornar 1
+    si no prueba_4_ffi_emitir_llvm_y_header_c():
+        mostrar "FAIL: 4_ffi_emitir_llvm_y_header_c"
+        retornar 1
+    si no prueba_5_send_sync_reglas_exactas():
+        mostrar "FAIL: 5_send_sync_reglas_exactas"
+        retornar 1
+    si no prueba_6_borrow_extern_bloque_y_pub():
+        mostrar "FAIL: 6_borrow_extern_bloque_y_pub"
+        retornar 1
+    si no prueba_7_borrow_concurrencia_spawn_y_canal():
+        mostrar "FAIL: 7_borrow_concurrencia_spawn_y_canal"
+        retornar 1
+    si no prueba_8_borrow_send_sync_structs_profundos():
+        mostrar "FAIL: 8_borrow_send_sync_structs_profundos"
+        retornar 1
+    si no prueba_9_async_sm_ignora_cadenas_y_comentarios():
+        mostrar "FAIL: 9_async_sm_ignora_cadenas_y_comentarios"
+        retornar 1
+    si no prueba_10_async_sm_multi_await_y_await_paren():
+        mostrar "FAIL: 10_async_sm_multi_await_y_await_paren"
+        retornar 1
+    mostrar "PASS: ffi_concurrency_f5_test (10/10)"
+    retornar 0

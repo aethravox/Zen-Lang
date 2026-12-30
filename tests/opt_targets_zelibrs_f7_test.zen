@@ -1,0 +1,275 @@
+Lenguaje "español"
+importar "../src/core/mir_p1.zen"
+importar "../src/core/mir_p3.zen"
+importar "../src/core/mir_verify.zen"
+importar "../src/LLVMZ/platform.zen"
+importar "../src/LLVMZ/rt_linux.zen"
+importar "../src/LLVMZ/rt_windows.zen"
+importar "../src/LLVMZ/rt_portable.zen"
+importar "../src/LLVMZ/rt_concur_target.zen"
+importar "../Zelibrs/cripto/mod.zen"
+importar "../Zelibrs/json/mod.zen"
+importar "../Zelibrs/red_http/mod.zen"
+
+funcion mk_ins(op: texto, dst: texto, izq: texto, der: texto, ln: entero) -> InstruccionMIR:
+    retornar InstruccionMIR(op, dst, "entero", izq, der, ln)
+
+funcion test_algebraica_y_pureza() -> booleano:
+    sea ok1: booleano = plegar_constante_binaria_mir("x + 0") == "x"
+    sea ok2: booleano = plegar_constante_binaria_mir("0 + x") == "x"
+    sea ok3: booleano = plegar_constante_binaria_mir("x - 0") == "x"
+    sea ok4: booleano = plegar_constante_binaria_mir("x * 1") == "x"
+    sea ok5: booleano = plegar_constante_binaria_mir("1 * x") == "x"
+    sea ok6: booleano = plegar_constante_binaria_mir("x * 0") == "0"
+    sea ok7: booleano = plegar_constante_binaria_mir("0 * x") == "0"
+    sea ok8: booleano = plegar_constante_binaria_mir("x - x") == "0"
+    sea ok9: booleano = plegar_constante_binaria_mir("x ^ x") == "0"
+    sea ok10: booleano = plegar_constante_binaria_mir("x / 1") == "x"
+    # Pureza: llamadas con efectos secundarios NO deben plegarse
+    sea safe1: booleano = plegar_constante_binaria_mir("foo() * 0") == "foo() * 0"
+    sea safe2: booleano = plegar_constante_binaria_mir("foo() - foo()") == "foo() - foo()"
+    sea safe3: booleano = plegar_constante_binaria_mir("foo() + 0") == "foo() + 0"
+    retornar ok1 y ok2 y ok3 y ok4 y ok5 y ok6 y ok7 y ok8 y ok9 y ok10 y safe1 y safe2 y safe3
+
+funcion test_propagacion_copias_e_invalidacion() -> booleano:
+    sea b0: BloqueBasicoMIR = crear_bloque_mir(0, "bb_entry")
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "a", "x", "", 1))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "b", "a", "", 2))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "c", "b + 0", "", 3))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "k", "5", "", 4))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "m", "k + 3", "", 5))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "x", "99", "", 6))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "d", "a", "", 7))
+    agregar_elemento(b0.instrucciones, mk_ins("call", "r", "efecto()", "", 8))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "e", "m", "", 9))
+    agregar_elemento(b0.instrucciones, mk_ins("return_val", "", "e", "", 10))
+    sea p_noms: lista = ["x"]
+    sea p_tipos: lista = ["entero"]
+    sea f: FuncionMIR = FuncionMIR("demo_cp", p_noms, p_tipos, "entero", falso, falso, [b0])
+    sea prog: ProgramaMIR = ProgramaMIR([f], [], [])
+    sea opt: ProgramaMIR = optimizar_mir_programa(prog)
+    sea f_opt: FuncionMIR = opt.funciones[0]
+    sea b_opt: BloqueBasicoMIR = f_opt.bloques[0]
+    # Verificar que a, b, c, k se eliminaron por DSE? No: a se lee en d, m se lee en e...
+    sea vio_d_99: booleano = falso
+    sea vio_e_m: booleano = falso
+    sea vio_m_8: booleano = falso
+    sea ii: entero = 0
+    mientras ii < longitud(b_opt.instrucciones):
+        sea ins: InstruccionMIR = b_opt.instrucciones[ii]
+        si ins.destino == "d" y ins.origen_izq == "99":
+            vio_d_99 = verdadero
+        si ins.destino == "m" y ins.origen_izq == "8":
+            vio_m_8 = verdadero
+        si ins.destino == "e" y ins.origen_izq == "m":
+            vio_e_m = verdadero
+        ii = ii + 1
+    # Tras asignar x = 99, la copia a -> x debe invalidarse (d NO debe ser 99)
+    # Tras call, m -> 8 debe invalidarse (e debe seguir siendo "m")
+    retornar (no vio_d_99) y vio_m_8 y vio_e_m
+
+funcion test_dse_puro_y_preservacion() -> booleano:
+    sea b0: BloqueBasicoMIR = crear_bloque_mir(0, "bb_entry")
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "t", "1", "", 1))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "t", "2", "", 2))
+    # u=10 se pliega en v=11 por propagacion de constantes, volviendo u=10 muerto (sinergia CP + DSE)
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "u", "10", "", 3))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "v", "u + 1", "", 4))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "u", "20", "", 5))
+    # z=p0+1 no es constante ni copia, y se lee en q=z*2 => debe preservarse
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "z", "p0 + 1", "", 6))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "q", "z * 2", "", 7))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "z", "30", "", 8))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "w", "7", "", 9))
+    agregar_elemento(b0.instrucciones, mk_ins("call", "res", "f()", "", 10))
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "w", "8", "", 11))
+    agregar_elemento(b0.instrucciones, mk_ins("return_val", "", "v + q + w", "", 12))
+    sea f: FuncionMIR = FuncionMIR("demo_dse", ["p0"], ["entero"], "entero", falso, falso, [b0])
+    sea prog: ProgramaMIR = ProgramaMIR([f], [], [])
+    sea opt: ProgramaMIR = optimizar_mir_programa(prog)
+    sea b_opt: BloqueBasicoMIR = opt.funciones[0].bloques[0]
+    sea tiene_t1: booleano = falso
+    sea tiene_t2: booleano = falso
+    sea tiene_u10: booleano = falso
+    sea tiene_v11: booleano = falso
+    sea tiene_z_live: booleano = falso
+    sea tiene_w7: booleano = falso
+    sea tiene_call: booleano = falso
+    sea ii: entero = 0
+    mientras ii < longitud(b_opt.instrucciones):
+        sea ins: InstruccionMIR = b_opt.instrucciones[ii]
+        si ins.destino == "t" y ins.origen_izq == "1":
+            tiene_t1 = verdadero
+        si ins.destino == "t" y ins.origen_izq == "2":
+            tiene_t2 = verdadero
+        si ins.destino == "u" y ins.origen_izq == "10":
+            tiene_u10 = verdadero
+        si ins.destino == "v" y ins.origen_izq == "11":
+            tiene_v11 = verdadero
+        si ins.destino == "z" y ins.origen_izq == "p0 + 1":
+            tiene_z_live = verdadero
+        si ins.destino == "w" y ins.origen_izq == "7":
+            tiene_w7 = verdadero
+        si ins.op == "call":
+            tiene_call = verdadero
+        ii = ii + 1
+    retornar (no tiene_t1) y tiene_t2 y (no tiene_u10) y tiene_v11 y tiene_z_live y tiene_w7 y tiene_call
+
+funcion test_branch_fold_y_compactacion() -> booleano:
+    sea b0: BloqueBasicoMIR = crear_bloque_mir(0, "bb_entry")
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "cond_v", "10", "", 1))
+    b0.terminador = "switchInt"
+    b0.condicion = "si cond_v > 5:"
+    b0.sucesor_a = 1
+    b0.sucesor_b = 2
+    sea b1: BloqueBasicoMIR = crear_bloque_mir(1, "bb_then_1")
+    agregar_elemento(b1.instrucciones, mk_ins("return_val", "", "42", "", 2))
+    sea b2: BloqueBasicoMIR = crear_bloque_mir(2, "bb_else_2")
+    agregar_elemento(b2.instrucciones, mk_ins("return_val", "", "0", "", 3))
+    sea f: FuncionMIR = FuncionMIR("demo_cfg", [], [], "entero", falso, falso, [b0, b1, b2])
+    sea prog: ProgramaMIR = ProgramaMIR([f], [], [])
+    # optimizar_mir_programa conserva b2 marcado inalcanzable
+    sea opt_dbg: ProgramaMIR = optimizar_mir_programa(prog)
+    sea n_dbg: entero = contar_bloques_mir(opt_dbg)
+    sea b2_dead: booleano = no opt_dbg.funciones[0].bloques[2].alcanzable
+    # optimizar_mir_release_programa compacta b2
+    sea opt_rel: ProgramaMIR = optimizar_mir_release_programa(prog)
+    sea n_rel: entero = contar_bloques_mir(opt_rel)
+    retornar n_dbg == 3 y b2_dead y n_rel == 2 y opt_rel.funciones[0].bloques[0].terminador == "goto"
+
+funcion test_mir_verify_tras_opt() -> booleano:
+    sea b0: BloqueBasicoMIR = crear_bloque_mir(0, "bb_entry")
+    agregar_elemento(b0.instrucciones, mk_ins("assign", "a", "3 + 4", "", 1))
+    agregar_elemento(b0.instrucciones, mk_ins("return_val", "", "a", "", 2))
+    sea f: FuncionMIR = FuncionMIR("demo_ver", [], [], "entero", falso, falso, [b0])
+    sea prog: ProgramaMIR = ProgramaMIR([f], [], [])
+    sea d1: lista = verificar_mir_programa(optimizar_mir_programa(prog))
+    sea d2: lista = verificar_mir_programa(optimizar_mir_release_programa(prog))
+    retornar longitud(d1) == 0 y longitud(d2) == 0
+
+funcion test_matriz_targets() -> booleano:
+    sea ts: lista = listar_targets_soportados()
+    si longitud(ts) != 9:
+        retornar falso
+    sea i: entero = 0
+    mientras i < longitud(ts):
+        sea info: InfoTarget = resolver_target_zen(ts[i])
+        si no info.valido o longitud_cadena(info.triple) == 0:
+            retornar falso
+        i = i + 1
+    sea ok_host: booleano = resolver_target_zen("host").valido
+    sea ok_and: booleano = nombre_salida_target("juego", "android") == "libjuego.so"
+    sea ok_win: booleano = nombre_salida_target("app", "win64") == "app.exe"
+    sea ok_mac: booleano = resolver_target_zen("mac").triple == "aarch64-apple-darwin"
+    sea ok_wasm: booleano = nombre_salida_target("web", "wasm") == "web.wasm"
+    retornar ok_host y ok_and y ok_win y ok_mac y ok_wasm
+
+funcion test_runtime_5_familias() -> booleano:
+    sea lx: texto = emitir_runtime_linux_completo_ir()
+    sea la: texto = emitir_runtime_portable_ir("linux-arm64")
+    sea aa: texto = emitir_runtime_portable_ir("android-arm64")
+    sea a32: texto = emitir_runtime_portable_ir("android-arm32")
+    sea wi: texto = emitir_runtime_nostd_windows_x64_ir()
+    sea ma: texto = emitir_runtime_portable_ir("macos-arm64")
+    sea wa: texto = emitir_runtime_portable_ir("wasm32")
+    sea ok_lx: booleano = buscar_cadena(lx, "@zen_rt_alloc", 0) >= 0 y buscar_cadena(lx, "@_start", 0) >= 0
+    sea ok_la: booleano = buscar_cadena(la, "aarch64-unknown-linux-gnu", 0) >= 0 y buscar_cadena(la, "@zen_rt_alloc", 0) >= 0
+    sea ok_aa: booleano = buscar_cadena(aa, "aarch64-linux-android", 0) >= 0 y buscar_cadena(aa, "@zen_rt_alloc", 0) >= 0
+    sea ok_a32: booleano = buscar_cadena(a32, "armv7a-linux-androideabi", 0) >= 0 y buscar_cadena(a32, "@zen_rt_alloc", 0) >= 0
+    sea ok_wi: booleano = buscar_cadena(wi, "windows-msvc", 0) >= 0 y buscar_cadena(wi, "@zen_rt_alloc", 0) >= 0
+    sea ok_ma: booleano = buscar_cadena(ma, "aarch64-apple-darwin", 0) >= 0 y buscar_cadena(ma, "@zen_rt_alloc", 0) >= 0
+    sea ok_wa: booleano = buscar_cadena(wa, "wasm32-unknown-unknown", 0) >= 0 y buscar_cadena(wa, "@zen_rt_alloc", 0) >= 0
+    retornar ok_lx y ok_la y ok_aa y ok_a32 y ok_wi y ok_ma y ok_wa
+
+funcion test_concur_9_targets() -> booleano:
+    sea ts: lista = listar_targets_soportados()
+    sea i: entero = 0
+    mientras i < longitud(ts):
+        sea c_ir: texto = emitir_concur_para_target_ir(ts[i])
+        si longitud_cadena(c_ir) == 0:
+            retornar falso
+        si buscar_cadena(c_ir, "@zen_rt_sched_yield", 0) < 0:
+            retornar falso
+        si buscar_cadena(c_ir, "@zen_rt_thread_clone_raw", 0) < 0:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion test_zelibrs_cripto_prod() -> booleano:
+    sea s0: texto = "abc"
+    sea s1: texto = "Zen!"
+    sea s2: texto = "Hola mundo 2026"
+    sea e0: texto = base64_codificar_texto(s0)
+    sea e1: texto = base64_codificar_texto(s1)
+    sea e2: texto = base64_codificar_texto(s2)
+    sea ok_b64: booleano = base64_decodificar_texto(e0) == s0 y base64_decodificar_texto(e1) == s1 y base64_decodificar_texto(e2) == s2
+    sea ok_ws: booleano = base64_decodificar_texto(" " + e1 + "\n") == s1
+    sea hx: texto = texto_a_hex("Zen")
+    sea ok_hx: booleano = hx == "5a656e" y hex_a_texto(hx) == "Zen"
+    sea ok_ct1: booleano = comparar_tiempo_constante("secreto123", "secreto123")
+    sea ok_ct2: booleano = no comparar_tiempo_constante("secreto123", "secreto124")
+    sea ok_ct3: booleano = no comparar_tiempo_constante("abc", "abcd")
+    sea ok_fnv: booleano = fnv1a_32_texto("zen") != fnv1a_32_texto("Zen")
+    retornar ok_b64 y ok_ws y ok_hx y ok_ct1 y ok_ct2 y ok_ct3 y ok_fnv
+
+funcion test_zelibrs_json_y_http_prod() -> booleano:
+    sea doc: texto = "{\"nombre\":\"Zen\\rLang\",\"puerto\":8080,\"neg\":-42,\"activo\":true,\"inactivo\":false}"
+    sea ok_j1: booleano = json_tiene_clave(doc, "puerto") y (no json_tiene_clave(doc, "falta"))
+    sea ok_j2: booleano = json_extraer_texto(doc, "nombre") == "Zen\rLang"
+    sea ok_j3: booleano = json_extraer_entero(doc, "puerto") == 8080 y json_extraer_entero(doc, "neg") == -42
+    sea ok_j4: booleano = json_extraer_bool(doc, "activo") y (no json_extraer_bool(doc, "inactivo"))
+    sea r: RespuestaHTTP = RespuestaHTTP(201, "application/json", doc)
+    sea raw: texto = http_construir_respuesta(r)
+    sea st: entero = http_parsear_estado(raw)
+    sea body: texto = http_parsear_cuerpo(raw)
+    sea ok_h: booleano = st == 201 y http_es_exitoso(st) y (no http_es_exitoso(404)) y body == doc y texto_estado_http(429) == "Too Many Requests"
+    retornar ok_j1 y ok_j2 y ok_j3 y ok_j4 y ok_h
+
+funcion principal() -> entero:
+    sea ok_cnt: entero = 0
+    si test_algebraica_y_pureza():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 1_algebraica_y_pureza"
+    si test_propagacion_copias_e_invalidacion():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 2_propagacion_copias_e_invalidacion"
+    si test_dse_puro_y_preservacion():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 3_dse_puro_y_preservacion"
+    si test_branch_fold_y_compactacion():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 4_branch_fold_y_compactacion"
+    si test_mir_verify_tras_opt():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 5_mir_verify_tras_opt"
+    si test_matriz_targets():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 6_matriz_targets"
+    si test_runtime_5_familias():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 7_runtime_5_familias"
+    si test_concur_9_targets():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 8_concur_9_targets"
+    si test_zelibrs_cripto_prod():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 9_zelibrs_cripto_prod"
+    si test_zelibrs_json_y_http_prod():
+        ok_cnt = ok_cnt + 1
+    sino:
+        mostrar "FAIL: 10_zelibrs_json_y_http_prod"
+
+    si ok_cnt == 10:
+        mostrar "PASS: opt_targets_zelibrs_f7_test (10/10)"
+        retornar 0
+    mostrar "FAIL: opt_targets_zelibrs_f7_test (" + entero_a_cadena(ok_cnt) + "/10)"
+    retornar 1

@@ -49,7 +49,7 @@ funcion ejecutar_apk_con_clave_zen(ruta_ent: texto, keystore: texto, clave_ks: t
     mostrar "[ZenAPK] Empaquetando Android APK v2: " + info.nombre + " (" + info.paquete + ") v" + info.version
     si longitud_cadena(ks_eff) > 0:
         mostrar "[ZenAPK] Keystore indicado: " + ks_eff
-    retornar construir_artefactos_apk_con_clave(info.nombre, info.paquete, "arm64-v8a", "zentarget/apk", dir_proy, ks_eff, pass_eff)
+    retornar construir_artefactos_apk_desde_fuente(info.entrada, info.nombre, info.paquete, "arm64-v8a", "zentarget/apk", dir_proy, ks_eff, pass_eff)
 
 funcion ejecutar_apk_zen(ruta_ent: texto, keystore: texto) -> entero:
     retornar ejecutar_apk_con_clave_zen(ruta_ent, keystore, "")

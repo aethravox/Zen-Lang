@@ -1,0 +1,270 @@
+Lenguaje "español"
+Registrar "ZenDEXUleb"
+
+importar "../tools/apk_crypto.zen"
+
+# ZenDEXUleb — Codificadores ULEB128/SLEB128, MUTF-8 y SHA-1 puro para DEX 035.
+# Referencia: Android Dalvik Executable Format (.dex v035).
+
+funcion and_u32_dex(a: entero, b: entero) -> entero:
+    sea res: entero = 0
+    sea pot: entero = 1
+    sea x: entero = a % 4294967296
+    sea y_v: entero = b % 4294967296
+    si x < 0:
+        x = x + 4294967296
+    si y_v < 0:
+        y_v = y_v + 4294967296
+    sea bit: entero = 0
+    mientras bit < 32:
+        si (x % 2) == 1 y (y_v % 2) == 1:
+            res = res + pot
+        x = x / 2
+        y_v = y_v / 2
+        pot = pot * 2
+        bit = bit + 1
+    retornar res
+
+funcion or_u32_dex(a: entero, b: entero) -> entero:
+    sea res: entero = 0
+    sea pot: entero = 1
+    sea x: entero = a % 4294967296
+    sea y_v: entero = b % 4294967296
+    si x < 0:
+        x = x + 4294967296
+    si y_v < 0:
+        y_v = y_v + 4294967296
+    sea bit: entero = 0
+    mientras bit < 32:
+        si (x % 2) == 1 o (y_v % 2) == 1:
+            res = res + pot
+        x = x / 2
+        y_v = y_v / 2
+        pot = pot * 2
+        bit = bit + 1
+    retornar res
+
+funcion not_u32_dex(a: entero) -> entero:
+    sea x: entero = a % 4294967296
+    si x < 0:
+        x = x + 4294967296
+    retornar 4294967295 - x
+
+funcion add_u32_dex(a: entero, b: entero) -> entero:
+    sea s: entero = (a + b) % 4294967296
+    si s < 0:
+        s = s + 4294967296
+    retornar s
+
+funcion rotl_u32_dex(x: entero, n: entero) -> entero:
+    sea v: entero = x % 4294967296
+    si v < 0:
+        v = v + 4294967296
+    sea mul_l: entero = 1
+    sea div_r: entero = 1
+    sea k: entero = 0
+    mientras k < n:
+        mul_l = mul_l * 2
+        k = k + 1
+    k = 0
+    mientras k < (32 - n):
+        div_r = div_r * 2
+        k = k + 1
+    sea izq: entero = (v * mul_l) % 4294967296
+    sea der: entero = v / div_r
+    retornar or_u32_dex(izq, der)
+
+funcion push_u32_be_dex(buf: lista, v: entero) -> entero:
+    sea val: entero = v % 4294967296
+    si val < 0:
+        val = val + 4294967296
+    push_u8(buf, (val / 16777216) % 256)
+    push_u8(buf, (val / 65536) % 256)
+    push_u8(buf, (val / 256) % 256)
+    push_u8(buf, val % 256)
+    retornar 4
+
+funcion leer_u32_le_dex(buf: lista, off: entero) -> entero:
+    sea b0: entero = buf[off] % 256
+    sea b1: entero = buf[off + 1] % 256
+    sea b2: entero = buf[off + 2] % 256
+    sea b3: entero = buf[off + 3] % 256
+    si b0 < 0:
+        b0 = b0 + 256
+    si b1 < 0:
+        b1 = b1 + 256
+    si b2 < 0:
+        b2 = b2 + 256
+    si b3 < 0:
+        b3 = b3 + 256
+    retornar b0 + (b1 * 256) + (b2 * 65536) + (b3 * 16777216)
+
+funcion leer_u16_le_dex(buf: lista, off: entero) -> entero:
+    sea b0: entero = buf[off] % 256
+    sea b1: entero = buf[off + 1] % 256
+    si b0 < 0:
+        b0 = b0 + 256
+    si b1 < 0:
+        b1 = b1 + 256
+    retornar b0 + (b1 * 256)
+
+funcion push_uleb128_dex(buf: lista, valor: entero) -> entero:
+    sea v: entero = valor
+    si v < 0:
+        v = 0
+    sea n_bytes: entero = 0
+    mientras verdadero:
+        sea b: entero = v % 128
+        v = v / 128
+        si v != 0:
+            push_u8(buf, b + 128)
+            n_bytes = n_bytes + 1
+        sino:
+            push_u8(buf, b)
+            n_bytes = n_bytes + 1
+            retornar n_bytes
+    retornar n_bytes
+
+funcion push_sleb128_dex(buf: lista, valor: entero) -> entero:
+    sea v: entero = valor
+    sea mas: booleano = verdadero
+    sea n_bytes: entero = 0
+    mientras mas:
+        sea b: entero = v % 128
+        si b < 0:
+            b = b + 128
+        # División aritmética hacia -infinito para >> 7 en enteros con signo
+        sea sig: entero = (v - b) / 128
+        sea signo_b: entero = (b / 64) % 2
+        si (sig == 0 y signo_b == 0) o (sig == -1 y signo_b == 1):
+            mas = falso
+            push_u8(buf, b)
+        sino:
+            push_u8(buf, b + 128)
+        v = sig
+        n_bytes = n_bytes + 1
+    retornar n_bytes
+
+funcion push_mutf8_string_data_dex(buf: lista, s: texto) -> entero:
+    sea n: entero = longitud_cadena(s)
+    sea total: entero = push_uleb128_dex(buf, n)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c < 0:
+            c = c + 256
+        si c == 0:
+            # MUTF-8 codifica U+0000 como 0xC0 0x80
+            push_u8(buf, 192)
+            push_u8(buf, 128)
+            total = total + 2
+        sino:
+            push_u8(buf, c % 256)
+            total = total + 1
+        i = i + 1
+    push_u8(buf, 0)
+    retornar total + 1
+
+funcion sha1_bytes_desde_dex(datos: lista, inicio: entero) -> lista:
+    sea msg: lista = []
+    sea n_tot: entero = longitud(datos)
+    sea i: entero = inicio
+    mientras i < n_tot:
+        sea b: entero = datos[i] % 256
+        si b < 0:
+            b = b + 256
+        agregar_elemento(msg, b)
+        i = i + 1
+    sea msg_len: entero = longitud(msg)
+    sea bit_len: entero = msg_len * 8
+    agregar_elemento(msg, 128)
+    mientras (longitud(msg) % 64) != 56:
+        agregar_elemento(msg, 0)
+    push_u32_be_dex(msg, 0)
+    push_u32_be_dex(msg, bit_len)
+
+    sea h0: entero = 1732584193
+    sea h1: entero = 4023233417
+    sea h2: entero = 2562383102
+    sea h3: entero = 271733878
+    sea h4: entero = 3285377520
+
+    sea blk: entero = 0
+    sea total_len: entero = longitud(msg)
+    mientras blk < total_len:
+        sea w: lista = []
+        sea j: entero = 0
+        mientras j < 16:
+            sea base: entero = blk + (j * 4)
+            sea word: entero = (msg[base] * 16777216) + (msg[base + 1] * 65536) + (msg[base + 2] * 256) + msg[base + 3]
+            agregar_elemento(w, word)
+            j = j + 1
+        j = 16
+        mientras j < 80:
+            sea x1: entero = xor_u32_simple(w[j - 3], w[j - 8])
+            sea x2: entero = xor_u32_simple(w[j - 14], w[j - 16])
+            agregar_elemento(w, rotl_u32_dex(xor_u32_simple(x1, x2), 1))
+            j = j + 1
+        sea a: entero = h0
+        sea b: entero = h1
+        sea c: entero = h2
+        sea d: entero = h3
+        sea e: entero = h4
+        j = 0
+        mientras j < 80:
+            sea f_v: entero = 0
+            sea k_v: entero = 0
+            si j < 20:
+                f_v = or_u32_dex(and_u32_dex(b, c), and_u32_dex(not_u32_dex(b), d))
+                k_v = 1518500249
+            sino si j < 40:
+                f_v = xor_u32_simple(xor_u32_simple(b, c), d)
+                k_v = 1859775393
+            sino si j < 60:
+                f_v = or_u32_dex(or_u32_dex(and_u32_dex(b, c), and_u32_dex(b, d)), and_u32_dex(c, d))
+                k_v = 2400959708
+            sino:
+                f_v = xor_u32_simple(xor_u32_simple(b, c), d)
+                k_v = 3395469782
+            sea temp: entero = add_u32_dex(add_u32_dex(add_u32_dex(add_u32_dex(rotl_u32_dex(a, 5), f_v), e), k_v), w[j])
+            e = d
+            d = c
+            c = rotl_u32_dex(b, 30)
+            b = a
+            a = temp
+            j = j + 1
+        h0 = add_u32_dex(h0, a)
+        h1 = add_u32_dex(h1, b)
+        h2 = add_u32_dex(h2, c)
+        h3 = add_u32_dex(h3, d)
+        h4 = add_u32_dex(h4, e)
+        blk = blk + 64
+
+    sea digest: lista = []
+    push_u32_be_dex(digest, h0)
+    push_u32_be_dex(digest, h1)
+    push_u32_be_dex(digest, h2)
+    push_u32_be_dex(digest, h3)
+    push_u32_be_dex(digest, h4)
+    retornar digest
+
+funcion cadena_menor_lex_dex(a: texto, b: texto) -> booleano:
+    sea na: entero = longitud_cadena(a)
+    sea nb: entero = longitud_cadena(b)
+    sea lim: entero = na
+    si nb < lim:
+        lim = nb
+    sea i: entero = 0
+    mientras i < lim:
+        sea ca: entero = caracter_en(a, i)
+        sea cb: entero = caracter_en(b, i)
+        si ca < 0:
+            ca = ca + 256
+        si cb < 0:
+            cb = cb + 256
+        si ca < cb:
+            retornar verdadero
+        si ca > cb:
+            retornar falso
+        i = i + 1
+    retornar na < nb

@@ -275,7 +275,7 @@ funcion verificar_rasgos_y_genericos_codigo(codigo: texto) -> ReporteGenericos:
     sea li_c: entero = 0
     mientras li_c < longitud(lineas):
         sea tc: texto = recortar_espacios(lineas[li_c])
-        sea es_cab_o_com: booleano = empieza_con(tc, "#") o empieza_con(tc, "//") o empieza_con(tc, "funcion ") o empieza_con(tc, "fn ") o empieza_con(tc, "inseguro funcion ") o empieza_con(tc, "unsafe fn ") o empieza_con(tc, "asincrono funcion ") o empieza_con(tc, "async fn ") o empieza_con(tc, "estructura ") o empieza_con(tc, "struct ") o empieza_con(tc, "impl ") o empieza_con(tc, "implementar ") o empieza_con(tc, "impl<") o empieza_con(tc, "implementar<") o empieza_con(tc, "trait ") o empieza_con(tc, "rasgo ")
+        sea es_cab_o_com: booleano = empieza_con(tc, "#") o empieza_con(tc, "//") o empieza_con(tc, "funcion ") o empieza_con(tc, "fn ") o empieza_con(tc, "publica funcion ") o empieza_con(tc, "pub fn ") o empieza_con(tc, "constante funcion ") o empieza_con(tc, "const fn ") o empieza_con(tc, "inseguro funcion ") o empieza_con(tc, "unsafe fn ") o empieza_con(tc, "asincrono funcion ") o empieza_con(tc, "async fn ") o empieza_con(tc, "estructura ") o empieza_con(tc, "struct ") o empieza_con(tc, "impl ") o empieza_con(tc, "implementar ") o empieza_con(tc, "impl<") o empieza_con(tc, "implementar<") o empieza_con(tc, "trait ") o empieza_con(tc, "rasgo ")
         si longitud_cadena(tc) > 0 y no es_cab_o_com:
             sea tc_sc: texto = quitar_cadenas_gen(tc)
             sea gi: entero = 0

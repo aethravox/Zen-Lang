@@ -1,0 +1,679 @@
+Lenguaje "español"
+Registrar "ZenDEXBuilder"
+
+importar "../tools/apk_crypto.zen"
+importar "uleb128.zen"
+
+# ZenDEXBuilder — Serializador binario completo de Android DEX 035.
+# Ordena y deduplica string_ids, type_ids, proto_ids, field_ids, method_ids y class_defs,
+# resuelve parches simbólicos de instrucciones, emite code_item, class_data_item, map_list,
+# firma SHA-1 (bytes 12..31) y checksum Adler-32 (bytes 8..11).
+
+estructura DexPatchIdx:
+    pos_u16: entero
+    clase: texto
+    clave: texto
+
+estructura DexMetodoDef:
+    clase_desc: texto
+    nombre: texto
+    ret_desc: texto
+    params_desc: lista
+    access_flags: entero
+    registers_size: entero
+    ins_size: entero
+    outs_size: entero
+    insns: lista
+    parches: lista
+
+estructura DexFieldRef:
+    clase_desc: texto
+    tipo_desc: texto
+    nombre: texto
+
+estructura DexMethodRef:
+    clase_desc: texto
+    ret_desc: texto
+    params_desc: lista
+    nombre: texto
+
+estructura DexModulo:
+    clase_desc: texto
+    super_desc: texto
+    source_file: texto
+    strings_raw: lista
+    types_raw: lista
+    fields_raw: lista
+    method_refs_raw: lista
+    metodos: lista
+
+estructura ReporteVerifDex:
+    ok: booleano
+    tamano: entero
+    num_strings: entero
+    num_types: entero
+    num_protos: entero
+    num_fields: entero
+    num_methods: entero
+    num_classes: entero
+    sha1_ok: booleano
+    adler_ok: booleano
+    mensaje: texto
+
+funcion nuevo_dex_modulo(clase_desc: texto, super_desc: texto, source_file: texto) -> DexModulo:
+    sea dm: DexModulo = DexModulo(clase_desc, super_desc, source_file, [], [], [], [], [])
+    dex_reg_type(dm, clase_desc)
+    dex_reg_type(dm, super_desc)
+    si longitud_cadena(source_file) > 0:
+        dex_reg_string(dm, source_file)
+    retornar dm
+
+funcion agregar_unico_dex(xs: lista, val: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        sea cur: texto = xs[i]
+        si cur == val:
+            retornar i
+        i = i + 1
+    agregar_elemento(xs, val)
+    retornar longitud(xs) - 1
+
+funcion dex_reg_string(dm: DexModulo, s: texto) -> entero:
+    retornar agregar_unico_dex(dm.strings_raw, s)
+
+funcion dex_reg_type(dm: DexModulo, desc: texto) -> entero:
+    dex_reg_string(dm, desc)
+    retornar agregar_unico_dex(dm.types_raw, desc)
+
+funcion dex_shorty_char(desc: texto) -> texto:
+    si longitud_cadena(desc) == 0:
+        retornar "V"
+    sea c0: texto = subcadena(desc, 0, 1)
+    si c0 == "[" o c0 == "L":
+        retornar "L"
+    retornar c0
+
+funcion dex_construir_shorty(ret_desc: texto, params_desc: lista) -> texto:
+    sea out: texto = dex_shorty_char(ret_desc)
+    sea i: entero = 0
+    mientras i < longitud(params_desc):
+        out = out + dex_shorty_char(params_desc[i])
+        i = i + 1
+    retornar out
+
+funcion dex_clave_proto(ret_desc: texto, params_desc: lista) -> texto:
+    sea k: texto = ret_desc + "("
+    sea i: entero = 0
+    mientras i < longitud(params_desc):
+        si i > 0:
+            k = k + ","
+        k = k + params_desc[i]
+        i = i + 1
+    retornar k + ")"
+
+funcion dex_clave_field(clase_desc: texto, tipo_desc: texto, nombre: texto) -> texto:
+    retornar clase_desc + "->" + nombre + ":" + tipo_desc
+
+funcion dex_clave_method(clase_desc: texto, ret_desc: texto, params_desc: lista, nombre: texto) -> texto:
+    retornar clase_desc + "->" + nombre + dex_clave_proto(ret_desc, params_desc)
+
+funcion dex_reg_field(dm: DexModulo, clase_desc: texto, tipo_desc: texto, nombre: texto) -> texto:
+    dex_reg_type(dm, clase_desc)
+    dex_reg_type(dm, tipo_desc)
+    dex_reg_string(dm, nombre)
+    sea k: texto = dex_clave_field(clase_desc, tipo_desc, nombre)
+    sea i: entero = 0
+    mientras i < longitud(dm.fields_raw):
+        sea fr: DexFieldRef = dm.fields_raw[i]
+        si dex_clave_field(fr.clase_desc, fr.tipo_desc, fr.nombre) == k:
+            retornar k
+        i = i + 1
+    agregar_elemento(dm.fields_raw, DexFieldRef(clase_desc, tipo_desc, nombre))
+    retornar k
+
+funcion dex_reg_method_ref(dm: DexModulo, clase_desc: texto, ret_desc: texto, params_desc: lista, nombre: texto) -> texto:
+    dex_reg_type(dm, clase_desc)
+    dex_reg_type(dm, ret_desc)
+    dex_reg_string(dm, nombre)
+    dex_reg_string(dm, dex_construir_shorty(ret_desc, params_desc))
+    sea pi: entero = 0
+    mientras pi < longitud(params_desc):
+        dex_reg_type(dm, params_desc[pi])
+        pi = pi + 1
+    sea k: texto = dex_clave_method(clase_desc, ret_desc, params_desc, nombre)
+    sea i: entero = 0
+    mientras i < longitud(dm.method_refs_raw):
+        sea mr: DexMethodRef = dm.method_refs_raw[i]
+        si dex_clave_method(mr.clase_desc, mr.ret_desc, mr.params_desc, mr.nombre) == k:
+            retornar k
+        i = i + 1
+    agregar_elemento(dm.method_refs_raw, DexMethodRef(clase_desc, ret_desc, params_desc, nombre))
+    retornar k
+
+funcion dex_agregar_metodo(dm: DexModulo, m: DexMetodoDef) -> entero:
+    dex_reg_method_ref(dm, m.clase_desc, m.ret_desc, m.params_desc, m.nombre)
+    agregar_elemento(dm.metodos, m)
+    retornar longitud(dm.metodos) - 1
+
+funcion ordenar_textos_dex(xs: lista) -> lista:
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        agregar_elemento(out, xs[i])
+        i = i + 1
+    sea n: entero = longitud(out)
+    sea a: entero = 0
+    mientras a < n:
+        sea b: entero = a + 1
+        mientras b < n:
+            sea sa: texto = out[a]
+            sea sb: texto = out[b]
+            si cadena_menor_lex_dex(sb, sa):
+                out[a] = sb
+                out[b] = sa
+            b = b + 1
+        a = a + 1
+    retornar out
+
+funcion buscar_idx_texto_dex(xs: lista, objetivo: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        sea cur: texto = xs[i]
+        si cur == objetivo:
+            retornar i
+        i = i + 1
+    retornar 0
+
+funcion alinear_4_bytes_dex(buf: lista) -> entero:
+    sea pad: entero = 0
+    mientras (longitud(buf) % 4) != 0:
+        push_u8(buf, 0)
+        pad = pad + 1
+    retornar pad
+
+funcion cmp_lista_enteros_menor(a: lista, b: lista) -> booleano:
+    sea na: entero = longitud(a)
+    sea nb: entero = longitud(b)
+    sea lim: entero = na
+    si nb < lim:
+        lim = nb
+    sea i: entero = 0
+    mientras i < lim:
+        sea va: entero = a[i]
+        sea vb: entero = b[i]
+        si va < vb:
+            retornar verdadero
+        si va > vb:
+            retornar falso
+        i = i + 1
+    retornar na < nb
+
+funcion serializar_dex_bytes(dm: DexModulo) -> lista:
+    # 1. Ordenar string_ids
+    sea strings: lista = ordenar_textos_dex(dm.strings_raw)
+    sea n_str: entero = longitud(strings)
+
+    # 2. Ordenar type_ids por string_idx
+    sea types: lista = ordenar_textos_dex(dm.types_raw)
+    sea type_str_idxs: lista = []
+    sea ti: entero = 0
+    mientras ti < longitud(types):
+        agregar_elemento(type_str_idxs, buscar_idx_texto_dex(strings, types[ti]))
+        ti = ti + 1
+    sea n_typ: entero = longitud(types)
+
+    # 3. Construir y ordenar proto_ids únicos (ret_type_idx, param_type_idxs...)
+    sea proto_claves: lista = []
+    sea proto_shorty_idx: lista = []
+    sea proto_ret_idx: lista = []
+    sea proto_params_idxs: lista = []
+    sea mi_p: entero = 0
+    mientras mi_p < longitud(dm.method_refs_raw):
+        sea mrp: DexMethodRef = dm.method_refs_raw[mi_p]
+        sea pk: texto = dex_clave_proto(mrp.ret_desc, mrp.params_desc)
+        sea ya_ex: booleano = falso
+        sea pj: entero = 0
+        mientras pj < longitud(proto_claves):
+            si proto_claves[pj] == pk:
+                ya_ex = verdadero
+                romper
+            pj = pj + 1
+        si no ya_ex:
+            sea ps_idxs: lista = []
+            sea pk_i: entero = 0
+            mientras pk_i < longitud(mrp.params_desc):
+                agregar_elemento(ps_idxs, buscar_idx_texto_dex(types, mrp.params_desc[pk_i]))
+                pk_i = pk_i + 1
+            agregar_elemento(proto_claves, pk)
+            agregar_elemento(proto_shorty_idx, buscar_idx_texto_dex(strings, dex_construir_shorty(mrp.ret_desc, mrp.params_desc)))
+            agregar_elemento(proto_ret_idx, buscar_idx_texto_dex(types, mrp.ret_desc))
+            agregar_elemento(proto_params_idxs, ps_idxs)
+        mi_p = mi_p + 1
+    sea n_pro: entero = longitud(proto_claves)
+    sea pa: entero = 0
+    mientras pa < n_pro:
+        sea pb: entero = pa + 1
+        mientras pb < n_pro:
+            sea ord_a: lista = [proto_ret_idx[pa]]
+            sea ps_a: lista = proto_params_idxs[pa]
+            sea ka: entero = 0
+            mientras ka < longitud(ps_a):
+                agregar_elemento(ord_a, ps_a[ka])
+                ka = ka + 1
+            sea ord_b: lista = [proto_ret_idx[pb]]
+            sea ps_b: lista = proto_params_idxs[pb]
+            sea kb: entero = 0
+            mientras kb < longitud(ps_b):
+                agregar_elemento(ord_b, ps_b[kb])
+                kb = kb + 1
+            si cmp_lista_enteros_menor(ord_b, ord_a):
+                sea tc: texto = proto_claves[pa]
+                proto_claves[pa] = proto_claves[pb]
+                proto_claves[pb] = tc
+                sea ts: entero = proto_shorty_idx[pa]
+                proto_shorty_idx[pa] = proto_shorty_idx[pb]
+                proto_shorty_idx[pb] = ts
+                sea tr: entero = proto_ret_idx[pa]
+                proto_ret_idx[pa] = proto_ret_idx[pb]
+                proto_ret_idx[pb] = tr
+                sea tp: lista = proto_params_idxs[pa]
+                proto_params_idxs[pa] = proto_params_idxs[pb]
+                proto_params_idxs[pb] = tp
+            pb = pb + 1
+        pa = pa + 1
+
+    # 4. Ordenar field_ids por (class_idx, name_idx, type_idx)
+    sea f_claves: lista = []
+    sea f_cls: lista = []
+    sea f_typ: lista = []
+    sea f_nom: lista = []
+    sea fi: entero = 0
+    mientras fi < longitud(dm.fields_raw):
+        sea fr: DexFieldRef = dm.fields_raw[fi]
+        agregar_elemento(f_claves, dex_clave_field(fr.clase_desc, fr.tipo_desc, fr.nombre))
+        agregar_elemento(f_cls, buscar_idx_texto_dex(types, fr.clase_desc))
+        agregar_elemento(f_typ, buscar_idx_texto_dex(types, fr.tipo_desc))
+        agregar_elemento(f_nom, buscar_idx_texto_dex(strings, fr.nombre))
+        fi = fi + 1
+    sea n_fld: entero = longitud(f_claves)
+    sea fa: entero = 0
+    mientras fa < n_fld:
+        sea fb: entero = fa + 1
+        mientras fb < n_fld:
+            sea ofa: lista = [f_cls[fa], f_nom[fa], f_typ[fa]]
+            sea ofb: lista = [f_cls[fb], f_nom[fb], f_typ[fb]]
+            si cmp_lista_enteros_menor(ofb, ofa):
+                sea tfk: texto = f_claves[fa]
+                f_claves[fa] = f_claves[fb]
+                f_claves[fb] = tfk
+                sea tfc: entero = f_cls[fa]
+                f_cls[fa] = f_cls[fb]
+                f_cls[fb] = tfc
+                sea tft: entero = f_typ[fa]
+                f_typ[fa] = f_typ[fb]
+                f_typ[fb] = tft
+                sea tfn: entero = f_nom[fa]
+                f_nom[fa] = f_nom[fb]
+                f_nom[fb] = tfn
+            fb = fb + 1
+        fa = fa + 1
+
+    # 5. Ordenar method_ids por (class_idx, name_idx, proto_idx)
+    sea m_claves: lista = []
+    sea m_cls: lista = []
+    sea m_pro: lista = []
+    sea m_nom: lista = []
+    sea mi: entero = 0
+    mientras mi < longitud(dm.method_refs_raw):
+        sea mr: DexMethodRef = dm.method_refs_raw[mi]
+        agregar_elemento(m_claves, dex_clave_method(mr.clase_desc, mr.ret_desc, mr.params_desc, mr.nombre))
+        agregar_elemento(m_cls, buscar_idx_texto_dex(types, mr.clase_desc))
+        agregar_elemento(m_pro, buscar_idx_texto_dex(proto_claves, dex_clave_proto(mr.ret_desc, mr.params_desc)))
+        agregar_elemento(m_nom, buscar_idx_texto_dex(strings, mr.nombre))
+        mi = mi + 1
+    sea n_mtd: entero = longitud(m_claves)
+    sea ma: entero = 0
+    mientras ma < n_mtd:
+        sea mb: entero = ma + 1
+        mientras mb < n_mtd:
+            sea oma: lista = [m_cls[ma], m_nom[ma], m_pro[ma]]
+            sea omb: lista = [m_cls[mb], m_nom[mb], m_pro[mb]]
+            si cmp_lista_enteros_menor(omb, oma):
+                sea tmk: texto = m_claves[ma]
+                m_claves[ma] = m_claves[mb]
+                m_claves[mb] = tmk
+                sea tmc: entero = m_cls[ma]
+                m_cls[ma] = m_cls[mb]
+                m_cls[mb] = tmc
+                sea tmp: entero = m_pro[ma]
+                m_pro[ma] = m_pro[mb]
+                m_pro[mb] = tmp
+                sea tmn: entero = m_nom[ma]
+                m_nom[ma] = m_nom[mb]
+                m_nom[mb] = tmn
+            mb = mb + 1
+        ma = ma + 1
+
+    # 6. Calcular offsets fijos de las secciones de índices (inmediatamente después del header de 112B)
+    sea str_ids_off: entero = 112
+    sea typ_ids_off: entero = str_ids_off + (n_str * 4)
+    sea pro_ids_off: entero = typ_ids_off + (n_typ * 4)
+    sea fld_ids_off: entero = pro_ids_off + (n_pro * 12)
+    sea mtd_ids_off: entero = fld_ids_off + (n_fld * 8)
+    sea cls_def_off: entero = mtd_ids_off + (n_mtd * 8)
+    sea n_cls: entero = 1
+    sea data_off: entero = cls_def_off + (n_cls * 32)
+    si n_fld == 0:
+        fld_ids_off = 0
+    si n_mtd == 0:
+        mtd_ids_off = 0
+    si n_pro == 0:
+        pro_ids_off = 0
+
+    # 7. Construir sección `data` (string_data, type_lists, code_items, class_data_item, map_list)
+    sea data: lista = []
+
+    # 7a. string_data_item
+    sea str_data_offs: lista = []
+    sea s_i: entero = 0
+    mientras s_i < n_str:
+        agregar_elemento(str_data_offs, data_off + longitud(data))
+        push_mutf8_string_data_dex(data, strings[s_i])
+        s_i = s_i + 1
+
+    # 7b. type_list para proto_ids con >=1 parámetro (alineados a 4 bytes)
+    sea proto_params_offs: lista = []
+    sea n_tlists: entero = 0
+    sea p_i: entero = 0
+    mientras p_i < n_pro:
+        sea pls: lista = proto_params_idxs[p_i]
+        si longitud(pls) == 0:
+            agregar_elemento(proto_params_offs, 0)
+        sino:
+            alinear_4_bytes_dex(data)
+            agregar_elemento(proto_params_offs, data_off + longitud(data))
+            push_u32_le(data, longitud(pls))
+            sea plk: entero = 0
+            mientras plk < longitud(pls):
+                push_u16_le(data, pls[plk])
+                plk = plk + 1
+            n_tlists = n_tlists + 1
+        p_i = p_i + 1
+
+    # 7c. Resolver parches simbólicos y ordenar direct_methods por method_idx
+    sea dm_ord: lista = []
+    sea dm_midx: lista = []
+    sea mdi: entero = 0
+    mientras mdi < longitud(dm.metodos):
+        sea md: DexMetodoDef = dm.metodos[mdi]
+        sea mkey: texto = dex_clave_method(md.clase_desc, md.ret_desc, md.params_desc, md.nombre)
+        sea midx_res: entero = buscar_idx_texto_dex(m_claves, mkey)
+        agregar_elemento(dm_ord, md)
+        agregar_elemento(dm_midx, midx_res)
+        mdi = mdi + 1
+    sea n_dmethods: entero = longitud(dm_ord)
+    sea da: entero = 0
+    mientras da < n_dmethods:
+        sea db: entero = da + 1
+        mientras db < n_dmethods:
+            si dm_midx[db] < dm_midx[da]:
+                sea tmp_i: entero = dm_midx[da]
+                dm_midx[da] = dm_midx[db]
+                dm_midx[db] = tmp_i
+                sea tmp_m: DexMetodoDef = dm_ord[da]
+                dm_ord[da] = dm_ord[db]
+                dm_ord[db] = tmp_m
+            db = db + 1
+        da = da + 1
+
+    # 7d. code_item para cada método directo (alineados a 4 bytes)
+    sea code_offs: lista = []
+    sea ci: entero = 0
+    mientras ci < n_dmethods:
+        sea mcur: DexMetodoDef = dm_ord[ci]
+        # Resolver parches simbólicos sobre una copia de insns
+        sea insns_res: lista = []
+        sea ik: entero = 0
+        mientras ik < longitud(mcur.insns):
+            agregar_elemento(insns_res, mcur.insns[ik])
+            ik = ik + 1
+        sea pi_p: entero = 0
+        mientras pi_p < longitud(mcur.parches):
+            sea pch: DexPatchIdx = mcur.parches[pi_p]
+            sea idx_val: entero = 0
+            si pch.clase == "string":
+                idx_val = buscar_idx_texto_dex(strings, pch.clave)
+            sino si pch.clase == "type":
+                idx_val = buscar_idx_texto_dex(types, pch.clave)
+            sino si pch.clase == "field":
+                idx_val = buscar_idx_texto_dex(f_claves, pch.clave)
+            sino si pch.clase == "method":
+                idx_val = buscar_idx_texto_dex(m_claves, pch.clave)
+            insns_res[pch.pos_u16] = idx_val % 65536
+            pi_p = pi_p + 1
+
+        alinear_4_bytes_dex(data)
+        agregar_elemento(code_offs, data_off + longitud(data))
+        push_u16_le(data, mcur.registers_size)
+        push_u16_le(data, mcur.ins_size)
+        push_u16_le(data, mcur.outs_size)
+        push_u16_le(data, 0)
+        push_u32_le(data, 0)
+        push_u32_le(data, longitud(insns_res))
+        sea iw: entero = 0
+        mientras iw < longitud(insns_res):
+            push_u16_le(data, insns_res[iw])
+            iw = iw + 1
+        ci = ci + 1
+
+    # 7e. class_data_item
+    sea cls_data_off: entero = data_off + longitud(data)
+    push_uleb128_dex(data, 0)
+    push_uleb128_dex(data, 0)
+    push_uleb128_dex(data, n_dmethods)
+    push_uleb128_dex(data, 0)
+    sea prev_midx: entero = 0
+    sea dmi: entero = 0
+    mientras dmi < n_dmethods:
+        sea cur_midx: entero = dm_midx[dmi]
+        sea m_cd: DexMetodoDef = dm_ord[dmi]
+        push_uleb128_dex(data, cur_midx - prev_midx)
+        prev_midx = cur_midx
+        push_uleb128_dex(data, m_cd.access_flags)
+        push_uleb128_dex(data, code_offs[dmi])
+        dmi = dmi + 1
+
+    # 7f. map_list (alineado a 4 bytes)
+    alinear_4_bytes_dex(data)
+    sea map_off: entero = data_off + longitud(data)
+    sea map_tipos: lista = []
+    sea map_cnts: lista = []
+    sea map_offs: lista = []
+    agregar_elemento(map_tipos, 0)
+    agregar_elemento(map_cnts, 1)
+    agregar_elemento(map_offs, 0)
+    agregar_elemento(map_tipos, 1)
+    agregar_elemento(map_cnts, n_str)
+    agregar_elemento(map_offs, str_ids_off)
+    agregar_elemento(map_tipos, 2)
+    agregar_elemento(map_cnts, n_typ)
+    agregar_elemento(map_offs, typ_ids_off)
+    si n_pro > 0:
+        agregar_elemento(map_tipos, 3)
+        agregar_elemento(map_cnts, n_pro)
+        agregar_elemento(map_offs, pro_ids_off)
+    si n_fld > 0:
+        agregar_elemento(map_tipos, 4)
+        agregar_elemento(map_cnts, n_fld)
+        agregar_elemento(map_offs, fld_ids_off)
+    si n_mtd > 0:
+        agregar_elemento(map_tipos, 5)
+        agregar_elemento(map_cnts, n_mtd)
+        agregar_elemento(map_offs, mtd_ids_off)
+    agregar_elemento(map_tipos, 6)
+    agregar_elemento(map_cnts, n_cls)
+    agregar_elemento(map_offs, cls_def_off)
+    agregar_elemento(map_tipos, 8194)
+    agregar_elemento(map_cnts, n_str)
+    agregar_elemento(map_offs, str_data_offs[0])
+    si n_tlists > 0:
+        agregar_elemento(map_tipos, 4097)
+        agregar_elemento(map_cnts, n_tlists)
+        agregar_elemento(map_offs, proto_params_offs[0])
+        sea tli: entero = 0
+        mientras tli < longitud(proto_params_offs):
+            sea tlo: entero = proto_params_offs[tli]
+            si tlo > 0:
+                map_offs[longitud(map_offs) - 1] = tlo
+                romper
+            tli = tli + 1
+    si n_dmethods > 0:
+        agregar_elemento(map_tipos, 8193)
+        agregar_elemento(map_cnts, n_dmethods)
+        agregar_elemento(map_offs, code_offs[0])
+    agregar_elemento(map_tipos, 8192)
+    agregar_elemento(map_cnts, 1)
+    agregar_elemento(map_offs, cls_data_off)
+    agregar_elemento(map_tipos, 4096)
+    agregar_elemento(map_cnts, 1)
+    agregar_elemento(map_offs, map_off)
+
+    push_u32_le(data, longitud(map_tipos))
+    sea mpi: entero = 0
+    mientras mpi < longitud(map_tipos):
+        push_u16_le(data, map_tipos[mpi])
+        push_u16_le(data, 0)
+        push_u32_le(data, map_cnts[mpi])
+        push_u32_le(data, map_offs[mpi])
+        mpi = mpi + 1
+
+    # 8. Ensamblar archivo final: header(112) + índices + data
+    sea dex: lista = []
+    push_ceros(dex, 112)
+    dex[0] = 100
+    dex[1] = 101
+    dex[2] = 120
+    dex[3] = 10
+    dex[4] = 48
+    dex[5] = 51
+    dex[6] = 53
+    dex[7] = 0
+
+    sea si_w: entero = 0
+    mientras si_w < n_str:
+        push_u32_le(dex, str_data_offs[si_w])
+        si_w = si_w + 1
+    sea ti_w: entero = 0
+    mientras ti_w < n_typ:
+        push_u32_le(dex, type_str_idxs[ti_w])
+        ti_w = ti_w + 1
+    sea pi_w: entero = 0
+    mientras pi_w < n_pro:
+        push_u32_le(dex, proto_shorty_idx[pi_w])
+        push_u32_le(dex, proto_ret_idx[pi_w])
+        push_u32_le(dex, proto_params_offs[pi_w])
+        pi_w = pi_w + 1
+    sea fi_w: entero = 0
+    mientras fi_w < n_fld:
+        push_u16_le(dex, f_cls[fi_w])
+        push_u16_le(dex, f_typ[fi_w])
+        push_u32_le(dex, f_nom[fi_w])
+        fi_w = fi_w + 1
+    sea mi_w: entero = 0
+    mientras mi_w < n_mtd:
+        push_u16_le(dex, m_cls[mi_w])
+        push_u16_le(dex, m_pro[mi_w])
+        push_u32_le(dex, m_nom[mi_w])
+        mi_w = mi_w + 1
+
+    # class_def_item (32 bytes)
+    sea cls_idx_main: entero = buscar_idx_texto_dex(types, dm.clase_desc)
+    sea sup_idx_main: entero = buscar_idx_texto_dex(types, dm.super_desc)
+    sea src_idx_main: entero = 4294967295
+    si longitud_cadena(dm.source_file) > 0:
+        src_idx_main = buscar_idx_texto_dex(strings, dm.source_file)
+    push_u32_le(dex, cls_idx_main)
+    push_u32_le(dex, 1)
+    push_u32_le(dex, sup_idx_main)
+    push_u32_le(dex, 0)
+    push_u32_le(dex, src_idx_main)
+    push_u32_le(dex, 0)
+    push_u32_le(dex, cls_data_off)
+    push_u32_le(dex, 0)
+
+    push_lista_bytes(dex, data)
+
+    sea file_sz: entero = longitud(dex)
+    sea data_sz: entero = longitud(data)
+    escribir_u32_le_en(dex, 32, file_sz)
+    escribir_u32_le_en(dex, 36, 112)
+    escribir_u32_le_en(dex, 40, 305419896)
+    escribir_u32_le_en(dex, 44, 0)
+    escribir_u32_le_en(dex, 48, 0)
+    escribir_u32_le_en(dex, 52, map_off)
+    escribir_u32_le_en(dex, 56, n_str)
+    escribir_u32_le_en(dex, 60, str_ids_off)
+    escribir_u32_le_en(dex, 64, n_typ)
+    escribir_u32_le_en(dex, 68, typ_ids_off)
+    escribir_u32_le_en(dex, 72, n_pro)
+    escribir_u32_le_en(dex, 76, pro_ids_off)
+    escribir_u32_le_en(dex, 80, n_fld)
+    escribir_u32_le_en(dex, 84, fld_ids_off)
+    escribir_u32_le_en(dex, 88, n_mtd)
+    escribir_u32_le_en(dex, 92, mtd_ids_off)
+    escribir_u32_le_en(dex, 96, n_cls)
+    escribir_u32_le_en(dex, 100, cls_def_off)
+    escribir_u32_le_en(dex, 104, data_sz)
+    escribir_u32_le_en(dex, 108, data_off)
+
+    # SHA-1 sobre bytes 32..file_size -> bytes 12..31
+    sea sig: lista = sha1_bytes_desde_dex(dex, 32)
+    sea sg_i: entero = 0
+    mientras sg_i < 20:
+        dex[12 + sg_i] = sig[sg_i]
+        sg_i = sg_i + 1
+
+    # Adler-32 sobre bytes 12..file_size -> bytes 8..11
+    sea csum: entero = adler32_bytes_desde(dex, 12)
+    escribir_u32_le_en(dex, 8, csum)
+    retornar dex
+
+funcion verificar_dex_basico_bytes(dex: lista) -> ReporteVerifDex:
+    sea n: entero = longitud(dex)
+    si n < 112:
+        retornar ReporteVerifDex(falso, n, 0, 0, 0, 0, 0, 0, falso, falso, "DEX demasiado pequeño (<112B)")
+    sea magic_ok: booleano = (dex[0] == 100 y dex[1] == 101 y dex[2] == 120 y dex[3] == 10 y dex[4] == 48 y dex[5] == 51 y dex[6] == 53 y dex[7] == 0)
+    si no magic_ok:
+        retornar ReporteVerifDex(falso, n, 0, 0, 0, 0, 0, 0, falso, falso, "Magic DEX 035 inválido")
+    sea fsz: entero = leer_u32_le_dex(dex, 32)
+    sea hsz: entero = leer_u32_le_dex(dex, 36)
+    sea etag: entero = leer_u32_le_dex(dex, 40)
+    si fsz != n o hsz != 112 o etag != 305419896:
+        retornar ReporteVerifDex(falso, n, 0, 0, 0, 0, 0, 0, falso, falso, "Cabecera DEX inconsistente (size/header/endian)")
+    sea sig_calc: lista = sha1_bytes_desde_dex(dex, 32)
+    sea sha_ok: booleano = verdadero
+    sea i: entero = 0
+    mientras i < 20:
+        sea b_got: entero = dex[12 + i] % 256
+        si b_got < 0:
+            b_got = b_got + 256
+        si b_got != sig_calc[i]:
+            sha_ok = falso
+            romper
+        i = i + 1
+    sea adl_got: entero = leer_u32_le_dex(dex, 8)
+    sea adl_calc: entero = adler32_bytes_desde(dex, 12)
+    sea adl_ok: booleano = (adl_got == adl_calc)
+    sea ns: entero = leer_u32_le_dex(dex, 56)
+    sea nt: entero = leer_u32_le_dex(dex, 64)
+    sea np: entero = leer_u32_le_dex(dex, 72)
+    sea nf: entero = leer_u32_le_dex(dex, 80)
+    sea nm: entero = leer_u32_le_dex(dex, 88)
+    sea nc: entero = leer_u32_le_dex(dex, 96)
+    sea ok_all: booleano = sha_ok y adl_ok
+    sea msg: texto = "OK"
+    si no sha_ok:
+        msg = "SHA-1 inválido"
+    sino si no adl_ok:
+        msg = "Adler-32 inválido"
+    retornar ReporteVerifDex(ok_all, n, ns, nt, np, nf, nm, nc, sha_ok, adl_ok, msg)

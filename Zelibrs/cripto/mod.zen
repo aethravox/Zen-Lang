@@ -90,3 +90,99 @@ funcion base64_codificar_texto(datos: texto) -> texto:
             out = out + "="
         i = i + 3
     retornar out
+
+funcion valor_hex(c: entero) -> entero:
+    si c >= 48 y c <= 57:
+        retornar c - 48
+    si c >= 97 y c <= 102:
+        retornar c - 87
+    si c >= 65 y c <= 70:
+        retornar c - 55
+    retornar -1
+
+funcion hex_a_texto(hex_str: texto) -> texto:
+    sea n: entero = longitud_cadena(hex_str)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i + 1 < n:
+        sea hi: entero = valor_hex(caracter_en(hex_str, i))
+        sea lo: entero = valor_hex(caracter_en(hex_str, i + 1))
+        si hi < 0 o lo < 0:
+            romper
+        out = out + codigo_a_cadena(hi * 16 + lo)
+        i = i + 2
+    retornar out
+
+funcion valor_base64(c: entero) -> entero:
+    si c >= 65 y c <= 90:
+        retornar c - 65
+    si c >= 97 y c <= 122:
+        retornar c - 71
+    si c >= 48 y c <= 57:
+        retornar c + 4
+    si c == 43:
+        retornar 62
+    si c == 47:
+        retornar 63
+    retornar -1
+
+funcion base64_decodificar_texto(datos: texto) -> texto:
+    sea limpio: texto = ""
+    sea n0: entero = longitud_cadena(datos)
+    sea k: entero = 0
+    mientras k < n0:
+        sea ch0: entero = caracter_en(datos, k)
+        si ch0 != 32 y ch0 != 9 y ch0 != 10 y ch0 != 13:
+            limpio = limpio + subcadena(datos, k, k + 1)
+        k = k + 1
+    sea n: entero = longitud_cadena(limpio)
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i + 3 < n:
+        sea c0: entero = caracter_en(limpio, i)
+        sea c1: entero = caracter_en(limpio, i + 1)
+        sea c2: entero = caracter_en(limpio, i + 2)
+        sea c3: entero = caracter_en(limpio, i + 3)
+        sea v0: entero = valor_base64(c0)
+        sea v1: entero = valor_base64(c1)
+        si v0 < 0 o v1 < 0:
+            romper
+        sea v2: entero = 0
+        sea v3: entero = 0
+        sea pad2: booleano = (c2 == 61)
+        sea pad3: booleano = (c3 == 61)
+        si no pad2:
+            v2 = valor_base64(c2)
+            si v2 < 0:
+                romper
+        si no pad3:
+            v3 = valor_base64(c3)
+            si v3 < 0:
+                romper
+        sea triple: entero = v0 * 262144 + v1 * 4096 + v2 * 64 + v3
+        out = out + codigo_a_cadena((triple / 65536) % 256)
+        si no pad2:
+            out = out + codigo_a_cadena((triple / 256) % 256)
+        si no pad3:
+            out = out + codigo_a_cadena(triple % 256)
+        i = i + 4
+    retornar out
+
+funcion comparar_tiempo_constante(a: texto, b: texto) -> booleano:
+    sea na: entero = longitud_cadena(a)
+    sea nb: entero = longitud_cadena(b)
+    sea diff: entero = na ^ nb
+    sea max_n: entero = na
+    si nb > max_n:
+        max_n = nb
+    sea i: entero = 0
+    mientras i < max_n:
+        sea ca: entero = 0
+        sea cb: entero = 0
+        si i < na:
+            ca = caracter_en(a, i)
+        si i < nb:
+            cb = caracter_en(b, i)
+        diff = diff | (ca ^ cb)
+        i = i + 1
+    retornar diff == 0

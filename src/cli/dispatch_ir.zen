@@ -34,6 +34,7 @@ importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
 importar "../core/frontend/generics.zen"
 importar "../core/frontend/hm_ctfe.zen"
+importar "../core/frontend/ffi_c.zen"
 importar "../tools/fs.zen"
 importar "flags.zen"
 importar "system_cmd.zen"
@@ -455,6 +456,72 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
             retornar 1
         sea fl_pb: FlagsCLI = parsear_flags_cli(args, 1)
         retornar compilar_binario_pipeline_mir(args[0], fl_pb.release, fl_pb.run_after, "")
+    si cmd == "ffi-check":
+        si n < 1:
+            mostrar "Uso: zen ffi-check <archivo.zen>"
+            retornar 1
+        sea f_fc: texto = args[0]
+        si no existe_archivo(f_fc):
+            mostrar "Error: no existe " + f_fc
+            retornar 1
+        sea src_fc: texto = leer_archivo(f_fc)
+        sea rep_fc: ReporteFFIC = analizar_ffi_c_codigo(src_fc)
+        sea libs_fc: lista = extraer_libs_link_ffi(src_fc)
+        mostrar formatear_reporte_ffi_c(rep_fc)
+        si longitud(libs_fc) > 0:
+            mostrar "  link:" + flags_link_ffi_para_libs(libs_fc)
+        si longitud(rep_fc.errores) > 0:
+            retornar 1
+        retornar 0
+    si cmd == "ffi-ir":
+        si n < 1:
+            mostrar "Uso: zen ffi-ir <archivo.zen>"
+            retornar 1
+        sea f_fi: texto = args[0]
+        si no existe_archivo(f_fi):
+            mostrar "Error: no existe " + f_fi
+            retornar 1
+        sea rep_fi: ReporteFFIC = analizar_ffi_c_codigo(leer_archivo(f_fi))
+        mostrar emitir_decl_llvm_ffi_c(rep_fi)
+        si longitud(rep_fi.errores) > 0:
+            retornar 1
+        retornar 0
+    si cmd == "ffi-header":
+        si n < 1:
+            mostrar "Uso: zen ffi-header <archivo.zen> [GUARD]"
+            retornar 1
+        sea f_fh: texto = args[0]
+        si no existe_archivo(f_fh):
+            mostrar "Error: no existe " + f_fh
+            retornar 1
+        sea guard_fh: texto = arg_o_defecto_cli(args, 1, "ZEN_FFI_H")
+        sea rep_fh: ReporteFFIC = analizar_ffi_c_codigo(leer_archivo(f_fh))
+        mostrar emitir_header_c_ffi(rep_fh, guard_fh)
+        si longitud(rep_fh.errores) > 0:
+            retornar 1
+        retornar 0
+    si cmd == "mir-opt":
+        si n < 1:
+            mostrar "Uso: zen mir-opt <archivo.zen> [--release]"
+            retornar 1
+        sea f_mo: texto = args[0]
+        si no existe_archivo(f_mo):
+            mostrar "Error: no existe " + f_mo
+            retornar 1
+        sea fl_mo: FlagsCLI = parsear_flags_cli(args, 1)
+        sea mir_ini: ProgramaMIR = construir_mir_codigo(leer_archivo(f_mo))
+        sea b_ini: entero = contar_bloques_mir(mir_ini)
+        sea i_ini: entero = contar_instrucciones_mir(mir_ini)
+        sea mir_fin: ProgramaMIR = optimizar_mir_programa(mir_ini)
+        sea modo_mo: texto = "dev"
+        si fl_mo.release:
+            mir_fin = optimizar_mir_release_programa(mir_ini)
+            modo_mo = "release"
+        sea b_fin: entero = contar_bloques_mir(mir_fin)
+        sea i_fin: entero = contar_instrucciones_mir(mir_fin)
+        mostrar "[ZenMIROpt:" + modo_mo + "] bloques " + entero_a_cadena(b_ini) + " -> " + entero_a_cadena(b_fin) + " | instrucciones " + entero_a_cadena(i_ini) + " -> " + entero_a_cadena(i_fin)
+        mostrar formatear_mir_programa(mir_fin)
+        retornar 0
     sea rc_pipe: entero = despachar_pipeline_cli(cmd, args)
     si rc_pipe >= 0:
         retornar rc_pipe

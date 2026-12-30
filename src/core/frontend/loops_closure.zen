@@ -10,18 +10,76 @@ estructura InfoLambda:
     cuerpo: texto
     valida: booleano
 
-funcion parsear_lambda_barra(expr: texto) -> InfoLambda:
+estructura InfoLambdaDetallada:
+    es_move: booleano
+    params_raw: texto
+    tipo_retorno: texto
+    cuerpo: texto
+    valida: booleano
+
+funcion buscar_barra_cierre_lambda(t: texto, ini: entero) -> entero:
+    sea n: entero = longitud_cadena(t)
+    sea i: entero = ini
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40 o c == 60 o c == 91:
+                prof = prof + 1
+            sino si (c == 41 o c == 62 o c == 93) y prof > 0:
+                prof = prof - 1
+            sino si prof == 0 y c == 124:
+                retornar i
+        i = i + 1
+    retornar -1
+
+funcion parsear_lambda_detallada(expr: texto) -> InfoLambdaDetallada:
     sea t: texto = recortar_espacios(expr)
+    sea es_mv: booleano = falso
+    si empieza_con(t, "mover ") o empieza_con(t, "move "):
+        sea off_m: entero = 6
+        si empieza_con(t, "move "):
+            off_m = 5
+        sea resto_m: texto = recortar_espacios(subcadena(t, off_m, longitud_cadena(t)))
+        si empieza_con(resto_m, "|"):
+            es_mv = verdadero
+            t = resto_m
     si no empieza_con(t, "|"):
-        retornar InfoLambda("", "", falso)
-    sea pos_cierre: entero = buscar_cadena(t, "|", 1)
+        retornar InfoLambdaDetallada(falso, "", "", "", falso)
+    sea pos_cierre: entero = buscar_barra_cierre_lambda(t, 1)
     si pos_cierre < 0:
-        retornar InfoLambda("", "", falso)
+        retornar InfoLambdaDetallada(falso, "", "", "", falso)
     sea params_r: texto = recortar_espacios(subcadena(t, 1, pos_cierre))
-    sea cuerpo_r: texto = recortar_espacios(subcadena(t, pos_cierre + 1, longitud_cadena(t)))
-    si empieza_con(cuerpo_r, "=>"):
-        cuerpo_r = recortar_espacios(subcadena(cuerpo_r, 2, longitud_cadena(cuerpo_r)))
-    retornar InfoLambda(params_r, cuerpo_r, longitud_cadena(cuerpo_r) > 0)
+    sea despues: texto = recortar_espacios(subcadena(t, pos_cierre + 1, longitud_cadena(t)))
+    sea ret_t: texto = ""
+    si empieza_con(despues, "->"):
+        sea r_sin: texto = recortar_espacios(subcadena(despues, 2, longitud_cadena(despues)))
+        sea p_sep: entero = buscar_cadena(r_sin, "=>", 0)
+        sea sep_len: entero = 2
+        si p_sep < 0:
+            p_sep = buscar_cadena(r_sin, ":", 0)
+            sep_len = 1
+        si p_sep > 0:
+            ret_t = recortar_espacios(subcadena(r_sin, 0, p_sep))
+            despues = recortar_espacios(subcadena(r_sin, p_sep + sep_len, longitud_cadena(r_sin)))
+    sino si empieza_con(despues, "=>"):
+        despues = recortar_espacios(subcadena(despues, 2, longitud_cadena(despues)))
+    sino si empieza_con(despues, ":"):
+        despues = recortar_espacios(subcadena(despues, 1, longitud_cadena(despues)))
+    retornar InfoLambdaDetallada(es_mv, params_r, ret_t, despues, longitud_cadena(despues) > 0)
+
+funcion parsear_lambda_barra(expr: texto) -> InfoLambda:
+    sea det: InfoLambdaDetallada = parsear_lambda_detallada(expr)
+    retornar InfoLambda(det.params_raw, det.cuerpo, det.valida)
 
 funcion desazucarar_for_c(cabecera: texto) -> texto:
     sea t: texto = recortar_espacios(cabecera)
@@ -41,17 +99,49 @@ funcion desazucarar_for_c(cabecera: texto) -> texto:
     sea init_s: texto = recortar_espacios(subcadena(interior, 0, s1))
     sea cond_s: texto = recortar_espacios(subcadena(interior, s1 + 1, s2))
     sea step_s: texto = recortar_espacios(subcadena(interior, s2 + 1, longitud_cadena(interior)))
-    retornar "sea " + init_s + "\nmientras " + cond_s + ":\n    # paso: " + step_s
+    sea init_line: texto = "sea " + init_s
+    si empieza_con(init_s, "sea ") o empieza_con(init_s, "let "):
+        init_line = init_s
+    si longitud_cadena(step_s) > 0:
+        retornar init_line + "\nmientras " + cond_s + ":\n    # cuerpo\n    " + step_s
+    retornar init_line + "\nmientras " + cond_s + ":"
+
+funcion buscar_char_top_lc(s: texto, code: entero, ini: entero) -> entero:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = ini
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40 o c == 91 o c == 123:
+                prof = prof + 1
+            sino si (c == 41 o c == 93 o c == 125) y prof > 0:
+                prof = prof - 1
+            sino si prof == 0 y c == code:
+                retornar i
+        i = i + 1
+    retornar -1
 
 funcion desazucarar_ternario_simple(expr: texto) -> texto:
     sea t: texto = recortar_espacios(expr)
-    sea pq: entero = buscar_cadena(t, "?", 0)
-    si pq < 0:
+    sea pq: entero = buscar_char_top_lc(t, 63, 0)
+    si pq <= 0:
         retornar expr
-    sea pc: entero = buscar_cadena(t, ":", pq + 1)
-    si pc < 0:
+    sea pc: entero = buscar_char_top_lc(t, 58, pq + 1)
+    si pc <= pq:
         retornar expr
     sea cond: texto = recortar_espacios(subcadena(t, 0, pq))
     sea rama_v: texto = recortar_espacios(subcadena(t, pq + 1, pc))
     sea rama_f: texto = recortar_espacios(subcadena(t, pc + 1, longitud_cadena(t)))
+    si longitud_cadena(cond) == 0 o longitud_cadena(rama_v) == 0 o longitud_cadena(rama_f) == 0:
+        retornar expr
     retornar "si " + cond + ":\n    " + rama_v + "\nsino:\n    " + rama_f
