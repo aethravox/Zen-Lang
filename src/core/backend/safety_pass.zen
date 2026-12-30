@@ -3,8 +3,7 @@ Registrar "ZenSafetyPass"
 
 importar "../../tools/fs.zen"
 importar "mir_bridge.zen"
-importar "llvm_p8.zen"
-importar "llvm_p9.zen"
+importar "llvm.zen"
 
 # ZenSafetyPass — Pase unificado de seguridad de memoria y runtime en LLVM 23 IR.
 # Cubre:

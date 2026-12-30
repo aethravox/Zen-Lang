@@ -110,4 +110,4 @@ funcion promedio_enteros(nums: lista) -> decimal:
     sea n: entero = longitud(nums)
     si n == 0:
         retornar 0.0
-    retornar sumar_enteros(nums) / n
+    retornar (1.0 * sumar_enteros(nums)) / (1.0 * n)

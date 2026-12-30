@@ -180,21 +180,22 @@ funcion es_literal_booleano(nombre: texto) -> booleano:
     retornar nombre == "verdadero" o nombre == "falso" o nombre == "true" o nombre == "false"
 
 funcion tipo_canonico(tipo: texto) -> texto:
-    si tipo == "int" o tipo == "i8" o tipo == "i16" o tipo == "i32" o tipo == "i64" o tipo == "isize" o tipo == "u8" o tipo == "u16" o tipo == "u32" o tipo == "u64" o tipo == "usize" o tipo == "byte" o tipo == "entero":
+    sea t: texto = quitar_referencia_expr(tipo)
+    si t == "int" o t == "i8" o t == "i16" o t == "i32" o t == "i64" o t == "isize" o t == "u8" o t == "u16" o t == "u32" o t == "u64" o t == "usize" o t == "byte" o t == "entero":
         retornar "entero"
-    si tipo == "float" o tipo == "f32" o tipo == "f64" o tipo == "decimal":
+    si t == "float" o t == "f32" o t == "f64" o t == "decimal":
         retornar "flotante"
-    si tipo == "bool" o tipo == "booleano":
+    si t == "bool" o t == "booleano":
         retornar "booleano"
-    si tipo == "str" o tipo == "string" o tipo == "char" o tipo == "texto":
+    si t == "str" o t == "string" o t == "char" o t == "texto":
         retornar "texto"
-    si tipo == "list" o tipo == "lista":
+    si t == "list" o t == "lista":
         retornar "lista"
-    si tipo == "ptr" o tipo == "puntero":
+    si t == "ptr" o t == "puntero":
         retornar "puntero"
-    si tipo == "void" o tipo == "vacio" o tipo == "vacío":
+    si t == "void" o t == "vacio" o t == "vacío":
         retornar "vacio"
-    retornar tipo
+    retornar t
 
 funcion codificar_tipo_sem(tipo: texto, struct_nombres: lista, tabla_structs: lista) -> entero:
     si tipo == "desconocido":

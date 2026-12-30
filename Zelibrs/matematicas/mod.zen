@@ -100,7 +100,7 @@ funcion seno(rad: decimal) -> decimal:
     sea suma: decimal = x
     sea i: entero = 1
     mientras i <= 7:
-        sea denom: decimal = (2 * i) * (2 * i + 1)
+        sea denom: decimal = 1.0 * ((2 * i) * (2 * i + 1))
         termino = (0.0 - termino) * x2 / denom
         suma = suma + termino
         i = i + 1
@@ -113,7 +113,7 @@ funcion coseno(rad: decimal) -> decimal:
     sea suma: decimal = 1.0
     sea i: entero = 1
     mientras i <= 7:
-        sea denom: decimal = (2 * i - 1) * (2 * i)
+        sea denom: decimal = 1.0 * ((2 * i - 1) * (2 * i))
         termino = (0.0 - termino) * x2 / denom
         suma = suma + termino
         i = i + 1

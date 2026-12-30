@@ -95,8 +95,24 @@ funcion txt_es_digito(c: entero) -> booleano:
 funcion txt_es_alfa(c: entero) -> booleano:
     retornar (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o c == 95
 
+funcion txt_recortar(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea c: entero = caracter_en(s, ini)
+        si c != 32 y c != 9 y c != 10 y c != 13:
+            romper
+        ini = ini + 1
+    sea pos_fin: entero = n
+    mientras pos_fin > ini:
+        sea c2: entero = caracter_en(s, pos_fin - 1)
+        si c2 != 32 y c2 != 9 y c2 != 10 y c2 != 13:
+            romper
+        pos_fin = pos_fin - 1
+    retornar subcadena(s, ini, pos_fin)
+
 funcion txt_a_entero_seguro(s: texto, defecto: entero) -> entero:
-    sea tr: texto = recortar_espacios(s)
+    sea tr: texto = txt_recortar(s)
     sea n: entero = longitud_cadena(tr)
     si n == 0:
         retornar defecto
