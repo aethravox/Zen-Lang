@@ -122,17 +122,31 @@ funcion contiene_ident_mir(expr: texto, ident: texto) -> booleano:
     sea ni: entero = longitud_cadena(ident)
     si ni == 0 o ne < ni:
         retornar falso
-    sea pos: entero = buscar_cadena(expr, ident, 0)
-    mientras pos >= 0:
-        sea izq_ok: booleano = (pos == 0)
+    sea en_str: booleano = falso
+    sea i: entero = 0
+    mientras i <= ne - ni:
+        sea ch: entero = caracter_en(expr, i)
+        si en_str:
+            si ch == 92 y i + 1 < ne:
+                i = i + 2
+                continuar
+            si ch == 34:
+                en_str = falso
+            i = i + 1
+            continuar
+        si ch == 34:
+            en_str = verdadero
+            i = i + 1
+            continuar
+        sea izq_ok: booleano = (i == 0)
         si no izq_ok:
-            izq_ok = no es_ident_mir_char(caracter_en(expr, pos - 1))
-        sea der_ok: booleano = ((pos + ni) == ne)
+            izq_ok = no es_ident_mir_char(caracter_en(expr, i - 1))
+        sea der_ok: booleano = ((i + ni) == ne)
         si no der_ok:
-            der_ok = no es_ident_mir_char(caracter_en(expr, pos + ni))
-        si izq_ok y der_ok:
+            der_ok = no es_ident_mir_char(caracter_en(expr, i + ni))
+        si izq_ok y der_ok y subcadena(expr, i, i + ni) == ident:
             retornar verdadero
-        pos = buscar_cadena(expr, ident, pos + 1)
+        i = i + 1
     retornar falso
 
 funcion parsear_params_fn_mir(cab: texto, out_noms: lista, out_tipos: lista) -> entero:

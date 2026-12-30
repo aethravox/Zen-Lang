@@ -116,7 +116,7 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                 si longitud(if_stack) > 0:
                     sea fi_top: MarcoIfMIR = if_stack[longitud(if_stack) - 1]
                     if_i = fi_top.indent
-                    si nd.indent <= if_i y nd.clase != "else" y nd.clase != "else_if":
+                    si nd.indent < if_i o (nd.indent == if_i y nd.clase != "else" y nd.clase != "else_if"):
                         pop_if = verdadero
                 si longitud(loop_stack) > 0:
                     sea lp_top: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
@@ -268,6 +268,7 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                             orig_i = recortar_espacios(subcadena(orig_i, 1, longitud_cadena(orig_i)))
                     sino si nd.es_move:
                         op_as = "move"
+                        orig_i = extraer_args_llamada_mir(e_trim)
                     sino si p_call_a > 0 y termina_en(e_trim, ")") y buscar_cadena(e_trim, " + ", 0) < 0 y buscar_cadena(e_trim, " - ", 0) < 0:
                         op_as = "call"
                         orig_i = recortar_espacios(subcadena(e_trim, 0, p_call_a))
@@ -402,7 +403,8 @@ funcion formatear_resumen_pipeline_zen(res: ResultadoPipelineZen) -> texto:
     si longitud(res.thir.errores) > 0:
         sea ti: entero = 0
         mientras ti < longitud(res.thir.errores):
-            agregar_elemento(out, "  error(THIR): " + res.thir.errores[ti] + nl)
+            sea err_t_m: texto = res.thir.errores[ti]
+            agregar_elemento(out, "  error(THIR): " + err_t_m + nl)
             ti = ti + 1
     si longitud(res.mir_diags) > 0:
         agregar_elemento(out, formatear_diagnosticos_mir(res.mir_diags))

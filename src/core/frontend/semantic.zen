@@ -53,8 +53,6 @@ funcion analizar_semantica(programa: lista) -> lista:
                         romper
                     sea tipo_campo: texto = tipo_canonico(campo.detalle)
                     agregar_elemento(tipos_campos, tipo_campo)
-                    si tipo_campo != "entero" y tipo_campo != "booleano" y tipo_campo != "flotante" y tipo_campo != "texto" y tipo_campo != "lista":
-                        agregar_error_semantico(errores, campo, -1, -1, "tipo de campo no soportado por el backend LLVM")
                     sea duplicado: booleano = falso
                     sea kc: entero = 0
                     mientras kc < longitud(nombres_campos):
@@ -68,6 +66,20 @@ funcion analizar_semantica(programa: lista) -> lista:
                 sea fm_pos: entero = longitud(firmas)
                 agregar_elemento(firmas, FirmaZen(nodo.valor, tipos_campos, nodo.valor))
                 insertar_firma_hash_sem(firmas, tabla_firmas, fm_pos, nodo.valor)
+
+    sea si_v: entero = 0
+    mientras si_v < longitud(struct_indices):
+        sea st_idx_v: entero = struct_indices[si_v]
+        sea jv: entero = st_idx_v + 1
+        mientras jv < n:
+            sea campo_v: NodoAST = programa[jv]
+            si campo_v.tipo != 28 o campo_v.padre != st_idx_v:
+                romper
+            sea tc_v: texto = tipo_canonico(campo_v.detalle)
+            si tc_v != "entero" y tc_v != "booleano" y tc_v != "flotante" y tc_v != "texto" y tc_v != "lista" y tc_v != "mapa" y tc_v != "puntero" y tc_v != "vacio" y buscar_estructura_pos_sem(struct_nombres, tabla_structs, tc_v) < 0:
+                agregar_error_semantico(errores, campo_v, -1, -1, "tipo de campo no soportado por el backend LLVM")
+            jv = jv + 1
+        si_v = si_v + 1
 
     para i en 0..n:
         sea nodo_fn: NodoAST = programa[i]

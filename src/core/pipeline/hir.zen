@@ -201,6 +201,31 @@ funcion normalizar_tipo_hir(t: texto) -> texto:
         retornar "nada"
     retornar s
 
+funcion buscar_asignacion_top_hir(tr: texto) -> entero:
+    sea n: entero = longitud_cadena(tr)
+    sea i: entero = 0
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(tr, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40 o c == 91 o c == 123:
+                prof = prof + 1
+            sino si (c == 41 o c == 93 o c == 125) y prof > 0:
+                prof = prof - 1
+            sino si prof == 0 y i + 2 < n y c == 32 y caracter_en(tr, i + 1) == 61 y caracter_en(tr, i + 2) == 32:
+                retornar i
+        i = i + 1
+    retornar -1
+
 funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
     sea toks: lista = tokenizar(src)
     sea ast: lista = parsear_modulo_llvm(src)
@@ -329,16 +354,17 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                 sino si tr == "unsafe:":
                     clase = "unsafe"
                     n_expr = ""
-                sino si buscar_cadena(tr, " = ", 0) > 0:
-                    sea pa: entero = buscar_cadena(tr, " = ", 0)
-                    clase = "assign"
-                    n_nom = recortar_espacios(subcadena(tr, 0, pa))
-                    n_expr = recortar_espacios(subcadena(tr, pa + 3, longitud_cadena(tr)))
-                sino si buscar_cadena(tr, "(", 0) > 0:
-                    clase = "call"
-                    sea p_par: entero = buscar_cadena(tr, "(", 0)
-                    n_nom = recortar_espacios(subcadena(tr, 0, p_par))
-                    n_expr = tr
+                sino:
+                    sea pa: entero = buscar_asignacion_top_hir(tr)
+                    si pa > 0:
+                        clase = "assign"
+                        n_nom = recortar_espacios(subcadena(tr, 0, pa))
+                        n_expr = recortar_espacios(subcadena(tr, pa + 3, longitud_cadena(tr)))
+                    sino si buscar_cadena(tr, "(", 0) > 0:
+                        clase = "call"
+                        sea p_par: entero = buscar_cadena(tr, "(", 0)
+                        n_nom = recortar_espacios(subcadena(tr, 0, p_par))
+                        n_expr = tr
                 si termina_en(recortar_espacios(n_expr), "?"):
                     sea n_e_trim: texto = recortar_espacios(n_expr)
                     n_expr = recortar_espacios(subcadena(n_e_trim, 0, longitud_cadena(n_e_trim) - 1))

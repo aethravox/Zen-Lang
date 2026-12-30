@@ -74,26 +74,77 @@ funcion buscar_fn_hir_por_nombre(h: ProgramaHIR, nom: texto) -> entero:
     retornar -1
 
 funcion contar_args_llamada_thir(expr: texto) -> entero:
-    sea p1: entero = buscar_cadena(expr, "(", 0)
-    sea p2: entero = buscar_cadena(expr, ")", p1)
-    si p1 < 0 o p2 <= p1 + 1:
+    sea n: entero = longitud_cadena(expr)
+    sea p1: entero = -1
+    sea en_s0: booleano = falso
+    sea k0: entero = 0
+    mientras k0 < n:
+        sea ch0: entero = caracter_en(expr, k0)
+        si en_s0:
+            si ch0 == 92 y k0 + 1 < n:
+                k0 = k0 + 2
+                continuar
+            si ch0 == 34:
+                en_s0 = falso
+        sino:
+            si ch0 == 34:
+                en_s0 = verdadero
+            sino si ch0 == 40:
+                p1 = k0
+                romper
+        k0 = k0 + 1
+    si p1 < 0:
         retornar 0
-    sea seg: texto = recortar_espacios(subcadena(expr, p1 + 1, p2))
-    si longitud_cadena(seg) == 0:
-        retornar 0
-    sea cnt: entero = 1
-    sea prof: entero = 0
-    sea i: entero = 0
-    mientras i < longitud_cadena(seg):
-        sea c: entero = caracter_en(seg, i)
-        si c == 40 o c == 91:
-            prof = prof + 1
-        sino si (c == 41 o c == 93) y prof > 0:
-            prof = prof - 1
-        sino si c == 44 y prof == 0:
-            cnt = cnt + 1
+    sea prof: entero = 1
+    sea en_str: booleano = falso
+    sea cnt: entero = 0
+    sea tiene_token: booleano = falso
+    sea i: entero = p1 + 1
+    mientras i < n:
+        sea c: entero = caracter_en(expr, i)
+        si en_str:
+            tiene_token = verdadero
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+                tiene_token = verdadero
+            sino si c == 40 o c == 91:
+                prof = prof + 1
+                tiene_token = verdadero
+            sino si c == 41 o c == 93:
+                prof = prof - 1
+                si prof <= 0:
+                    si tiene_token:
+                        cnt = cnt + 1
+                    retornar cnt
+                tiene_token = verdadero
+            sino si c == 44 y prof == 1:
+                cnt = cnt + 1
+                tiene_token = falso
+            sino si c != 32 y c != 9:
+                tiene_token = verdadero
         i = i + 1
+    si tiene_token:
+        cnt = cnt + 1
     retornar cnt
+
+funcion extraer_base_asignacion_thir(nom: texto) -> texto:
+    sea t: texto = recortar_espacios(nom)
+    mientras empieza_con(t, "*"):
+        t = recortar_espacios(subcadena(t, 1, longitud_cadena(t)))
+    sea n: entero = longitud_cadena(t)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c == 91 o c == 46:
+            retornar recortar_espacios(subcadena(t, 0, i))
+        i = i + 1
+    retornar t
 
 funcion es_numero_entero_thir(s: texto) -> booleano:
     sea t: texto = recortar_espacios(s)
@@ -245,7 +296,8 @@ funcion bajar_hir_a_thir(h: ProgramaHIR) -> ProgramaTHIR:
             sea es_br: booleano = empieza_con(recortar_espacios(nh.expr), "&")
             sea es_try: booleano = buscar_cadena(nh.aux, "try", 0) >= 0
             sea es_idx: booleano = buscar_cadena(nh.aux, "index", 0) >= 0
-            sea es_mv: booleano = falso
+            sea e_mv_trim: texto = recortar_espacios(nh.expr)
+            sea es_mv: booleano = empieza_con(e_mv_trim, "mover(") o empieza_con(e_mv_trim, "move(")
 
             si es_try y no es_tipo_falible_thir(fh.retorno_raw):
                 agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] operador '?' usado en '" + fh.nombre + "()' cuyo retorno es '" + fh.retorno_raw + "' (se requiere Resultado<T, E> u Opcion<T>)")
@@ -254,13 +306,10 @@ funcion bajar_hir_a_thir(h: ProgramaHIR) -> ProgramaTHIR:
                 sea t_inf: texto = inferir_tipo_expr_thir(nh.expr, locales, h)
                 si longitud_cadena(nh.tipo_raw) > 0 y longitud_cadena(nh.expr) > 0 y no es_try y no es_tipo_compatible_thir(tp, t_inf):
                     agregar_elemento(avisos, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] tipo declarado '" + tp + "' distinto de inferido '" + t_inf + "' para '" + nh.nombre + "'")
-                si longitud_cadena(nh.expr) > 0 y no es_br y no es_tipo_copy_thir(tp):
-                    sea rhs_loc: texto = buscar_tipo_local_thir(locales, recortar_espacios(nh.expr))
-                    si longitud_cadena(rhs_loc) > 0:
-                        es_mv = verdadero
                 agregar_elemento(locales, LocalTHIR(nh.nombre, tp, sz, al, buscar_cadena(nh.aux, "mut", 0) >= 0, falso))
             sino si nh.clase == "assign":
-                sea prev_t: texto = buscar_tipo_local_thir(locales, nh.nombre)
+                sea base_asig: texto = extraer_base_asignacion_thir(nh.nombre)
+                sea prev_t: texto = buscar_tipo_local_thir(locales, base_asig)
                 si longitud_cadena(prev_t) == 0:
                     agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] asignación a variable no declarada '" + nh.nombre + "' en " + fh.nombre + "()")
                 sino:
@@ -317,10 +366,12 @@ funcion formatear_thir_programa(t: ProgramaTHIR) -> texto:
         fi = fi + 1
     sea ei: entero = 0
     mientras ei < longitud(t.errores):
-        agregar_elemento(out, "  error: " + t.errores[ei] + nl)
+        sea err_txt_t: texto = t.errores[ei]
+        agregar_elemento(out, "  error: " + err_txt_t + nl)
         ei = ei + 1
     sea ai: entero = 0
     mientras ai < longitud(t.avisos):
-        agregar_elemento(out, "  aviso: " + t.avisos[ai] + nl)
+        sea av_txt_t: texto = t.avisos[ai]
+        agregar_elemento(out, "  aviso: " + av_txt_t + nl)
         ai = ai + 1
     retornar unir_textos(out)
