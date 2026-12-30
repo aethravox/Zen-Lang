@@ -2,7 +2,7 @@
 
 Este documento reúne **absolutamente todo** lo que falta por mejorar, completar y migrar en el compilador puro en Zen (`zen-lang-repo/src/`, sin modificar `src_rust/`), incluyendo la comparación real contra los repositorios originales en Rust (`arxi`, `forja3d`, `forja3d-physics`).
 
-**Estado actual estimado del compilador vs Rust (sin ecosistema): revisado en código (`~60–66 / 200` donde `100` = `rustc` en producción; `~40–48 / 200` con ecosistema).** *(Ya conectado: `mir_bridge.zen` en `ZenLLVM`, `instrumentar_seguridad_ir_llvm` en `LLVMZ/mod.zen`, `ZenBorrow/Polonius-CFG` (`borrow.zen`, `borrow_p1..p6.zen`) con solver Polonius-lite por punto fijo sobre CFG MIR, firmas inter-procedurales `FnSigOwn`, escape en colecciones `Vec<&local>`, escape directo `retornar Guard(&local)`, interior mutability estático `RefCell`/`RwLock`, invarianza de contenedores genéricos, `impl<'a>`, y bootstrap reproducible **Stage 2 == Stage 3 == Stage 4** bit-a-bit bajo `ulimit -v 786432`).*
+**Estado actual estimado del compilador vs Rust (sin ecosistema): revisado en código (`~68–74 / 200` donde `100` = `rustc` en producción; `~46–54 / 200` con ecosistema).** *(Ya conectado: `mir_bridge.zen` en `ZenLLVM`, `instrumentar_seguridad_ir_llvm` + DWARF `!DISubprogram`/`!DILocation` sin warnings de LLVM 23 en `LLVMZ/mod.zen`, `ZenIRVerifier` con `defs_dup`/`overflow`/`null`/`dwarf`, `ZenParserMatchExpr` completo (guardas, rangos `..=`/`..`, `u8`, booleanos, tuplas, brazos inalcanzables), `ZenBorrow/Polonius-CFG` (`borrow.zen`, `borrow_p1..p7.zen`) con carga inter-modular de firmas, HRTB `for<'a>`/`para<'a>`, inferencia automática de varianza en structs genéricos, solver Polonius-lite por punto fijo sobre CFG MIR, slices disjuntos y movimiento parcial completo, fix de `sino si` en `VMZ` (**6/6 VMZ y 6/6 LLVMZ**), y bootstrap reproducible **Stage 2 == Stage 3 == Stage 4** bit-a-bit bajo `ulimit -v 786432`).*
 
 ---
 
@@ -17,11 +17,11 @@ Ya implementado en `src/`:
 - [ ] **Subtipado completo de varianza** (covarianza, contravarianza e invarianza) sobre structs genéricos anidados y parámetros de funciones.
 - [ ] **Coherencia global / *orphan rules* entre paquetes externos** (cuando un paquete Zelibrs implementa un rasgo de otro paquete).
 - [ ] **Inferencia de tipos estilo Hindley-Milner completa** en lugar de inferencia local/por pasadas (lambdas complejas, genéricos encadenados sin anotar).
-- [ ] **Tipos de orden superior (HRTB `for<'a>`) y GATs completos** con bounds `where` dependientes del parámetro genérico asociado.
+- [ ] **Tipos de orden superior (HRTB `for<'a>`) y GATs completos** con bounds `where` dependientes del parámetro genérico asociado *(validación de cabeceras `for<'a>`/`para<'a>` y escape de retorno ya añadida en `borrow_p7.zen`; falta resolución completa en el checker/backend de traits).*
 - [ ] **CTFE completo (evaluación `const fn` en compilación)** ejecutando MIR/AST constante durante el chequeo de tipos (tamaños de arreglos `[T; N]`, *const generics*).
 - [ ] **Macros higiénicas reales sobre `TokenTree`** (evitar captura accidental de identificadores locales) y **proc-macros** (`derive`, `attribute`, `function-like`).
 - [ ] **Tipos de estado / `impl Trait` en posición de argumento y retorno** con resolución unificada en backend.
-- [ ] **Exhaustividad completa de `match`/`coincidir`** incluyendo guardas, rangos, tuplas anidadas y verificación de brazos inalcanzables (hoy `parser/match_expr.zen` solo valida `_` o conteo).
+- [x] **Exhaustividad completa de `match`/`coincidir`** incluyendo guardas `si`/`if`, rangos numéricos fusionables (`..=`/`..`, cobertura `u8`), booleanos, comodín de tuplas, deduplicación de variantes y detección de `brazos_inalcanzables` (`src/core/parser/match_expr.zen`, `tests/match_exhaustiveness_test.zen` **PASS en VMZ y LLVMZ**; pendiente conectar en todos los sitios de `semantic.zen` para tuplas anidadas arbitrarias).
 - [ ] **Reemplazar análisis basado en líneas/texto** de `generics.zen`/`desugar.zen` por pases puros sobre AST/HIR tipado.
 
 ---
@@ -30,7 +30,7 @@ Ya implementado en `src/`:
 
 Ya implementado en `src/`:
 - CFG MIR con bordes `if`/`else if`/`else` y ciclos (`mientras`/`para`/`bucle`), alcanzabilidad BFS, NLL extendido a ciclos y detección XOR de movimientos condicionales (`mir.zen`, `mir_verify.zen` con flujo inter-bloque MUST/MAYBE).
-- Borrow Checker `ZenBorrow/Polonius-CFG` (`borrow.zen`, `borrow_p1..p6.zen`, ~74–80/100 vs `rustc`): solver **Polonius-lite por punto fijo** sobre `BloqueBasicoMIR` (liveness hacia atrás, clausura transitiva `subset`, propagación hacia adelante de préstamos y re-asignaciones `&x`/`&mut x` en diamantes `if`/`else` y bucles), firmas inter-procedurales `FnSigOwn` (validación `&mut` y propagación de lifetime de retorno), escape `Vec<&local>` (`empujar`/`push`/`agregar_elemento`), escape directo `retornar Guard(&local)`, guards estáticos de `RefCell`/`RwLock`, invarianza de contenedores genéricos (`RefCell`/`Cell`/`Mutex`/`RwLock`/`&mut &`), validación `impl<'a>`, représtamos (`&mut *r`, `&*r`), *two-phase borrows*, Drop-Check LIFO, *deref-move* (`E0507`), closures `Fn`/`FnMut`/`FnOnce` y `Send`/`Sync` estructural (**60/60 casos + 5/5 pruebas LLVMZ + 0 falsos positivos en 198 archivos del compilador**).
+- Borrow Checker `ZenBorrow/Polonius-CFG` (`borrow.zen`, `borrow_p1..p7.zen`, ~82–86/100 vs `rustc`): solver **Polonius-lite por punto fijo** sobre `BloqueBasicoMIR`, **carga inter-modular de firmas y structs (`importar "..."`, incluyendo transitivos)**, **validación HRTB (`for<'a>`/`para<'a>`)**, **inferencia automática de varianza en structs genéricos de usuario (covarianza/invarianza/contravarianza propagada)**, slices numéricos disjuntos (`[0..2]` vs `[2..4]`), error de valor completo tras movimiento parcial, firmas inter-procedurales `FnSigOwn`, escape `Vec<&local>`, escape directo `retornar Guard(&local)`, guards estáticos de `RefCell`/`RwLock`, invarianza de contenedores genéricos, `impl<'a>`, représtamos, *two-phase borrows*, Drop-Check LIFO, *deref-move* (`E0507`), closures `Fn`/`FnMut`/`FnOnce`, fix de cabeceras `*entero` y `Send`/`Sync` estructural (**76/76 casos + 6/6 pruebas VMZ + 6/6 pruebas LLVMZ + 0 falsos positivos en 199 archivos del compilador**).
 - Elaboración LIFO de drops en `raii.zen` (incluyendo `retornar`/`romper`/`continuar`) y subcomando `zen raii-ir`.
 - Runtime LLVM IR de smart pointers (`%zen.Rc`, `%zen.Arc` atómico con `acq_rel` + `fence acquire`, `%zen.Mutex` con `cmpxchg`, `%zen.RefCell`) con enlace automático en `LLVMZ/mod.zen`.
 - **Instrumentación de seguridad conectada en debug (`LLVMZ/mod.zen` → `instrumentar_seguridad_ir_llvm`):** trampas de overflow (`@llvm.{sadd,ssub,smul}.with.overflow.{i8..i128}` → `@zen_rt_panic_overflow()`), división/módulo por cero en **`sdiv`/`srem`/`udiv`/`urem`** (`@zen_rt_panic_div_zero()`), trampa **`INT_MIN / -1`**, declaraciones deduplicadas automáticas, y remapeo SSA multi-arista de `phi` (incluyendo `, %lbl]` y `, %lbl ]`).
@@ -42,9 +42,9 @@ Ya implementado en `src/`:
 - [ ] **Reemplazar el emisor principal AST→LLVM** (`core/backend/llvm.zen`) por el pipeline completo `AST -> HIR -> THIR -> MIR -> LLVM IR` con resolución total de llamadas y expresiones complejas.
 - [ ] **Extender *drop flags* y destructores `Drop::soltar` al emisor principal AST→LLVM** (ya materializados en `mir-ir`) con tracking de propiedad/alias para no producir *double-free*.
 - [ ] **Chequeo de límites de arreglos/slices en el emisor principal** e integración directa de `checked_*`/`wrapping_*`/`saturating_*` desde sintaxis de usuario (helper IR `emitir_chequeo_limites_slice_ir` ya listo en `mir_llvm_ops.zen`).
-- [ ] **Soundness formal de regiones (HRTB `for<'a>`, inferencia Hindley-Milner completa, varianza sobre structs genéricos arbitrarios, fuzzing)** y soporte sintáctico de `*r = ...` / `&mut w.a` inline en `VMZ`/`stage0`.
-- [ ] **Unwinding / `Result<T, E>` nativo con operador `?`**, backtraces legibles en pánico (símbolo DWARF real) y `#[no_panic]` opcional.
-- [x] **Adjuntar ubicaciones `!dbg` / `!DILocation` por instrucción** en `mir-ir` (pendiente extender al emisor principal AST→LLVM y emitir `!DISubprogram` por función).
+- [ ] **Soundness formal de regiones (inferencia Hindley-Milner completa, instanciación HRTB en sitios de llamada, fuzzing)** y soporte sintáctico de `*r = ...` / `&mut w.a` inline en `VMZ`/`stage0`.
+- [ ] **Unwinding / `Result<T, E>` nativo con operador `?`**, backtraces legibles en pánico y `#[no_panic]` opcional *(nota: el backend LLVM 23 ya mangla funciones como `@zen_fn_<N>` y falta alinear `verificar_no_panic_ir` al mapeo de nombres manglados)*.
+- [x] **Adjuntar `!DISubprogram` únicos y ubicaciones `!DILocation` por llamada** en el emisor dev (`safety_pass.zen` + `LLVMZ/mod.zen`, `ir_verifier.zen` reportando `dwarf=10`, **0 warnings de LLVM 23**; pendiente extender `!DILocation` línea a línea por cada instrucción).
 - [ ] **Optimización de layout y nichos completa** para enums con carga útil (`Option<NonZeroU64>`, `Result<Box<T>, E>`) en el backend real, no solo en `ir_types.zen`.
 - [ ] **Tipos nativos `i8..u128` y `f32` reales en `core/backend/llvm.zen`** (hoy `mir-ir` ya los mapea e `instrumentar_seguridad_ir_llvm` ya los instrumenta, pero el emisor principal baja casi todo a `i64`/`double`/`ptr`).
 - [ ] **LTO (Link-Time Optimization), PGO y compilación paralela real de unidades LLVM** con caché incremental por función/módulo (estilo incr-comp de `rustc`).
@@ -157,7 +157,7 @@ Ya portado (~46%): `geom`, `broadphase`, `bvh`, `body`, `manifold`, `collide_ext
 - [ ] **Equivalente de sockets para Windows (Winsock2)** en `rt_windows`.
 
 ### 5.6 `VMZ` — Intérprete Zen (`src/VMZ/`)
-- [x] Ejecución completa del lenguaje, estado, colecciones, *closures* y *builtins*.
+- [x] Ejecución completa del lenguaje, estado, colecciones, *closures* y *builtins* (corregido salto del nodo envoltorio `sino_si` en `src/VMZ/mod_p3.zen`; **6/6 pruebas VMZ PASS** incluyendo `pipeline_cfg_test.zen`).
 - [ ] **Compilar a bytecode compacto en VM** (en vez de caminar AST) para acelerar `zen vm` y `zen test`.
 - [ ] **Depurador paso a paso** (*breakpoints*, inspección de variables, *stack trace* con archivo y línea).
 - [ ] **Paridad exacta de semántica** entre `VMZ` y el backend `LLVMZ` (mismos códigos de error, overflow en debug y soporte de *smart pointers*/`async`).

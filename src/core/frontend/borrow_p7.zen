@@ -1,0 +1,323 @@
+Lenguaje "español"
+Registrar "ZenBorrowP7"
+importar "../../tools/fs.zen"
+importar "../mir.zen"
+importar "../checker/expr.zen"
+importar "borrow_p1.zen"
+importar "borrow_p2.zen"
+importar "borrow_p3.zen"
+importar "borrow_p4.zen"
+importar "borrow_p6.zen"
+
+# ZenBorrowP7 — Carga de firmas inter-procedurales entre módulos (importar "..."),
+# validación de HRTB (for<'a> / para<'a>) e inferencia automática de varianza
+# (covariant / invariant / contravariant) para structs genéricos definidos por el usuario.
+
+estructura VarianzaStructOwn:
+    nombre: texto
+    varianza: texto
+
+funcion extraer_dir_padre_p7(ruta: texto) -> texto:
+    sea n: entero = longitud_cadena(ruta)
+    sea i: entero = n - 1
+    mientras i >= 0:
+        sea c: entero = caracter_en(ruta, i)
+        si c == 47 o c == 92:
+            si i == 0:
+                retornar "/"
+            retornar subcadena(ruta, 0, i)
+        i = i - 1
+    retornar ""
+
+funcion unir_ruta_p7(base_dir: texto, rel: texto) -> texto:
+    si longitud_cadena(rel) == 0:
+        retornar ""
+    si caracter_en(rel, 0) == 47:
+        retornar rel
+    si longitud_cadena(base_dir) == 0:
+        retornar rel
+    si termina_en(base_dir, "/"):
+        retornar base_dir + rel
+    retornar base_dir + "/" + rel
+
+funcion contiene_texto_p7(xs: lista, s: texto) -> booleano:
+    sea n: entero = longitud(xs)
+    sea i: entero = 0
+    mientras i < n:
+        sea el: texto = xs[i]
+        si el == s:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion extraer_ruta_import_linea_p7(tr: texto) -> texto:
+    sea es_imp: booleano = empieza_con(tr, "importar ") o empieza_con(tr, "import ") o empieza_con(tr, "incluye ") o empieza_con(tr, "incluir ")
+    si no es_imp:
+        retornar ""
+    sea q1: entero = buscar_cadena(tr, "\"", 0)
+    si q1 < 0:
+        retornar ""
+    sea q2: entero = buscar_cadena(tr, "\"", q1 + 1)
+    si q2 <= q1 + 1:
+        retornar ""
+    retornar subcadena(tr, q1 + 1, q2)
+
+funcion resolver_ruta_import_p7(base_dir: texto, spec: texto) -> texto:
+    si longitud_cadena(spec) == 0:
+        retornar ""
+    sea cand1: texto = unir_ruta_p7(base_dir, spec)
+    si existe_archivo(cand1):
+        retornar cand1
+    si no termina_en(spec, ".zen"):
+        sea cand2: texto = unir_ruta_p7(base_dir, spec + ".zen")
+        si existe_archivo(cand2):
+            retornar cand2
+        sea cand3: texto = unir_ruta_p7(base_dir, spec + "/mod.zen")
+        si existe_archivo(cand3):
+            retornar cand3
+    retornar ""
+
+funcion fusionar_firmas_unicas_p7(dst: lista, src: lista) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(src):
+        sea sf: FnSigOwn = src[i]
+        si buscar_firma_fn_own(dst, sf.nombre) < 0:
+            agregar_elemento(dst, sf)
+        i = i + 1
+    retornar longitud(dst)
+
+funcion fusionar_structs_unicos_p7(dst: lista, src: lista) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(src):
+        sea sd: StructDefOwn = src[i]
+        si buscar_struct_def_own(dst, sd.nombre) < 0:
+            agregar_elemento(dst, sd)
+        i = i + 1
+    retornar longitud(dst)
+
+funcion cargar_firmas_importadas_rec_p7(ruta_archivo: texto, line_texts: lista, ctx: ContextoOwnership, firmas: lista, visitados: lista, prof: entero) -> ContextoOwnership:
+    si prof > 2 o longitud(visitados) >= 12 o longitud_cadena(ruta_archivo) == 0:
+        retornar ctx
+    sea base_dir: texto = extraer_dir_padre_p7(ruta_archivo)
+    sea n: entero = longitud(line_texts)
+    sea i: entero = 0
+    mientras i < n y longitud(visitados) < 12:
+        sea tr: texto = line_texts[i]
+        sea spec: texto = extraer_ruta_import_linea_p7(tr)
+        si longitud_cadena(spec) > 0:
+            sea full_p: texto = resolver_ruta_import_p7(base_dir, spec)
+            si longitud_cadena(full_p) > 0 y no contiene_texto_p7(visitados, full_p):
+                agregar_elemento(visitados, full_p)
+                sea src_imp: texto = leer_archivo(full_p)
+                si longitud_cadena(src_imp) > 0:
+                    sea tmp_ctx: ContextoOwnership = nuevo_contexto_ownership()
+                    sea imp_lines: lista = []
+                    sea imp_inds: lista = []
+                    tmp_ctx = preescanear_modulo_own(src_imp, tmp_ctx, imp_lines, imp_inds)
+                    fusionar_structs_unicos_p7(ctx.structs_info, tmp_ctx.structs_info)
+                    sea di: entero = 0
+                    mientras di < longitud(tmp_ctx.drop_tipos):
+                        sea dt_imp: texto = tmp_ctx.drop_tipos[di]
+                        agregar_drop_tipo_unico_own(ctx.drop_tipos, dt_imp)
+                        di = di + 1
+                    sea imp_firmas: lista = preescanear_firmas_fn_own(imp_lines, imp_inds)
+                    fusionar_firmas_unicas_p7(firmas, imp_firmas)
+                    si prof < 2:
+                        ctx = cargar_firmas_importadas_rec_p7(full_p, imp_lines, ctx, firmas, visitados, prof + 1)
+        i = i + 1
+    retornar ctx
+
+funcion cargar_firmas_importadas_own(ruta_archivo: texto, line_texts: lista, ctx: ContextoOwnership, firmas: lista) -> ContextoOwnership:
+    si longitud_cadena(ruta_archivo) == 0:
+        retornar ctx
+    sea visitados: lista = []
+    agregar_elemento(visitados, ruta_archivo)
+    retornar cargar_firmas_importadas_rec_p7(ruta_archivo, line_texts, ctx, firmas, visitados, 0)
+
+funcion buscar_varianza_struct_p7(varianzas: lista, nombre: texto) -> texto:
+    sea bn: texto = base_nombre_tipo_own(nombre)
+    sea i: entero = 0
+    mientras i < longitud(varianzas):
+        sea vs: VarianzaStructOwn = varianzas[i]
+        si vs.nombre == bn:
+            retornar vs.varianza
+        i = i + 1
+    retornar ""
+
+funcion combinar_varianza_p7(actual: texto, nueva: texto) -> texto:
+    si actual == "invariant" o nueva == "invariant":
+        retornar "invariant"
+    si actual == "":
+        retornar nueva
+    si nueva == "":
+        retornar actual
+    si actual == nueva:
+        retornar actual
+    retornar "invariant"
+
+funcion clasificar_varianza_campo_p7(ft_raw: texto, varianzas: lista) -> texto:
+    sea ft: texto = recortar_espacios(ft_raw)
+    si longitud_cadena(ft) == 0:
+        retornar "covariant"
+    si es_tipo_invariante_own(ft) o es_tipo_interior_mut_own(ft):
+        retornar "invariant"
+    si empieza_con(ft, "&mut ") o (empieza_con(ft, "&'") y buscar_cadena(ft, " mut ", 0) > 0):
+        retornar "invariant"
+    si empieza_con(ft, "fn(") o empieza_con(ft, "Fn(") o empieza_con(ft, "funcion("):
+        sea p_ar: entero = buscar_cadena(ft, "->", 0)
+        si p_ar > 0:
+            sea dom_fn: texto = subcadena(ft, 0, p_ar)
+            sea ret_fn: texto = subcadena(ft, p_ar + 2, longitud_cadena(ft))
+            sea dom_tiene_lt: booleano = buscar_cadena(dom_fn, "'", 0) >= 0 o buscar_cadena(dom_fn, "T", 0) >= 0
+            sea ret_tiene_lt: booleano = buscar_cadena(ret_fn, "'", 0) >= 0 o buscar_cadena(ret_fn, "T", 0) >= 0
+            si dom_tiene_lt y ret_tiene_lt:
+                retornar "invariant"
+            si dom_tiene_lt:
+                retornar "contravariant"
+        retornar "contravariant"
+    sea bn_f: texto = base_nombre_tipo_own(ft)
+    sea v_ref: texto = buscar_varianza_struct_p7(varianzas, bn_f)
+    si v_ref == "invariant":
+        retornar "invariant"
+    si v_ref == "contravariant":
+        retornar "contravariant"
+    retornar "covariant"
+
+funcion inferir_varianza_structs_own(structs_info: lista) -> lista:
+    sea varianzas: lista = []
+    sea n: entero = longitud(structs_info)
+    sea i: entero = 0
+    mientras i < n:
+        sea sd: StructDefOwn = structs_info[i]
+        agregar_elemento(varianzas, VarianzaStructOwn(sd.nombre, "covariant"))
+        i = i + 1
+    sea iter: entero = 0
+    mientras iter < 8:
+        sea cambio: booleano = falso
+        sea si_idx: entero = 0
+        mientras si_idx < n:
+            sea sd_c: StructDefOwn = structs_info[si_idx]
+            sea acc_v: texto = ""
+            sea ci: entero = 0
+            mientras ci < longitud(sd_c.campos_tipos):
+                sea ft_c: texto = sd_c.campos_tipos[ci]
+                sea vc: texto = clasificar_varianza_campo_p7(ft_c, varianzas)
+                acc_v = combinar_varianza_p7(acc_v, vc)
+                ci = ci + 1
+            si acc_v == "":
+                acc_v = "covariant"
+            sea prev_v: VarianzaStructOwn = varianzas[si_idx]
+            si prev_v.varianza != acc_v:
+                varianzas[si_idx] = VarianzaStructOwn(sd_c.nombre, acc_v)
+                cambio = verdadero
+            si_idx = si_idx + 1
+        si no cambio:
+            romper
+        iter = iter + 1
+    retornar varianzas
+
+funcion verificar_varianza_usuario_decl_own(ctx: ContextoOwnership, varianzas: lista, tipo_lhs: texto, rhs_expr: texto, linea: entero) -> ContextoOwnership:
+    sea tl: texto = recortar_espacios(tipo_lhs)
+    si es_tipo_invariante_own(tl):
+        retornar ctx
+    sea bn_l: texto = base_nombre_tipo_own(tl)
+    si longitud_cadena(bn_l) == 0:
+        retornar ctx
+    sea var_s: texto = buscar_varianza_struct_p7(varianzas, bn_l)
+    si var_s != "invariant" y var_s != "contravariant":
+        retornar ctx
+    sea inner_l: texto = extraer_primer_arg_generico_own(tl)
+    sea reg_l: texto = extraer_region_lifetime_own(inner_l)
+    sea r: texto = recortar_espacios(rhs_expr)
+    sea arg_rhs: texto = r
+    sea p_op: entero = buscar_cadena(r, "(", 0)
+    si p_op > 0 y termina_en(r, ")"):
+        arg_rhs = recortar_espacios(subcadena(r, p_op + 1, longitud_cadena(r) - 1))
+    sea idx_r: entero = buscar_indice_var_own(ctx, arg_rhs)
+    si idx_r < 0:
+        retornar ctx
+    sea vr: VariablePropia = ctx.variables[idx_r]
+    sea tr_v: texto = recortar_espacios(vr.tipo)
+    sea inner_r: texto = extraer_primer_arg_generico_own(tr_v)
+    si longitud_cadena(inner_r) == 0:
+        inner_r = tr_v
+    sea reg_r: texto = extraer_region_lifetime_own(inner_r)
+    si var_s == "invariant":
+        si es_referencia_mutable_expr(inner_l) y empieza_con(tr_v, "&") y no es_referencia_mutable_expr(tr_v):
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": violación de invarianza en struct '" + bn_l + "': '" + arg_rhs + "' es '" + tr_v + "' pero se exige referencia mutable '" + inner_l + "'")
+            retornar ctx
+        si reg_l != "'local" y reg_r != "'local" y reg_l != reg_r:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": violación de invarianza inferida en struct '" + bn_l + "': '" + arg_rhs + "' tiene región " + reg_r + " pero se exige exactamente " + reg_l)
+    sino si var_s == "contravariant":
+        si reg_l != "'local" y reg_r != "'local" y reg_l != reg_r:
+            si reg_l == "'static" o reg_l == "'estatico":
+                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": violación de contravarianza en struct '" + bn_l + "': no se puede ensanchar región " + reg_r + " a " + reg_l)
+    retornar ctx
+
+funcion buscar_prefijo_hrtb_p7(tr: texto, desde: entero) -> entero:
+    sea p1: entero = buscar_cadena(tr, "for<", desde)
+    sea p2: entero = buscar_cadena(tr, "para<", desde)
+    si p1 < 0:
+        retornar p2
+    si p2 < 0:
+        retornar p1
+    si p1 < p2:
+        retornar p1
+    retornar p2
+
+funcion validar_hrtb_cabecera_own(ctx: ContextoOwnership, tr: texto, linea: entero) -> ContextoOwnership:
+    sea p_hrtb: entero = buscar_prefijo_hrtb_p7(tr, 0)
+    si p_hrtb < 0:
+        retornar ctx
+    sea outer_decls: texto = ""
+    sea p_fn_lt: entero = buscar_cadena(tr, "<", 0)
+    si p_fn_lt >= 0 y p_fn_lt < p_hrtb:
+        sea p_fn_gt: entero = buscar_cadena(tr, ">", p_fn_lt)
+        si p_fn_gt > p_fn_lt:
+            outer_decls = subcadena(tr, p_fn_lt + 1, p_fn_gt)
+    sea ret_seg: texto = ""
+    sea p_ret_top: entero = buscar_cadena(tr, "->", 0)
+    mientras p_ret_top >= 0:
+        sea cand_r: texto = subcadena(tr, p_ret_top + 2, longitud_cadena(tr))
+        sea p_rp: entero = buscar_cadena(cand_r, ")", 0)
+        si p_rp < 0:
+            ret_seg = cand_r
+        p_ret_top = buscar_cadena(tr, "->", p_ret_top + 2)
+    sea pos: entero = p_hrtb
+    mientras pos >= 0:
+        sea off_h: entero = 4
+        si subcadena(tr, pos, pos + 5) == "para<":
+            off_h = 5
+        sea p_gt_h: entero = buscar_cadena(tr, ">", pos + off_h)
+        si p_gt_h < 0:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": cláusula HRTB sin cierre '>' en cabecera")
+            retornar ctx
+        sea decl_hrtb: texto = recortar_espacios(subcadena(tr, pos + off_h, p_gt_h))
+        si longitud_cadena(decl_hrtb) == 0:
+            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": cláusula HRTB vacía (se esperaba al menos un lifetime, ej. for<'a>)")
+            retornar ctx
+        sea lts_hrtb: lista = extraer_todos_lifetimes_txt_own(decl_hrtb)
+        sea li: entero = 0
+        mientras li < longitud(lts_hrtb):
+            sea lh: texto = lts_hrtb[li]
+            si longitud_cadena(ret_seg) > 0 y buscar_cadena(ret_seg, lh, 0) >= 0:
+                si buscar_cadena(outer_decls, lh, 0) < 0 y lh != "'static" y lh != "'estatico":
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": lifetime HRTB " + lh + " declarado en for<...>/para<...> no puede escapar en el tipo de retorno de la función")
+            li = li + 1
+        sea p_fin_bound: entero = buscar_cadena(tr, ",", p_gt_h + 1)
+        sea p_fin_par: entero = buscar_cadena(tr, ")", p_gt_h + 1)
+        si p_fin_bound < 0 o (p_fin_par >= 0 y p_fin_par < p_fin_bound):
+            p_fin_bound = p_fin_par
+        si p_fin_bound < 0:
+            p_fin_bound = longitud_cadena(tr)
+        sea seg_bound: texto = subcadena(tr, p_gt_h + 1, p_fin_bound)
+        sea lts_usados: lista = extraer_todos_lifetimes_txt_own(seg_bound)
+        sea ui: entero = 0
+        mientras ui < longitud(lts_usados):
+            sea lu: texto = lts_usados[ui]
+            si lu != "'static" y lu != "'estatico" y lu != "'_":
+                si buscar_cadena(decl_hrtb, lu, 0) < 0 y buscar_cadena(outer_decls, lu, 0) < 0:
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": lifetime " + lu + " no declarado en la cláusula HRTB ni en la cabecera")
+            ui = ui + 1
+        pos = buscar_prefijo_hrtb_p7(tr, p_gt_h + 1)
+    retornar ctx

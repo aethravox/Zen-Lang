@@ -1,8 +1,14 @@
 Lenguaje "español"
 Registrar "ZenParserMatchExpr"
 
-# ZenParserMatchExpr — Verificador de exhaustividad de brazos `match` / `elegir`.
-# Port de src_rust/core/parser/match_expr.rs.
+# ZenParserMatchExpr — Verificador completo de exhaustividad de `match` / `elegir` / `segun`.
+# Soporta:
+#   - Comodín `_` (solo si no tiene guarda `si` / `if`)
+#   - Brazos con guarda (`pat si cond` / `pat if cond`) que no cierran cobertura ni ocultan brazos
+#   - Detección de brazos duplicados o inalcanzables (`brazos_inalcanzables`)
+#   - Cobertura booleana (`verdadero`/`falso`, `true`/`false`)
+#   - Cobertura y fusión de rangos numéricos (`a..=b`, `a..b`, enteros negativos y positivos)
+#   - Deduplicación de variantes y tuplas (`Alguno(x)` == `Alguno(y)`, `(a, b)`)
 
 estructura ResultadoExhaustividad:
     tiene_comodin: booleano
@@ -10,14 +16,311 @@ estructura ResultadoExhaustividad:
     variantes_totales: entero
     exhaustivo: booleano
 
-funcion verificar_exhaustividad_match(patrones: lista, total_variantes: entero) -> ResultadoExhaustividad:
+estructura ReporteExhaustividadMatch:
+    tiene_comodin: booleano
+    brazos_cubiertos: entero
+    variantes_totales: entero
+    exhaustivo: booleano
+    brazos_inalcanzables: lista
+    avisos: lista
+
+estructura RangoEnteroMatch:
+    inicio: entero
+    fin_inc: entero
+
+funcion trim_match_expr(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c != 32 y c != 9 y c != 13 y c != 10:
+            romper
+        i = i + 1
+    sea j: entero = n
+    mientras j > i:
+        sea c2: entero = caracter_en(s, j - 1)
+        si c2 != 32 y c2 != 9 y c2 != 13 y c2 != 10:
+            romper
+        j = j - 1
+    si i >= j:
+        retornar ""
+    retornar subcadena(s, i, j)
+
+funcion es_ident_ch_match(c: entero) -> booleano:
+    si (c >= 65 y c <= 90) o (c >= 97 y c <= 122) o (c >= 48 y c <= 57) o c == 95:
+        retornar verdadero
+    retornar falso
+
+funcion es_entero_literal_match(s: texto) -> booleano:
+    sea t: texto = trim_match_expr(s)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar falso
+    sea i: entero = 0
+    si caracter_en(t, 0) == 45:
+        si n == 1:
+            retornar falso
+        i = 1
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c < 48 o c > 57:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion separar_guarda_patron_match(pat_raw: texto, partes_out: lista) -> booleano:
+    sea p: texto = trim_match_expr(pat_raw)
+    sea n: entero = longitud_cadena(p)
+    sea prof: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(p, i)
+        si c == 40 o c == 91 o c == 123:
+            prof = prof + 1
+        sino si (c == 41 o c == 93 o c == 125) y prof > 0:
+            prof = prof - 1
+        sino si prof == 0 y c == 32:
+            si i + 4 <= n y subcadena(p, i, i + 4) == " si ":
+                agregar_elemento(partes_out, trim_match_expr(subcadena(p, 0, i)))
+                agregar_elemento(partes_out, trim_match_expr(subcadena(p, i + 4, n)))
+                retornar verdadero
+            si i + 4 <= n y subcadena(p, i, i + 4) == " if ":
+                agregar_elemento(partes_out, trim_match_expr(subcadena(p, 0, i)))
+                agregar_elemento(partes_out, trim_match_expr(subcadena(p, i + 4, n)))
+                retornar verdadero
+        i = i + 1
+    agregar_elemento(partes_out, p)
+    agregar_elemento(partes_out, "")
+    retornar falso
+
+funcion normalizar_patron_tupla_args_match(inner: texto) -> texto:
+    sea t: texto = trim_match_expr(inner)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar ""
+    sea out: texto = ""
+    sea tok: texto = ""
+    sea prof: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea es_fin: booleano = (i == n)
+        sea c: entero = 0
+        si no es_fin:
+            c = caracter_en(t, i)
+        si no es_fin y (c == 40 o c == 91 o c == 123):
+            prof = prof + 1
+            tok = tok + subcadena(t, i, i + 1)
+        sino si no es_fin y (c == 41 o c == 93 o c == 125) y prof > 0:
+            prof = prof - 1
+            tok = tok + subcadena(t, i, i + 1)
+        sino si es_fin o (c == 44 y prof == 0):
+            sea pt: texto = trim_match_expr(tok)
+            si longitud_cadena(out) > 0:
+                out = out + ","
+            si longitud_cadena(pt) == 0:
+                out = out + "_"
+            sino si es_entero_literal_match(pt) o pt == "verdadero" o pt == "falso" o pt == "true" o pt == "false" o (caracter_en(pt, 0) == 34):
+                out = out + pt
+            sino si buscar_cadena(pt, "(", 0) >= 0:
+                out = out + normalizar_patron_clave_match(pt)
+            sino si caracter_en(pt, 0) >= 65 y caracter_en(pt, 0) <= 90:
+                out = out + pt
+            sino:
+                out = out + "_"
+            tok = ""
+        sino:
+            tok = tok + subcadena(t, i, i + 1)
+        i = i + 1
+    retornar out
+
+funcion normalizar_patron_clave_match(pat_sin_guarda: texto) -> texto:
+    sea p: texto = trim_match_expr(pat_sin_guarda)
+    sea n: entero = longitud_cadena(p)
+    si n == 0:
+        retornar ""
+    si p == "_":
+        retornar "_"
+    si p == "verdadero" o p == "true":
+        retornar "bool:true"
+    si p == "falso" o p == "false":
+        retornar "bool:false"
+    si caracter_en(p, 0) == 40 y caracter_en(p, n - 1) == 41:
+        retornar "(" + normalizar_patron_tupla_args_match(subcadena(p, 1, n - 1)) + ")"
+    sea p_open: entero = buscar_cadena(p, "(", 0)
+    si p_open > 0 y caracter_en(p, n - 1) == 41:
+        sea ctor: texto = trim_match_expr(subcadena(p, 0, p_open))
+        sea args_n: texto = normalizar_patron_tupla_args_match(subcadena(p, p_open + 1, n - 1))
+        retornar ctor + "(" + args_n + ")"
+    retornar p
+
+funcion parsear_rango_entero_match(pat: texto, out_r: lista) -> booleano:
+    sea p: texto = trim_match_expr(pat)
+    sea p_incl: entero = buscar_cadena(p, "..=", 0)
+    si p_incl > 0:
+        sea a_s: texto = trim_match_expr(subcadena(p, 0, p_incl))
+        sea b_s: texto = trim_match_expr(subcadena(p, p_incl + 3, longitud_cadena(p)))
+        si es_entero_literal_match(a_s) y es_entero_literal_match(b_s):
+            sea a_v: entero = convertir_entero(a_s)
+            sea b_v: entero = convertir_entero(b_s)
+            si a_v <= b_v:
+                agregar_elemento(out_r, RangoEnteroMatch(a_v, b_v))
+                retornar verdadero
+        retornar falso
+    sea p_excl: entero = buscar_cadena(p, "..", 0)
+    si p_excl > 0:
+        sea a_e: texto = trim_match_expr(subcadena(p, 0, p_excl))
+        sea b_e: texto = trim_match_expr(subcadena(p, p_excl + 2, longitud_cadena(p)))
+        si es_entero_literal_match(a_e) y es_entero_literal_match(b_e):
+            sea av_e: entero = convertir_entero(a_e)
+            sea bv_e: entero = convertir_entero(b_e)
+            si av_e < bv_e:
+                agregar_elemento(out_r, RangoEnteroMatch(av_e, bv_e - 1))
+                retornar verdadero
+        retornar falso
+    si es_entero_literal_match(p):
+        sea v_lit: entero = convertir_entero(p)
+        agregar_elemento(out_r, RangoEnteroMatch(v_lit, v_lit))
+        retornar verdadero
+    retornar falso
+
+funcion rango_cubierto_por_lista_match(rangos: lista, cand: RangoEnteroMatch) -> booleano:
+    sea n: entero = longitud(rangos)
+    sea i: entero = 0
+    mientras i < n:
+        sea r: RangoEnteroMatch = rangos[i]
+        si r.inicio <= cand.inicio y r.fin_inc >= cand.fin_inc:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion fusionar_rango_en_lista_match(rangos: lista, nuevo: RangoEnteroMatch) -> lista:
+    agregar_elemento(rangos, nuevo)
+    sea n: entero = longitud(rangos)
+    sea a: entero = 1
+    mientras a < n:
+        sea key: RangoEnteroMatch = rangos[a]
+        sea b: entero = a - 1
+        mientras b >= 0:
+            sea rb: RangoEnteroMatch = rangos[b]
+            si rb.inicio <= key.inicio:
+                romper
+            rangos[b + 1] = rb
+            b = b - 1
+        rangos[b + 1] = key
+        a = a + 1
+    sea res: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea cur: RangoEnteroMatch = rangos[i]
+        si longitud(res) == 0:
+            agregar_elemento(res, cur)
+        sino:
+            sea ult: RangoEnteroMatch = res[longitud(res) - 1]
+            si cur.inicio <= ult.fin_inc + 1:
+                si cur.fin_inc > ult.fin_inc:
+                    res[longitud(res) - 1] = RangoEnteroMatch(ult.inicio, cur.fin_inc)
+            sino:
+                agregar_elemento(res, cur)
+        i = i + 1
+    retornar res
+
+funcion contiene_texto_match(xs: lista, s: texto) -> booleano:
+    sea n: entero = longitud(xs)
+    sea i: entero = 0
+    mientras i < n:
+        sea elem: texto = xs[i]
+        si elem == s:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion patron_es_comodin_general_match(clave: texto) -> booleano:
+    si clave == "_":
+        retornar verdadero
+    si longitud_cadena(clave) >= 3 y caracter_en(clave, 0) == 40 y caracter_en(clave, longitud_cadena(clave) - 1) == 41:
+        sea inner: texto = subcadena(clave, 1, longitud_cadena(clave) - 1)
+        sea solo_guion: booleano = verdadero
+        sea i: entero = 0
+        mientras i < longitud_cadena(inner):
+            sea c: entero = caracter_en(inner, i)
+            si c != 95 y c != 44 y c != 32:
+                solo_guion = falso
+                romper
+            i = i + 1
+        retornar solo_guion
+    retornar falso
+
+funcion verificar_exhaustividad_match_detallada(patrones: lista, total_variantes: entero, dominio: texto) -> ReporteExhaustividadMatch:
     sea comodin: booleano = falso
+    sea cubiertas_claves: lista = []
+    sea rangos: lista = []
+    sea inalcanzables: lista = []
+    sea avisos: lista = []
+    sea vio_true: booleano = falso
+    sea vio_false: booleano = falso
     sea n: entero = longitud(patrones)
     sea i: entero = 0
     mientras i < n:
-        sea pat_m: texto = patrones[i]
-        si pat_m == "_":
-            comodin = verdadero
+        sea raw: texto = patrones[i]
+        sea partes: lista = []
+        sea tiene_guarda: booleano = separar_guarda_patron_match(raw, partes)
+        sea pat_base: texto = partes[0]
+        sea clave: texto = normalizar_patron_clave_match(pat_base)
+        si comodin:
+            agregar_elemento(inalcanzables, raw)
+            agregar_elemento(avisos, "brazo inalcanzable tras comodín '_': " + raw)
+        sino:
+            sea rng_tmp: lista = []
+            sea es_rango: booleano = parsear_rango_entero_match(pat_base, rng_tmp)
+            si es_rango:
+                sea rc: RangoEnteroMatch = rng_tmp[0]
+                si rango_cubierto_por_lista_match(rangos, rc):
+                    agregar_elemento(inalcanzables, raw)
+                    agregar_elemento(avisos, "rango o literal numérico ya cubierto: " + raw)
+                sino si no tiene_guarda:
+                    rangos = fusionar_rango_en_lista_match(rangos, rc)
+                    si no contiene_texto_match(cubiertas_claves, clave):
+                        agregar_elemento(cubiertas_claves, clave)
+            sino si contiene_texto_match(cubiertas_claves, clave):
+                agregar_elemento(inalcanzables, raw)
+                agregar_elemento(avisos, "brazo duplicado/inalcanzable: " + raw)
+            sino si no tiene_guarda:
+                agregar_elemento(cubiertas_claves, clave)
+                si patron_es_comodin_general_match(clave):
+                    comodin = verdadero
+                si clave == "bool:true":
+                    vio_true = verdadero
+                si clave == "bool:false":
+                    vio_false = verdadero
         i = i + 1
-    sea ok: booleano = comodin o (n >= total_variantes y total_variantes > 0)
-    retornar ResultadoExhaustividad(comodin, n, total_variantes, ok)
+
+    sea n_cubiertos: entero = longitud(cubiertas_claves)
+    sea dom: texto = trim_match_expr(dominio)
+    sea es_bool_dom: booleano = (dom == "booleano" o dom == "bool" o (dom == "" y total_variantes == 0 y (vio_true o vio_false)))
+    sea ok: booleano = comodin
+    si no ok y es_bool_dom:
+        ok = (vio_true y vio_false)
+    si no ok y dom == "entero":
+        ok = comodin
+    si no ok y total_variantes > 0:
+        ok = (n_cubiertos >= total_variantes)
+    si no ok y not_dom_rango_completo(dom, rangos):
+        ok = verdadero
+    si no ok:
+        si es_bool_dom:
+            agregar_elemento(avisos, "match booleano no exhaustivo: faltan casos verdadero/falso o '_'")
+        sino si total_variantes > 0:
+            agregar_elemento(avisos, "match no exhaustivo: cubiertas " + entero_a_cadena(n_cubiertos) + " de " + entero_a_cadena(total_variantes) + " variante(s)")
+        sino:
+            agregar_elemento(avisos, "match no exhaustivo: falta brazo comodín '_'")
+    retornar ReporteExhaustividadMatch(comodin, n_cubiertos, total_variantes, ok, inalcanzables, avisos)
+
+funcion not_dom_rango_completo(dom: texto, rangos: lista) -> booleano:
+    si dom == "u8" y longitud(rangos) == 1:
+        sea r0: RangoEnteroMatch = rangos[0]
+        retornar r0.inicio <= 0 y r0.fin_inc >= 255
+    retornar falso
+
+funcion verificar_exhaustividad_match(patrones: lista, total_variantes: entero) -> ResultadoExhaustividad:
+    sea rep: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(patrones, total_variantes, "")
+    retornar ResultadoExhaustividad(rep.tiene_comodin, rep.brazos_cubiertos, rep.variantes_totales, rep.exhaustivo)

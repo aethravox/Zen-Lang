@@ -1,0 +1,75 @@
+Lenguaje "español"
+
+importar "../src/core/parser/match_expr.zen"
+
+funcion principal() -> entero:
+    # 1. Comodín sin guarda cierra exhaustividad
+    sea p_ok: lista = ["Alguno(x)", "_"]
+    sea r1: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(p_ok, 2, "")
+    si no r1.exhaustivo o no r1.tiene_comodin o longitud(r1.brazos_inalcanzables) != 0:
+        mostrar "FAIL match: comodin"
+        retornar 1
+
+    # 2. Comodín CON guarda no cierra exhaustividad
+    sea p_guard: lista = ["Alguno(x)", "_ si x > 0"]
+    sea r2: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(p_guard, 2, "")
+    si r2.exhaustivo o r2.tiene_comodin:
+        mostrar "FAIL match: comodin con guarda"
+        retornar 1
+
+    # 3. Brazo inalcanzable tras comodín
+    sea p_unreach: lista = ["Ninguno", "_", "Alguno(y)"]
+    sea r3: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(p_unreach, 2, "")
+    si no r3.exhaustivo o longitud(r3.brazos_inalcanzables) != 1:
+        mostrar "FAIL match: inalcanzable tras comodin"
+        retornar 1
+
+    # 4. Variantes duplicadas con distinto binding no suman cobertura doble
+    sea p_dup: lista = ["Alguno(a)", "Alguno(b)"]
+    sea r4: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(p_dup, 2, "")
+    si r4.exhaustivo o r4.brazos_cubiertos != 1 o longitud(r4.brazos_inalcanzables) != 1:
+        mostrar "FAIL match: variantes duplicadas"
+        retornar 1
+
+    # 5. Exhaustividad booleana (verdadero + falso) e incompleta
+    sea p_bool_ok: lista = ["verdadero", "falso"]
+    sea r5: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(p_bool_ok, 0, "booleano")
+    si no r5.exhaustivo:
+        mostrar "FAIL match: bool exhaustivo"
+        retornar 1
+
+    sea p_bool_bad: lista = ["verdadero", "falso si cond"]
+    sea r6: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(p_bool_bad, 0, "booleano")
+    si r6.exhaustivo:
+        mostrar "FAIL match: bool con guarda"
+        retornar 1
+
+    # 6. Fusión de rangos numéricos u8 (0..128 + 128..=255) y solapamiento
+    sea p_u8_ok: lista = ["0..128", "128..=255"]
+    sea r7: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(p_u8_ok, 0, "u8")
+    si no r7.exhaustivo:
+        mostrar "FAIL match: rango u8 completo"
+        retornar 1
+
+    sea p_u8_dup: lista = ["0..=100", "20..=50", "_"]
+    sea r8: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(p_u8_dup, 0, "u8")
+    si no r8.exhaustivo o longitud(r8.brazos_inalcanzables) != 1:
+        mostrar "FAIL match: rango subsumido"
+        retornar 1
+
+    # 7. API compatible verificar_exhaustividad_match
+    sea p_api: lista = ["A", "B"]
+    sea r9: ResultadoExhaustividad = verificar_exhaustividad_match(p_api, 2)
+    si no r9.exhaustivo o r9.brazos_cubiertos != 2:
+        mostrar "FAIL match: api compatible"
+        retornar 1
+
+    # 8. Comodín de tupla (_, _) cierra exhaustividad y marca siguiente brazo
+    sea p_tup: lista = ["(a, b)", "Ninguno"]
+    sea r10: ReporteExhaustividadMatch = verificar_exhaustividad_match_detallada(p_tup, 0, "")
+    si no r10.exhaustivo o longitud(r10.brazos_inalcanzables) != 1:
+        mostrar "FAIL match: tupla comodin"
+        retornar 1
+
+    mostrar "PASS match_exhaustiveness_test"
+    retornar 0

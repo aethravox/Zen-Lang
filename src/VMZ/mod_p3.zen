@@ -277,6 +277,9 @@ funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt:
             romper
         sea nodo: NodoAST = ast[i]
         si padre_idx >= 0:
+            si nodo.tipo == 17 y nodo.izquierda == padre_idx:
+                i = i + 1
+                continuar
             si nodo.tipo == 16 o (nodo.tipo == 17 y nodo.padre == padre_idx):
                 romper
             si nodo.padre != padre_idx:

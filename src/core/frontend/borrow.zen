@@ -14,6 +14,7 @@ importar "borrow_p3.zen"
 importar "borrow_p4.zen"
 importar "borrow_p5.zen"
 importar "borrow_p6.zen"
+importar "borrow_p7.zen"
 
 funcion extraer_rhs_cuerpo_linea_own(tr_sin_cad: texto) -> texto:
     sea p_eq: entero = buscar_cadena(tr_sin_cad, "=", 0)
@@ -22,6 +23,9 @@ funcion extraer_rhs_cuerpo_linea_own(tr_sin_cad: texto) -> texto:
     retornar recortar_espacios(subcadena(tr_sin_cad, p_eq + 1, longitud_cadena(tr_sin_cad)))
 
 funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
+    retornar verificar_borrow_archivo("", codigo)
+
+funcion verificar_borrow_archivo(ruta_archivo: texto, codigo: texto) -> ContextoOwnership:
     sea prog_mir: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(codigo))
     sea ctx: ContextoOwnership = nuevo_contexto_ownership()
     sea ai_mir: entero = 0
@@ -35,6 +39,8 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
     ctx = preescanear_modulo_own(codigo, ctx, line_texts, line_indents)
     sea av_own: EstadoAvanzadoOwn = nuevo_estado_avanzado_own()
     av_own.firmas = preescanear_firmas_fn_own(line_texts, line_indents)
+    ctx = cargar_firmas_importadas_own(ruta_archivo, line_texts, ctx, av_own.firmas)
+    sea varianzas_structs: lista = inferir_varianza_structs_own(ctx.structs_info)
 
     sea cur_fn_mir: FuncionMIR = FuncionMIR("", [], [], "entero", falso, falso, [])
     sea fn_base_ambito: entero = 1
@@ -142,6 +148,7 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 fn_base_ambito = ctx.ambito_actual
                 fn_indent = ind
                 ctx = validar_lifetimes_cabecera_own(ctx, tr, linea)
+                ctx = validar_hrtb_cabecera_own(ctx, tr, linea)
                 si empieza_con(tr, "inseguro ") o empieza_con(tr, "unsafe "):
                     ctx.modo_inseguro = verdadero
                     unsafe_indent = ind
@@ -208,7 +215,9 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
             si tr == "romper" o tr == "break" o tr == "continuar" o tr == "continue" o tr == "retornar" o empieza_con(tr, "retornar ") o tr == "return" o empieza_con(tr, "return "):
                 rama_terminada = verdadero
 
-            sea deref_v: texto = detectar_deref_puntero_mir(tr)
+            sea deref_v: texto = ""
+            si no es_fn_hdr y no empieza_con(tr, "extern "):
+                deref_v = detectar_deref_puntero_mir(tr)
             si longitud_cadena(deref_v) > 0 y no ctx.modo_inseguro y no ctx.modo_manual:
                 sea es_ref_segura_deref: booleano = (buscar_cadena(tr_sin_cad, "&*" + deref_v, 0) >= 0) o (buscar_cadena(tr_sin_cad, "&mut *" + deref_v, 0) >= 0)
                 sea parts_dv: lista = es_raiz_o_campo_own(deref_v)
@@ -254,6 +263,7 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
 
             si empieza_con(tr, "impl<") o empieza_con(tr, "implementar<"):
                 ctx = validar_impl_lifetimes_own(ctx, tr, linea)
+                ctx = validar_hrtb_cabecera_own(ctx, tr, linea)
 
             ctx = verificar_usos_post_movimiento_own(ctx, tr_sin_cad, lhs_asig_linea, es_decl_linea, linea)
             ctx = verificar_uso_referencia_suspendida_own(ctx, tr_sin_cad, lhs_asig_linea, es_decl_linea, linea)
@@ -345,6 +355,7 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                     ctx = analizar_captura_closure_own(ctx, rhs_dec, v_dec, ult_uso_nll, linea, lp_amb_min)
                 sino si longitud_cadena(rhs_dec) > 0:
                     ctx = verificar_varianza_decl_own(ctx, tipo_dec, rhs_dec, linea)
+                    ctx = verificar_varianza_usuario_decl_own(ctx, varianzas_structs, tipo_dec, rhs_dec, linea)
                     ctx = procesar_rhs_referencia_own(ctx, v_dec, rhs_dec, reg_dec, ult_uso_nll, linea)
                     ctx = procesar_constructor_struct_ref_own(ctx, v_dec, tipo_dec, rhs_dec, ult_uso_nll, linea)
                     av_own = procesar_interior_mut_own(ctx, av_own, v_dec, rhs_dec, ult_uso_nll, linea)

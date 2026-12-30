@@ -228,3 +228,71 @@ funcion emitir_cabecera_dwarf_modulo_ir(archivo: texto, fn_nombres: lista, fn_li
         agregar_elemento(out, "!" + entero_a_cadena(5 + i) + " = distinct !DISubprogram(name: \"" + fn_nombres[i] + "\", scope: !1, file: !1, line: " + entero_a_cadena(ln_f) + ", type: !4, scopeLine: " + entero_a_cadena(ln_f) + ", spFlags: DISPFlagDefinition, unit: !0)\n")
         i = i + 1
     retornar unir_textos(out)
+
+funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_lineas: lista) -> texto:
+    si longitud(fn_nombres) == 0 o longitud_cadena(ir_code) == 0:
+        retornar ir_code
+    sea out: lista = []
+    sea locs_meta: lista = []
+    sea n: entero = longitud_cadena(ir_code)
+    sea run_ini: entero = 0
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea seq_zen_fn: entero = 0
+    sea cur_sp_id: entero = -1
+    sea cur_loc_id: entero = -1
+    sea next_meta_id: entero = 5 + longitud(fn_nombres)
+    mientras i <= n:
+        si i == n o caracter_en(ir_code, i) == 10:
+            sea len_ln: entero = i - ini
+            si len_ln > 0:
+                sea c0: entero = caracter_en(ir_code, ini)
+                si c0 == 125:
+                    cur_sp_id = -1
+                    cur_loc_id = -1
+                sino si len_ln >= 8 y c0 == 100:
+                    sea ln: texto = subcadena(ir_code, ini, i)
+                    si empieza_con(ln, "define ") y buscar_cadena(ln, "!dbg !", 0) < 0 y termina_en(ln, "{"):
+                        sea arr: entero = buscar_cadena(ln, "@", 0)
+                        sea par: entero = buscar_cadena(ln, "(", arr)
+                        si arr >= 0 y par > arr + 1:
+                            sea sym: texto = subcadena(ln, arr + 1, par)
+                            sea k: entero = 0
+                            sea match_idx: entero = -1
+                            mientras k < longitud(fn_nombres):
+                                sea fn_k: texto = fn_nombres[k]
+                                si sym == fn_k o sym == "zen_mir_" + fn_k:
+                                    match_idx = k
+                                    romper
+                                k = k + 1
+                            si match_idx < 0 y empieza_con(sym, "zen_fn_"):
+                                si seq_zen_fn < longitud(fn_nombres):
+                                    match_idx = seq_zen_fn
+                                seq_zen_fn = seq_zen_fn + 1
+                            si match_idx >= 0:
+                                cur_sp_id = 5 + match_idx
+                                cur_loc_id = next_meta_id
+                                next_meta_id = next_meta_id + 1
+                                sea ln_f: entero = 1
+                                si match_idx < longitud(fn_lineas) y fn_lineas[match_idx] > 0:
+                                    ln_f = fn_lineas[match_idx]
+                                agregar_elemento(locs_meta, "!" + entero_a_cadena(cur_loc_id) + " = !DILocation(line: " + entero_a_cadena(ln_f) + ", column: 1, scope: !" + entero_a_cadena(cur_sp_id) + ")\n")
+                                si ini > run_ini:
+                                    agregar_elemento(out, subcadena(ir_code, run_ini, ini))
+                                sea pref: texto = recortar_espacios(subcadena(ln, 0, longitud_cadena(ln) - 1))
+                                agregar_elemento(out, pref + " !dbg !" + entero_a_cadena(cur_sp_id) + " {\n")
+                                run_ini = i + 1
+                sino si cur_loc_id > 0 y len_ln >= 6 y c0 == 32:
+                    sea ln_c: texto = subcadena(ir_code, ini, i)
+                    si buscar_cadena(ln_c, "call ", 0) >= 0 y buscar_cadena(ln_c, "!dbg !", 0) < 0:
+                        si ini > run_ini:
+                            agregar_elemento(out, subcadena(ir_code, run_ini, ini))
+                        agregar_elemento(out, ln_c + ", !dbg !" + entero_a_cadena(cur_loc_id) + "\n")
+                        run_ini = i + 1
+            ini = i + 1
+        i = i + 1
+    si n > run_ini:
+        agregar_elemento(out, subcadena(ir_code, run_ini, n))
+    si longitud(locs_meta) > 0:
+        agregar_elemento(out, "\n" + unir_textos(locs_meta))
+    retornar unir_textos(out)

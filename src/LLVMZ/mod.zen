@@ -45,6 +45,7 @@ funcion preparar_ir_usuario_llvmz(entrada: texto, ir_code: texto, checked_arith:
         si longitud_cadena(async_sm) > 0:
             ir_eff = ir_eff + "\n" + async_sm
     si incluir_dwarf y buscar_cadena(ir_eff, "!llvm.dbg.cu", 0) < 0 y longitud(fns_nom_u) > 0:
+        ir_eff = anotar_dwarf_subprogramas_ir(ir_eff, fns_nom_u, fns_lin_u)
         ir_eff = ir_eff + "\n" + emitir_cabecera_dwarf_modulo_ir(entrada, fns_nom_u, fns_lin_u)
     sea viol_np_u: lista = verificar_no_panic_ir(ir_eff, fns_np_u)
     si longitud(viol_np_u) > 0:
@@ -54,7 +55,7 @@ funcion preparar_ir_usuario_llvmz(entrada: texto, ir_code: texto, checked_arith:
             vi_u = vi_u + 1
         retornar ""
     sea rep_u: ReporteIR = verificar_modulo_ir(ir_eff)
-    si no rep_u.llaves_balanceadas o rep_u.decls_duplicadas > 0:
+    si no rep_u.llaves_balanceadas o rep_u.decls_duplicadas > 0 o rep_u.defs_duplicadas > 0:
         mostrar "error: IR inválido antes de compilar: " + formatear_reporte_ir(rep_u)
         retornar ""
     retornar ir_eff

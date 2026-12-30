@@ -226,10 +226,44 @@ funcion prestamos_conflictan_own(ruta_a: texto, ruta_b: texto) -> booleano:
     # Subcampo anidado o índice sobre el mismo prefijo: x.a vs x.a.b o x.a[i] vs x.a
     si empieza_con(ca, cb + ".") o empieza_con(cb, ca + ".") o empieza_con(ca, cb + "[") o empieza_con(cb, ca + "["):
         retornar verdadero
-    # Dos indexaciones sobre la misma raíz (arr[i] vs arr[j]) pueden aliarse en tiempo de ejecución
+    # Dos indexaciones/slices sobre la misma raíz: comprobar rangos constantes disjuntos [a..b]
     si empieza_con(ca, "[") y empieza_con(cb, "["):
+        si slices_numericos_disjuntos_own(ca, cb):
+            retornar falso
         retornar verdadero
     retornar falso
+
+funcion slices_numericos_disjuntos_own(ca: texto, cb: texto) -> booleano:
+    sea ra: lista = []
+    sea rb: lista = []
+    si no parsear_slice_rango_own(ca, ra) o no parsear_slice_rango_own(cb, rb):
+        retornar falso
+    retornar ra[1] <= rb[0] o rb[1] <= ra[0]
+
+funcion parsear_slice_rango_own(s: texto, out: lista) -> booleano:
+    si no empieza_con(s, "[") o no termina_en(s, "]"):
+        retornar falso
+    sea inn: texto = recortar_espacios(subcadena(s, 1, longitud_cadena(s) - 1))
+    sea p: entero = buscar_cadena(inn, "..=", 0)
+    sea incl: booleano = (p > 0)
+    si no incl:
+        p = buscar_cadena(inn, "..", 0)
+    si p <= 0:
+        retornar falso
+    sea step: entero = 2
+    si incl:
+        step = 3
+    sea a_s: texto = recortar_espacios(subcadena(inn, 0, p))
+    sea b_s: texto = recortar_espacios(subcadena(inn, p + step, longitud_cadena(inn)))
+    si longitud_cadena(a_s) == 0 o longitud_cadena(b_s) == 0:
+        retornar falso
+    sea av: entero = convertir_entero(a_s)
+    sea bv: entero = convertir_entero(b_s)
+    si incl:
+        bv = bv + 1
+    agregar_elemento(out, av)
+    agregar_elemento(out, bv)
+    retornar verdadero
 
 funcion tiene_prestamo_activo(ctx: ContextoOwnership, dueno: texto, solo_mut: booleano) -> booleano:
     sea i: entero = 0
@@ -437,43 +471,8 @@ funcion verificar_usos_post_movimiento_own(ctx: ContextoOwnership, tr_sin_cad: t
                         si lhs_asig != acceso_cmp y buscar_cadena(texto_chk_uso, acceso_cmp, 0) >= 0:
                             agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso de campo movido '" + acceso_cmp + "' (movido en línea " + entero_a_cadena(v.linea_movida) + ")")
                         ci = ci + 1
+                    si contiene_ident_mir(texto_chk_uso, v.nombre) y buscar_cadena(texto_chk_uso, v.nombre + ".", 0) < 0:
+                        agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": uso de '" + v.nombre + "' completa tras movimiento parcial (línea " + entero_a_cadena(v.linea_movida) + ")")
         i = i + 1
     retornar ctx
-
-funcion salir_ambito_con_escape_own(ctx: ContextoOwnership, linea: entero) -> ContextoOwnership:
-    sea pi: entero = 0
-    mientras pi < longitud(ctx.prestamos):
-        sea p: PrestamoActivo = ctx.prestamos[pi]
-        sea partes_d: lista = es_raiz_o_campo_own(p.dueno)
-        sea idx_d: entero = buscar_indice_var_own(ctx, partes_d[0])
-        sea idx_t: entero = buscar_indice_var_own(ctx, p.titular)
-        si idx_d >= 0 y idx_t >= 0:
-            sea vd: VariablePropia = ctx.variables[idx_d]
-            sea vt: VariablePropia = ctx.variables[idx_t]
-            si vd.ambito >= ctx.ambito_actual y vt.ambito < ctx.ambito_actual:
-                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": '" + p.dueno + "' no vive lo suficiente; la referencia en '" + p.titular + "' escaparía del ámbito")
-        pi = pi + 1
-
-    sea nuevos_p: lista = []
-    sea i: entero = 0
-    mientras i < longitud(ctx.prestamos):
-        sea pr: PrestamoActivo = ctx.prestamos[i]
-        si pr.ambito < ctx.ambito_actual:
-            agregar_elemento(nuevos_p, pr)
-        i = i + 1
-    ctx.prestamos = nuevos_p
-    sea nuevas_v: lista = []
-    sea j: entero = 0
-    mientras j < longitud(ctx.variables):
-        sea v: VariablePropia = ctx.variables[j]
-        si v.ambito < ctx.ambito_actual:
-            agregar_elemento(nuevas_v, v)
-        j = j + 1
-    ctx.variables = nuevas_v
-    si ctx.ambito_actual > 0:
-        ctx.ambito_actual = ctx.ambito_actual - 1
-    retornar ctx
-
-funcion salir_ambito_own(ctx: ContextoOwnership) -> ContextoOwnership:
-    retornar salir_ambito_con_escape_own(ctx, 0)
 

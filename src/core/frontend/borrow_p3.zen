@@ -132,6 +132,54 @@ funcion suspender_prestamo_titular_own(ctx: ContextoOwnership, src_ref: texto, h
         k = k + 1
     retornar ctx
 
+funcion extraer_ruta_prestamo_own(s: texto, desde: entero) -> texto:
+    sea base: texto = extraer_ident_antes_own(s, desde)
+    si longitud_cadena(base) == 0:
+        retornar ""
+    sea p_end: entero = desde + longitud_cadena(base)
+    sea n: entero = longitud_cadena(s)
+    si p_end < n y caracter_en(s, p_end) == 91:
+        sea p_close: entero = buscar_cadena(s, "]", p_end)
+        si p_close > p_end:
+            retornar base + subcadena(s, p_end, p_close + 1)
+    retornar base
+
+funcion salir_ambito_con_escape_own(ctx: ContextoOwnership, linea: entero) -> ContextoOwnership:
+    sea pi: entero = 0
+    mientras pi < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[pi]
+        sea partes_d: lista = es_raiz_o_campo_own(p.dueno)
+        sea idx_d: entero = buscar_indice_var_own(ctx, partes_d[0])
+        sea idx_t: entero = buscar_indice_var_own(ctx, p.titular)
+        si idx_d >= 0 y idx_t >= 0:
+            sea vd: VariablePropia = ctx.variables[idx_d]
+            sea vt: VariablePropia = ctx.variables[idx_t]
+            si vd.ambito >= ctx.ambito_actual y vt.ambito < ctx.ambito_actual:
+                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": '" + p.dueno + "' no vive lo suficiente; la referencia en '" + p.titular + "' escaparía del ámbito")
+        pi = pi + 1
+    sea nuevos_p: lista = []
+    sea i: entero = 0
+    mientras i < longitud(ctx.prestamos):
+        sea pr: PrestamoActivo = ctx.prestamos[i]
+        si pr.ambito < ctx.ambito_actual:
+            agregar_elemento(nuevos_p, pr)
+        i = i + 1
+    ctx.prestamos = nuevos_p
+    sea nuevas_v: lista = []
+    sea j: entero = 0
+    mientras j < longitud(ctx.variables):
+        sea v: VariablePropia = ctx.variables[j]
+        si v.ambito < ctx.ambito_actual:
+            agregar_elemento(nuevas_v, v)
+        j = j + 1
+    ctx.variables = nuevas_v
+    si ctx.ambito_actual > 0:
+        ctx.ambito_actual = ctx.ambito_actual - 1
+    retornar ctx
+
+funcion salir_ambito_own(ctx: ContextoOwnership) -> ContextoOwnership:
+    retornar salir_ambito_con_escape_own(ctx, 0)
+
 funcion procesar_rhs_referencia_own(ctx: ContextoOwnership, lhs_var: texto, rhs_expr: texto, reg_dec: texto, ult_uso_nll: entero, linea: entero) -> ContextoOwnership:
     sea rhs: texto = recortar_espacios(rhs_expr)
     si longitud_cadena(rhs) == 0 o longitud_cadena(lhs_var) == 0:
@@ -175,14 +223,14 @@ funcion procesar_rhs_referencia_own(ctx: ContextoOwnership, lhs_var: texto, rhs_
                 agregar_elemento(ctx.prestamos, PrestamoActivo(src_s, lhs_var, falso, reg_dec, ctx.ambito_actual, linea, ult_uso_nll, src_s, 0))
         retornar ctx
 
-    # Préstamo normal &mut x o &x
+    # Préstamo normal &mut x o &x (preservando sufijo de slice/índice [a..b])
     si empieza_con(rhs, "&mut "):
-        sea dueno_m: texto = extraer_ident_antes_own(rhs, 5)
+        sea dueno_m: texto = extraer_ruta_prestamo_own(rhs, 5)
         si longitud_cadena(dueno_m) > 0:
             ctx = prestar_variable_own(ctx, dueno_m, lhs_var, verdadero, reg_dec, linea, ult_uso_nll)
         retornar ctx
     si empieza_con(rhs, "&"):
-        sea dueno_r: texto = extraer_ident_antes_own(rhs, 1)
+        sea dueno_r: texto = extraer_ruta_prestamo_own(rhs, 1)
         si longitud_cadena(dueno_r) > 0:
             ctx = prestar_variable_own(ctx, dueno_r, lhs_var, falso, reg_dec, linea, ult_uso_nll)
         retornar ctx

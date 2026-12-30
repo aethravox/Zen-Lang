@@ -99,7 +99,7 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         si no existe_archivo(f_bc):
             mostrar "Error: no existe " + f_bc
             retornar 1
-        sea ctx_bc: ContextoOwnership = verificar_borrow_codigo(leer_archivo(f_bc))
+        sea ctx_bc: ContextoOwnership = verificar_borrow_archivo(f_bc, leer_archivo(f_bc))
         mostrar formatear_reporte_borrow(ctx_bc)
         si longitud(ctx_bc.errores) > 0:
             retornar 1
@@ -126,7 +126,7 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         sea src_rc: texto = leer_archivo(f_rc)
         sea prog_rc: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(src_rc))
         sea rg_rc: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_rc)
-        sea ctx_rc: ContextoOwnership = verificar_borrow_codigo(src_rc)
+        sea ctx_rc: ContextoOwnership = verificar_borrow_archivo(f_rc, src_rc)
         sea rr_rc: ReporteRAII = analizar_raii_codigo(src_rc)
         mostrar "[ZenMIR] funciones CFG: " + entero_a_cadena(longitud(prog_rc.funciones))
         mostrar formatear_reporte_genericos(rg_rc)
@@ -298,7 +298,7 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
             retornar 1
         sea src_lsp: texto = leer_archivo(f_lsp)
         sea rg_lsp: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_lsp)
-        sea cb_lsp: ContextoOwnership = verificar_borrow_codigo(src_lsp)
+        sea cb_lsp: ContextoOwnership = verificar_borrow_archivo(f_lsp, src_lsp)
         sea rr_lsp: ReporteRAII = analizar_raii_codigo(src_lsp)
         sea diags: lista = []
         emitir_diag_json_lsp_cli(rg_lsp.errores, 1, "zen-generics", diags)
