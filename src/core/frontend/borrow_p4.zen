@@ -275,7 +275,8 @@ funcion salir_ambito_drop_check_own(ctx: ContextoOwnership, linea: entero) -> Co
         sea p: PrestamoActivo = ctx.prestamos[pi]
         sea partes_d: lista = es_raiz_o_campo_own(p.dueno)
         sea idx_d: entero = buscar_indice_var_own(ctx, partes_d[0])
-        sea idx_t: entero = buscar_indice_var_own(ctx, p.titular)
+        sea partes_t: lista = es_raiz_o_campo_own(p.titular)
+        sea idx_t: entero = buscar_indice_var_own(ctx, partes_t[0])
         si idx_d >= 0 y idx_t >= 0:
             sea vd: VariablePropia = ctx.variables[idx_d]
             sea vt: VariablePropia = ctx.variables[idx_t]

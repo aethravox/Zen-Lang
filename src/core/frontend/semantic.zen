@@ -9,6 +9,7 @@ importar "semantic_p3.zen"
 funcion analizar_semantica(programa: lista) -> lista:
     sea n: entero = longitud(programa)
     sea firmas: lista = []
+    sea firmas_ex: lista = []
     sea struct_nombres: lista = []
     sea struct_indices: lista = []
     sea errores: lista = []
@@ -45,6 +46,7 @@ funcion analizar_semantica(programa: lista) -> lista:
                 agregar_elemento(struct_indices, i)
                 insertar_estructura_hash_sem(struct_nombres, tabla_structs, st_pos, nodo.valor)
                 sea tipos_campos: lista = []
+                sea tipos_campos_ex: lista = []
                 sea nombres_campos: lista = []
                 sea jc: entero = i + 1
                 mientras jc < n:
@@ -53,6 +55,7 @@ funcion analizar_semantica(programa: lista) -> lista:
                         romper
                     sea tipo_campo: texto = tipo_canonico(campo.detalle)
                     agregar_elemento(tipos_campos, tipo_campo)
+                    agregar_elemento(tipos_campos_ex, limpiar_lifetime_ref_expr(campo.detalle))
                     sea duplicado: booleano = falso
                     sea kc: entero = 0
                     mientras kc < longitud(nombres_campos):
@@ -65,6 +68,7 @@ funcion analizar_semantica(programa: lista) -> lista:
                     jc = jc + 1
                 sea fm_pos: entero = longitud(firmas)
                 agregar_elemento(firmas, FirmaZen(nodo.valor, tipos_campos, nodo.valor))
+                agregar_elemento(firmas_ex, FirmaZen(nodo.valor, tipos_campos_ex, nodo.valor))
                 insertar_firma_hash_sem(firmas, tabla_firmas, fm_pos, nodo.valor)
 
     sea si_v: entero = 0
@@ -94,6 +98,7 @@ funcion analizar_semantica(programa: lista) -> lista:
                     retorno = "entero"
                 sea fm_fn_pos: entero = longitud(firmas)
                 agregar_elemento(firmas, FirmaZen(nodo_fn.valor, tipos_parametros, tipo_canonico(retorno)))
+                agregar_elemento(firmas_ex, FirmaZen(nodo_fn.valor, obtener_tipos_parametros_exactos_sem(programa, i), limpiar_lifetime_ref_expr(retorno)))
                 insertar_firma_hash_sem(firmas, tabla_firmas, fm_fn_pos, nodo_fn.valor)
 
     sea last_param_fn: entero = -2
@@ -111,6 +116,8 @@ funcion analizar_semantica(programa: lista) -> lista:
 
     sea simbolos_glob: lista = []
     sea simbolos_fn: lista = []
+    sea sym_ex_glob: lista = []
+    sea sym_ex_fn: lista = []
     sea cur_fn_id: entero = -2
 
     para i en 0..n:
@@ -119,22 +126,27 @@ funcion analizar_semantica(programa: lista) -> lista:
             si nodo_s.padre != cur_fn_id:
                 cur_fn_id = nodo_s.padre
                 simbolos_fn = []
+                sym_ex_fn = []
             sea tp_p: texto = nodo_s.detalle
             si tp_p == "":
                 tp_p = "entero"
             si buscar_simbolo_local(simbolos_fn, nodo_s.valor, nodo_s.padre) < 0:
                 agregar_elemento(simbolos_fn, SimboloZen(nodo_s.valor, tipo_canonico(tp_p), nodo_s.padre))
+                agregar_elemento(sym_ex_fn, SimboloZen(nodo_s.valor, limpiar_lifetime_ref_expr(tp_p), nodo_s.padre))
         sino si nodo_s.tipo == 16:
             si i != cur_fn_id:
                 cur_fn_id = i
                 simbolos_fn = []
+                sym_ex_fn = []
         sino si nodo_s.tipo == 10:
             sea fn_act10: entero = obtener_fn_raiz(programa, fn_raiz, nodo_s.padre)
             sea en_fn10: booleano = fn_act10 >= 0 y fn_act10 == cur_fn_id
             revisar_referencias_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, simbolos_fn, simbolos_glob, errores, pendientes)
             revisar_llamadas_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
+            validar_exactitud_expr_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             sea tipo_valor: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+            sea tipo_val_ex: texto = inferir_tipo_exacto_sem(programa, nodo_s.izquierda, nodo_s.padre, en_fn10, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
             si nodo_s.detalle != "":
                 sea dup_decl: booleano = falso
                 si fn_act10 == -1:
@@ -145,21 +157,39 @@ funcion analizar_semantica(programa: lista) -> lista:
                     agregar_error_semantico(errores, nodo_s, -1, -1, "variable declarada más de una vez en el mismo ámbito")
                 sino:
                     sea tipo_declarado: texto = tipo_valor
+                    sea tipo_decl_ex: texto = tipo_val_ex
                     si nodo_s.detalle != "inferir":
                         tipo_declarado = tipo_canonico(nodo_s.detalle)
+                        tipo_decl_ex = limpiar_lifetime_ref_expr(nodo_s.detalle)
                         si no tipos_compatibles(tipo_declarado, tipo_valor):
                             agregar_error_semantico(errores, nodo_s, -1, -1, "tipo incompatible en la declaración")
+                        sino si no es_asignacion_compatible_estricta(tipo_decl_ex, tipo_val_ex):
+                            agregar_error_semantico(errores, nodo_s, -1, -1, "tipo estricto incompatible en la declaración: esperado '" + tipo_decl_ex + "', encontrado '" + tipo_val_ex + "'")
+                        sino:
+                            sea lit_decl_ex: texto = extraer_literal_entero_nodo_sem(programa, nodo_s.izquierda)
+                            si longitud_cadena(lit_decl_ex) > 0 y no es_entero_en_rango_tipo_expr(tipo_decl_ex, lit_decl_ex):
+                                agregar_error_semantico(errores, nodo_s, -1, -1, "literal entero " + lit_decl_ex + " fuera de rango para tipo '" + tipo_decl_ex + "'")
                     sea nuevo_sim: SimboloZen = SimboloZen(nodo_s.valor, tipo_declarado, nodo_s.padre)
+                    sea nuevo_sim_ex: SimboloZen = SimboloZen(nodo_s.valor, tipo_decl_ex, nodo_s.padre)
                     si fn_act10 == -1:
                         agregar_elemento(simbolos_glob, nuevo_sim)
+                        agregar_elemento(sym_ex_glob, nuevo_sim_ex)
                     sino si en_fn10:
                         agregar_elemento(simbolos_fn, nuevo_sim)
+                        agregar_elemento(sym_ex_fn, nuevo_sim_ex)
             sino:
                 sea tipo_asig_prev: texto = buscar_tipo_simbolo_scope(programa, simbolos_fn, simbolos_glob, nodo_s.valor, nodo_s.padre, en_fn10)
+                sea tipo_asig_ex: texto = buscar_tipo_simbolo_scope(programa, sym_ex_fn, sym_ex_glob, nodo_s.valor, nodo_s.padre, en_fn10)
                 si tipo_asig_prev == "":
                     agregar_error_semantico(errores, nodo_s, -1, -1, "asignación a una variable no definida")
                 sino si no tipos_compatibles(tipo_asig_prev, tipo_valor):
                     agregar_error_semantico(errores, nodo_s, -1, -1, "tipo incompatible en la asignación")
+                sino si tipo_asig_ex != "" y no es_asignacion_compatible_estricta(tipo_asig_ex, tipo_val_ex):
+                    agregar_error_semantico(errores, nodo_s, -1, -1, "tipo estricto incompatible en la asignación: esperado '" + tipo_asig_ex + "', encontrado '" + tipo_val_ex + "'")
+                sino si tipo_asig_ex != "":
+                    sea lit_asig_ex: texto = extraer_literal_entero_nodo_sem(programa, nodo_s.izquierda)
+                    si longitud_cadena(lit_asig_ex) > 0 y no es_entero_en_rango_tipo_expr(tipo_asig_ex, lit_asig_ex):
+                        agregar_error_semantico(errores, nodo_s, -1, -1, "literal entero " + lit_asig_ex + " fuera de rango para tipo '" + tipo_asig_ex + "'")
         sino si nodo_s.tipo == 26:
             sea fn_act26: entero = obtener_fn_raiz(programa, fn_raiz, nodo_s.padre)
             sea en_fn26: booleano = fn_act26 >= 0 y fn_act26 == cur_fn_id
@@ -169,6 +199,8 @@ funcion analizar_semantica(programa: lista) -> lista:
             revisar_llamadas_en(programa, nodo_s.derecha, nodo_s.padre, en_fn26, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn26, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.derecha, nodo_s.padre, en_fn26, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
+            validar_exactitud_expr_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn26, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
+            validar_exactitud_expr_en(programa, nodo_s.derecha, nodo_s.padre, en_fn26, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             sea objetivo: NodoAST = programa[nodo_s.izquierda]
             si objetivo.tipo != 25:
                 agregar_error_semantico(errores, nodo_s, -1, -1, "el destino debe ser un elemento de lista")
@@ -185,16 +217,22 @@ funcion analizar_semantica(programa: lista) -> lista:
             revisar_llamadas_en(programa, nodo_s.derecha, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.derecha, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
+            validar_exactitud_expr_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn30, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
+            validar_exactitud_expr_en(programa, nodo_s.derecha, nodo_s.padre, en_fn30, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             sea objetivo_campo: NodoAST = programa[nodo_s.izquierda]
             si objetivo_campo.tipo != 29:
                 agregar_error_semantico(errores, nodo_s, -1, -1, "el destino debe ser un campo de estructura")
             sino:
                 sea tipo_campo_obj: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
                 sea tipo_valor_campo: texto = inferir_tipo_rapido(programa, nodo_s.derecha, nodo_s.padre, en_fn30, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+                sea tipo_campo_ex: texto = inferir_tipo_exacto_sem(programa, nodo_s.izquierda, nodo_s.padre, en_fn30, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
+                sea tipo_val_campo_ex: texto = inferir_tipo_exacto_sem(programa, nodo_s.derecha, nodo_s.padre, en_fn30, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
                 si tipo_campo_obj == "desconocido":
                     agregar_error_semantico(errores, objetivo_campo, -1, -1, "campo inexistente o tipo de estructura desconocido")
                 sino si no tipos_compatibles(tipo_campo_obj, tipo_valor_campo):
                     agregar_error_semantico(errores, nodo_s, -1, -1, "tipo incompatible en la asignación al campo")
+                sino si no es_asignacion_compatible_estricta(tipo_campo_ex, tipo_val_campo_ex):
+                    agregar_error_semantico(errores, nodo_s, -1, -1, "tipo estricto incompatible en asignación al campo: esperado '" + tipo_campo_ex + "', encontrado '" + tipo_val_campo_ex + "'")
         sino si nodo_s.tipo == 18:
             sea fn_act18: entero = obtener_fn_raiz(programa, fn_raiz, nodo_s.padre)
             sea en_fn18: booleano = fn_act18 >= 0 y fn_act18 == cur_fn_id
@@ -204,6 +242,8 @@ funcion analizar_semantica(programa: lista) -> lista:
             revisar_llamadas_en(programa, nodo_s.derecha, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.derecha, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
+            validar_exactitud_expr_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn18, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
+            validar_exactitud_expr_en(programa, nodo_s.derecha, nodo_s.padre, en_fn18, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             sea tipo_inicio: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
             sea tipo_fin: texto = inferir_tipo_rapido(programa, nodo_s.derecha, nodo_s.padre, en_fn18, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
             si (tipo_inicio != "entero" y tipo_inicio != "desconocido") o (tipo_fin != "entero" y tipo_fin != "desconocido"):
@@ -219,8 +259,10 @@ funcion analizar_semantica(programa: lista) -> lista:
                 sea iter_sim: SimboloZen = SimboloZen(nodo_s.valor, "entero", i)
                 si fn_act18 == -1:
                     agregar_elemento(simbolos_glob, iter_sim)
+                    agregar_elemento(sym_ex_glob, iter_sim)
                 sino si en_fn18:
                     agregar_elemento(simbolos_fn, iter_sim)
+                    agregar_elemento(sym_ex_fn, iter_sim)
         sino si nodo_s.tipo == 31:
             si no tiene_bucle_ancestro(programa, nodo_s.padre):
                 agregar_error_semantico(errores, nodo_s, -1, -1, "'continuar' solo se permite dentro de un bucle")
@@ -233,6 +275,7 @@ funcion analizar_semantica(programa: lista) -> lista:
             revisar_referencias_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, errores, pendientes)
             revisar_llamadas_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
             validar_operadores_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache, errores, pendientes)
+            validar_exactitud_expr_en(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs, errores, pendientes)
             si nodo_s.tipo == 14 o nodo_s.tipo == 15:
                 sea tipo_condicion: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
                 si tipo_condicion != "booleano" y tipo_condicion != "desconocido":
@@ -243,14 +286,24 @@ funcion analizar_semantica(programa: lista) -> lista:
                     sea indice_firma_retorno: entero = buscar_firma_rapida(firmas, tabla_firmas, funcion_retorno.valor)
                     si indice_firma_retorno >= 0:
                         sea firma_retorno: FirmaZen = firmas[indice_firma_retorno]
+                        sea idx_fm_ex: entero = buscar_firma_exacta_sem(firmas_ex, funcion_retorno.valor)
                         si nodo_s.izquierda < 0:
                             si firma_retorno.retorno != "vacio":
                                 agregar_error_semantico(errores, nodo_s, -1, -1, "falta un valor de retorno")
                         sino:
                             sea tipo_retorno: texto = inferir_tipo_rapido(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, simbolos_fn, simbolos_glob, firmas, tabla_firmas, struct_nombres, struct_indices, tabla_structs, tipos_cod_cache)
+                            sea tipo_ret_ex: texto = inferir_tipo_exacto_sem(programa, nodo_s.izquierda, nodo_s.padre, en_fn_g, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
                             si firma_retorno.retorno == "vacio":
                                 agregar_error_semantico(errores, nodo_s, -1, -1, "una función vacía no puede retornar un valor")
                             sino si no tipos_compatibles(firma_retorno.retorno, tipo_retorno):
                                 agregar_error_semantico(errores, nodo_s, -1, -1, "tipo de retorno incompatible")
+                            sino si idx_fm_ex >= 0:
+                                sea firma_ret_ex: FirmaZen = firmas_ex[idx_fm_ex]
+                                si no es_asignacion_compatible_estricta(firma_ret_ex.retorno, tipo_ret_ex):
+                                    agregar_error_semantico(errores, nodo_s, -1, -1, "tipo estricto de retorno incompatible: esperado '" + firma_ret_ex.retorno + "', encontrado '" + tipo_ret_ex + "'")
+                                sino:
+                                    sea lit_ret_ex: texto = extraer_literal_entero_nodo_sem(programa, nodo_s.izquierda)
+                                    si longitud_cadena(lit_ret_ex) > 0 y no es_entero_en_rango_tipo_expr(firma_ret_ex.retorno, lit_ret_ex):
+                                        agregar_error_semantico(errores, nodo_s, -1, -1, "literal entero " + lit_ret_ex + " fuera de rango para tipo de retorno '" + firma_ret_ex.retorno + "'")
 
     retornar errores

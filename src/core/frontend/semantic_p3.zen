@@ -196,6 +196,14 @@ funcion inferir_tipo_exacto_sem(programa: lista, indice: entero, ambito: entero,
         si nodo.valor == "no" o nodo.valor == "not" o nodo.valor == "!":
             retornar "booleano"
         sea top: texto = inferir_tipo_exacto_sem(programa, nodo.izquierda, ambito, en_cur_fn, sym_ex_fn, sym_ex_glob, firmas_ex, struct_nombres, struct_indices, tabla_structs)
+        si nodo.valor == "u&":
+            si top == "desconocido":
+                retornar "desconocido"
+            retornar "&" + top
+        si nodo.valor == "u*":
+            si top == "desconocido":
+                retornar "desconocido"
+            retornar quitar_referencia_expr(top)
         si nodo.valor == "u-":
             sea ru: texto = inferir_tipo_unaria("-", top)
             si ru == "error":

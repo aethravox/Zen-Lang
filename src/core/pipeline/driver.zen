@@ -55,31 +55,8 @@ funcion completar_dbg_calls_pipeline_ir(ir_code: texto) -> texto:
                 cur_sp = ""
                 cur_loc = ""
             sino si longitud_cadena(cur_sp) > 0:
-                sea cm_l: entero = 1
-                sea t_ln: texto = recortar_espacios(ln)
-                si empieza_con(t_ln, ";"):
-                    sea p_k: entero = buscar_cadena(t_ln, "MIR L", 0)
-                    sea off_k: entero = 5
-                    si p_k < 0:
-                        p_k = buscar_cadena(t_ln, "line ", 0)
-                        off_k = 5
-                    si p_k < 0:
-                        p_k = buscar_cadena(t_ln, "linea ", 0)
-                        off_k = 6
-                    si p_k >= 0:
-                        sea n_k: entero = longitud_cadena(t_ln)
-                        sea ini_k: entero = p_k + off_k
-                        sea j_k: entero = ini_k
-                        mientras j_k < n_k:
-                            sea ch_k: entero = caracter_en(t_ln, j_k)
-                            si ch_k < 48 o ch_k > 57:
-                                romper
-                            j_k = j_k + 1
-                        si j_k > ini_k:
-                            sea v_k: entero = convertir_entero(subcadena(t_ln, ini_k, j_k))
-                            si v_k > 0:
-                                cm_l = v_k
-                si cm_l > 1:
+                sea cm_l: entero = extraer_linea_comentario_ir_sp(tr)
+                si cm_l > 0:
                     cur_line = cm_l
                     cur_loc = ""
                 si buscar_cadena(tr, "call ", 0) >= 0 y buscar_cadena(tr, "!dbg !", 0) < 0 y buscar_cadena(tr, ";", 0) < 0:

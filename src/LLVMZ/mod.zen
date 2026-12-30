@@ -47,7 +47,7 @@ funcion preparar_ir_usuario_llvmz(entrada: texto, ir_code: texto, checked_arith:
     si incluir_dwarf y buscar_cadena(ir_eff, "!llvm.dbg.cu", 0) < 0 y longitud(fns_nom_u) > 0:
         ir_eff = anotar_dwarf_subprogramas_ir(ir_eff, fns_nom_u, fns_lin_u)
         ir_eff = ir_eff + "\n" + emitir_cabecera_dwarf_modulo_ir(entrada, fns_nom_u, fns_lin_u)
-    sea viol_np_u: lista = verificar_no_panic_ir(ir_eff, fns_np_u)
+    sea viol_np_u: lista = verificar_no_panic_mangled_ir(ir_eff, fns_np_u, fns_nom_u)
     si longitud(viol_np_u) > 0:
         sea vi_u: entero = 0
         mientras vi_u < longitud(viol_np_u):

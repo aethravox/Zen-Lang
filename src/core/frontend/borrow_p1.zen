@@ -103,6 +103,33 @@ funcion es_tipo_copia(tipo: texto) -> booleano:
         retornar verdadero
     retornar falso
 
+funcion es_tipo_move_estructural_own(ctx: ContextoOwnership, tipo: texto) -> booleano:
+    sea t: texto = recortar_espacios(tipo)
+    si longitud_cadena(t) == 0 o t == "desconocido":
+        retornar falso
+    sea nt: texto = normalizar_alias_exacto_expr(limpiar_lifetime_ref_expr(t))
+    si empieza_con(nt, "Caja<") o empieza_con(nt, "Box<"):
+        retornar verdadero
+    sea bn: texto = nt
+    sea plt: entero = buscar_cadena(bn, "<", 0)
+    si plt > 0:
+        bn = recortar_espacios(subcadena(bn, 0, plt))
+    sea i: entero = 0
+    mientras i < longitud(ctx.drop_tipos):
+        sea dt: texto = ctx.drop_tipos[i]
+        si dt == bn:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion es_tipo_move_implicito_own(ctx: ContextoOwnership, tipo: texto) -> booleano:
+    sea t: texto = recortar_espacios(tipo)
+    si longitud_cadena(t) == 0 o t == "desconocido":
+        retornar falso
+    si es_referencia_mutable_expr(t):
+        retornar verdadero
+    retornar es_tipo_move_estructural_own(ctx, t)
+
 funcion extraer_region_lifetime_own(tipo: texto) -> texto:
     sea p_sq: entero = buscar_cadena(tipo, "'", 0)
     si p_sq < 0:
@@ -449,8 +476,14 @@ funcion verificar_usos_post_movimiento_own(ctx: ContextoOwnership, tr_sin_cad: t
         sea v: VariablePropia = ctx.variables[i]
         si v.estado == 1 o v.estado == 2 o v.estado == 3 o v.estado == 4:
             sea texto_chk_uso: texto = tr_sin_cad
-            sea skip_uam_line: booleano = es_decl
-            si no es_decl y lhs_asig == v.nombre:
+            sea skip_uam_line: booleano = falso
+            si es_decl:
+                sea p_eq_d: entero = buscar_cadena(tr_sin_cad, "=", 0)
+                si p_eq_d > 0:
+                    texto_chk_uso = subcadena(tr_sin_cad, p_eq_d + 1, longitud_cadena(tr_sin_cad))
+                sino:
+                    skip_uam_line = verdadero
+            sino si lhs_asig == v.nombre:
                 sea p_eq_u: entero = buscar_cadena(tr_sin_cad, "=", 0)
                 si p_eq_u > 0:
                     texto_chk_uso = subcadena(tr_sin_cad, p_eq_u + 1, longitud_cadena(tr_sin_cad))

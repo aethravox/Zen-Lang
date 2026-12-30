@@ -151,28 +151,99 @@ funcion unificar_hm(t1_raw: texto, t2_raw: texto, keys: lista, vals: lista, errs
     agregar_elemento(errs, "Línea " + entero_a_cadena(linea) + ": [HM] no se puede unificar '" + a + "' con '" + b + "'")
     retornar falso
 
-funcion inferir_tipo_literal_hm(expr_raw: texto, env_n: lista, env_t: lista) -> texto:
+funcion es_literal_cadena_simple_hm(s: texto) -> booleano:
+    sea n: entero = longitud_cadena(s)
+    si n < 2 o caracter_en(s, 0) != 34 o caracter_en(s, n - 1) != 34:
+        retornar falso
+    sea i: entero = 1
+    mientras i < n - 1:
+        sea c: entero = caracter_en(s, i)
+        si c == 92:
+            i = i + 2
+            continuar
+        si c == 34:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion es_header_fn_hm(tr: texto) -> booleano:
+    retornar empieza_con(tr, "funcion ") o empieza_con(tr, "fn ") o empieza_con(tr, "inseguro funcion ") o empieza_con(tr, "unsafe fn ") o empieza_con(tr, "asincrono funcion ") o empieza_con(tr, "async fn ") o empieza_con(tr, "constante funcion ") o empieza_con(tr, "const fn ")
+
+funcion poblar_params_fn_hm(tr: texto, env_n: lista, env_t: lista) -> entero:
+    sea p_op: entero = buscar_cadena(tr, "(", 0)
+    si p_op < 0:
+        retornar 0
+    sea n: entero = longitud_cadena(tr)
+    sea prof: entero = 1
+    sea p_cl: entero = -1
+    sea k: entero = p_op + 1
+    mientras k < n y prof > 0:
+        sea ck: entero = caracter_en(tr, k)
+        si ck == 40:
+            prof = prof + 1
+        sino si ck == 41:
+            prof = prof - 1
+            si prof == 0:
+                p_cl = k
+                romper
+        k = k + 1
+    si p_cl <= p_op + 1:
+        retornar 0
+    sea raw_ps: lista = dividir_args_top_hm(subcadena(tr, p_op + 1, p_cl))
+    sea i: entero = 0
+    mientras i < longitud(raw_ps):
+        sea item: texto = recortar_espacios(raw_ps[i])
+        si empieza_con(item, "mut "):
+            item = recortar_espacios(subcadena(item, 4, longitud_cadena(item)))
+        sea pc: entero = buscar_cadena(item, ":", 0)
+        si pc > 0:
+            sea p_nom: texto = recortar_espacios(subcadena(item, 0, pc))
+            sea p_tip: texto = normalizar_tipo_hm(subcadena(item, pc + 1, longitud_cadena(item)))
+            agregar_elemento(env_n, p_nom)
+            agregar_elemento(env_t, p_tip)
+        i = i + 1
+    retornar longitud(raw_ps)
+
+funcion inferir_tipo_expr_hm(expr_raw: texto, env_n: lista, env_t: lista, fn_noms: lista, fn_rets: lista) -> texto:
     sea e: texto = recortar_espacios(expr_raw)
     si longitud_cadena(e) == 0:
         retornar "desconocido"
-    si empieza_con(e, "\"") y termina_en(e, "\""):
+    si es_literal_cadena_simple_hm(e):
         retornar "texto"
     si e == "verdadero" o e == "falso" o e == "true" o e == "false":
         retornar "booleano"
-    si buscar_cadena(e, " == ", 0) >= 0 o buscar_cadena(e, " != ", 0) >= 0 o buscar_cadena(e, " < ", 0) >= 0 o buscar_cadena(e, " > ", 0) >= 0 o buscar_cadena(e, " <= ", 0) >= 0 o buscar_cadena(e, " >= ", 0) >= 0:
+    si buscar_cadena(e, " == ", 0) >= 0 o buscar_cadena(e, " != ", 0) >= 0 o buscar_cadena(e, " < ", 0) >= 0 o buscar_cadena(e, " > ", 0) >= 0 o buscar_cadena(e, " <= ", 0) >= 0 o buscar_cadena(e, " >= ", 0) >= 0 o buscar_cadena(e, " && ", 0) >= 0 o buscar_cadena(e, " || ", 0) >= 0:
         retornar "booleano"
     sea c0: entero = caracter_en(e, 0)
     si (c0 >= 48 y c0 <= 57) o (c0 == 45 y longitud_cadena(e) > 1 y caracter_en(e, 1) >= 48 y caracter_en(e, 1) <= 57):
         si buscar_cadena(e, ".", 0) > 0:
             retornar "flotante"
         retornar "entero"
-    sea i: entero = 0
-    mientras i < longitud(env_n):
+    sea p_op: entero = buscar_cadena(e, "(", 0)
+    si p_op > 0 y termina_en(e, ")") y buscar_cadena(e, " + ", 0) < 0 y buscar_cadena(e, " - ", 0) < 0 y buscar_cadena(e, " * ", 0) < 0 and_not_space_hm(subcadena(e, 0, p_op)):
+        sea fnom: texto = recortar_espacios(subcadena(e, 0, p_op))
+        sea fi: entero = longitud(fn_noms) - 1
+        mientras fi >= 0:
+            sea fn_cur: texto = fn_noms[fi]
+            si fn_cur == fnom:
+                retornar fn_rets[fi]
+            fi = fi - 1
+    sea i: entero = longitud(env_n) - 1
+    mientras i >= 0:
         sea en_i: texto = env_n[i]
         si en_i == e:
             retornar env_t[i]
-        i = i + 1
+        i = i - 1
     retornar "desconocido"
+
+funcion and_not_space_hm(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    si longitud_cadena(t) == 0:
+        retornar falso
+    retornar buscar_cadena(t, " ", 0) < 0
+
+funcion inferir_tipo_literal_hm(expr_raw: texto, env_n: lista, env_t: lista) -> texto:
+    retornar inferir_tipo_expr_hm(expr_raw, env_n, env_t, [], [])
 
 funcion extraer_ident_desde_hm(s: texto, pos: entero) -> texto:
     sea n: entero = longitud_cadena(s)
@@ -196,6 +267,8 @@ funcion verificar_hm_ctfe_codigo(codigo: texto) -> ReporteHMCTFE:
     sea subst_v: lista = []
     sea env_n: lista = []
     sea env_t: lista = []
+    sea fn_noms: lista = []
+    sea fn_rets: lista = []
     sea const_n: lista = []
     sea const_v: lista = []
     sea const_fns: lista = []
@@ -257,12 +330,44 @@ funcion verificar_hm_ctfe_codigo(codigo: texto) -> ReporteHMCTFE:
             si ph_gt > ph:
                 agregar_elemento(lts_h, recortar_espacios(subcadena(tr, ph + hl_off, ph_gt)))
             agregar_elemento(hrtb_sigs, HrtbFnSig(h_nom, lts_h, 0, buscar_cadena(tr, "&'", ph_gt) >= 0, ln_num))
+        si es_header_fn_hm(tr):
+            sea p_fn_k: entero = buscar_cadena(tr, "funcion ", 0)
+            sea off_fn_k: entero = 8
+            si p_fn_k < 0:
+                p_fn_k = buscar_cadena(tr, "fn ", 0)
+                off_fn_k = 3
+            si p_fn_k >= 0:
+                sea fn_nom_r: texto = extraer_ident_desde_hm(tr, p_fn_k + off_fn_k)
+                sea p_par_r: entero = buscar_cadena(tr, "(", 0)
+                sea p_arrow: entero = buscar_cadena(tr, "->", 0)
+                si longitud_cadena(fn_nom_r) > 0 y p_arrow > p_par_r y (p_par_r < 0 o buscar_cadena(subcadena(tr, 0, p_par_r), "<", 0) < 0):
+                    sea rt_raw: texto = recortar_espacios(subcadena(tr, p_arrow + 2, longitud_cadena(tr)))
+                    si termina_en(rt_raw, ":") o termina_en(rt_raw, "{"):
+                        rt_raw = recortar_espacios(subcadena(rt_raw, 0, longitud_cadena(rt_raw) - 1))
+                    sea p_wh_h: entero = buscar_cadena(rt_raw, " donde ", 0)
+                    si p_wh_h < 0:
+                        p_wh_h = buscar_cadena(rt_raw, " where ", 0)
+                    si p_wh_h > 0:
+                        rt_raw = recortar_espacios(subcadena(rt_raw, 0, p_wh_h))
+                    sea rt_norm: texto = normalizar_tipo_hm(rt_raw)
+                    si longitud_cadena(rt_norm) > 1 y buscar_cadena(rt_norm, "->", 0) < 0:
+                        agregar_elemento(fn_noms, fn_nom_r)
+                        agregar_elemento(fn_rets, rt_norm)
         i = i + 1
 
     sea li: entero = 0
     mientras li < longitud(lineas):
         sea tr2: texto = recortar_espacios(lineas[li])
         sea ln2: entero = li + 1
+        si longitud_cadena(tr2) == 0 o empieza_con(tr2, "#") o empieza_con(tr2, "//"):
+            li = li + 1
+            continuar
+        si es_header_fn_hm(tr2):
+            env_n = []
+            env_t = []
+            subst_k = []
+            subst_v = []
+            poblar_params_fn_hm(tr2, env_n, env_t)
         si empieza_con(tr2, "sea ") o empieza_con(tr2, "let ") o empieza_con(tr2, "constante ") o empieza_con(tr2, "const "):
             si no empieza_con(tr2, "constante funcion ") y no empieza_con(tr2, "const fn "):
                 sea es_const_d: booleano = empieza_con(tr2, "constante ") o empieza_con(tr2, "const ")
@@ -286,7 +391,7 @@ funcion verificar_hm_ctfe_codigo(codigo: texto) -> ReporteHMCTFE:
                     t_decl = normalizar_tipo_hm(subcadena(rest_d, p_col + 1, end_t))
                 si p_eq > 0:
                     sea rhs_d: texto = recortar_espacios(subcadena(rest_d, p_eq + 1, longitud_cadena(rest_d)))
-                    sea t_inf: texto = inferir_tipo_literal_hm(rhs_d, env_n, env_t)
+                    sea t_inf: texto = inferir_tipo_expr_hm(rhs_d, env_n, env_t, fn_noms, fn_rets)
                     si t_inf != "desconocido":
                         unificar_hm(t_decl, t_inf, subst_k, subst_v, errs, ln2)
                         n_unif = n_unif + 1

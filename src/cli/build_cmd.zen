@@ -9,6 +9,7 @@ importar "../core/progress.zen"
 importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
 importar "../core/frontend/generics.zen"
+importar "../core/frontend/hm_ctfe.zen"
 importar "../core/pipeline/mod.zen"
 importar "../core/pipeline/driver.zen"
 importar "../tools/fs.zen"
@@ -28,7 +29,11 @@ funcion verificar_seguridad_archivo_ext_cli(ruta: texto, estricto_raii: booleano
     si longitud(rg.errores) > 0:
         mostrar formatear_reporte_genericos(rg)
         retornar 2
-    sea ctx_b: ContextoOwnership = verificar_borrow_codigo(src)
+    sea rep_hm: ReporteHMCTFE = verificar_hm_ctfe_codigo(src)
+    si longitud(rep_hm.errores) > 0:
+        mostrar formatear_reporte_hm_ctfe(rep_hm)
+        retornar 2
+    sea ctx_b: ContextoOwnership = verificar_borrow_archivo(ruta, src)
     si longitud(ctx_b.errores) > 0:
         mostrar formatear_reporte_borrow(ctx_b)
         retornar 2
@@ -275,14 +280,16 @@ funcion ejecutar_auditoria_build(ruta_in: texto, target_spec: texto, jobs: enter
     si existe_archivo(arch_entrada):
         sea src_a: texto = leer_archivo(arch_entrada)
         sea rg_a: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_a)
+        sea rep_hm_a: ReporteHMCTFE = verificar_hm_ctfe_codigo(src_a)
         sea rr: ReporteRAII = analizar_raii_codigo(src_a)
-        sea cb: ContextoOwnership = verificar_borrow_codigo(src_a)
+        sea cb: ContextoOwnership = verificar_borrow_archivo(arch_entrada, src_a)
         prog = completar_archivo_progreso(prog, 0, falso)
         prog = finalizar_progreso_build(prog, pc.target)
         mostrar formatear_reporte_genericos(rg_a)
+        mostrar formatear_reporte_hm_ctfe(rep_hm_a)
         mostrar formatear_reporte_raii(rr)
         mostrar formatear_reporte_borrow(cb)
-        si longitud(rg_a.errores) > 0 o longitud(cb.errores) > 0:
+        si longitud(rg_a.errores) > 0 o longitud(rep_hm_a.errores) > 0 o longitud(cb.errores) > 0:
             retornar 1
         retornar 0
     prog = completar_archivo_progreso(prog, 0, falso)

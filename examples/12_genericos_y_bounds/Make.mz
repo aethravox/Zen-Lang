@@ -3,5 +3,3 @@ nombre "test_12_genericos"
 version "0.1.0"
 entrada "Main.zen"
 plataforma "Linux, WebAssembly, Android, Windows, MacOS"
-ejecutar si
-czl no

@@ -1,12 +1,16 @@
-# Make Zen (MZ) — Catálogo oficial de librerías estándar de Zen Lang
-nombre "zen_libs"
+# Make Zen (MZ) — Catálogo oficial de librerías de Zen Lang (Zelibrs)
+nombre "zelibrs"
 version "0.1.0"
+tipo "lib"
 entrada "matematicas/mod.zen"
 plataforma "Linux, WebAssembly, Android, Windows, MacOS"
-ejecutar no
-czl no
 
 [workspace]
+VGZ
+3DZ
+FZ
+RZ
+SZ
 matematicas
 texto
 json

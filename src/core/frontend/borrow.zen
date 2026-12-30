@@ -290,6 +290,13 @@ funcion verificar_borrow_archivo(ruta_archivo: texto, codigo: texto) -> Contexto
                     ctx = procesar_constructor_struct_ref_own(ctx, lhs_asig_linea, "", rhs_asg, ult_uso_r, linea)
                     av_own = procesar_interior_mut_own(ctx, av_own, lhs_asig_linea, rhs_asg, ult_uso_r, linea)
                     ctx = verificar_llamada_interproc_own(ctx, av_own, lhs_asig_linea, rhs_asg, falso, ult_uso_r, fn_base_ambito, linea)
+                    sea cand_asg_mv: texto = extraer_ident_antes_own(rhs_asg, 0)
+                    si cand_asg_mv == rhs_asg y cand_asg_mv != lhs_asig_linea y buscar_cadena(rhs_asg, ".", 0) < 0 y and_not_lit_own(cand_asg_mv):
+                        sea idx_amv: entero = buscar_indice_var_own(ctx, cand_asg_mv)
+                        si idx_amv >= 0:
+                            sea v_amv: VariablePropia = ctx.variables[idx_amv]
+                            si v_amv.estado == 0 y es_tipo_move_implicito_own(ctx, v_amv.tipo):
+                                ctx = mover_variable_own(ctx, cand_asg_mv, linea)
 
             sea pm: entero = buscar_llamada_directa_own(tr_sin_cad, "mover")
             sea salto_m: entero = 6
@@ -360,6 +367,13 @@ funcion verificar_borrow_archivo(ruta_archivo: texto, codigo: texto) -> Contexto
                     ctx = procesar_constructor_struct_ref_own(ctx, v_dec, tipo_dec, rhs_dec, ult_uso_nll, linea)
                     av_own = procesar_interior_mut_own(ctx, av_own, v_dec, rhs_dec, ult_uso_nll, linea)
                     ctx = verificar_llamada_interproc_own(ctx, av_own, v_dec, rhs_dec, falso, ult_uso_nll, fn_base_ambito, linea)
+                    sea cand_dec_mv: texto = extraer_ident_antes_own(rhs_dec, 0)
+                    si cand_dec_mv == rhs_dec y cand_dec_mv != v_dec y buscar_cadena(rhs_dec, ".", 0) < 0 y and_not_lit_own(cand_dec_mv):
+                        sea idx_dmv: entero = buscar_indice_var_own(ctx, cand_dec_mv)
+                        si idx_dmv >= 0:
+                            sea v_dmv: VariablePropia = ctx.variables[idx_dmv]
+                            si v_dmv.estado == 0 y es_tipo_move_implicito_own(ctx, v_dmv.tipo):
+                                ctx = mover_variable_own(ctx, cand_dec_mv, linea)
 
             si buscar_cadena(tr_sin_cad, "retornar &", 0) == 0 o buscar_cadena(tr_sin_cad, "return &", 0) == 0:
                 sea p_amp_r: entero = buscar_cadena(tr_sin_cad, "&", 0)

@@ -1,0 +1,111 @@
+Lenguaje "español"
+Registrar "TestRust50Parity"
+
+importar "../src/core/frontend/lexer.zen"
+importar "../src/core/frontend/parser.zen"
+importar "../src/core/frontend/semantic.zen"
+importar "../src/core/frontend/borrow.zen"
+importar "../src/core/frontend/hm_ctfe.zen"
+importar "../src/core/pipeline/mod.zen"
+
+funcion contar_errores_semantica(cod: texto) -> entero:
+    sea toks: lista = tokenizar(cod)
+    sea ast: lista = parsear_sentencias(toks)
+    sea errs: lista = analizar_semantica(ast)
+    retornar longitud(errs)
+
+funcion prueba_semantica_estricta() -> booleano:
+    sea cod_ok: texto = "funcion usar_ref(r: &entero) -> entero:\n    retornar 1\nfuncion ok() -> entero:\n    sea a: u8 = 200\n    sea b: u16 = a\n    sea x: entero = 10\n    retornar usar_ref(&x)\n"
+    si contar_errores_semantica(cod_ok) != 0:
+        retornar falso
+
+    sea cod_rango: texto = "funcion f() -> u8:\n    sea x: u8 = 300\n    retornar x\n"
+    si contar_errores_semantica(cod_rango) == 0:
+        retornar falso
+
+    sea cod_trunc: texto = "funcion f() -> u8:\n    sea x: u16 = 10\n    sea y: u8 = x\n    retornar y\n"
+    si contar_errores_semantica(cod_trunc) == 0:
+        retornar falso
+
+    sea cod_signo: texto = "funcion f(x: u32) -> i32:\n    sea y: i32 = 0\n    sea z: u32 = -x\n    retornar y\n"
+    si contar_errores_semantica(cod_signo) == 0:
+        retornar falso
+
+    sea cod_mut_ref: texto = "funcion tomar_mut(p: &mut entero) -> entero:\n    retornar 1\nfuncion f(r: &entero) -> entero:\n    retornar tomar_mut(r)\n"
+    si contar_errores_semantica(cod_mut_ref) == 0:
+        retornar falso
+
+    sea cod_cast_bad: texto = "funcion f() -> entero:\n    sea xs: lista = [1, 2]\n    sea n: entero = xs como entero\n    retornar n\n"
+    si contar_errores_semantica(cod_cast_bad) == 0:
+        retornar falso
+
+    retornar verdadero
+
+funcion prueba_borrow_rust_estricto() -> booleano:
+    sea cod_ok: texto = "estructura Guard:\n    id: entero\nimplementar Guard:\n    funcion destruir(propio) -> entero:\n        retornar 0\nfuncion consumir(g: Guard) -> entero:\n    retornar 1\nfuncion ok() -> entero:\n    sea g: Guard = Guard(7)\n    retornar consumir(g)\n"
+    sea ctx_ok: ContextoOwnership = verificar_borrow_codigo(cod_ok)
+    si longitud(ctx_ok.errores) != 0:
+        retornar falso
+
+    sea cod_uam_decl: texto = "funcion f() -> entero:\n    sea a: texto = \"hola\"\n    sea b: texto = mover(a)\n    sea c: texto = a + \"!\"\n    retornar 0\n"
+    sea ctx_uam: ContextoOwnership = verificar_borrow_codigo(cod_uam_decl)
+    si longitud(ctx_uam.errores) == 0:
+        retornar falso
+
+    sea cod_imp_asg: texto = "estructura Guard:\n    id: entero\nimplementar Guard:\n    funcion destruir(propio) -> entero:\n        retornar 0\nfuncion f() -> entero:\n    sea g1: Guard = Guard(1)\n    sea g2: Guard = g1\n    sea g3: Guard = g1\n    retornar 0\n"
+    sea ctx_imp_a: ContextoOwnership = verificar_borrow_codigo(cod_imp_asg)
+    si longitud(ctx_imp_a.errores) == 0:
+        retornar falso
+
+    sea cod_imp_call: texto = "estructura Guard:\n    id: entero\nimplementar Guard:\n    funcion destruir(propio) -> entero:\n        retornar 0\nfuncion consumir(g: Guard) -> entero:\n    retornar 1\nfuncion f() -> entero:\n    sea g: Guard = Guard(1)\n    sea a: entero = consumir(g)\n    retornar consumir(g)\n"
+    sea ctx_imp_c: ContextoOwnership = verificar_borrow_codigo(cod_imp_call)
+    si longitud(ctx_imp_c.errores) == 0:
+        retornar falso
+
+    sea cod_escape_campo: texto = "estructura S:\n    campo: &entero\nfuncion f() -> entero:\n    sea mut s: S = S(&0)\n    si verdadero:\n        sea local: entero = 99\n        s.campo = &local\n    sea out_ref: &entero = s.campo\n    retornar 0\n"
+    sea ctx_esc: ContextoOwnership = verificar_borrow_codigo(cod_escape_campo)
+    si longitud(ctx_esc.errores) == 0:
+        retornar falso
+
+    sea cod_alias_call: texto = "funcion mezclar(a: &mut entero, b: &entero) -> entero:\n    retornar 1\nfuncion f() -> entero:\n    sea mut x: entero = 10\n    retornar mezclar(&mut x, &x)\n"
+    sea ctx_ali: ContextoOwnership = verificar_borrow_codigo(cod_alias_call)
+    si longitud(ctx_ali.errores) == 0:
+        retornar falso
+
+    retornar verdadero
+
+funcion prueba_hm_ctfe_scoping_y_thir() -> booleano:
+    sea cod_hm_ok: texto = "funcion f1(a: entero) -> entero:\n    sea x: entero = a\n    retornar x\nfuncion f2(x: texto) -> texto:\n    sea y: texto = x\n    sea b: booleano = \"a\" == \"b\"\n    retornar y\n"
+    sea rep_ok: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod_hm_ok)
+    si longitud(rep_ok.errores) != 0:
+        retornar falso
+
+    sea cod_hm_bad: texto = "funcion dar() -> entero:\n    retornar 42\nfuncion usar(p: entero) -> texto:\n    sea t: texto = dar()\n    sea s: texto = p\n    retornar t\n"
+    sea rep_bad: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod_hm_bad)
+    si longitud(rep_bad.errores) < 2:
+        retornar falso
+
+    sea cod_thir_ok: texto = "estructura Par:\n    campo: texto\nfuncion f() -> texto:\n    sea mut s: Par = Par(\"ini\")\n    sea eq: booleano = \"a\" == \"b\"\n    s.campo = \"fin\"\n    retornar \"ok\"\n"
+    sea p_ok: ResultadoPipelineZen = verificar_pipeline_mir_zen("ok.zen", cod_thir_ok)
+    si p_ok.errores_total != 0:
+        retornar falso
+
+    sea cod_thir_bad: texto = "funcion f() -> entero:\n    sea x: entero = \"no\"\n    retornar \"mal\"\n"
+    sea p_bad: ResultadoPipelineZen = verificar_pipeline_mir_zen("bad.zen", cod_thir_bad)
+    si p_bad.errores_total < 2:
+        retornar falso
+
+    retornar verdadero
+
+funcion principal() -> entero:
+    si no prueba_semantica_estricta():
+        mostrar "FAIL: rust_50_parity semantic"
+        retornar 1
+    si no prueba_borrow_rust_estricto():
+        mostrar "FAIL: rust_50_parity borrow"
+        retornar 1
+    si no prueba_hm_ctfe_scoping_y_thir():
+        mostrar "FAIL: rust_50_parity hm_ctfe_thir"
+        retornar 1
+    mostrar "PASS rust_50_parity_test (3/3)"
+    retornar 0

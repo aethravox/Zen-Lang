@@ -1,7 +1,6 @@
 # Make Zen (MZ) — Manifiesto de la herramienta CZL escrita en Zen
 nombre "czl"
 version "0.1.0"
+tipo "bin"
 entrada "Main.zen"
 plataforma "Linux, WebAssembly, Android, Windows, MacOS"
-ejecutar si
-czl si

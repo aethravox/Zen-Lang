@@ -1,7 +1,6 @@
 # Make Zen (MZ) — Librería estándar de serialización y lectura JSON
 nombre "json"
 version "0.1.0"
+tipo "lib"
 entrada "mod.zen"
 plataforma "Linux, WebAssembly, Android, Windows, MacOS"
-ejecutar no
-czl no

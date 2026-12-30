@@ -1,7 +1,6 @@
 # Make Zen (MZ) — Grafo de escena y vectores 3D (3DZ)
 nombre "zen_3dz"
 version "0.1.0"
+tipo "lib"
 entrada "mod.zen"
 plataforma "Linux, WebAssembly, Android, Windows, MacOS"
-ejecutar no
-czl no

@@ -3,5 +3,3 @@ nombre "zen_core"
 version "0.1.0"
 entrada "tokens.zen"
 plataforma "Linux, WebAssembly, Android, Windows, MacOS"
-ejecutar no
-czl no

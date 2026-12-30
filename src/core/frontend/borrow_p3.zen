@@ -150,7 +150,8 @@ funcion salir_ambito_con_escape_own(ctx: ContextoOwnership, linea: entero) -> Co
         sea p: PrestamoActivo = ctx.prestamos[pi]
         sea partes_d: lista = es_raiz_o_campo_own(p.dueno)
         sea idx_d: entero = buscar_indice_var_own(ctx, partes_d[0])
-        sea idx_t: entero = buscar_indice_var_own(ctx, p.titular)
+        sea partes_t: lista = es_raiz_o_campo_own(p.titular)
+        sea idx_t: entero = buscar_indice_var_own(ctx, partes_t[0])
         si idx_d >= 0 y idx_t >= 0:
             sea vd: VariablePropia = ctx.variables[idx_d]
             sea vt: VariablePropia = ctx.variables[idx_t]
@@ -370,6 +371,11 @@ funcion verificar_llamadas_y_deref_linea_own(ctx: ContextoOwnership, tr_sin_cad:
                 sea args_txt: texto = subcadena(tr_sin_cad, i + 1, j - 1)
                 sea args_l: lista = separar_args_call_own(args_txt)
                 sea recv_metodo: texto = extraer_receptor_metodo_antes_own(tr_sin_cad, i)
+                sea k_cal: entero = i - 1
+                mientras k_cal >= 0 y es_char_ident_own(caracter_en(tr_sin_cad, k_cal)):
+                    k_cal = k_cal - 1
+                sea callee_nom: texto = recortar_espacios(subcadena(tr_sin_cad, k_cal + 1, i))
+                sea es_fn_ignorar_mv: booleano = (callee_nom == "mover" o callee_nom == "move" o callee_nom == "liberar" o callee_nom == "free" o callee_nom == "clonar" o callee_nom == "clone" o callee_nom == "mostrar" o callee_nom == "print" o callee_nom == "println" o callee_nom == "longitud" o callee_nom == "len" o callee_nom == "Drop" o callee_nom == "Soltar")
                 sea rutas_arg: lista = []
                 sea muts_arg: lista = []
                 sea ai: entero = 0
@@ -405,6 +411,15 @@ funcion verificar_llamadas_y_deref_linea_own(ctx: ContextoOwnership, tr_sin_cad:
                             bi_a = bi_a + 1
                         agregar_elemento(rutas_arg, ruta_ag)
                         agregar_elemento(muts_arg, es_m_ag)
+                    sino si no es_fn_ignorar_mv y longitud_cadena(recv_metodo) == 0 y no empieza_con(ag, "&") y no empieza_con(ag, "*") y buscar_cadena(ag, ".", 0) < 0 y and_not_lit_own(ag):
+                        sea cand_mv: texto = extraer_ident_antes_own(ag, 0)
+                        si cand_mv == ag y longitud_cadena(cand_mv) > 0:
+                            sea idx_mv_a: entero = buscar_indice_var_own(ctx, cand_mv)
+                            si idx_mv_a >= 0:
+                                sea v_mv_a: VariablePropia = ctx.variables[idx_mv_a]
+                                si v_mv_a.estado == 0 y es_tipo_move_estructural_own(ctx, v_mv_a.tipo):
+                                    ctx = mover_variable_own(ctx, cand_mv, linea)
                     ai = ai + 1
         i = i + 1
     retornar ctx
+
