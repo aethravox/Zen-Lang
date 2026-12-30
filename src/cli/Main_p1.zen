@@ -136,6 +136,7 @@ funcion zen_ayuda() -> entero:
     mostrar "  zen test|probar [ruta] [--llvm|--ambos] [--sin-seguridad] [--filtro k]"
     mostrar "  zen fmt|formatear [ruta] [--check]             Formatea código fuente .zen"
     mostrar "  zen fix|corregir [ruta] [--dry-run]            Aplica correcciones seguras de advertencias"
+    mostrar "  mazen new <dir> [-t hola|lib|cli|http|juego] [--en]  Crea proyecto desde plantilla"
     mostrar "  zen llvm <entrada.zen> [salida.ll] [mod...]    Genera LLVM IR (autodescubre módulos)"
     mostrar "  zen hir|thir|pipeline|pipeline-ir <archivo>    Pipeline unificado AST->HIR->THIR->MIR->LLVM IR"
     mostrar "  zen vm|run|ejecutar <entrada.zen> [-- args...] Ejecuta en ZenVM (o binario con --compilar)"

@@ -1,0 +1,95 @@
+Lenguaje "español"
+Registrar "TestBeginnerUX"
+
+importar "../src/core/diagnostics.zen"
+importar "../src/tools/proyecto.zen"
+
+funcion principal() -> entero:
+    # 1. Distancia de edición y sugerencias "¿quisiste decir?"
+    si distancia_edicion_diag("mostar", "mostrar") != 1:
+        mostrar "FAIL dist_mostar"
+        retornar 1
+    si distancia_edicion_diag("hola", "hola") != 0:
+        mostrar "FAIL dist_identica"
+        retornar 1
+
+    sea cands: lista = ["mostrar", "longitud_cadena", "entero_a_cadena", "principal", "retornar"]
+    sea s1: texto = sugerir_identificador_cercano("mostar", cands)
+    si s1 != "mostrar":
+        mostrar "FAIL sug_mostar: " + s1
+        retornar 1
+    sea s2: texto = sugerir_identificador_cercano("longitud_cadna", cands)
+    si s2 != "longitud_cadena":
+        mostrar "FAIL sug_longitud: " + s2
+        retornar 1
+    sea s3: texto = sugerir_identificador_cercano("zzzz_nada_parecido", cands)
+    si longitud_cadena(s3) != 0:
+        mostrar "FAIL sug_vacia: " + s3
+        retornar 1
+
+    # 2. Ayudas automáticas por mensaje (ES/EN)
+    sea h_dos_pts: texto = sugerir_ayuda_por_mensaje("Se esperaba ':' tras condición")
+    sea h_float: texto = sugerir_ayuda_por_mensaje("Tipo de retorno inválido: se esperaba Float, se encontró Int")
+    sea h_fin: texto = sugerir_ayuda_por_mensaje("Se esperaba nombre de variable")
+    sea h_move: texto = sugerir_ayuda_por_mensaje("Uso después de movimiento (use-after-move)")
+    sea h_undecl: texto = sugerir_ayuda_por_mensaje("Undeclared function 'foo'")
+    si longitud_cadena(h_dos_pts) == 0 o longitud_cadena(h_float) == 0 o longitud_cadena(h_fin) == 0 o longitud_cadena(h_move) == 0 o longitud_cadena(h_undecl) == 0:
+        mostrar "FAIL ayudas_por_mensaje"
+        retornar 1
+
+    # 3. Formateo inteligente con código fuente + línea + ayuda
+    sea sm: SourceMapZen = crear_sourcemap()
+    sm = agregar_fuente_sm(sm, "demo.zen", "funcion principal() -> entero:\n    mostar \"hola\"\n    retornar 0\n")
+    sea dg: DiagnosticoZen = DiagnosticoZen("error", "Función 'mostar' no declarada", SpanZen(0, 2, 5, 6))
+    sea msg_fmt: texto = formatear_diagnostico_inteligente(sm, dg, "mostar", cands)
+    si buscar_cadena(msg_fmt, "mostrar", 0) < 0 o buscar_cadena(msg_fmt, "mostar", 0) < 0:
+        mostrar "FAIL formatear_inteligente: " + msg_fmt
+        retornar 1
+
+    # 4. Normalización y generación de las 5 plantillas + inglés
+    si normalizar_plantilla_zen("app") != "hola" o normalizar_plantilla_zen("library") != "lib" o normalizar_plantilla_zen("api") != "http" o normalizar_plantilla_zen("game") != "juego" o normalizar_plantilla_zen("tool") != "cli":
+        mostrar "FAIL normalizar_plantilla"
+        retornar 1
+    si longitud_cadena(normalizar_plantilla_zen("inexistente_xyz")) != 0:
+        mostrar "FAIL plantilla_invalida"
+        retornar 1
+
+    sea base: texto = "/tmp/zen_fase2_tpl_test"
+    limpiar_proyecto_zen(base)
+    crear_dir(base)
+
+    sea tpl_list: lista = ["hola", "lib", "cli", "http", "juego"]
+    sea ti: entero = 0
+    mientras ti < longitud(tpl_list):
+        sea tp: texto = tpl_list[ti]
+        sea dir_es: texto = base + "/" + tp + "_es"
+        sea dir_en: texto = base + "/" + tp + "_en"
+        si crear_proyecto_con_plantilla_zen(dir_es, tp, "MIT", falso) != 0:
+            mostrar "FAIL crear_es " + tp
+            limpiar_proyecto_zen(base)
+            retornar 1
+        si crear_proyecto_con_plantilla_zen(dir_en, tp, "Apache-2.0", verdadero) != 0:
+            mostrar "FAIL crear_en " + tp
+            limpiar_proyecto_zen(base)
+            retornar 1
+        sea ent: texto = "Main.zen"
+        si tp == "lib":
+            ent = "lib.zen"
+        si no existe_archivo(dir_es + "/" + ent) o no existe_archivo(dir_es + "/Make.mz") o no existe_archivo(dir_es + "/README.md"):
+            mostrar "FAIL archivos_faltantes_es " + tp
+            limpiar_proyecto_zen(base)
+            retornar 1
+        si no existe_archivo(dir_en + "/" + ent) o no existe_archivo(dir_en + "/Make.mz") o no existe_archivo(dir_en + "/README.md"):
+            mostrar "FAIL archivos_faltantes_en " + tp
+            limpiar_proyecto_zen(base)
+            retornar 1
+        si tp == "lib" y (no existe_archivo(dir_es + "/tests/basico_test.zen") o no existe_archivo(dir_en + "/tests/basico_test.zen")):
+            mostrar "FAIL test_lib_faltante"
+            limpiar_proyecto_zen(base)
+            retornar 1
+        ti = ti + 1
+
+    # Dejamos que el script de prueba externo valide cada plantilla si se desea; aquí limpiamos
+    limpiar_proyecto_zen(base)
+    mostrar "PASS beginner_ux_test (10/10)"
+    retornar 0

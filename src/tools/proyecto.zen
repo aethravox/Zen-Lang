@@ -4,9 +4,69 @@ importar "ZenFS"
 
 # ZenProyecto — Creación y limpieza de proyectos Zen sin depender de comandos de shell.
 
-funcion crear_proyecto_con_opciones_zen(carpeta: texto, es_libreria: booleano, licencia_in: texto) -> entero:
+funcion normalizar_plantilla_zen(plantilla_in: texto) -> texto:
+    sea p: texto = recortar_espacios(plantilla_in)
+    si longitud_cadena(p) == 0 o p == "hola" o p == "hello" o p == "app" o p == "bin" o p == "basico" o p == "básico" o p == "basic":
+        retornar "hola"
+    si p == "lib" o p == "libreria" o p == "librería" o p == "library":
+        retornar "lib"
+    si p == "cli" o p == "herramienta" o p == "tool":
+        retornar "cli"
+    si p == "http" o p == "web" o p == "api" o p == "servidor" o p == "server":
+        retornar "http"
+    si p == "juego" o p == "game" o p == "2d":
+        retornar "juego"
+    retornar ""
+
+funcion listar_plantillas_zen() -> entero:
+    mostrar "Plantillas disponibles para `mazen new <carpeta> -t <plantilla> [--en]`:"
+    mostrar "  hola   — App de consola lista para ejecutar (por defecto)"
+    mostrar "  lib    — Librería abierta reutilizable con prueba en tests/"
+    mostrar "  cli    — Herramienta de línea de comandos con argumentos y --ayuda"
+    mostrar "  http   — Servidor/API HTTP + JSON puro con enrutador básico"
+    mostrar "  juego  — Prototipo 2D con bucle de juego, física simple y vista ASCII"
+    retornar 0
+
+funcion generar_codigo_main_plantilla_zen(nombre: texto, plantilla: texto, lic_eff: texto, en_ingles: booleano) -> texto:
+    si plantilla == "lib":
+        si en_ingles:
+            retornar "Language \"english\"\nRegister \"" + nombre + "\"\n\n# Open Zen library (License: " + lic_eff + ")\nfn " + nombre + "_greet(target: str) -> str:\n    return \"Hello, \" + target + \" from " + nombre + "!\"\n"
+        retornar "Lenguaje \"español\"\nRegistrar \"" + nombre + "\"\n\n# Librería Zen abierta (Licencia: " + lic_eff + ")\nfuncion " + nombre + "_saludar(dest: texto) -> texto:\n    retornar \"Hola, \" + dest + \" desde " + nombre + "!\"\n"
+
+    si plantilla == "cli":
+        si en_ingles:
+            retornar "Language \"english\"\nPlatform \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfn show_help() -> int:\n    print(\"" + nombre + " — CLI tool in Zen Lang\")\n    print(\"Usage: " + nombre + " [name | --help]\")\n    return 0\n\nfn main() -> int:\n    let total: int = argc()\n    if total >= 2:\n        let arg1: str = argv(1)\n        if arg1 == \"--help\" or arg1 == \"-h\":\n            return show_help()\n        print(\"Hello, \" + arg1 + \"!\")\n        return 0\n    show_help()\n    return 0\n"
+        retornar "Lenguaje \"español\"\nPlataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfuncion mostrar_ayuda() -> entero:\n    mostrar \"" + nombre + " — Herramienta CLI en Zen Lang\"\n    mostrar \"Uso: " + nombre + " [nombre | --ayuda]\"\n    retornar 0\n\nfuncion principal() -> entero:\n    sea total: entero = cantidad_args()\n    si total >= 2:\n        sea arg1: texto = obtener_arg(1)\n        si arg1 == \"--ayuda\" o arg1 == \"--help\" o arg1 == \"-h\":\n            retornar mostrar_ayuda()\n        mostrar \"Hola, \" + arg1 + \"!\"\n        retornar 0\n    mostrar_ayuda()\n    retornar 0\n"
+
+    si plantilla == "http":
+        si en_ingles:
+            retornar "Language \"english\"\nPlatform \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfn build_json_response(status: int, body: str) -> str:\n    let reason: str = \"OK\"\n    if status == 404:\n        reason = \"Not Found\"\n    let header: str = \"HTTP/1.1 \" + int_to_str(status) + \" \" + reason + \"\\nContent-Type: application/json\\n\\n\"\n    return header + body\n\nfn route_request(path: str) -> str:\n    if path == \"/\" or path == \"/health\":\n        return build_json_response(200, \"{\\\"app\\\":\\\"" + nombre + "\\\",\\\"ok\\\":true}\")\n    return build_json_response(404, \"{\\\"error\\\":\\\"not_found\\\"}\")\n\nfn main() -> int:\n    print(route_request(\"/health\"))\n    return 0\n"
+        retornar "Lenguaje \"español\"\nPlataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfuncion construir_respuesta_json(estado: entero, cuerpo: texto) -> texto:\n    sea razon: texto = \"OK\"\n    si estado == 404:\n        razon = \"Not Found\"\n    sea cab: texto = \"HTTP/1.1 \" + entero_a_cadena(estado) + \" \" + razon + \"\\nContent-Type: application/json\\n\\n\"\n    retornar cab + cuerpo\n\nfuncion enrutar_peticion(ruta: texto) -> texto:\n    si ruta == \"/\" o ruta == \"/salud\":\n        retornar construir_respuesta_json(200, \"{\\\"app\\\":\\\"" + nombre + "\\\",\\\"ok\\\":true}\")\n    retornar construir_respuesta_json(404, \"{\\\"error\\\":\\\"no_encontrado\\\"}\")\n\nfuncion principal() -> entero:\n    mostrar enrutar_peticion(\"/salud\")\n    retornar 0\n"
+
+    si plantilla == "juego":
+        si en_ingles:
+            retornar "Language \"english\"\nPlatform \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nstruct Player:\n    x: int\n    y: int\n    score: int\n\nfn update_player(p: Player, dx: int, dy: int) -> Player:\n    return Player(p.x + dx, p.y + dy, p.score + 10)\n\nfn main() -> int:\n    let hero: Player = Player(0, 0, 0)\n    let step: int = 0\n    while step < 3:\n        hero = update_player(hero, 1, 0)\n        print(\"[" + nombre + "] tick=\" + int_to_str(step) + \" pos=(\" + int_to_str(hero.x) + \",\" + int_to_str(hero.y) + \") score=\" + int_to_str(hero.score))\n        step = step + 1\n    return 0\n"
+        retornar "Lenguaje \"español\"\nPlataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nestructura Jugador:\n    x: entero\n    y: entero\n    puntos: entero\n\nfuncion actualizar_jugador(j: Jugador, dx: entero, dy: entero) -> Jugador:\n    retornar Jugador(j.x + dx, j.y + dy, j.puntos + 10)\n\nfuncion principal() -> entero:\n    sea heroe: Jugador = Jugador(0, 0, 0)\n    sea paso: entero = 0\n    mientras paso < 3:\n        heroe = actualizar_jugador(heroe, 1, 0)\n        mostrar \"[" + nombre + "] tick=\" + entero_a_cadena(paso) + \" pos=(\" + entero_a_cadena(heroe.x) + \",\" + entero_a_cadena(heroe.y) + \") puntos=\" + entero_a_cadena(heroe.puntos)\n        paso = paso + 1\n    retornar 0\n"
+
+    # Plantilla por defecto: hola
+    si en_ingles:
+        retornar "Language \"english\"\nPlatform \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfn main() -> int:\n    print(\"Hello from " + nombre + " in Zen Lang!\")\n    return 0\n"
+    retornar "Lenguaje \"español\"\nPlataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfuncion principal() -> entero:\n    mostrar \"Hola desde " + nombre + " en Zen Lang!\"\n    retornar 0\n"
+
+funcion generar_readme_plantilla_zen(nombre: texto, plantilla: texto, entrada_nom: texto, en_ingles: booleano) -> texto:
+    si en_ingles:
+        retornar "# " + nombre + "\n\nCreated with `mazen new " + nombre + " -t " + plantilla + " --en`.\n\n## Quick Start\n\n```bash\nmazen check\nmazen run\nmazen test tests\n```\n\nEntry point: `" + entrada_nom + "`\n"
+    retornar "# " + nombre + "\n\nProyecto creado con `mazen new " + nombre + " -t " + plantilla + "`.\n\n## Primeros pasos\n\n```bash\nmazen check\nmazen run\nmazen test tests\n```\n\nPunto de entrada: `" + entrada_nom + "`\n"
+
+funcion crear_proyecto_con_plantilla_zen(carpeta: texto, plantilla_in: texto, licencia_in: texto, en_ingles: booleano) -> entero:
     si longitud_cadena(carpeta) == 0:
         mostrar "[ZenProyecto] Indica el nombre de la carpeta."
+        retornar 2
+
+    sea plantilla: texto = normalizar_plantilla_zen(plantilla_in)
+    si longitud_cadena(plantilla) == 0:
+        mostrar "[ZenProyecto] Plantilla desconocida: '" + plantilla_in + "'."
+        listar_plantillas_zen()
         retornar 2
 
     si crear_dir(carpeta) != 1:
@@ -21,21 +81,25 @@ funcion crear_proyecto_con_opciones_zen(carpeta: texto, es_libreria: booleano, l
     si longitud_cadena(lic_eff) == 0:
         lic_eff = "MIT"
 
+    sea es_libreria: booleano = (plantilla == "lib")
     sea entrada_nom: texto = "Main.zen"
-    sea main_code: texto = "Lenguaje \"español\"\nPlataforma \"Linux, Windows, Android, MacOS, WebAssembly\"\n\nfuncion principal() -> entero:\n    mostrar \"Hola desde " + nombre + " en Zen Lang!\"\n    retornar 0\n"
+    sea tipo_mz: texto = "bin"
     si es_libreria:
         entrada_nom = "lib.zen"
-        main_code = "Lenguaje \"español\"\nRegistrar \"" + nombre + "\"\n\n# Librería Zen abierta (Licencia: " + lic_eff + ")\nfuncion " + nombre + "_saludar(dest: texto) -> texto:\n    retornar \"Hola, \" + dest + \" desde " + nombre + "!\"\n"
+        tipo_mz = "lib"
 
+    sea main_code: texto = generar_codigo_main_plantilla_zen(nombre, plantilla, lic_eff, en_ingles)
     sea main_path: texto = unir_ruta(carpeta, entrada_nom)
     sea make_path: texto = unir_ruta(carpeta, "Make.mz")
     sea zm_path: texto = unir_ruta(carpeta, "Manifest.zm")
     sea lic_path: texto = unir_ruta(carpeta, "LICENSE")
+    sea readme_path: texto = unir_ruta(carpeta, "README.md")
 
     sea so_actual: texto = detectar_so_actual_fs()
-    sea make_code: texto = "# Make Zen (MZ) — Compilador Zen privado; librerías abiertas bajo la licencia de su autor\nnombre \"" + nombre + "\"\nversion \"0.1.0\"\nlicencia \"" + lic_eff + "\"\nentrada \"" + entrada_nom + "\"\nplataforma_debug \"" + so_actual + "\"\nplataforma_release \"Linux, Windows, Android, MacOS, WebAssembly\"\n"
+    sea make_code: texto = "# Make Zen (MZ) — Configuración del proyecto\nnombre \"" + nombre + "\"\nversion \"0.1.0\"\ntipo \"" + tipo_mz + "\"\nlicencia \"" + lic_eff + "\"\nentrada \"" + entrada_nom + "\"\nplataforma_debug \"" + so_actual + "\"\nplataforma_release \"Linux, Windows, Android, MacOS, WebAssembly\"\n"
     sea zm_code: texto = "# Manifest.zm — Metadatos de aplicación\nnombre \"" + nombre + "\"\npaquete \"com.zen." + nombre + "\"\nversion \"1.0\"\ncodigo_version 1\norientacion \"auto\"\n"
     sea lic_code: texto = "Licencia declarada del paquete '" + nombre + "': " + lic_eff + "\nCada librería Zen adopta libremente la licencia elegida por su autor (MIT, Apache-2.0, GPL-3.0, etc.).\n"
+    sea readme_code: texto = generar_readme_plantilla_zen(nombre, plantilla, entrada_nom, en_ingles)
 
     si no existe_archivo(main_path):
         escribir_archivo(main_path, main_code)
@@ -45,15 +109,35 @@ funcion crear_proyecto_con_opciones_zen(carpeta: texto, es_libreria: booleano, l
         escribir_archivo(zm_path, zm_code)
     si no existe_archivo(lic_path):
         escribir_archivo(lic_path, lic_code)
+    si no existe_archivo(readme_path):
+        escribir_archivo(readme_path, readme_code)
+
+    si es_libreria:
+        sea tests_dir: texto = unir_ruta(carpeta, "tests")
+        crear_dir(tests_dir)
+        sea test_path: texto = unir_ruta(tests_dir, "basico_test.zen")
+        si no existe_archivo(test_path):
+            sea test_code: texto = "Lenguaje \"español\"\nimportar \"../lib.zen\"\n\nfuncion principal() -> entero:\n    sea saludo: texto = " + nombre + "_saludar(\"Zen\")\n    si longitud_cadena(saludo) == 0:\n        mostrar \"FAIL basico_test\"\n        retornar 1\n    mostrar \"PASS basico_test: \" + saludo\n    retornar 0\n"
+            si en_ingles:
+                test_code = "Language \"english\"\nimport \"../lib.zen\"\n\nfn main() -> int:\n    let greeting: str = " + nombre + "_greet(\"Zen\")\n    if string_len(greeting) == 0:\n        print(\"FAIL basic_test\")\n        return 1\n    print(\"PASS basic_test: \" + greeting)\n    return 0\n"
+            escribir_archivo(test_path, test_code)
 
     si es_libreria:
         mostrar "[ZenProyecto] Librería abierta '" + nombre + "' (licencia " + lic_eff + ") creada en " + carpeta
+        mostrar "  Siguiente paso: cd " + carpeta + " && zen vm tests/basico_test.zen"
     sino:
-        mostrar "[ZenProyecto] Proyecto '" + nombre + "' (licencia " + lic_eff + ") creado en " + carpeta
+        mostrar "[ZenProyecto] Proyecto '" + nombre + "' (plantilla " + plantilla + ", licencia " + lic_eff + ") creado en " + carpeta
+        mostrar "  Siguiente paso: cd " + carpeta + " && zen vm " + entrada_nom
     retornar 0
 
+funcion crear_proyecto_con_opciones_zen(carpeta: texto, es_libreria: booleano, licencia_in: texto) -> entero:
+    sea tpl: texto = "hola"
+    si es_libreria:
+        tpl = "lib"
+    retornar crear_proyecto_con_plantilla_zen(carpeta, tpl, licencia_in, falso)
+
 funcion crear_proyecto_zen(carpeta: texto) -> entero:
-    retornar crear_proyecto_con_opciones_zen(carpeta, falso, "MIT")
+    retornar crear_proyecto_con_plantilla_zen(carpeta, "hola", "MIT", falso)
 
 funcion limpiar_proyecto_zen(ruta: texto) -> entero:
     sea objetivo: texto = ruta
@@ -67,3 +151,4 @@ funcion limpiar_proyecto_zen(ruta: texto) -> entero:
         retornar 0
     mostrar "[ZenProyecto] No se pudo eliminar completamente: " + objetivo
     retornar 1
+

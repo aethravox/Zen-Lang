@@ -100,6 +100,93 @@ funcion formatear_diagnostico(sm: SourceMapZen, diag: DiagnosticoZen) -> texto:
     out = out + "  " + sep + " | " + crear_caret_linea(sp.columna, sp.largo)
     retornar out
 
+funcion min_tres_diag(a: entero, b: entero, c: entero) -> entero:
+    sea m: entero = a
+    si b < m:
+        m = b
+    si c < m:
+        m = c
+    retornar m
+
+funcion distancia_edicion_diag(a: texto, b: texto) -> entero:
+    sea na: entero = longitud_cadena(a)
+    sea nb: entero = longitud_cadena(b)
+    si na == 0:
+        retornar nb
+    si nb == 0:
+        retornar na
+    sea fila_prev: lista = []
+    sea j: entero = 0
+    mientras j <= nb:
+        agregar_elemento(fila_prev, j)
+        j = j + 1
+    sea i: entero = 1
+    mientras i <= na:
+        sea fila_act: lista = [i]
+        sea ca: entero = caracter_en(a, i - 1)
+        sea col: entero = 1
+        mientras col <= nb:
+            sea costo: entero = 1
+            si ca == caracter_en(b, col - 1):
+                costo = 0
+            sea del_v: entero = fila_prev[col] + 1
+            sea ins_v: entero = fila_act[col - 1] + 1
+            sea sub_v: entero = fila_prev[col - 1] + costo
+            agregar_elemento(fila_act, min_tres_diag(del_v, ins_v, sub_v))
+            col = col + 1
+        fila_prev = fila_act
+        i = i + 1
+    retornar fila_prev[nb]
+
+funcion sugerir_identificador_cercano(nombre: texto, candidatos: lista) -> texto:
+    sea n_nom: entero = longitud_cadena(nombre)
+    si n_nom == 0:
+        retornar ""
+    sea umbral: entero = n_nom / 2
+    si umbral < 1:
+        umbral = 1
+    si umbral > 3:
+        umbral = 3
+    sea mejor: texto = ""
+    sea mejor_dist: entero = umbral + 1
+    sea i: entero = 0
+    mientras i < longitud(candidatos):
+        sea cand: texto = candidatos[i]
+        si cand != nombre y longitud_cadena(cand) > 0:
+            sea d: entero = distancia_edicion_diag(nombre, cand)
+            si d > 0 y d < mejor_dist:
+                mejor_dist = d
+                mejor = cand
+        i = i + 1
+    retornar mejor
+
+funcion sugerir_ayuda_por_mensaje(msg: texto) -> texto:
+    si buscar_cadena(msg, "esperaba ':'", 0) >= 0 o buscar_cadena(msg, "Expected ':'", 0) >= 0:
+        retornar "termina la cabecera de 'si', 'mientras', 'para' o 'funcion' con ':' (o abre un bloque con '{ ... }')"
+    si buscar_cadena(msg, "esperaba Float", 0) >= 0 o buscar_cadena(msg, "esperado 'decimal'", 0) >= 0 o buscar_cadena(msg, "declaró Float", 0) >= 0:
+        retornar "usa un literal decimal (ej. 1.0) o multiplica por 1.0 para convertir un entero a decimal"
+    si buscar_cadena(msg, "esperaba Int", 0) >= 0 o buscar_cadena(msg, "declaró Int", 0) >= 0:
+        retornar "revisa que el valor sea un número entero o convierte con convertir_entero(...)"
+    si buscar_cadena(msg, "esperaba nombre de variable", 0) >= 0:
+        retornar "evita usar palabras reservadas como 'fin', 'si', 'para', 'sea' o 'en' como nombre de variable (prueba 'pos_fin' o 'limite')"
+    si buscar_cadena(msg, "no declarada", 0) >= 0 o buscar_cadena(msg, "no definida", 0) >= 0 o buscar_cadena(msg, "Undeclared", 0) >= 0 o buscar_cadena(msg, "not defined", 0) >= 0:
+        retornar "declara la variable o función antes de usarla, revisa si hay un error de tipeo o importa el módulo con `importar \"ruta.zen\"`"
+    si buscar_cadena(msg, "no existe", 0) >= 0 o buscar_cadena(msg, "No se encontró el módulo", 0) >= 0:
+        retornar "verifica que la ruta del archivo o módulo sea correcta relativa al archivo actual"
+    si buscar_cadena(msg, "use-after-move", 0) >= 0 o buscar_cadena(msg, "después de movimiento", 0) >= 0:
+        retornar "presta el valor con '&x' si solo lo vas a leer, o clónalo antes de moverlo"
+    si buscar_cadena(msg, "Préstamo mutable inválido", 0) >= 0 o buscar_cadena(msg, "referencia inmutable", 0) >= 0:
+        retornar "no puedes tener '&mut' mientras exista otro préstamo activo; termina primero el préstamo anterior o usa campos distintos"
+    si buscar_cadena(msg, "argumentos", 0) >= 0 o buscar_cadena(msg, "expects", 0) >= 0:
+        retornar "comprueba la firma de la función: el número de argumentos enviados debe coincidir exactamente"
+    si buscar_cadena(msg, "tipo", 0) >= 0 o buscar_cadena(msg, "Tipo ", 0) >= 0 o buscar_cadena(msg, "Type mismatch", 0) >= 0:
+        retornar "revisa que los tipos de los operandos, parámetros o retorno coincidan (entero, decimal, texto, booleano)"
+    si buscar_cadena(msg, "duplicad", 0) >= 0:
+        retornar "elimina la declaración o importación repetida"
+    si buscar_cadena(msg, "división por cero", 0) >= 0 o buscar_cadena(msg, "division by zero", 0) >= 0:
+        retornar "asegúrate de validar que el divisor sea != 0 antes de dividir"
+    retornar ""
+
 funcion formatear_diagnostico_con_ayuda(sm: SourceMapZen, diag: DiagnosticoZen, ayuda: texto, comando_fix: texto) -> texto:
     sea nl: texto = codigo_a_cadena(10)
     sea es_mz: booleano = color_habilitado()
@@ -110,6 +197,9 @@ funcion formatear_diagnostico_con_ayuda(sm: SourceMapZen, diag: DiagnosticoZen, 
         ruta = sm.rutas[sp.archivo_id]
         sea fuente_diag: texto = sm.fuentes[sp.archivo_id]
         linea_src = extraer_linea_texto(fuente_diag, sp.linea)
+    sea ayuda_eff: texto = ayuda
+    si longitud_cadena(ayuda_eff) == 0:
+        ayuda_eff = sugerir_ayuda_por_mensaje(diag.mensaje)
     sea sev_raw: texto = diag.severidad
     sea es_warn: booleano = (sev_raw == "aviso" o sev_raw == "warning" o sev_raw == "advertencia")
     sea ln_s: texto = entero_a_cadena(sp.linea)
@@ -126,8 +216,8 @@ funcion formatear_diagnostico_con_ayuda(sm: SourceMapZen, diag: DiagnosticoZen, 
                 sp_p = sp_p + " "
                 kp = kp + 1
             out_p = out_p + nl + "  " + ln_s + " | " + linea_src + nl + "  " + sp_p + " | " + crear_caret_linea(sp.columna, sp.largo)
-        si longitud_cadena(ayuda) > 0:
-            out_p = out_p + nl + "  help: " + ayuda
+        si longitud_cadena(ayuda_eff) > 0:
+            out_p = out_p + nl + "  help: " + ayuda_eff
         si longitud_cadena(comando_fix) > 0:
             out_p = out_p + nl + "  fix: " + comando_fix
         retornar out_p
@@ -149,11 +239,22 @@ funcion formatear_diagnostico_con_ayuda(sm: SourceMapZen, diag: DiagnosticoZen, 
         out_m = out_m + nl + envolver_color("1;34", "  " + pad + " |")
         out_m = out_m + nl + envolver_color("1;34", "  " + ln_s + " | ") + linea_src
         out_m = out_m + nl + envolver_color("1;34", "  " + pad + " | ") + caret_c
-    si longitud_cadena(ayuda) > 0:
-        out_m = out_m + nl + envolver_color("1;34", "  " + pad + " = ") + envolver_color("1;36", "ayuda: ") + ayuda
+    si longitud_cadena(ayuda_eff) > 0:
+        out_m = out_m + nl + envolver_color("1;34", "  " + pad + " = ") + envolver_color("1;36", "ayuda: ") + ayuda_eff
     si longitud_cadena(comando_fix) > 0:
         out_m = out_m + nl + envolver_color("1;34", "  " + pad + " = ") + envolver_color("1;32", "sugerencia: ") + "ejecuta `" + comando_fix + "` (cambio seguro)"
     retornar out_m
+
+funcion formatear_diagnostico_inteligente(sm: SourceMapZen, diag: DiagnosticoZen, simbolo_err: texto, candidatos: lista) -> texto:
+    sea ayuda: texto = sugerir_ayuda_por_mensaje(diag.mensaje)
+    si longitud_cadena(simbolo_err) > 0 y longitud(candidatos) > 0:
+        sea sug: texto = sugerir_identificador_cercano(simbolo_err, candidatos)
+        si longitud_cadena(sug) > 0:
+            si longitud_cadena(ayuda) > 0:
+                ayuda = "¿quisiste decir '" + sug + "'? (" + ayuda + ")"
+            sino:
+                ayuda = "¿quisiste decir '" + sug + "'?"
+    retornar formatear_diagnostico_con_ayuda(sm, diag, ayuda, "")
 
 funcion formatear_resumen_avisos_fix(total: entero, ruta: texto) -> texto:
     si total <= 0:

@@ -262,6 +262,12 @@ funcion principal() -> entero:
             mostrar estado_cargo("LLC", llc_bin)
         sino:
             mostrar aviso_cargo("llc no encontrado en PATH")
+        si es_directorio("Zelibrs"):
+            mostrar estado_cargo("Zelibrs", "disponibles en Zelibrs/")
+        sino:
+            mostrar aviso_cargo("No se encontró carpeta Zelibrs/ en el directorio actual")
+        si es_directorio("examples"):
+            mostrar estado_cargo("Ejemplos", "disponibles en examples/")
         retornar 0
 
     si cmd == "check" o cmd == "revisar" o cmd == "verificar" o cmd == "comprobar":
@@ -272,26 +278,35 @@ funcion principal() -> entero:
 
     si cmd == "new" o cmd == "nuevo":
         si no es_modo_mazen_cli():
-            mostrar texto_rojo("error:") + " El comando '" + cmd + "' pertenece exclusivamente a 'mazen'. Usa: mazen new <carpeta> [--lib] [--license <SPDX>]"
+            mostrar texto_rojo("error:") + " El comando '" + cmd + "' pertenece exclusivamente a 'mazen'. Usa: mazen new <carpeta> [-t hola|lib|cli|http|juego] [--en] [--license <SPDX>]"
             retornar 1
         si total < 3:
-            mostrar "Uso: mazen new <carpeta> [--lib] [--license <MIT|Apache-2.0|GPL-3.0|...>]"
+            mostrar "Uso: mazen new <carpeta> [-t hola|lib|cli|http|juego] [--lib] [--en] [--license <MIT|Apache-2.0|GPL-3.0|...>]"
+            listar_plantillas_zen()
             retornar 2
         sea new_carp: texto = ""
-        sea new_es_lib: booleano = falso
+        sea new_tpl: texto = "hola"
         sea new_lic: texto = "MIT"
+        sea new_en: booleano = falso
         sea ni_a: entero = 2
         mientras ni_a < total:
             sea na_arg: texto = obtener_arg(ni_a)
-            si na_arg == "--lib" o na_arg == "--libreria":
-                new_es_lib = verdadero
+            si na_arg == "--plantillas" o na_arg == "--templates" o na_arg == "--listar-plantillas":
+                retornar listar_plantillas_zen()
+            sino si na_arg == "--lib" o na_arg == "--libreria":
+                new_tpl = "lib"
+            sino si na_arg == "--en" o na_arg == "--english" o na_arg == "--ingles":
+                new_en = verdadero
+            sino si (na_arg == "-t" o na_arg == "--template" o na_arg == "--plantilla") y ni_a + 1 < total:
+                new_tpl = obtener_arg(ni_a + 1)
+                ni_a = ni_a + 1
             sino si (na_arg == "--license" o na_arg == "--licencia" o na_arg == "-l") y ni_a + 1 < total:
                 new_lic = obtener_arg(ni_a + 1)
                 ni_a = ni_a + 1
             sino si longitud_cadena(new_carp) == 0 y no empieza_con(na_arg, "-"):
                 new_carp = na_arg
             ni_a = ni_a + 1
-        retornar crear_proyecto_con_opciones_zen(new_carp, new_es_lib, new_lic)
+        retornar crear_proyecto_con_plantilla_zen(new_carp, new_tpl, new_lic, new_en)
 
     si cmd == "clean" o cmd == "limpiar":
         si no es_modo_mazen_cli():

@@ -158,15 +158,7 @@ funcion limpiar_detalle_error_llvmz(detalle: texto) -> texto:
     retornar recortar_espacios(subcadena(detalle, p_fin + 1, longitud_cadena(detalle)))
 
 funcion sugerir_ayuda_error_llvmz(detalle: texto) -> texto:
-    si buscar_cadena(detalle, "no existe", 0) >= 0:
-        retornar "verifica que la ruta del archivo o módulo exista"
-    si buscar_cadena(detalle, "no declarada", 0) >= 0 o buscar_cadena(detalle, "no definid", 0) >= 0:
-        retornar "declara la variable/función antes de usarla o importa el módulo correspondiente"
-    si buscar_cadena(detalle, "tipo", 0) >= 0:
-        retornar "revisa que los tipos de los operandos, parámetros o retorno coincidan"
-    si buscar_cadena(detalle, "duplicad", 0) >= 0:
-        retornar "elimina la declaración o importación repetida"
-    retornar ""
+    retornar sugerir_ayuda_por_mensaje(detalle)
 
 funcion imprimir_errores_llvmz(nodos: lista) -> entero:
     sea total_res: entero = longitud(nodos)
