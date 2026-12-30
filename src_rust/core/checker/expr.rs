@@ -263,31 +263,34 @@ pub(super) fn check_expr(
             lang,
         } => {
             let inner_ty = check_expr(expr, fn_sigs, struct_defs, vis, vars, freed, borrows, mem_mode)?;
-            if let Some(owner) = BorrowState::root_var(expr) {
-                if *mutable && matches!(vars.get(owner), Some(ZenType::Ref { mutable: false, .. })) {
+            if let Some(owner_path) = BorrowState::place_path(expr) {
+                let root_owner = BorrowState::root_var(expr).unwrap_or(owner_path.as_str());
+                if *mutable
+                    && matches!(vars.get(root_owner), Some(ZenType::Ref { mutable: false, .. }))
+                {
                     let msg = match lang {
                         Lang::Spanish => format!(
                             "No se puede prestar de forma mutable '&mut' la referencia inmutable '{}'",
-                            owner
+                            root_owner
                         ),
                         Lang::English => format!(
                             "Cannot mutably borrow '&mut' immutable reference '{}'",
-                            owner
+                            root_owner
                         ),
                     };
                     return Err(Diagnostic::new(*span, *lang, msg));
                 }
-                let (has_shared, has_mut, holder) = borrows.owner_borrow_status(owner);
+                let (has_shared, has_mut, holder) = borrows.owner_borrow_status(&owner_path);
                 if *mutable && (has_shared || has_mut) {
                     let hname = holder.unwrap_or_else(|| "?".to_string());
                     let msg = match lang {
                         Lang::Spanish => format!(
                             "Préstamo mutable inválido de '{}': ya tiene un préstamo activo por '{}'",
-                            owner, hname
+                            owner_path, hname
                         ),
                         Lang::English => format!(
                             "Invalid mutable borrow of '{}': already borrowed by '{}'",
-                            owner, hname
+                            owner_path, hname
                         ),
                     };
                     return Err(Diagnostic::new(*span, *lang, msg));
@@ -297,11 +300,11 @@ pub(super) fn check_expr(
                     let msg = match lang {
                         Lang::Spanish => format!(
                             "Préstamo inmutable inválido de '{}': ya existe un préstamo mutable activo por '{}'",
-                            owner, hname
+                            owner_path, hname
                         ),
                         Lang::English => format!(
                             "Invalid immutable borrow of '{}': already mutably borrowed by '{}'",
-                            owner, hname
+                            owner_path, hname
                         ),
                     };
                     return Err(Diagnostic::new(*span, *lang, msg));

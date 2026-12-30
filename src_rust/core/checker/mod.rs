@@ -88,12 +88,25 @@ pub(super) struct BorrowState {
 }
 
 impl BorrowState {
+    pub(super) fn places_overlap(a: &str, b: &str) -> bool {
+        if a == b {
+            return true;
+        }
+        if a.len() < b.len() {
+            b.as_bytes().get(a.len()) == Some(&b'.') && b.starts_with(a)
+        } else if b.len() < a.len() {
+            a.as_bytes().get(b.len()) == Some(&b'.') && a.starts_with(b)
+        } else {
+            false
+        }
+    }
+
     pub(super) fn owner_borrow_status(&self, owner: &str) -> (bool, bool, Option<String>) {
         let mut has_shared = false;
         let mut has_mut = false;
         let mut first_holder = None;
         for (holder, (o, is_mut)) in &self.active {
-            if o == owner {
+            if Self::places_overlap(o, owner) {
                 if *is_mut {
                     has_mut = true;
                 } else {
@@ -109,6 +122,18 @@ impl BorrowState {
 
     pub(super) fn release_holder(&mut self, holder: &str) {
         self.active.remove(holder);
+    }
+
+    pub(super) fn place_path(expr: &Expr) -> Option<String> {
+        match expr {
+            Expr::Var(name, _) => Some(name.clone()),
+            Expr::FieldAccess { target, field, .. } => {
+                Self::place_path(target).map(|p| format!("{}.{}", p, field))
+            }
+            Expr::Index { target, .. } => Self::place_path(target),
+            Expr::Borrow { expr, .. } => Self::place_path(expr),
+            _ => None,
+        }
     }
 
     pub(super) fn root_var(expr: &Expr) -> Option<&str> {

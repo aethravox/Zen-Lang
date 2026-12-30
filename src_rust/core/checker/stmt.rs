@@ -98,10 +98,8 @@ pub(super) fn check_stmt(
             }
             borrows.release_holder(name);
             if let Expr::Borrow { mutable, expr, .. } = value {
-                if let Some(owner) = BorrowState::root_var(expr) {
-                    borrows
-                        .active
-                        .insert(name.clone(), (owner.to_string(), *mutable));
+                if let Some(owner) = BorrowState::place_path(expr) {
+                    borrows.active.insert(name.clone(), (owner, *mutable));
                 }
             }
             vars.insert(name.clone(), ty.clone().unwrap_or(inferred));
@@ -195,18 +193,19 @@ pub(super) fn check_stmt(
                 };
                 return Err(Diagnostic::new(*span, *lang, msg));
             }
-            if let Some(root) = BorrowState::root_var(target) {
-                let (has_shared, has_mut, holder) = borrows.owner_borrow_status(root);
+            if let Some(target_path) = BorrowState::place_path(target) {
+                let full_path = format!("{}.{}", target_path, field);
+                let (has_shared, has_mut, holder) = borrows.owner_borrow_status(&full_path);
                 if has_shared || has_mut {
                     let hname = holder.unwrap_or_else(|| "?".to_string());
                     let msg = match lang {
                         Lang::Spanish => format!(
                             "No se puede modificar '{}.{}' mientras '{}' está prestada por '{}'",
-                            root, field, root, hname
+                            target_path, field, target_path, hname
                         ),
                         Lang::English => format!(
                             "Cannot mutate '{}.{}' while '{}' is borrowed by '{}'",
-                            root, field, root, hname
+                            target_path, field, target_path, hname
                         ),
                     };
                     return Err(Diagnostic::new(*span, *lang, msg));

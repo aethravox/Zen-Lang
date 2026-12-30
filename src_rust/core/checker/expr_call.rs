@@ -58,11 +58,17 @@ pub(super) fn check_call_expr(
             lang: blang,
         } = a
         {
-            if let Some(owner) = BorrowState::root_var(bexpr) {
-                let entry = call_borrows
-                    .entry(owner.to_string())
-                    .or_insert((false, false));
-                if (*mutable && (entry.0 || entry.1)) || (!*mutable && entry.1) {
+            if let Some(owner) = BorrowState::place_path(bexpr) {
+                let mut conflict = false;
+                for (existing, (has_sh, has_mu)) in &call_borrows {
+                    if BorrowState::places_overlap(existing, &owner)
+                        && ((*mutable && (*has_sh || *has_mu)) || (!*mutable && *has_mu))
+                    {
+                        conflict = true;
+                        break;
+                    }
+                }
+                if conflict {
                     let msg = match blang {
                         Lang::Spanish => format!(
                             "Conflicto de préstamos en la llamada a '{}': '{}' se presta más de una vez de forma incompatible",
@@ -75,6 +81,7 @@ pub(super) fn check_call_expr(
                     };
                     return Err(Diagnostic::new(*bspan, *blang, msg));
                 }
+                let entry = call_borrows.entry(owner).or_insert((false, false));
                 if *mutable {
                     entry.1 = true;
                 } else {
@@ -183,11 +190,17 @@ pub(super) fn check_call_indirect_expr(
             lang: blang,
         } = a
         {
-            if let Some(owner) = BorrowState::root_var(bexpr) {
-                let entry = call_borrows
-                    .entry(owner.to_string())
-                    .or_insert((false, false));
-                if (*mutable && (entry.0 || entry.1)) || (!*mutable && entry.1) {
+            if let Some(owner) = BorrowState::place_path(bexpr) {
+                let mut conflict = false;
+                for (existing, (has_sh, has_mu)) in &call_borrows {
+                    if BorrowState::places_overlap(existing, &owner)
+                        && ((*mutable && (*has_sh || *has_mu)) || (!*mutable && *has_mu))
+                    {
+                        conflict = true;
+                        break;
+                    }
+                }
+                if conflict {
                     let msg = match blang {
                         Lang::Spanish => format!(
                             "Conflicto de préstamos en llamada: '{}' se presta más de una vez de forma incompatible",
@@ -200,6 +213,7 @@ pub(super) fn check_call_indirect_expr(
                     };
                     return Err(Diagnostic::new(*bspan, *blang, msg));
                 }
+                let entry = call_borrows.entry(owner).or_insert((false, false));
                 if *mutable {
                     entry.1 = true;
                 } else {
