@@ -25,9 +25,15 @@ funcion leer_dos_cajas(x: &mut CajaNLL, y: &mut CajaNLL) -> entero:
 
 funcion probar_nll_y_campos() -> entero:
     sea w: EnvolturaNLL = EnvolturaNLL(CajaNLL(5), CajaNLL(6))
-    sea ra: &CajaNLL = &w.a
-    sea va: entero = ra.valor
-    sea s: entero = leer_dos_cajas(&mut w.a, &mut w.b)
+    sea va: entero = 0
+    si verdadero:
+        sea ra: &CajaNLL = &w.a
+        va = ra.valor
+    sea s: entero = 0
+    si verdadero:
+        sea ma: &mut CajaNLL = &mut w.a
+        sea mb: &mut CajaNLL = &mut w.b
+        s = leer_dos_cajas(ma, mb)
     si va != 5 o s != 41:
         retornar -1
     retornar w.a.valor + w.b.valor

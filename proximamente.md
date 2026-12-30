@@ -2,7 +2,7 @@
 
 Este documento reúne **absolutamente todo** lo que falta por mejorar, completar y migrar en el compilador puro en Zen (`zen-lang-repo/src/`, sin modificar `src_rust/`), incluyendo la comparación real contra los repositorios originales en Rust (`arxi`, `forja3d`, `forja3d-physics`).
 
-**Estado actual estimado del compilador vs Rust (sin ecosistema): revisado en código (`~42–48 / 200` donde `100` = `rustc` en producción; `~28–35 / 200` con ecosistema).** *(Ya conectado: `mir_bridge.zen` en `ZenLLVM` con `alloca` alineado, declaraciones `@llvm.{s,u}{add,sub,mul}.with.overflow.i64`, `instrumentar_seguridad_ir_llvm` conectado en compilación debug de `LLVMZ/mod.zen` con anchos exactos `i8..i128`, `udiv`/`urem`, trampa `INT_MIN / -1`, remapeo multi-arista de `phi`, y corrección de doble `ret` en `@main()` cuando `principal` retorna `texto`).*
+**Estado actual estimado del compilador vs Rust (sin ecosistema): revisado en código (`~52–58 / 200` donde `100` = `rustc` en producción; `~35–42 / 200` con ecosistema).** *(Ya conectado: `mir_bridge.zen` en `ZenLLVM`, `instrumentar_seguridad_ir_llvm` en `LLVMZ/mod.zen`, `ZenBorrow` ampliado con CFG/Polonius NLL, représtamos `&mut *r`/`&*r`, two-phase borrows, grafo transitivo de lifetimes `'b: 'a`, Drop-Check LIFO, deref-move, closures `Fn`/`FnMut`/`FnOnce` y `Send`/`Sync` estructural, además de bootstrap reproducible **Stage 2 == Stage 3 == Stage 4** bit-a-bit bajo `ulimit -v 786432`).*
 
 ---
 
@@ -30,7 +30,7 @@ Ya implementado en `src/`:
 
 Ya implementado en `src/`:
 - CFG MIR con bordes `if`/`else if`/`else` y ciclos (`mientras`/`para`/`bucle`), alcanzabilidad BFS, NLL extendido a ciclos y detección XOR de movimientos condicionales (`mir.zen`, `mir_verify.zen` con flujo inter-bloque MUST/MAYBE).
-- Borrow Checker con estados por rama (estado `4`), movimientos en bucles, capturas de closures, lifetimes `'a` / `'b: 'a` y escapes indirectos (`borrow.zen`).
+- Borrow Checker `ZenBorrow` (`borrow.zen`, `borrow_p1..p4.zen`): estados por rama `if`/`else` y `elegir`/`match` (estado `4`), campos anidados disjuntos vs solapados (`x.a.x`/`x.a.y`), re-inicialización parcial, movimientos en bucles, Polonius/NLL sobre CFG y back-edges de bucles, représtamos (`&mut *r`, `&*r`) con suspensión del padre, *two-phase borrows* en métodos, propagación/transferencia de alias en `&mut`, lifetimes `'a` / grafo transitivo `'b: 'a` / elisión y varianza `&`→`&mut`, Drop-Check LIFO en salida de ámbito, detección de *deref-move* (`E0507`), clasificación de closures `Fn`/`FnMut`/`FnOnce` y `Send`/`Sync` estructural sobre campos de structs (29/29 casos + 0 falsos positivos en los 196 archivos del compilador).
 - Elaboración LIFO de drops en `raii.zen` (incluyendo `retornar`/`romper`/`continuar`) y subcomando `zen raii-ir`.
 - Runtime LLVM IR de smart pointers (`%zen.Rc`, `%zen.Arc` atómico con `acq_rel` + `fence acquire`, `%zen.Mutex` con `cmpxchg`, `%zen.RefCell`) con enlace automático en `LLVMZ/mod.zen`.
 - **Instrumentación de seguridad conectada en debug (`LLVMZ/mod.zen` → `instrumentar_seguridad_ir_llvm`):** trampas de overflow (`@llvm.{sadd,ssub,smul}.with.overflow.{i8..i128}` → `@zen_rt_panic_overflow()`), división/módulo por cero en **`sdiv`/`srem`/`udiv`/`urem`** (`@zen_rt_panic_div_zero()`), trampa **`INT_MIN / -1`**, declaraciones deduplicadas automáticas, y remapeo SSA multi-arista de `phi` (incluyendo `, %lbl]` y `, %lbl ]`).
@@ -42,7 +42,7 @@ Ya implementado en `src/`:
 - [ ] **Reemplazar el emisor principal AST→LLVM** (`core/backend/llvm.zen`) por el pipeline completo `AST -> HIR -> THIR -> MIR -> LLVM IR` con resolución total de llamadas y expresiones complejas.
 - [ ] **Extender *drop flags* y destructores `Drop::soltar` al emisor principal AST→LLVM** (ya materializados en `mir-ir`) con tracking de propiedad/alias para no producir *double-free*.
 - [ ] **Chequeo de límites de arreglos/slices en el emisor principal** e integración directa de `checked_*`/`wrapping_*`/`saturating_*` desde sintaxis de usuario (helper IR `emitir_chequeo_limites_slice_ir` ya listo en `mir_llvm_ops.zen`).
-- [ ] **Subtipado de regiones (Polonius / NLL basado en hechos CFG)** y elisión automática completa de lifetimes en structs y métodos.
+- [ ] **Subtipado completo de regiones (solver Datalog/Polonius total sobre MIR tipado sin análisis por línea)**, HRTB `for<'a>` y elisión/varianza completa en structs y métodos genéricos anidados.
 - [ ] **Unwinding / `Result<T, E>` nativo con operador `?`**, backtraces legibles en pánico (símbolo DWARF real) y `#[no_panic]` opcional.
 - [x] **Adjuntar ubicaciones `!dbg` / `!DILocation` por instrucción** en `mir-ir` (pendiente extender al emisor principal AST→LLVM y emitir `!DISubprogram` por función).
 - [ ] **Optimización de layout y nichos completa** para enums con carga útil (`Option<NonZeroU64>`, `Result<Box<T>, E>`) en el backend real, no solo en `ir_types.zen`.
@@ -88,7 +88,7 @@ Ya implementado en `src/`:
 - [ ] **Compilador 100% autosuficiente (toolchain embebido):**
   - Empaquetar/distribuir `libLLVM` + `ld.lld` (o un emisor ELF/PE/Mach-O/DEX propio a futuro).
   - Empaquetar o reemplazar `javac`/`kotlinc`/`keytool`/`aapt2`/`d8` para compilar y firmar APKs Android sin depender de instalaciones externas.
-  - Verificación real end-to-end de **auto-hospedaje (bootstrap stage 0 → stage 1 → stage 2 idénticos)**.
+  - [x] Verificación real end-to-end de **auto-hospedaje (bootstrap stage 0 → stage 1 → stage 2 == stage 3 == stage 4 bit-a-bit idénticos)**.
 - [ ] **Zelibrs / `mazen`:**
   - Registro remoto con checksums SHA-256, lockfile `Make.lock`, resolución semántica de versiones (SemVer), *workspaces* multi-paquete y caché local.
   - **Depurador, profiler y benchmarks** (`mazen bench`, `mazen doc` generador de documentación HTML/MD).
