@@ -1,0 +1,220 @@
+Lenguaje "español"
+Registrar "ZenCLIDispatchIRP2"
+importar "../LLVMZ/mod.zen"
+importar "../LLVMZ/platform.zen"
+importar "../LLVMZ/rt_linux.zen"
+importar "../LLVMZ/rt_windows.zen"
+importar "../LLVMZ/rt_windows_io.zen"
+importar "../LLVMZ/rt_portable.zen"
+importar "../LLVMZ/rt_strings_ir.zen"
+importar "../LLVMZ/rt_lists_ir.zen"
+importar "../LLVMZ/rt_maps_ir.zen"
+importar "../LLVMZ/closures_ir.zen"
+importar "../LLVMZ/collections_ir.zen"
+importar "../LLVMZ/vgz_ir.zen"
+importar "../LLVMZ/llvm_so.zen"
+importar "../LLVMZ/ir_verifier.zen"
+importar "../LLVMZ/ir_types.zen"
+importar "../LLVMZ/emit_module.zen"
+importar "../LLVMZ/emit_expr.zen"
+importar "../LLVMZ/emit_call.zen"
+importar "../LLVMZ/panics_ir.zen"
+importar "../LLVMZ/floats_ir.zen"
+importar "../LLVMZ/driver.zen"
+importar "../core/frontend/desugar.zen"
+importar "../core/tokens.zen"
+importar "../core/mir.zen"
+importar "../core/checker/expr.zen"
+importar "../core/frontend/raii.zen"
+importar "../core/frontend/borrow.zen"
+importar "../core/frontend/generics.zen"
+importar "../tools/fs.zen"
+importar "flags.zen"
+importar "system_cmd.zen"
+importar "build_cmd.zen"
+importar "lsp_multi.zen"
+
+funcion normalizar_linea_fmt_lsp_cli(raw: texto) -> texto:
+    sea n: entero = longitud_cadena(raw)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(raw, i)
+        si c == 9:
+            agregar_elemento(out, "    ")
+        sino si c != 13:
+            agregar_elemento(out, subcadena(raw, i, i + 1))
+        i = i + 1
+    sea conv: texto = unir_textos(out)
+    sea fin_i: entero = longitud_cadena(conv)
+    mientras fin_i > 0 y caracter_en(conv, fin_i - 1) == 32:
+        fin_i = fin_i - 1
+    retornar subcadena(conv, 0, fin_i)
+
+funcion construir_formatting_json_lsp_cli(src: texto) -> texto:
+    sea edits: lista = []
+    sea n: entero = longitud_cadena(src)
+    sea ini: entero = 0
+    sea i: entero = 0
+    sea ln_num: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(src, i) == 10:
+            sea raw_ln: texto = subcadena(src, ini, i)
+            sea norm_ln: texto = normalizar_linea_fmt_lsp_cli(raw_ln)
+            sea sin_cr: texto = raw_ln
+            si longitud_cadena(raw_ln) > 0 y caracter_en(raw_ln, longitud_cadena(raw_ln) - 1) == 13:
+                sin_cr = subcadena(raw_ln, 0, longitud_cadena(raw_ln) - 1)
+            si norm_ln != sin_cr:
+                sea edit: texto = "{\"range\":{\"start\":{\"line\":" + entero_a_cadena(ln_num) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(ln_num) + ",\"character\":" + entero_a_cadena(longitud_cadena(sin_cr)) + "}},\"newText\":\"" + escapar_json_lsp_cli(norm_ln) + "\"}"
+                agregar_elemento(edits, edit)
+            ini = i + 1
+            ln_num = ln_num + 1
+        i = i + 1
+    sea out: texto = "["
+    sea k: entero = 0
+    mientras k < longitud(edits):
+        si k > 0:
+            out = out + ","
+        out = out + edits[k]
+        k = k + 1
+    retornar out + "]"
+
+funcion construir_code_actions_json_lsp_cli(uri: texto, src: texto, linea_idx: entero) -> texto:
+    sea acts: lista = []
+    sea ln: texto = obtener_linea_en_texto_lsp_cli(src, linea_idx)
+    sea norm_ln: texto = normalizar_linea_fmt_lsp_cli(ln)
+    si norm_ln != ln y longitud_cadena(ln) > 0:
+        sea fix_ws: texto = "{\"title\":\"Formatear espacios/tabs en esta línea\",\"kind\":\"quickfix\",\"edit\":{\"changes\":{\"" + escapar_json_lsp_cli(uri) + "\":[{\"range\":{\"start\":{\"line\":" + entero_a_cadena(linea_idx) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(linea_idx) + ",\"character\":" + entero_a_cadena(longitud_cadena(ln)) + "}},\"newText\":\"" + escapar_json_lsp_cli(norm_ln) + "\"}]}}}"
+        agregar_elemento(acts, fix_ws)
+    sea trim_ln: texto = recortar_espacios(ln)
+    si (buscar_cadena(trim_ln, "liberar(", 0) >= 0 o buscar_cadena(trim_ln, "extern ", 0) >= 0) y buscar_cadena(trim_ln, "inseguro", 0) < 0 y buscar_cadena(trim_ln, "unsafe", 0) < 0:
+        sea wrapped: texto = "inseguro:\n    " + trim_ln
+        sea fix_un: texto = "{\"title\":\"Envolver en bloque inseguro:\",\"kind\":\"quickfix\",\"edit\":{\"changes\":{\"" + escapar_json_lsp_cli(uri) + "\":[{\"range\":{\"start\":{\"line\":" + entero_a_cadena(linea_idx) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(linea_idx) + ",\"character\":" + entero_a_cadena(longitud_cadena(ln)) + "}},\"newText\":\"" + escapar_json_lsp_cli(wrapped) + "\"}]}}}"
+        agregar_elemento(acts, fix_un)
+    sea out: texto = "["
+    sea k: entero = 0
+    mientras k < longitud(acts):
+        si k > 0:
+            out = out + ","
+        out = out + acts[k]
+        k = k + 1
+    retornar out + "]"
+
+funcion ejecutar_lsp_stdio_cli() -> entero:
+    sea doc_uris: lista = []
+    sea doc_texts: lista = []
+    sea usar_framing: booleano = falso
+    sea vacias: entero = 0
+    mientras verdadero:
+        sea linea: texto = leer_linea()
+        si longitud_cadena(linea) == 0:
+            vacias = vacias + 1
+            si vacias >= 8:
+                retornar 0
+            continuar
+        vacias = 0
+        sea msg: texto = recortar_espacios(linea)
+        si empieza_con(msg, "Content-Length:"):
+            usar_framing = verdadero
+            continuar
+        si longitud_cadena(msg) == 0:
+            continuar
+        sea metodo: texto = extraer_valor_json_lsp_cli(msg, "method")
+        sea req_id: texto = extraer_valor_json_lsp_cli(msg, "id")
+        si metodo == "initialize":
+            si longitud_cadena(req_id) == 0:
+                req_id = "1"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,\"renameProvider\":true,\"documentFormattingProvider\":true,\"codeActionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"diagnosticProvider\":{\"interFileDependencies\":true,\"workspaceDiagnostics\":true}}}}", usar_framing)
+        sino si metodo == "shutdown":
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":null}", usar_framing)
+        sino si metodo == "exit":
+            retornar 0
+        sino si metodo == "textDocument/documentSymbol":
+            sea uri_sym: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea src_sym: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_sym)
+            sea syms_j: texto = "[]"
+            si longitud_cadena(src_sym) > 0:
+                syms_j = construir_symbols_json_lsp_cli(src_sym)
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":" + syms_j + "}", usar_framing)
+        sino si metodo == "textDocument/hover":
+            sea uri_h: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea src_h: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_h)
+            sea ln_h: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "line"))
+            sea col_h: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "character"))
+            sea sim_h: texto = extraer_ident_en_col_lsp_cli(obtener_linea_en_texto_lsp_cli(src_h, ln_h), col_h)
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":" + construir_hover_multifile_json_lsp(uri_h, doc_uris, doc_texts, sim_h) + "}", usar_framing)
+        sino si metodo == "textDocument/definition":
+            sea uri_df: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea src_df: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_df)
+            sea ln_df: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "line"))
+            sea col_df: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "character"))
+            sea sim_df: texto = extraer_ident_en_col_lsp_cli(obtener_linea_en_texto_lsp_cli(src_df, ln_df), col_df)
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":" + construir_def_multifile_json_lsp(uri_df, doc_uris, doc_texts, sim_df) + "}", usar_framing)
+        sino si metodo == "textDocument/references":
+            sea uri_rf: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea src_rf: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_rf)
+            sea ln_rf: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "line"))
+            sea col_rf: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "character"))
+            sea sim_rf: texto = extraer_ident_en_col_lsp_cli(obtener_linea_en_texto_lsp_cli(src_rf, ln_rf), col_rf)
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":" + construir_references_json_lsp(uri_rf, doc_uris, doc_texts, sim_rf) + "}", usar_framing)
+        sino si metodo == "textDocument/rename":
+            sea uri_rn: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea src_rn: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_rn)
+            sea ln_rn: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "line"))
+            sea col_rn: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "character"))
+            sea sim_rn: texto = extraer_ident_en_col_lsp_cli(obtener_linea_en_texto_lsp_cli(src_rn, ln_rn), col_rn)
+            sea new_rn: texto = extraer_valor_json_lsp_cli(msg, "newName")
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":" + construir_rename_json_lsp(uri_rn, doc_uris, doc_texts, sim_rn, new_rn) + "}", usar_framing)
+        sino si metodo == "textDocument/completion":
+            sea uri_cp: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea src_cp: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_cp)
+            sea ln_cp: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "line"))
+            sea col_cp: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "character"))
+            sea pref_cp: texto = extraer_ident_en_col_lsp_cli(obtener_linea_en_texto_lsp_cli(src_cp, ln_cp), col_cp)
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":" + construir_completion_json_lsp_cli(src_cp, pref_cp) + "}", usar_framing)
+        sino si metodo == "textDocument/formatting":
+            sea uri_fm: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea src_fm: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_fm)
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":" + construir_formatting_json_lsp_cli(src_fm) + "}", usar_framing)
+        sino si metodo == "textDocument/codeAction":
+            sea uri_ca: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            sea src_ca: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_ca)
+            sea ln_ca: entero = convertir_entero(extraer_valor_json_lsp_cli(msg, "line"))
+            si longitud_cadena(req_id) == 0:
+                req_id = "0"
+            emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":" + construir_code_actions_json_lsp_cli(uri_ca, src_ca, ln_ca) + "}", usar_framing)
+        sino si metodo == "textDocument/diagnostic" o metodo == "textDocument/didOpen" o metodo == "textDocument/didChange" o metodo == "textDocument/didSave":
+            sea uri_d: texto = extraer_valor_json_lsp_cli(msg, "uri")
+            si metodo == "textDocument/didOpen" o metodo == "textDocument/didChange":
+                sea raw_txt: texto = extraer_valor_json_lsp_cli(msg, "text")
+                si longitud_cadena(raw_txt) > 0:
+                    guardar_doc_cache_lsp_cli(doc_uris, doc_texts, uri_d, desescapar_json_lsp_cli(raw_txt))
+            sea src_d: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_d)
+            sea diags_j: texto = "[]"
+            si longitud_cadena(src_d) > 0:
+                diags_j = construir_diags_json_lsp_cli(src_d)
+            si metodo == "textDocument/diagnostic":
+                si longitud_cadena(req_id) == 0:
+                    req_id = "0"
+                emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"id\":" + req_id + ",\"result\":{\"kind\":\"full\",\"items\":" + diags_j + "}}", usar_framing)
+            sino:
+                emitir_respuesta_lsp_cli("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"" + escapar_json_lsp_cli(uri_d) + "\",\"diagnostics\":" + diags_j + "}}", usar_framing)
+    retornar 0
+
+

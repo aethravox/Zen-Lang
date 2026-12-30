@@ -1,0 +1,78 @@
+Lenguaje "español"
+Registrar "TestHMCTFEHygiene"
+
+importar "../src/core/frontend/hm_ctfe.zen"
+importar "../src/core/frontend/desugar_hygiene.zen"
+importar "../src/core/backend/safety_pass.zen"
+importar "../src/tools/mazen_eco.zen"
+
+funcion prueba_hm_unificacion_y_occurs() -> booleano:
+    sea k: lista = []
+    sea v: lista = []
+    sea errs: lista = []
+    sea ok1: booleano = unificar_hm("?T1", "entero", k, v, errs, 1)
+    sea ok2: booleano = unificar_hm("Lista<?T1>", "Lista<entero>", k, v, errs, 2)
+    sea bad_inf: booleano = unificar_hm("?T2", "Lista<?T2>", k, v, errs, 3)
+    sea bad_mix: booleano = unificar_hm("entero", "texto", k, v, errs, 4)
+    retornar ok1 y ok2 y no bad_inf y no bad_mix y longitud(errs) >= 2
+
+funcion prueba_ctfe_y_hrtb_calls() -> booleano:
+    sea cod_ok: texto = "constante funcion doble(n: entero) -> entero:\n    retornar n * 2\nconstante TAM: entero = doble(16) + 8\n"
+    sea rep_ok: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod_ok)
+    si longitud(rep_ok.errores) != 0 o rep_ok.const_evaluadas != 1:
+        retornar falso
+    sea v0: entero = rep_ok.const_valores[0]
+    si v0 != 40:
+        retornar falso
+    sea cod_bad_hrtb: texto = "funcion aplicar(f: for<'a> fn(&'a entero)) -> vacio:\n    retornar\naplicar(&local)\n"
+    sea rep_bad: ReporteHMCTFE = verificar_hm_ctfe_codigo(cod_bad_hrtb)
+    retornar longitud(rep_bad.errores) >= 1
+
+funcion prueba_higiene_macros() -> booleano:
+    sea exp1: texto = higienizar_expansion_macro_ds("sea tmp: entero = 1; tmp + $x", 1)
+    sea exp2: texto = higienizar_expansion_macro_ds("sea tmp: entero = 1; tmp + $x", 2)
+    sea bal_ok: booleano = delimitadores_balanceados_macro_hyg("(a + [b * {c}])")
+    sea bal_no: booleano = delimitadores_balanceados_macro_hyg("(a + [b)")
+    retornar exp1 != exp2 y buscar_cadena(exp1, "tmp__zen_hyg_1", 0) >= 0 y buscar_cadena(exp2, "tmp__zen_hyg_2", 0) >= 0 y bal_ok y no bal_no
+
+funcion prueba_no_panic_mangling() -> booleano:
+    sea ir_m: texto = "define i64 @zen_fn_0(i64 %a) {\n  ret i64 %a\n}\ndefine i64 @zen_fn_1(i64 %a) {\n  call void @zen_rt_panic_overflow()\n  ret i64 %a\n}\n"
+    sea fns_ord: lista = ["segura", "peligrosa"]
+    sea fns_np: lista = ["peligrosa"]
+    sea viols: lista = verificar_no_panic_mangled_ir(ir_m, fns_np, fns_ord)
+    retornar longitud(viols) == 1
+
+funcion prueba_mazen_semver_lock_ws() -> booleano:
+    sea sv1: booleano = cumple_semver_mz("1.4.2", "^1.2.0")
+    sea sv2: booleano = no cumple_semver_mz("2.0.0", "^1.2.0")
+    sea sv3: booleano = cumple_semver_mz("0.2.5", "~0.2.1")
+    sea sv4: booleano = no cumple_semver_mz("0.3.0", "~0.2.1")
+    sea ds: lista = [parsear_dependencia_linea("dep core ruta \"../core\"")]
+    sea lk: texto = generar_make_lock_determinista_mz("app", "0.1.0", ds)
+    sea lk_ok: booleano = verificar_make_lock_integridad_mz(lk)
+    sea lk_bad: booleano = no verificar_make_lock_integridad_mz("#tampered\n" + lk)
+    sea ws_n: lista = ["app", "core", "net"]
+    sea ws_d: lista = ["core,net", "", "core"]
+    sea pl: PlanWorkspaceMazen = resolver_orden_workspace_mazen(ws_n, ws_d)
+    sea cyc_d: lista = ["net", "", "app"]
+    sea pl_c: PlanWorkspaceMazen = resolver_orden_workspace_mazen(ws_n, cyc_d)
+    retornar sv1 y sv2 y sv3 y sv4 y lk_ok y lk_bad y pl.ok y longitud(pl.orden) == 3 y no pl_c.ok
+
+funcion principal() -> entero:
+    si no prueba_hm_unificacion_y_occurs():
+        mostrar "FAIL: hm_unificacion_y_occurs"
+        retornar 1
+    si no prueba_ctfe_y_hrtb_calls():
+        mostrar "FAIL: ctfe_y_hrtb_calls"
+        retornar 1
+    si no prueba_higiene_macros():
+        mostrar "FAIL: higiene_macros"
+        retornar 1
+    si no prueba_no_panic_mangling():
+        mostrar "FAIL: no_panic_mangling"
+        retornar 1
+    si no prueba_mazen_semver_lock_ws():
+        mostrar "FAIL: mazen_semver_lock_ws"
+        retornar 1
+    mostrar "PASS: hm_ctfe_hygiene_test (5/5)"
+    retornar 0
