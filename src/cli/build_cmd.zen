@@ -10,6 +10,7 @@ importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
 importar "../core/frontend/generics.zen"
 importar "../core/pipeline/mod.zen"
+importar "../core/pipeline/driver.zen"
 importar "../tools/fs.zen"
 importar "../tools/loader.zen"
 importar "../tools/loader_p1.zen"
@@ -241,6 +242,9 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
     si es_bootstrap:
         sea pc_b: PlanCompilacion = construir_plan_compilacion(entrada, host_tgt, j_eff, es_release, verdadero)
         retornar ejecutar_plan_compilacion_llvmz(pc_b, unir_ruta("zentarget", host_tgt), ejecutar_despues, extra_args)
+
+    si obtener_env("ZEN_PIPELINE") == "1":
+        retornar compilar_binario_pipeline_mir(entrada, es_release, ejecutar_despues, extra_args)
 
     retornar compilar_binario_llvmz(entrada, es_release, ejecutar_despues, extra_args)
 

@@ -398,6 +398,8 @@ funcion principal() -> entero:
                 extra = extra + escapar_sh_simple(arg_p)
             pi_b = pi_b + 1
         entrada_b = resolver_entrada_cli(entrada_b)
+        si fl_b.pipeline:
+            retornar compilar_binario_pipeline_mir(entrada_b, fl_b.release, fl_b.run_after, extra)
         retornar ejecutar_build_completo_cli(entrada_b, fl_b.target, fl_b.jobs, fl_b.release, fl_b.bootstrap, fl_b.run_after, extra)
 
     sea rc_ir_cmd: entero = despachar_comando_ir_cli(cmd, sub_args)

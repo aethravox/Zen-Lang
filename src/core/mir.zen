@@ -232,6 +232,47 @@ funcion emitir_cabecera_dwarf_mir(archivo: texto) -> texto:
     agregar_elemento(out, "!4 = !DISubroutineType(types: !{})\n")
     retornar unir_textos(out)
 
+funcion emitir_wrapper_main_mir_ir(prog: ProgramaMIR, sym_vistos: lista) -> texto:
+    sea target_idx: entero = -1
+    sea i: entero = 0
+    mientras i < longitud(prog.funciones):
+        sea fn_c: FuncionMIR = prog.funciones[i]
+        si fn_c.nombre == "principal" o fn_c.nombre == "main":
+            target_idx = i
+            romper
+        i = i + 1
+    si target_idx < 0:
+        retornar ""
+    sea fn_m: FuncionMIR = prog.funciones[target_idx]
+    si longitud(fn_m.parametros) != 0:
+        retornar ""
+    sea sym_m: texto = sym_vistos[target_idx]
+    sea ret_ll: texto = tipo_mir_a_llvm(fn_m.retorno)
+    sea out: lista = []
+    agregar_elemento(out, "define i32 @main() {\nentry:\n")
+    si ret_ll == "void":
+        agregar_elemento(out, "  call void @zen_mir_" + sym_m + "()\n")
+        agregar_elemento(out, "  ret i32 0\n}\n\n")
+        retornar unir_textos(out)
+    agregar_elemento(out, "  %__m_res = call " + ret_ll + " @zen_mir_" + sym_m + "()\n")
+    si ret_ll == "i32":
+        agregar_elemento(out, "  ret i32 %__m_res\n}\n\n")
+    sino si ret_ll == "i64" o ret_ll == "i128":
+        agregar_elemento(out, "  %__m_rc = trunc " + ret_ll + " %__m_res to i32\n")
+        agregar_elemento(out, "  ret i32 %__m_rc\n}\n\n")
+    sino si ret_ll == "i1" o ret_ll == "i8" o ret_ll == "i16":
+        sea ext_op: texto = "sext"
+        si ret_ll == "i1" o es_tipo_sin_signo_backend(fn_m.retorno):
+            ext_op = "zext"
+        agregar_elemento(out, "  %__m_rc = " + ext_op + " " + ret_ll + " %__m_res to i32\n")
+        agregar_elemento(out, "  ret i32 %__m_rc\n}\n\n")
+    sino si es_flotante_llvm_exacto(ret_ll):
+        agregar_elemento(out, "  %__m_rc = fptosi " + ret_ll + " %__m_res to i32\n")
+        agregar_elemento(out, "  ret i32 %__m_rc\n}\n\n")
+    sino:
+        agregar_elemento(out, "  ret i32 0\n}\n\n")
+    retornar unir_textos(out)
+
 funcion bajar_mir_a_llvm_ir(prog: ProgramaMIR) -> texto:
     sea out: lista = []
     sea dbg_lines: lista = []
@@ -239,6 +280,7 @@ funcion bajar_mir_a_llvm_ir(prog: ProgramaMIR) -> texto:
     sea n_fns: entero = longitud(prog.funciones)
     sea base_loc_id: entero = 5 + n_fns
     agregar_elemento(out, "; Zen Lang MIR -> LLVM 23 IR (tipos/align exactos, calls tipados, deref seguro, drop flags, DWARF por función)\n")
+    agregar_elemento(out, "target triple = \"x86_64-unknown-linux-gnu\"\n")
     agregar_elemento(out, "declare ptr @zen_rt_alloc(i64)\n")
     agregar_elemento(out, "declare void @zen_rt_free(ptr)\n")
     agregar_elemento(out, "declare void @zen_rt_drop_value(ptr)\n")
@@ -260,6 +302,7 @@ funcion bajar_mir_a_llvm_ir(prog: ProgramaMIR) -> texto:
         sea scope_id: entero = 5 + fi
         agregar_elemento(out, bajar_funcion_mir_a_llvm(fn_m, sym_ll, prog, scope_id, base_loc_id, dbg_lines, dbg_scopes))
         fi = fi + 1
+    agregar_elemento(out, emitir_wrapper_main_mir_ir(prog, sym_vistos))
     si n_fns > 0:
         agregar_elemento(out, emitir_cabecera_dwarf_mir("module.zen"))
         sea si_d: entero = 0

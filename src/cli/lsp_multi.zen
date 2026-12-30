@@ -1,0 +1,220 @@
+Lenguaje "español"
+Registrar "ZenCLILSPMulti"
+
+importar "../tools/fs.zen"
+importar "dispatch_ir_p1.zen"
+
+# ZenCLILSPMulti — Resolución multi-archivo para el servidor LSP de Zen:
+# definition/hover/references/rename a través de `importar "..."` y caché del workspace.
+
+funcion contiene_ruta_lsp_m(xs: lista, val: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(xs):
+        sea el: texto = xs[i]
+        si el == val:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion extraer_ruta_import_lsp_m(tr: texto) -> texto:
+    si no (empieza_con(tr, "importar ") o empieza_con(tr, "import ") o empieza_con(tr, "incluir ")):
+        retornar ""
+    sea q1: entero = buscar_cadena(tr, "\"", 0)
+    si q1 < 0:
+        retornar ""
+    sea q2: entero = buscar_cadena(tr, "\"", q1 + 1)
+    si q2 <= q1 + 1:
+        retornar ""
+    retornar subcadena(tr, q1 + 1, q2)
+
+funcion resolver_archivo_import_lsp_m(base_path: texto, spec: texto) -> texto:
+    sea dir: texto = directorio_padre(base_path)
+    sea c1: texto = unir_ruta(dir, spec)
+    si existe_archivo(c1) y no es_directorio(c1):
+        retornar c1
+    si no termina_en(spec, ".zen"):
+        sea c2: texto = unir_ruta(dir, spec + ".zen")
+        si existe_archivo(c2) y no es_directorio(c2):
+            retornar c2
+        sea c3: texto = unir_ruta(dir, spec + "/mod.zen")
+        si existe_archivo(c3) y no es_directorio(c3):
+            retornar c3
+    retornar ""
+
+funcion recolectar_archivos_relacionados_lsp(uri_ini: texto, doc_uris: lista, doc_texts: lista, out_uris: lista, out_srcs: lista, prof: entero) -> entero:
+    si prof > 2 o longitud(out_uris) >= 24 o longitud_cadena(uri_ini) == 0:
+        retornar longitud(out_uris)
+    si contiene_ruta_lsp_m(out_uris, uri_ini):
+        retornar longitud(out_uris)
+    sea src_ini: texto = obtener_fuente_doc_lsp_cli(doc_uris, doc_texts, uri_ini)
+    si longitud_cadena(src_ini) == 0:
+        retornar longitud(out_uris)
+    agregar_elemento(out_uris, uri_ini)
+    agregar_elemento(out_srcs, src_ini)
+    sea base_p: texto = normalizar_ruta_uri_lsp_cli(uri_ini)
+    sea lineas: lista = dividir_lineas_fs(src_ini)
+    sea i: entero = 0
+    mientras i < longitud(lineas) y longitud(out_uris) < 24:
+        sea tr: texto = recortar_espacios(lineas[i])
+        sea spec: texto = extraer_ruta_import_lsp_m(tr)
+        si longitud_cadena(spec) > 0:
+            sea res_p: texto = resolver_archivo_import_lsp_m(base_p, spec)
+            si longitud_cadena(res_p) > 0:
+                sea imp_uri: texto = "file://" + res_p
+                recolectar_archivos_relacionados_lsp(imp_uri, doc_uris, doc_texts, out_uris, out_srcs, prof + 1)
+        i = i + 1
+    retornar longitud(out_uris)
+
+funcion construir_def_multifile_json_lsp(uri_ini: texto, doc_uris: lista, doc_texts: lista, simbolo: texto) -> texto:
+    si longitud_cadena(simbolo) == 0:
+        retornar "null"
+    sea rel_uris: lista = []
+    sea rel_srcs: lista = []
+    recolectar_archivos_relacionados_lsp(uri_ini, doc_uris, doc_texts, rel_uris, rel_srcs, 0)
+    # Incluir también otros documentos abiertos en caché del workspace
+    sea di: entero = 0
+    mientras di < longitud(doc_uris):
+        sea du: texto = doc_uris[di]
+        si no contiene_ruta_lsp_m(rel_uris, du):
+            agregar_elemento(rel_uris, du)
+            agregar_elemento(rel_srcs, doc_texts[di])
+        di = di + 1
+    sea i: entero = 0
+    mientras i < longitud(rel_uris):
+        sea u: texto = rel_uris[i]
+        sea s: texto = rel_srcs[i]
+        sea ln_idx: entero = buscar_declaracion_simbolo_lsp_cli(s, simbolo)
+        si ln_idx >= 0:
+            sea fin_c: entero = longitud_cadena(simbolo)
+            retornar "{\"uri\":\"" + escapar_json_lsp_cli(u) + "\",\"range\":{\"start\":{\"line\":" + entero_a_cadena(ln_idx) + ",\"character\":0},\"end\":{\"line\":" + entero_a_cadena(ln_idx) + ",\"character\":" + entero_a_cadena(fin_c) + "}}}"
+        i = i + 1
+    retornar "null"
+
+funcion construir_hover_multifile_json_lsp(uri_ini: texto, doc_uris: lista, doc_texts: lista, simbolo: texto) -> texto:
+    si longitud_cadena(simbolo) == 0:
+        retornar "null"
+    sea rel_uris: lista = []
+    sea rel_srcs: lista = []
+    recolectar_archivos_relacionados_lsp(uri_ini, doc_uris, doc_texts, rel_uris, rel_srcs, 0)
+    sea di: entero = 0
+    mientras di < longitud(doc_uris):
+        sea du: texto = doc_uris[di]
+        si no contiene_ruta_lsp_m(rel_uris, du):
+            agregar_elemento(rel_uris, du)
+            agregar_elemento(rel_srcs, doc_texts[di])
+        di = di + 1
+    sea i: entero = 0
+    mientras i < longitud(rel_uris):
+        sea u: texto = rel_uris[i]
+        sea s: texto = rel_srcs[i]
+        sea ln_idx: entero = buscar_declaracion_simbolo_lsp_cli(s, simbolo)
+        si ln_idx >= 0:
+            sea firma: texto = recortar_espacios(obtener_linea_en_texto_lsp_cli(s, ln_idx))
+            sea md: texto = "```zen\n" + firma + "\n```\nDefinido en " + normalizar_ruta_uri_lsp_cli(u) + ":" + entero_a_cadena(ln_idx + 1)
+            retornar "{\"contents\":{\"kind\":\"markdown\",\"value\":\"" + escapar_json_lsp_cli(md) + "\"}}"
+        i = i + 1
+    retornar "null"
+
+funcion buscar_ocurrencias_linea_lsp_m(ln: texto, sym: texto, cols_out: lista) -> entero:
+    sea ns: entero = longitud_cadena(sym)
+    sea nl: entero = longitud_cadena(ln)
+    si ns == 0 o nl < ns:
+        retornar 0
+    sea pos: entero = buscar_cadena(ln, sym, 0)
+    mientras pos >= 0:
+        sea ok_l: booleano = (pos == 0) o no es_char_ident_lsp_cli(caracter_en(ln, pos - 1))
+        sea ok_r: booleano = (pos + ns == nl) o no es_char_ident_lsp_cli(caracter_en(ln, pos + ns))
+        si ok_l y ok_r:
+            agregar_elemento(cols_out, pos)
+        pos = buscar_cadena(ln, sym, pos + ns)
+    retornar longitud(cols_out)
+
+funcion construir_references_json_lsp(uri_ini: texto, doc_uris: lista, doc_texts: lista, simbolo: texto) -> texto:
+    si longitud_cadena(simbolo) == 0:
+        retornar "[]"
+    sea rel_uris: lista = []
+    sea rel_srcs: lista = []
+    recolectar_archivos_relacionados_lsp(uri_ini, doc_uris, doc_texts, rel_uris, rel_srcs, 0)
+    sea di: entero = 0
+    mientras di < longitud(doc_uris):
+        sea du: texto = doc_uris[di]
+        si no contiene_ruta_lsp_m(rel_uris, du):
+            agregar_elemento(rel_uris, du)
+            agregar_elemento(rel_srcs, doc_texts[di])
+        di = di + 1
+    sea items: lista = []
+    sea slen: entero = longitud_cadena(simbolo)
+    sea fi: entero = 0
+    mientras fi < longitud(rel_uris):
+        sea u: texto = rel_uris[fi]
+        sea lineas: lista = dividir_lineas_fs(rel_srcs[fi])
+        sea li: entero = 0
+        mientras li < longitud(lineas):
+            sea cols: lista = []
+            buscar_ocurrencias_linea_lsp_m(lineas[li], simbolo, cols)
+            sea ci: entero = 0
+            mientras ci < longitud(cols):
+                sea c0: entero = cols[ci]
+                agregar_elemento(items, "{\"uri\":\"" + escapar_json_lsp_cli(u) + "\",\"range\":{\"start\":{\"line\":" + entero_a_cadena(li) + ",\"character\":" + entero_a_cadena(c0) + "},\"end\":{\"line\":" + entero_a_cadena(li) + ",\"character\":" + entero_a_cadena(c0 + slen) + "}}}")
+                ci = ci + 1
+            li = li + 1
+        fi = fi + 1
+    sea out: texto = "["
+    sea k: entero = 0
+    mientras k < longitud(items):
+        si k > 0:
+            out = out + ","
+        out = out + items[k]
+        k = k + 1
+    retornar out + "]"
+
+funcion construir_rename_json_lsp(uri_ini: texto, doc_uris: lista, doc_texts: lista, simbolo: texto, nuevo_nombre: texto) -> texto:
+    si longitud_cadena(simbolo) == 0 o longitud_cadena(nuevo_nombre) == 0:
+        retornar "{\"changes\":{}}"
+    sea rel_uris: lista = []
+    sea rel_srcs: lista = []
+    recolectar_archivos_relacionados_lsp(uri_ini, doc_uris, doc_texts, rel_uris, rel_srcs, 0)
+    sea di: entero = 0
+    mientras di < longitud(doc_uris):
+        sea du: texto = doc_uris[di]
+        si no contiene_ruta_lsp_m(rel_uris, du):
+            agregar_elemento(rel_uris, du)
+            agregar_elemento(rel_srcs, doc_texts[di])
+        di = di + 1
+    sea slen: entero = longitud_cadena(simbolo)
+    sea esc_new: texto = escapar_json_lsp_cli(nuevo_nombre)
+    sea cambios_files: lista = []
+    sea fi: entero = 0
+    mientras fi < longitud(rel_uris):
+        sea u: texto = rel_uris[fi]
+        sea lineas: lista = dividir_lineas_fs(rel_srcs[fi])
+        sea edits: lista = []
+        sea li: entero = 0
+        mientras li < longitud(lineas):
+            sea cols: lista = []
+            buscar_ocurrencias_linea_lsp_m(lineas[li], simbolo, cols)
+            sea ci: entero = 0
+            mientras ci < longitud(cols):
+                sea c0: entero = cols[ci]
+                agregar_elemento(edits, "{\"range\":{\"start\":{\"line\":" + entero_a_cadena(li) + ",\"character\":" + entero_a_cadena(c0) + "},\"end\":{\"line\":" + entero_a_cadena(li) + ",\"character\":" + entero_a_cadena(c0 + slen) + "}},\"newText\":\"" + esc_new + "\"}")
+                ci = ci + 1
+            li = li + 1
+        si longitud(edits) > 0:
+            sea ej: texto = "["
+            sea ei: entero = 0
+            mientras ei < longitud(edits):
+                si ei > 0:
+                    ej = ej + ","
+                ej = ej + edits[ei]
+                ei = ei + 1
+            ej = ej + "]"
+            agregar_elemento(cambios_files, "\"" + escapar_json_lsp_cli(u) + "\":" + ej)
+        fi = fi + 1
+    sea body: texto = ""
+    sea bi: entero = 0
+    mientras bi < longitud(cambios_files):
+        si bi > 0:
+            body = body + ","
+        body = body + cambios_files[bi]
+        bi = bi + 1
+    retornar "{\"changes\":{" + body + "}}"

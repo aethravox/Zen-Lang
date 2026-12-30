@@ -235,7 +235,7 @@ funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: Progra
             agregar_elemento(out, "  %bc_neg_" + sid + " = icmp slt i64 " + idx_v + ", 0\n")
             agregar_elemento(out, "  br i1 %bc_neg_" + sid + ", label %bc_trap_" + sid + ", label %bc_ok_" + sid + "\n")
             agregar_elemento(out, "bc_trap_" + sid + ":\n")
-            agregar_elemento(out, "  call void @zen_rt_panic_oob(i64 " + idx_v + ", i64 0)\n")
+            agregar_elemento(out, "  call void @zen_rt_panic_oob(i64 " + idx_v + ", i64 0)" + dbg_tag + "\n")
             agregar_elemento(out, "  unreachable\n")
             agregar_elemento(out, "bc_ok_" + sid + ":\n")
             retornar 0

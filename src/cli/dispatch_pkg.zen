@@ -5,6 +5,7 @@ importar "../tools/fs.zen"
 importar "../tools/deps.zen"
 importar "../tools/registry.zen"
 importar "../tools/manifest.zen"
+importar "../tools/mazen_eco.zen"
 importar "../tools/apk_builder.zen"
 importar "../tools/apk_dex_axml.zen"
 importar "../../Zelibrs/SZ/mod.zen"
@@ -41,13 +42,31 @@ funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
         mostrar estado_cargo("Registro", reg_url)
         mostrar "  Grupos de targets: linux, android, windows, macos, wasm"
         retornar 0
+    si cmd == "semver-check":
+        si n < 2:
+            mostrar "Uso: mazen semver-check <version> <rango>"
+            retornar 1
+        si cumple_semver_mz(args[0], args[1]):
+            mostrar "OK: " + args[0] + " cumple " + args[1]
+            retornar 0
+        mostrar "FAIL: " + args[0] + " no cumple " + args[1]
+        retornar 1
+    si cmd == "lock-verify":
+        si n < 1 o no existe_archivo(args[0]):
+            mostrar "Uso: mazen lock-verify <Make.lock>"
+            retornar 1
+        si verificar_make_lock_integridad_mz(leer_archivo(args[0])):
+            mostrar "OK: checksum de integridad verificado en " + args[0]
+            retornar 0
+        mostrar "FAIL: checksum inválido o manipulado en " + args[0]
+        retornar 1
     si cmd == "lock-demo":
         si no es_modo_mazen_pkg_cli():
             retornar error_solo_mazen_pkg(cmd)
         sea ds: lista = []
         agregar_elemento(ds, parsear_dependencia_linea("dep zen_core ruta \"../src/core\""))
         agregar_elemento(ds, parsear_dependencia_linea("dep zen_http git \"https://github.com/aethravox/zen-http.git\""))
-        mostrar generar_zen_lock_texto("zen_demo", "0.1.0", ds)
+        mostrar generar_make_lock_determinista_mz("zen_demo", "0.1.0", ds)
         retornar 0
     si cmd == "vgz-demo":
         sea fb_d: Framebuffer = crear_framebuffer(48, 16)

@@ -33,6 +33,7 @@ importar "../core/checker/expr.zen"
 importar "../core/frontend/raii.zen"
 importar "../core/frontend/borrow.zen"
 importar "../core/frontend/generics.zen"
+importar "../core/frontend/hm_ctfe.zen"
 importar "../tools/fs.zen"
 importar "flags.zen"
 importar "system_cmd.zen"
@@ -115,6 +116,19 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         sea prog_m: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(leer_archivo(f_mir)))
         mostrar formatear_mir_programa(prog_m)
         retornar 0
+    si cmd == "hm-check" o cmd == "ctfe-check":
+        si n < 1:
+            mostrar "Uso: zen " + cmd + " <archivo.zen>"
+            retornar 1
+        sea f_hm: texto = args[0]
+        si no existe_archivo(f_hm):
+            mostrar "Error: no existe " + f_hm
+            retornar 1
+        sea rep_hm: ReporteHMCTFE = verificar_hm_ctfe_codigo(leer_archivo(f_hm))
+        mostrar formatear_reporte_hm_ctfe(rep_hm)
+        si longitud(rep_hm.errores) > 0:
+            retornar 1
+        retornar 0
     si cmd == "rust-check":
         si n < 1:
             mostrar "Uso: zen rust-check <archivo.zen>"
@@ -126,10 +140,12 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
         sea src_rc: texto = leer_archivo(f_rc)
         sea prog_rc: ProgramaMIR = optimizar_mir_programa(construir_mir_codigo(src_rc))
         sea rg_rc: ReporteGenericos = verificar_rasgos_y_genericos_codigo(src_rc)
+        sea hm_rc: ReporteHMCTFE = verificar_hm_ctfe_codigo(src_rc)
         sea ctx_rc: ContextoOwnership = verificar_borrow_archivo(f_rc, src_rc)
         sea rr_rc: ReporteRAII = analizar_raii_codigo(src_rc)
         mostrar "[ZenMIR] funciones CFG: " + entero_a_cadena(longitud(prog_rc.funciones))
         mostrar formatear_reporte_genericos(rg_rc)
+        mostrar formatear_reporte_hm_ctfe(hm_rc)
         mostrar formatear_reporte_borrow(ctx_rc)
         mostrar formatear_reporte_raii(rr_rc)
         sea hay_err_mir: booleano = falso
@@ -139,7 +155,7 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
             si empieza_con(av_rc, "[E_MIR_"):
                 hay_err_mir = verdadero
             mi_rc = mi_rc + 1
-        si longitud(rg_rc.errores) > 0 o longitud(ctx_rc.errores) > 0 o hay_err_mir:
+        si longitud(rg_rc.errores) > 0 o longitud(hm_rc.errores) > 0 o longitud(ctx_rc.errores) > 0 o hay_err_mir:
             retornar 1
         retornar 0
     si cmd == "layout":
@@ -433,6 +449,12 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
     si cmd == "kqueue-ir":
         mostrar emitir_kqueue_macos_ir()
         retornar 0
+    si cmd == "pipeline-build":
+        si n < 1:
+            mostrar "Uso: zen pipeline-build <archivo.zen> [--release] [--run]"
+            retornar 1
+        sea fl_pb: FlagsCLI = parsear_flags_cli(args, 1)
+        retornar compilar_binario_pipeline_mir(args[0], fl_pb.release, fl_pb.run_after, "")
     sea rc_pipe: entero = despachar_pipeline_cli(cmd, args)
     si rc_pipe >= 0:
         retornar rc_pipe

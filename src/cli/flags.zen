@@ -19,6 +19,7 @@ estructura FlagsCLI:
     salida: texto
     keystore: texto
     color: texto
+    pipeline: booleano
     posicionales: lista
 
 funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
@@ -35,6 +36,7 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
     sea salida: texto = ""
     sea keystore: texto = ""
     sea color: texto = "auto"
+    sea pipeline: booleano = falso
     sea pos: lista = []
 
     sea i: entero = inicio
@@ -47,6 +49,8 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
             bootstrap = verdadero
         sino si a == "--rebuild":
             rebuild = verdadero
+        sino si a == "--pipeline" o a == "--mir-pipeline":
+            pipeline = verdadero
         sino si a == "--no-apk":
             no_apk = verdadero
         sino si a == "--run" o a == "--ejecutar":
@@ -81,7 +85,7 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
             agregar_elemento(pos, a)
         i = i + 1
 
-    retornar FlagsCLI(target, jobs, release, bootstrap, rebuild, no_apk, run_after, verbose, quiet, registry, salida, keystore, color, pos)
+    retornar FlagsCLI(target, jobs, release, bootstrap, rebuild, no_apk, run_after, verbose, quiet, registry, salida, keystore, color, pipeline, pos)
 
 funcion bool_a_si_no(v: booleano) -> texto:
     si v:
@@ -92,4 +96,4 @@ funcion formatear_flags_resumen(f: FlagsCLI) -> texto:
     sea tgt: texto = f.target
     si longitud_cadena(tgt) == 0:
         tgt = "host"
-    retornar "target=" + tgt + " jobs=" + entero_a_cadena(f.jobs) + " release=" + bool_a_si_no(f.release) + " bootstrap=" + bool_a_si_no(f.bootstrap) + " no_apk=" + bool_a_si_no(f.no_apk)
+    retornar "target=" + tgt + " jobs=" + entero_a_cadena(f.jobs) + " release=" + bool_a_si_no(f.release) + " bootstrap=" + bool_a_si_no(f.bootstrap) + " no_apk=" + bool_a_si_no(f.no_apk) + " pipeline=" + bool_a_si_no(f.pipeline)

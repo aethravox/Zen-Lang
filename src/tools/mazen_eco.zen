@@ -1,0 +1,217 @@
+Lenguaje "español"
+Registrar "ZenMazenEco"
+
+importar "fs.zen"
+importar "deps.zen"
+
+# ZenMazenEco — Ecosistema `mazen`: parser/matcher SemVer (^, ~, >=, <=, =, *),
+# generación/verificación determinista de `Make.lock` con digest de integridad
+# y resolución topológica de workspaces con detección de ciclos.
+
+estructura VersionSemVer:
+    valida: booleano
+    major: entero
+    minor: entero
+    patch: entero
+
+estructura PlanWorkspaceMazen:
+    ok: booleano
+    orden: lista
+    ciclo_detectado: texto
+
+funcion parsear_semver_mz(raw: texto) -> VersionSemVer:
+    sea t: texto = recortar_espacios(raw)
+    si empieza_con(t, "v"):
+        t = subcadena(t, 1, longitud_cadena(t))
+    sea p_dash: entero = buscar_cadena(t, "-", 0)
+    si p_dash > 0:
+        t = subcadena(t, 0, p_dash)
+    sea p1: entero = buscar_cadena(t, ".", 0)
+    si p1 <= 0:
+        retornar VersionSemVer(falso, 0, 0, 0)
+    sea p2: entero = buscar_cadena(t, ".", p1 + 1)
+    sea s_maj: texto = subcadena(t, 0, p1)
+    sea s_min: texto = ""
+    sea s_pat: texto = "0"
+    si p2 > p1:
+        s_min = subcadena(t, p1 + 1, p2)
+        s_pat = subcadena(t, p2 + 1, longitud_cadena(t))
+    sino:
+        s_min = subcadena(t, p1 + 1, longitud_cadena(t))
+    si longitud_cadena(s_maj) == 0 o longitud_cadena(s_min) == 0:
+        retornar VersionSemVer(falso, 0, 0, 0)
+    retornar VersionSemVer(verdadero, convertir_entero(s_maj), convertir_entero(s_min), convertir_entero(s_pat))
+
+funcion comparar_semver_mz(a: VersionSemVer, b: VersionSemVer) -> entero:
+    si a.major != b.major:
+        si a.major < b.major:
+            retornar -1
+        retornar 1
+    si a.minor != b.minor:
+        si a.minor < b.minor:
+            retornar -1
+        retornar 1
+    si a.patch != b.patch:
+        si a.patch < b.patch:
+            retornar -1
+        retornar 1
+    retornar 0
+
+funcion cumple_semver_mz(version_raw: texto, constraint_raw: texto) -> booleano:
+    sea c: texto = recortar_espacios(constraint_raw)
+    si c == "*" o longitud_cadena(c) == 0:
+        retornar verdadero
+    sea v: VersionSemVer = parsear_semver_mz(version_raw)
+    si no v.valida:
+        retornar falso
+    si empieza_con(c, "^"):
+        sea base_c: VersionSemVer = parsear_semver_mz(subcadena(c, 1, longitud_cadena(c)))
+        si no base_c.valida:
+            retornar falso
+        si comparar_semver_mz(v, base_c) < 0:
+            retornar falso
+        si base_c.major > 0:
+            retornar v.major == base_c.major
+        si base_c.minor > 0:
+            retornar v.major == 0 y v.minor == base_c.minor
+        retornar v.major == 0 y v.minor == 0 y v.patch == base_c.patch
+    si empieza_con(c, "~"):
+        sea base_t: VersionSemVer = parsear_semver_mz(subcadena(c, 1, longitud_cadena(c)))
+        si no base_t.valida:
+            retornar falso
+        retornar v.major == base_t.major y v.minor == base_t.minor y v.patch >= base_t.patch
+    si empieza_con(c, ">="):
+        sea base_ge: VersionSemVer = parsear_semver_mz(subcadena(c, 2, longitud_cadena(c)))
+        retornar base_ge.valida y comparar_semver_mz(v, base_ge) >= 0
+    si empieza_con(c, "<="):
+        sea base_le: VersionSemVer = parsear_semver_mz(subcadena(c, 2, longitud_cadena(c)))
+        retornar base_le.valida y comparar_semver_mz(v, base_le) <= 0
+    si empieza_con(c, ">"):
+        sea base_gt: VersionSemVer = parsear_semver_mz(subcadena(c, 1, longitud_cadena(c)))
+        retornar base_gt.valida y comparar_semver_mz(v, base_gt) > 0
+    si empieza_con(c, "<"):
+        sea base_lt: VersionSemVer = parsear_semver_mz(subcadena(c, 1, longitud_cadena(c)))
+        retornar base_lt.valida y comparar_semver_mz(v, base_lt) < 0
+    si empieza_con(c, "="):
+        sea base_eq: VersionSemVer = parsear_semver_mz(subcadena(c, 1, longitud_cadena(c)))
+        retornar base_eq.valida y comparar_semver_mz(v, base_eq) == 0
+    sea exact: VersionSemVer = parsear_semver_mz(c)
+    retornar exact.valida y comparar_semver_mz(v, exact) == 0
+
+funcion hex_digito_mz(v: entero) -> texto:
+    sea tabla: texto = "0123456789abcdef"
+    sea idx: entero = v % 16
+    si idx < 0:
+        idx = idx + 16
+    retornar subcadena(tabla, idx, idx + 1)
+
+funcion entero_a_hex8_mz(val: entero) -> texto:
+    sea x: entero = val
+    si x < 0:
+        x = 0 - x
+    sea out: texto = ""
+    sea k: entero = 0
+    mientras k < 8:
+        out = hex_digito_mz(x % 16) + out
+        x = x / 16
+        k = k + 1
+    retornar out
+
+funcion digest_integridad_mz(payload: texto) -> texto:
+    sea h1: entero = hash_fnv1a_texto(216613626, payload)
+    sea h2: entero = hash_fnv1a_texto(16777619, "zen-lock-v2:" + payload)
+    sea h3: entero = hash_fnv1a_texto(h1, "mix:" + entero_a_cadena(h2))
+    sea h4: entero = hash_fnv1a_texto(h2, "end:" + entero_a_cadena(longitud_cadena(payload)))
+    retornar "fnv2-" + entero_a_hex8_mz(h1) + entero_a_hex8_mz(h2) + entero_a_hex8_mz(h3) + entero_a_hex8_mz(h4)
+
+funcion generar_make_lock_determinista_mz(paquete: texto, version: texto, deps_ord: lista) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea q: texto = codigo_a_cadena(34)
+    sea cuerpo: lista = []
+    agregar_elemento(cuerpo, "# Make.lock — Lockfile determinista de mazen (formato v2)" + nl)
+    agregar_elemento(cuerpo, "formato = 2" + nl)
+    agregar_elemento(cuerpo, "paquete = " + q + paquete + q + nl)
+    agregar_elemento(cuerpo, "version = " + q + version + q + nl)
+    sea i: entero = 0
+    mientras i < longitud(deps_ord):
+        sea d: DepResuelta = deps_ord[i]
+        sea chk: texto = digest_integridad_mz(d.nombre + "@" + d.origen + ":" + d.fuente + ":" + d.hash_lock)
+        agregar_elemento(cuerpo, nl + "[[dependencia]]" + nl)
+        agregar_elemento(cuerpo, "nombre = " + q + d.nombre + q + nl)
+        agregar_elemento(cuerpo, "origen = " + q + d.origen + q + nl)
+        agregar_elemento(cuerpo, "fuente = " + q + d.fuente + q + nl)
+        agregar_elemento(cuerpo, "hash = " + q + d.hash_lock + q + nl)
+        agregar_elemento(cuerpo, "checksum = " + q + chk + q + nl)
+        i = i + 1
+    sea body_txt: texto = unir_textos(cuerpo)
+    sea seal: texto = digest_integridad_mz(body_txt)
+    retornar body_txt + nl + "lock_checksum = " + q + seal + q + nl
+
+funcion verificar_make_lock_integridad_mz(lock_txt: texto) -> booleano:
+    sea p: entero = buscar_cadena(lock_txt, "lock_checksum = \"", 0)
+    si p < 0:
+        retornar falso
+    sea p_nl: entero = buscar_cadena(lock_txt, "\n", p)
+    sea val_ini: entero = p + 17
+    sea p_q2: entero = buscar_cadena(lock_txt, "\"", val_ini)
+    si p_q2 <= val_ini:
+        retornar falso
+    sea esperado: texto = subcadena(lock_txt, val_ini, p_q2)
+    sea body_end: entero = p
+    si body_end > 0 y caracter_en(lock_txt, body_end - 1) == 10:
+        body_end = body_end - 1
+    sea cuerpo: texto = subcadena(lock_txt, 0, body_end)
+    sea calculado: texto = digest_integridad_mz(cuerpo)
+    retornar esperado == calculado
+
+funcion buscar_miembro_idx_mz(nombres: lista, objetivo: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(nombres):
+        sea nm: texto = nombres[i]
+        si nm == objetivo:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion dfs_topo_ws_mz(idx: entero, nombres: lista, deps_csv: lista, estado: lista, orden_out: lista) -> texto:
+    # estado: 0 = no visitado, 1 = en proceso, 2 = listo
+    estado[idx] = 1
+    sea csv: texto = deps_csv[idx]
+    si longitud_cadena(csv) > 0:
+        sea n: entero = longitud_cadena(csv)
+        sea ini: entero = 0
+        sea i: entero = 0
+        mientras i <= n:
+            si i == n o caracter_en(csv, i) == 44:
+                sea d_nom: texto = recortar_espacios(subcadena(csv, ini, i))
+                si longitud_cadena(d_nom) > 0:
+                    sea di: entero = buscar_miembro_idx_mz(nombres, d_nom)
+                    si di >= 0:
+                        si estado[di] == 1:
+                            retornar nombres[idx] + " -> " + d_nom
+                        si estado[di] == 0:
+                            sea cyc: texto = dfs_topo_ws_mz(di, nombres, deps_csv, estado, orden_out)
+                            si longitud_cadena(cyc) > 0:
+                                retornar cyc
+                ini = i + 1
+            i = i + 1
+    estado[idx] = 2
+    agregar_elemento(orden_out, nombres[idx])
+    retornar ""
+
+funcion resolver_orden_workspace_mazen(nombres: lista, deps_csv: lista) -> PlanWorkspaceMazen:
+    sea n: entero = longitud(nombres)
+    sea estado: lista = []
+    sea orden: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        agregar_elemento(estado, 0)
+        i = i + 1
+    sea j: entero = 0
+    mientras j < n:
+        si estado[j] == 0:
+            sea cyc: texto = dfs_topo_ws_mz(j, nombres, deps_csv, estado, orden)
+            si longitud_cadena(cyc) > 0:
+                retornar PlanWorkspaceMazen(falso, [], cyc)
+        j = j + 1
+    retornar PlanWorkspaceMazen(verdadero, orden, "")
