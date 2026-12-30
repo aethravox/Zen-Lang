@@ -224,15 +224,7 @@ copy_next:
 finish:
   %zp = getelementptr inbounds i8, ptr %buf, i64 %total
   store i8 0, ptr %zp, align 1
-  store ptr %buf, ptr @zen_last_str_ptr
-  store i64 %total, ptr @zen_last_str_len, align 8
-  %is_long = icmp sge i64 %total, 256
-  br i1 %is_long, label %save_long, label %done
-save_long:
-  store ptr %buf, ptr @zen_long_str_ptr
-  store i64 %total, ptr @zen_long_str_len, align 8
-  br label %done
-done:
+  call void @zen_cache_str_len(ptr %buf, i64 %total)
   ret ptr %buf
 }
 "#

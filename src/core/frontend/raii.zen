@@ -46,8 +46,11 @@ funcion extraer_ident_raii(s: texto, inicio: entero) -> texto:
     retornar subcadena(s, s0, i)
 
 funcion quitar_cadenas_raii(linea: texto) -> texto:
+    si buscar_cadena(linea, "\"", 0) < 0:
+        retornar linea
     sea n: entero = longitud_cadena(linea)
     sea partes: lista = []
+    sea seg_ini: entero = 0
     sea i: entero = 0
     sea en_c: booleano = falso
     mientras i < n:
@@ -58,15 +61,19 @@ funcion quitar_cadenas_raii(linea: texto) -> texto:
                 continuar
             si c == 34:
                 en_c = falso
+                seg_ini = i + 1
             i = i + 1
             continuar
         si c == 34:
+            si i > seg_ini:
+                agregar_elemento(partes, subcadena(linea, seg_ini, i))
             en_c = verdadero
             agregar_elemento(partes, " ")
             i = i + 1
             continuar
-        agregar_elemento(partes, subcadena(linea, i, i + 1))
         i = i + 1
+    si no en_c y n > seg_ini:
+        agregar_elemento(partes, subcadena(linea, seg_ini, n))
     retornar unir_textos(partes)
 
 funcion quitar_var_lista_raii(vivas: lista, objetivo: texto) -> lista:

@@ -124,12 +124,32 @@ funcion conjuntos_iguales_mir(a: lista, b: lista) -> booleano:
 funcion nuevo_estado_flow_mir() -> EstadoFlowBloqueMIR:
     retornar EstadoFlowBloqueMIR([], [], [], [], [], [], [], [])
 
-funcion simular_instruccion_flow_mir(ins: InstruccionMIR, must_mov: lista, maybe_mov: lista, must_free: lista, maybe_free: lista) -> lista:
+funcion quitar_txt_inplace_mir(xs: lista, val: texto) -> booleano:
+    sea n: entero = longitud(xs)
+    si n == 0:
+        retornar falso
+    sea keep: lista = []
+    sea found: booleano = falso
+    sea i: entero = 0
+    mientras i < n:
+        sea cur: texto = xs[i]
+        si cur == val:
+            found = verdadero
+        sino:
+            agregar_elemento(keep, cur)
+        i = i + 1
+    si no found:
+        retornar falso
+    mientras longitud(xs) > 0:
+        sacar_elemento(xs)
+    sea j: entero = 0
+    mientras j < longitud(keep):
+        agregar_elemento(xs, keep[j])
+        j = j + 1
+    retornar verdadero
+
+funcion simular_ins_inplace_mir(ins: InstruccionMIR, mm: lista, mbm: lista, mf: lista, mbf: lista) -> entero:
     sea op: texto = ins.op
-    sea mm: lista = clonar_txt_mir(must_mov)
-    sea mbm: lista = clonar_txt_mir(maybe_mov)
-    sea mf: lista = clonar_txt_mir(must_free)
-    sea mbf: lista = clonar_txt_mir(maybe_free)
     si op == "move" y longitud_cadena(ins.origen_izq) > 0 y ins.origen_izq != ins.destino:
         agregar_unico_txt_mir(mm, ins.origen_izq)
         agregar_unico_txt_mir(mbm, ins.origen_izq)
@@ -138,16 +158,18 @@ funcion simular_instruccion_flow_mir(ins: InstruccionMIR, must_mov: lista, maybe
         agregar_unico_txt_mir(mbf, ins.origen_izq)
     si (op == "assign" o op == "clone" o op == "call" o op == "deref_read" o op == "borrow_shared" o op == "borrow_mut" o op == "move") y longitud_cadena(ins.destino) > 0:
         si ins.destino != ins.origen_izq o op != "move":
-            mm = quitar_txt_mir(mm, ins.destino)
-            mbm = quitar_txt_mir(mbm, ins.destino)
-            mf = quitar_txt_mir(mf, ins.destino)
-            mbf = quitar_txt_mir(mbf, ins.destino)
-    sea res: lista = []
-    agregar_elemento(res, mm)
-    agregar_elemento(res, mbm)
-    agregar_elemento(res, mf)
-    agregar_elemento(res, mbf)
-    retornar res
+            quitar_txt_inplace_mir(mm, ins.destino)
+            quitar_txt_inplace_mir(mbm, ins.destino)
+            quitar_txt_inplace_mir(mf, ins.destino)
+            quitar_txt_inplace_mir(mbf, ins.destino)
+    retornar 0
+
+funcion unir_txt_inplace_mir(dst: lista, b: lista) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(b):
+        agregar_unico_txt_mir(dst, b[i])
+        i = i + 1
+    retornar 0
 
 funcion verificar_funcion_mir(fn_mir: FuncionMIR, diags: lista) -> entero:
     sea n_err: entero = 0
@@ -155,8 +177,9 @@ funcion verificar_funcion_mir(fn_mir: FuncionMIR, diags: lista) -> entero:
     si nb == 0:
         retornar 0
 
-    # 1. Validación estructural de CFG y construcción de estados iniciales
+    # 1. Validación estructural de CFG y pre-cálculo de predecesores
     sea estados: lista = []
+    sea preds_de: lista = []
     sea bi0: entero = 0
     mientras bi0 < nb:
         sea blk0: BloqueBasicoMIR = fn_mir.bloques[bi0]
@@ -176,7 +199,24 @@ funcion verificar_funcion_mir(fn_mir: FuncionMIR, diags: lista) -> entero:
             agregar_elemento(diags, DiagnosticoMIR("E_MIR_EDGE", fn_mir.nombre, 0, verdadero, "Terminador goto sin destino en " + blk0.etiqueta))
             n_err = n_err + 1
         agregar_elemento(estados, nuevo_estado_flow_mir())
+        agregar_elemento(preds_de, [])
         bi0 = bi0 + 1
+
+    sea pi_pre: entero = 0
+    mientras pi_pre < nb:
+        sea pb_pre: BloqueBasicoMIR = fn_mir.bloques[pi_pre]
+        si pb_pre.alcanzable:
+            si pb_pre.sucesor_a >= 0:
+                sea ia_pre: entero = buscar_idx_bloque_por_id_mir(fn_mir, pb_pre.sucesor_a)
+                si ia_pre >= 0:
+                    sea pa_lst: lista = preds_de[ia_pre]
+                    agregar_elemento(pa_lst, pi_pre)
+            si pb_pre.sucesor_b >= 0 y pb_pre.sucesor_b != pb_pre.sucesor_a:
+                sea ib_pre: entero = buscar_idx_bloque_por_id_mir(fn_mir, pb_pre.sucesor_b)
+                si ib_pre >= 0:
+                    sea pb_lst: lista = preds_de[ib_pre]
+                    agregar_elemento(pb_lst, pi_pre)
+        pi_pre = pi_pre + 1
 
     # 2. Punto fijo hacia adelante inter-bloque sobre el CFG (MUST/MAYBE moved & freed)
     sea max_iters: entero = nb * 3 + 4
@@ -193,34 +233,35 @@ funcion verificar_funcion_mir(fn_mir: FuncionMIR, diags: lista) -> entero:
                 sea in_mbm: lista = []
                 sea in_mf: lista = []
                 sea in_mbf: lista = []
-                sea n_preds: entero = 0
-                sea pi: entero = 0
-                mientras pi < nb:
-                    sea pb: BloqueBasicoMIR = fn_mir.bloques[pi]
-                    si pb.alcanzable y (pb.sucesor_a == blk_f.id o pb.sucesor_b == blk_f.id):
-                        sea est_p: EstadoFlowBloqueMIR = estados[pi]
-                        in_mbm = unir_txt_mir(in_mbm, est_p.out_maybe_mov)
-                        in_mbf = unir_txt_mir(in_mbf, est_p.out_maybe_free)
-                        si bi_f > 0:
-                            si n_preds == 0:
+                sea p_idxs: lista = preds_de[bi_f]
+                sea np_f: entero = longitud(p_idxs)
+                sea k_p: entero = 0
+                mientras k_p < np_f:
+                    sea pidx: entero = p_idxs[k_p]
+                    sea est_p: EstadoFlowBloqueMIR = estados[pidx]
+                    si longitud(est_p.out_maybe_mov) > 0:
+                        unir_txt_inplace_mir(in_mbm, est_p.out_maybe_mov)
+                    si longitud(est_p.out_maybe_free) > 0:
+                        unir_txt_inplace_mir(in_mbf, est_p.out_maybe_free)
+                    si bi_f > 0:
+                        si k_p == 0:
+                            si longitud(est_p.out_must_mov) > 0:
                                 in_mm = clonar_txt_mir(est_p.out_must_mov)
+                            si longitud(est_p.out_must_free) > 0:
                                 in_mf = clonar_txt_mir(est_p.out_must_free)
-                            sino:
+                        sino:
+                            si longitud(in_mm) > 0:
                                 in_mm = intersecar_txt_mir(in_mm, est_p.out_must_mov)
+                            si longitud(in_mf) > 0:
                                 in_mf = intersecar_txt_mir(in_mf, est_p.out_must_free)
-                        n_preds = n_preds + 1
-                    pi = pi + 1
+                    k_p = k_p + 1
                 sea c_mm: lista = clonar_txt_mir(in_mm)
                 sea c_mbm: lista = clonar_txt_mir(in_mbm)
                 sea c_mf: lista = clonar_txt_mir(in_mf)
                 sea c_mbf: lista = clonar_txt_mir(in_mbf)
                 sea ii_f: entero = 0
                 mientras ii_f < longitud(blk_f.instrucciones):
-                    sea st_sim: lista = simular_instruccion_flow_mir(blk_f.instrucciones[ii_f], c_mm, c_mbm, c_mf, c_mbf)
-                    c_mm = st_sim[0]
-                    c_mbm = st_sim[1]
-                    c_mf = st_sim[2]
-                    c_mbf = st_sim[3]
+                    simular_ins_inplace_mir(blk_f.instrucciones[ii_f], c_mm, c_mbm, c_mf, c_mbf)
                     ii_f = ii_f + 1
                 sea prev_e: EstadoFlowBloqueMIR = estados[bi_f]
                 si (no conjuntos_iguales_mir(prev_e.in_must_mov, in_mm)) o (no conjuntos_iguales_mir(prev_e.in_maybe_mov, in_mbm)) o (no conjuntos_iguales_mir(prev_e.out_must_mov, c_mm)) o (no conjuntos_iguales_mir(prev_e.out_maybe_mov, c_mbm)) o (no conjuntos_iguales_mir(prev_e.in_must_free, in_mf)) o (no conjuntos_iguales_mir(prev_e.in_maybe_free, in_mbf)) o (no conjuntos_iguales_mir(prev_e.out_must_free, c_mf)) o (no conjuntos_iguales_mir(prev_e.out_maybe_free, c_mbf)):
@@ -274,11 +315,7 @@ funcion verificar_funcion_mir(fn_mir: FuncionMIR, diags: lista) -> entero:
                             agregar_elemento(diags, DiagnosticoMIR("E_MIR_COND_UAF", fn_mir.nombre, ins.linea, verdadero, "Uso de '" + vd + "' posiblemente liberada en una rama previa (" + blk.etiqueta + ")"))
                         n_err = n_err + 1
                     k_d = k_d + 1
-                sea st_next: lista = simular_instruccion_flow_mir(ins, cur_mm, cur_mbm, cur_mf, cur_mbf)
-                cur_mm = st_next[0]
-                cur_mbm = st_next[1]
-                cur_mf = st_next[2]
-                cur_mbf = st_next[3]
+                simular_ins_inplace_mir(ins, cur_mm, cur_mbm, cur_mf, cur_mbf)
                 ii = ii + 1
         bi = bi + 1
     retornar n_err

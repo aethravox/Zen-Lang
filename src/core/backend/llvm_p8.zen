@@ -19,14 +19,32 @@ funcion valor_min_entero_con_signo_ir(ty: texto) -> texto:
 funcion es_tipo_entero_seg_ir(ty: texto) -> booleano:
     retornar ty == "i8" o ty == "i16" o ty == "i32" o ty == "i64" o ty == "i128"
 
+funcion lista_contiene_texto_seg_ir(xs: lista, val: texto) -> booleano:
+    sea k: entero = 0
+    mientras k < longitud(xs):
+        si xs[k] == val:
+            retornar verdadero
+        k = k + 1
+    retornar falso
+
+funcion registrar_decl_unica_rapida_ir(extra_decls: lista, ir_code: texto, decl_ln: texto, vistas_ir: lista, present_ir: lista) -> entero:
+    si lista_contiene_texto_seg_ir(extra_decls, decl_ln):
+        retornar 0
+    si lista_contiene_texto_seg_ir(present_ir, decl_ln):
+        retornar 0
+    si no lista_contiene_texto_seg_ir(vistas_ir, decl_ln):
+        agregar_elemento(vistas_ir, decl_ln)
+        si buscar_cadena(ir_code, decl_ln, 0) >= 0:
+            agregar_elemento(present_ir, decl_ln)
+            retornar 0
+    agregar_elemento(extra_decls, decl_ln)
+    retornar 1
+
 funcion registrar_decl_unica_ir(extra_decls: lista, ir_code: texto, decl_ln: texto) -> entero:
+    si lista_contiene_texto_seg_ir(extra_decls, decl_ln):
+        retornar 0
     si buscar_cadena(ir_code, decl_ln, 0) >= 0:
         retornar 0
-    sea k: entero = 0
-    mientras k < longitud(extra_decls):
-        si extra_decls[k] == decl_ln:
-            retornar 0
-        k = k + 1
     agregar_elemento(extra_decls, decl_ln)
     retornar 1
 
@@ -36,8 +54,12 @@ funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) 
     sea n: entero = longitud_cadena(ir_code)
     si n == 0:
         retornar ir_code
+    si buscar_cadena(ir_code, "  %value_", 0) < 0:
+        retornar ir_code
     sea out: lista = []
     sea extra_decls: lista = []
+    sea vistas_ir: lista = []
+    sea present_ir: lista = []
     sea run_ini: entero = 0
     sea dentro_fn: booleano = falso
     sea lbl_orig: texto = "entry"
@@ -51,7 +73,7 @@ funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) 
             sea len_ln: entero = i - ini
             si len_ln > 0:
                 sea c0: entero = caracter_en(ir_code, ini)
-                si c0 == 100 y len_ln >= 7 y caracter_en(ir_code, ini + 6) == 32:
+                si c0 == 100 y len_ln >= 7 y caracter_en(ir_code, ini + 1) == 101 y caracter_en(ir_code, ini + 6) == 32:
                     si subcadena(ir_code, ini, ini + 7) == "define ":
                         dentro_fn = verdadero
                         lbl_orig = "entry"
@@ -67,8 +89,20 @@ funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) 
                     lbl_orig = subcadena(ir_code, ini, i - 1)
                 sino si dentro_fn y c0 == 32 y len_ln > 10 y caracter_en(ir_code, ini + 1) == 32 y caracter_en(ir_code, ini + 2) == 37:
                     si tiene_mapa:
-                        sea ln_phi: texto = subcadena(ir_code, ini, i)
-                        si buscar_cadena(ln_phi, " = phi ", 0) >= 0:
+                        sea k_eq: entero = ini + 3
+                        sea k_lim: entero = ini + 72
+                        si k_lim > i - 6:
+                            k_lim = i - 6
+                        sea es_phi_ln: booleano = falso
+                        mientras k_eq < k_lim:
+                            sea ch_k: entero = caracter_en(ir_code, k_eq)
+                            si ch_k == 32:
+                                si caracter_en(ir_code, k_eq + 1) == 61 y caracter_en(ir_code, k_eq + 2) == 32 y caracter_en(ir_code, k_eq + 3) == 112 y caracter_en(ir_code, k_eq + 4) == 104 y caracter_en(ir_code, k_eq + 5) == 105 y caracter_en(ir_code, k_eq + 6) == 32:
+                                    es_phi_ln = verdadero
+                                romper
+                            k_eq = k_eq + 1
+                        si es_phi_ln:
+                            sea ln_phi: texto = subcadena(ir_code, ini, i)
                             sea remapped: texto = remapear_phi_labels_ir(ln_phi, map_orig, map_curr)
                             si remapped != ln_phi:
                                 si ini > run_ini:
@@ -78,7 +112,7 @@ funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) 
                             ini = i + 1
                             i = i + 1
                             continuar
-                    si len_ln > 12 y caracter_en(ir_code, ini + 3) == 118 y subcadena(ir_code, ini, ini + 9) == "  %value_":
+                    si len_ln > 12 y caracter_en(ir_code, ini + 3) == 118 y caracter_en(ir_code, ini + 4) == 97 y caracter_en(ir_code, ini + 8) == 95 y subcadena(ir_code, ini, ini + 9) == "  %value_":
                         sea ln: texto = subcadena(ir_code, ini, i)
                         sea eq_pos: entero = buscar_cadena(ln, " = ", 0)
                         si eq_pos > 9:
@@ -113,8 +147,8 @@ funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) 
                                                 es_udiv = verdadero
                                             si longitud_cadena(intrin) > 0:
                                                 sea ret_ovf: texto = "{ " + ty_tok + ", i1 }"
-                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare " + ret_ovf + " " + intrin + "(" + ty_tok + ", " + ty_tok + ")\n")
-                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare void @zen_rt_panic_overflow()\n")
+                                                registrar_decl_unica_rapida_ir(extra_decls, ir_code, "declare " + ret_ovf + " " + intrin + "(" + ty_tok + ", " + ty_tok + ")\n", vistas_ir, present_ir)
+                                                registrar_decl_unica_rapida_ir(extra_decls, ir_code, "declare void @zen_rt_panic_overflow()\n", vistas_ir, present_ir)
                                                 si ini > run_ini:
                                                     agregar_elemento(out, subcadena(ir_code, run_ini, ini))
                                                 sea lbl_trap: texto = "ovf_trap_" + id_tok
@@ -131,8 +165,8 @@ funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) 
                                                 tiene_mapa = verdadero
                                                 run_ini = i + 1
                                             sino si es_sdiv:
-                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare void @zen_rt_panic_div_zero()\n")
-                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare void @zen_rt_panic_overflow()\n")
+                                                registrar_decl_unica_rapida_ir(extra_decls, ir_code, "declare void @zen_rt_panic_div_zero()\n", vistas_ir, present_ir)
+                                                registrar_decl_unica_rapida_ir(extra_decls, ir_code, "declare void @zen_rt_panic_overflow()\n", vistas_ir, present_ir)
                                                 si ini > run_ini:
                                                     agregar_elemento(out, subcadena(ir_code, run_ini, ini))
                                                 sea lbl_dz_t: texto = "dz_trap_" + id_tok
@@ -159,7 +193,7 @@ funcion instrumentar_seguridad_ir_llvm(ir_code: texto, checked_arith: booleano) 
                                                 tiene_mapa = verdadero
                                                 run_ini = i + 1
                                             sino si es_udiv:
-                                                registrar_decl_unica_ir(extra_decls, ir_code, "declare void @zen_rt_panic_div_zero()\n")
+                                                registrar_decl_unica_rapida_ir(extra_decls, ir_code, "declare void @zen_rt_panic_div_zero()\n", vistas_ir, present_ir)
                                                 si ini > run_ini:
                                                     agregar_elemento(out, subcadena(ir_code, run_ini, ini))
                                                 sea lbl_udz_t: texto = "udz_trap_" + id_tok

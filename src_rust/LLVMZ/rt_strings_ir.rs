@@ -79,16 +79,31 @@ next:
   br label %loop
 finish:
   %len = load i64, ptr %idx, align 8
+  call void @zen_cache_str_len(ptr %s, i64 %len)
+  ret i64 %len
+}
+
+define internal void @zen_cache_str_len(ptr %s, i64 %len) {
+entry:
   store ptr %s, ptr @zen_last_str_ptr
   store i64 %len, ptr @zen_last_str_len, align 8
   %is_long = icmp sge i64 %len, 256
-  br i1 %is_long, label %save_long, label %done_len
+  br i1 %is_long, label %chk_save_long, label %done_len
+chk_save_long:
+  %cur_lp = load ptr, ptr @zen_long_str_ptr
+  %cur_ll = load i64, ptr @zen_long_str_len, align 8
+  %no_cur = icmp eq ptr %cur_lp, null
+  %cur_small = icmp slt i64 %cur_ll, 524288
+  %is_bigger = icmp sge i64 %len, %cur_ll
+  %upd0 = or i1 %no_cur, %cur_small
+  %upd = or i1 %upd0, %is_bigger
+  br i1 %upd, label %save_long, label %done_len
 save_long:
   store ptr %s, ptr @zen_long_str_ptr
   store i64 %len, ptr @zen_long_str_len, align 8
   br label %done_len
 done_len:
-  ret i64 %len
+  ret void
 }
 
 @zen_rt_empty_str = private unnamed_addr constant [1 x i8] c"\00", align 1
@@ -220,15 +235,7 @@ copy_b_do:
 finish:
   %zp = getelementptr inbounds i8, ptr %buf, i64 %tot
   store i8 0, ptr %zp, align 1
-  store ptr %buf, ptr @zen_last_str_ptr
-  store i64 %tot, ptr @zen_last_str_len, align 8
-  %is_long = icmp sge i64 %tot, 256
-  br i1 %is_long, label %save_long, label %done
-save_long:
-  store ptr %buf, ptr @zen_long_str_ptr
-  store i64 %tot, ptr @zen_long_str_len, align 8
-  br label %done
-done:
+  call void @zen_cache_str_len(ptr %buf, i64 %tot)
   ret ptr %buf
 }
 
@@ -276,15 +283,7 @@ copy_do:
 done:
   %zp = getelementptr inbounds i8, ptr %buf, i64 %slen
   store i8 0, ptr %zp, align 1
-  store ptr %buf, ptr @zen_last_str_ptr
-  store i64 %slen, ptr @zen_last_str_len, align 8
-  %is_long = icmp sge i64 %slen, 256
-  br i1 %is_long, label %save_long, label %ret_buf
-save_long:
-  store ptr %buf, ptr @zen_long_str_ptr
-  store i64 %slen, ptr @zen_long_str_len, align 8
-  br label %ret_buf
-ret_buf:
+  call void @zen_cache_str_len(ptr %buf, i64 %slen)
   ret ptr %buf
 }
 

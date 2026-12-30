@@ -368,6 +368,21 @@ funcion principal() -> entero:
             retornar ejecutar_build_completo_cli(entrada_vm, "", 0, usar_release, falso, verdadero, "")
         retornar ejecutar_archivo_vm(entrada_vm, args_vm)
 
+    si cmd == "__verify_project_sec":
+        sea ent_vs: texto = resolver_entrada_cli(obtener_arg(2))
+        si total >= 5:
+            sea ini_vs: entero = convertir_entero(obtener_arg(3))
+            sea fin_vs: entero = convertir_entero(obtener_arg(4))
+            retornar verificar_seguridad_proyecto_rango_cli(ent_vs, falso, ini_vs, fin_vs)
+        retornar verificar_seguridad_proyecto_cli(ent_vs, falso)
+
+    si cmd == "__emit_ir":
+        sea ent_ei: texto = resolver_entrada_cli(obtener_arg(2))
+        sea out_ei: texto = ""
+        si total >= 4:
+            out_ei = obtener_arg(3)
+        retornar compilar_proyecto_ir(ent_ei, out_ei, [])
+
     si cmd == "build" o cmd == "compilar":
         sea fl_b: FlagsCLI = parsear_flags_cli(sub_args, 0)
         sea entrada_b: texto = ""

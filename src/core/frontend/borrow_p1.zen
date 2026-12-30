@@ -108,29 +108,34 @@ funcion extraer_region_lifetime_own(tipo: texto) -> texto:
     retornar subcadena(tipo, p_sq, i)
 
 funcion quitar_literales_cadena_own(linea: texto) -> texto:
+    si buscar_cadena(linea, "\"", 0) < 0:
+        retornar linea
     sea n: entero = longitud_cadena(linea)
     sea partes: lista = []
+    sea seg_ini: entero = 0
     sea i: entero = 0
     sea en_com: booleano = falso
-    sea com_c: entero = 34
     mientras i < n:
         sea c: entero = caracter_en(linea, i)
         si en_com:
             si c == 92 y i + 1 < n:
                 i = i + 2
                 continuar
-            si c == com_c:
+            si c == 34:
                 en_com = falso
+                seg_ini = i + 1
             i = i + 1
             continuar
         si c == 34:
+            si i > seg_ini:
+                agregar_elemento(partes, subcadena(linea, seg_ini, i))
             en_com = verdadero
-            com_c = 34
             agregar_elemento(partes, " ")
             i = i + 1
             continuar
-        agregar_elemento(partes, subcadena(linea, i, i + 1))
         i = i + 1
+    si no en_com y n > seg_ini:
+        agregar_elemento(partes, subcadena(linea, seg_ini, n))
     retornar unir_textos(partes)
 
 funcion buscar_indice_var_own(ctx: ContextoOwnership, nombre: texto) -> entero:

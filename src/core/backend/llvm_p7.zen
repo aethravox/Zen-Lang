@@ -341,12 +341,12 @@ funcion dividir_lineas_ir_llvm(texto_ir: texto) -> lista:
 funcion registrar_mapa_lbl_ir(map_orig: lista, map_curr: lista, orig: texto, nuevo: texto) -> entero:
     si longitud_cadena(orig) == 0:
         retornar 0
-    sea i: entero = 0
-    mientras i < longitud(map_orig):
+    sea i: entero = longitud(map_orig) - 1
+    mientras i >= 0:
         si map_orig[i] == orig:
             map_curr[i] = nuevo
             retornar i
-        i = i + 1
+        i = i - 1
     agregar_elemento(map_orig, orig)
     agregar_elemento(map_curr, nuevo)
     retornar longitud(map_orig) - 1
@@ -356,24 +356,41 @@ funcion emitir_alloca_alineada_llvm(slot_reg: texto, tipo_ll: texto) -> texto:
     retornar "  " + slot_reg + " = alloca " + tipo_ll + ", align " + entero_a_cadena(al) + "\n"
 
 funcion remapear_phi_labels_ir(linea: texto, map_orig: lista, map_curr: lista) -> texto:
-    sea res: texto = linea
-    sea i: entero = 0
-    mientras i < longitud(map_orig):
-        sea orig: texto = map_orig[i]
-        sea curr: texto = map_curr[i]
-        si orig != curr:
-            sea aguja1: texto = ", %" + orig + " ]"
-            sea rep1: texto = ", %" + curr + " ]"
-            sea p: entero = buscar_cadena(res, aguja1, 0)
-            mientras p >= 0:
-                res = subcadena(res, 0, p) + rep1 + subcadena(res, p + longitud_cadena(aguja1), longitud_cadena(res))
-                p = buscar_cadena(res, aguja1, p + longitud_cadena(rep1))
-            sea aguja2: texto = ", %" + orig + "]"
-            sea rep2: texto = ", %" + curr + "]"
-            sea p2: entero = buscar_cadena(res, aguja2, 0)
-            mientras p2 >= 0:
-                res = subcadena(res, 0, p2) + rep2 + subcadena(res, p2 + longitud_cadena(aguja2), longitud_cadena(res))
-                p2 = buscar_cadena(res, aguja2, p2 + longitud_cadena(rep2))
-        i = i + 1
-    retornar res
+    sea nm: entero = longitud(map_orig)
+    si nm == 0:
+        retornar linea
+    sea n: entero = longitud_cadena(linea)
+    sea pos: entero = buscar_cadena(linea, ", %", 0)
+    si pos < 0:
+        retornar linea
+    sea out: lista = []
+    sea cur: entero = 0
+    sea cambio: booleano = falso
+    mientras pos >= 0:
+        sea l_ini: entero = pos + 3
+        sea l_fin: entero = l_ini
+        mientras l_fin < n:
+            sea ch: entero = caracter_en(linea, l_fin)
+            si ch == 32 o ch == 93 o ch == 44:
+                romper
+            l_fin = l_fin + 1
+        si l_fin > l_ini:
+            sea lbl: texto = subcadena(linea, l_ini, l_fin)
+            sea k: entero = nm - 1
+            mientras k >= 0:
+                si map_orig[k] == lbl:
+                    sea repl: texto = map_curr[k]
+                    si repl != lbl:
+                        agregar_elemento(out, subcadena(linea, cur, l_ini))
+                        agregar_elemento(out, repl)
+                        cur = l_fin
+                        cambio = verdadero
+                    romper
+                k = k - 1
+        pos = buscar_cadena(linea, ", %", l_fin)
+    si no cambio:
+        retornar linea
+    si cur < n:
+        agregar_elemento(out, subcadena(linea, cur, n))
+    retornar unir_textos(out)
 

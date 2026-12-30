@@ -63,7 +63,18 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
     sea t_bin_ini: entero = tiempo_ms()
     sea es_mz: booleano = obtener_env("ZEN_MAZEN") == "1"
     sea dest_ll: texto = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
-    sea rc_ir: entero = compilar_proyecto_ir(entrada, dest_ll, [])
+    sea rc_ir: entero = 0
+    si obtener_env("ZEN_EN_EMIT_IR") != "1" y cantidad_args() > 0:
+        sea self_ir_exe: texto = obtener_arg(0)
+        si longitud_cadena(self_ir_exe) > 0:
+            sea cmd_emit_ir: texto = "ZEN_EN_EMIT_IR=1 " + escapar_sh_simple(self_ir_exe) + " __emit_ir " + escapar_sh_simple(entrada) + " " + escapar_sh_simple(dest_ll)
+            rc_ir = ejecutar_comando(cmd_emit_ir)
+            si rc_ir == 127 o rc_ir < 0:
+                rc_ir = compilar_proyecto_ir(entrada, dest_ll, [])
+        sino:
+            rc_ir = compilar_proyecto_ir(entrada, dest_ll, [])
+    sino:
+        rc_ir = compilar_proyecto_ir(entrada, dest_ll, [])
     si rc_ir != 0:
         retornar rc_ir
 

@@ -19,7 +19,7 @@ importar "../tools/autofix.zen"
 # ZenCLIBuild — Orquestador de build multi-target, --bootstrap y auditoría RAII/Borrow para `zen`.
 # Port extendido de src_rust/cli/build.rs.
 
-funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) -> entero:
+funcion verificar_seguridad_archivo_ext_cli(ruta: texto, estricto_raii: booleano, con_autofix: booleano) -> entero:
     si no existe_archivo(ruta) o es_directorio(ruta):
         retornar 0
     sea src: texto = leer_archivo(ruta)
@@ -44,14 +44,18 @@ funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) ->
             i = i + 1
         si estricto_raii:
             retornar 2
-    sea res_pipe: ResultadoPipelineZen = ejecutar_pipeline_unificado_zen(ruta, src)
+    sea res_pipe: ResultadoPipelineZen = verificar_pipeline_mir_zen(ruta, src)
     si res_pipe.errores_total > 0:
         mostrar formatear_resumen_pipeline_zen(res_pipe)
         retornar 2
-    sea r_fix: ReporteAvisosFix = analizar_avisos_seguros_zen(ruta, src)
-    si r_fix.total_seguros > 0:
-        mostrar formatear_reporte_avisos_fix(r_fix, src)
+    si con_autofix:
+        sea r_fix: ReporteAvisosFix = analizar_avisos_seguros_zen(ruta, src)
+        si r_fix.total_seguros > 0:
+            mostrar formatear_reporte_avisos_fix(r_fix, src)
     retornar 0
+
+funcion verificar_seguridad_archivo_cli(ruta: texto, estricto_raii: booleano) -> entero:
+    retornar verificar_seguridad_archivo_ext_cli(ruta, estricto_raii, verdadero)
 
 funcion buscar_mz_para_build_cli(entrada: texto) -> texto:
     sea cur: texto = normalizar_ruta_fs(directorio_padre(entrada))
@@ -82,13 +86,11 @@ funcion resolver_targets_desde_mz_cli(entrada: texto, es_release: booleano) -> t
         retornar cfg.plataformas_debug_txt
     retornar ""
 
-funcion verificar_seguridad_proyecto_cli(entrada: texto, estricto_raii: booleano) -> entero:
-    sea rc_ent: entero = verificar_seguridad_archivo_cli(entrada, estricto_raii)
-    si rc_ent != 0:
-        retornar rc_ent
+funcion recolectar_modulos_unicos_cli(entrada: texto) -> lista:
     sea mods: lista = descubrir_modulos_proyecto(entrada)
     sea norm_ent: texto = normalizar_ruta_fs(entrada)
     sea vistos: lista = [norm_ent]
+    sea unicos: lista = []
     sea i: entero = 0
     mientras i < longitud(mods):
         sea m_ruta: texto = mods[i]
@@ -102,11 +104,49 @@ funcion verificar_seguridad_proyecto_cli(entrada: texto, estricto_raii: booleano
             j = j + 1
         si no ya y existe_archivo(m_ruta) y no es_directorio(m_ruta):
             agregar_elemento(vistos, m_norm)
-            sea rc_m: entero = verificar_seguridad_archivo_cli(m_ruta, estricto_raii)
-            si rc_m != 0:
-                retornar rc_m
+            agregar_elemento(unicos, m_ruta)
+        i = i + 1
+    retornar unicos
+
+funcion verificar_seguridad_proyecto_rango_cli(entrada: texto, estricto_raii: booleano, ini_m: entero, fin_m: entero) -> entero:
+    si ini_m <= 0:
+        sea rc_ent: entero = verificar_seguridad_archivo_ext_cli(entrada, estricto_raii, falso)
+        si rc_ent != 0:
+            retornar rc_ent
+    sea unicos: lista = recolectar_modulos_unicos_cli(entrada)
+    sea lim: entero = fin_m
+    si lim < 0 o lim > longitud(unicos):
+        lim = longitud(unicos)
+    sea i: entero = ini_m
+    si i < 0:
+        i = 0
+    mientras i < lim:
+        sea rc_m: entero = verificar_seguridad_archivo_ext_cli(unicos[i], estricto_raii, falso)
+        si rc_m != 0:
+            retornar rc_m
         i = i + 1
     retornar 0
+
+funcion verificar_seguridad_proyecto_cli(entrada: texto, estricto_raii: booleano) -> entero:
+    sea unicos: lista = recolectar_modulos_unicos_cli(entrada)
+    sea n_un: entero = longitud(unicos)
+    si n_un > 56 y obtener_env("ZEN_VERIF_LOTE") != "1" y cantidad_args() > 0:
+        sea self_exe: texto = obtener_arg(0)
+        si longitud_cadena(self_exe) > 0:
+            sea ini_l: entero = 0
+            mientras ini_l < n_un:
+                sea fin_l: entero = ini_l + 56
+                si fin_l > n_un:
+                    fin_l = n_un
+                sea cmd_l: texto = "ZEN_VERIF_LOTE=1 ZEN_EN_VERIF_SEG=1 " + escapar_sh_simple(self_exe) + " __verify_project_sec " + escapar_sh_simple(entrada) + " " + entero_a_cadena(ini_l) + " " + entero_a_cadena(fin_l)
+                sea rc_l: entero = ejecutar_comando(cmd_l)
+                si rc_l == 127 o rc_l < 0:
+                    retornar verificar_seguridad_proyecto_rango_cli(entrada, estricto_raii, ini_l, n_un)
+                si rc_l != 0:
+                    retornar rc_l
+                ini_l = fin_l
+            retornar 0
+    retornar verificar_seguridad_proyecto_rango_cli(entrada, estricto_raii, 0, n_un)
 
 funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
     sea es_mz: booleano = color_habilitado()
@@ -157,7 +197,18 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
         mostrar err_dep_b
         retornar 1
 
-    sea rc_seg: entero = verificar_seguridad_proyecto_cli(entrada, falso)
+    sea rc_seg: entero = 0
+    si obtener_env("ZEN_EN_VERIF_SEG") != "1" y cantidad_args() > 0:
+        sea self_exe: texto = obtener_arg(0)
+        si longitud_cadena(self_exe) > 0:
+            sea cmd_sec: texto = "ZEN_EN_VERIF_SEG=1 " + escapar_sh_simple(self_exe) + " __verify_project_sec " + escapar_sh_simple(entrada)
+            rc_seg = ejecutar_comando(cmd_sec)
+            si rc_seg == 127 o rc_seg < 0:
+                rc_seg = verificar_seguridad_proyecto_cli(entrada, falso)
+        sino:
+            rc_seg = verificar_seguridad_proyecto_cli(entrada, falso)
+    sino:
+        rc_seg = verificar_seguridad_proyecto_cli(entrada, falso)
     si rc_seg != 0:
         retornar rc_seg
 

@@ -332,6 +332,25 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
 
     retornar ProgramaMIR(funcs_m, errs_m, avisos_m)
 
+funcion verificar_pipeline_mir_zen(ruta: texto, src: texto) -> ResultadoPipelineZen:
+    sea t0: entero = tiempo_ms()
+    sea hir: ProgramaHIR = bajar_fuente_a_hir(ruta, src)
+    sea t1: entero = tiempo_ms()
+    sea thir: ProgramaTHIR = bajar_hir_a_thir(hir)
+    sea t2: entero = tiempo_ms()
+    sea mir_raw: ProgramaMIR = bajar_thir_a_mir(thir)
+    sea mir_opt: ProgramaMIR = optimizar_mir_programa(mir_raw)
+    sea mir_diags: lista = verificar_mir_programa(mir_opt)
+    sea t3: entero = tiempo_ms()
+    sea n_err: entero = longitud(thir.errores)
+    sea di: entero = 0
+    mientras di < longitud(mir_diags):
+        sea dm: DiagnosticoMIR = mir_diags[di]
+        si dm.es_error:
+            n_err = n_err + 1
+        di = di + 1
+    retornar ResultadoPipelineZen(ruta, hir, thir, mir_opt, mir_diags, "", t1 - t0, t2 - t1, t3 - t2, 0, n_err, 0, 0, 0)
+
 funcion ejecutar_pipeline_unificado_zen(ruta: texto, src: texto) -> ResultadoPipelineZen:
     sea t0: entero = tiempo_ms()
     sea hir: ProgramaHIR = bajar_fuente_a_hir(ruta, src)

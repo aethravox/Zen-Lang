@@ -34,7 +34,7 @@ funcion contar_decls_duplicadas_ir(ir: texto) -> entero:
     sea i: entero = 0
     mientras i <= n:
         si i == n o caracter_en(ir, i) == 10:
-            si i - ini >= 8:
+            si i - ini >= 8 y caracter_en(ir, ini) == 100 y caracter_en(ir, ini + 1) == 101 y caracter_en(ir, ini + 2) == 99 y caracter_en(ir, ini + 7) == 32:
                 sea ln: texto = subcadena(ir, ini, i)
                 si empieza_con(ln, "declare "):
                     sea arr: entero = buscar_cadena(ln, "@", 0)
@@ -77,7 +77,7 @@ funcion verificar_modulo_ir(ir: texto) -> ReporteIR:
             balance = balance - 1
         si c == 100 y i + 7 <= n:
             si caracter_en(ir, i + 6) == 32 y caracter_en(ir, i + 1) == 101 y (i == 0 o caracter_en(ir, i - 1) == 10):
-                si subcadena(ir, i, i + 7) == "define ":
+                si caracter_en(ir, i + 2) == 102 y caracter_en(ir, i + 3) == 105 y caracter_en(ir, i + 4) == 110 y caracter_en(ir, i + 5) == 101:
                     defs = defs + 1
         i = i + 1
     sea n_df: entero = contar_ocurrencias_ir(ir, "%__drop_flag_")
