@@ -213,17 +213,21 @@ funcion prestamos_conflictan_own(ruta_a: texto, ruta_b: texto) -> booleano:
         retornar verdadero
     sea pa: lista = es_raiz_o_campo_own(ruta_a)
     sea pb: lista = es_raiz_o_campo_own(ruta_b)
+    sea ra: texto = pa[0]
+    sea ca: texto = pa[1]
+    sea rb: texto = pb[0]
+    sea cb: texto = pb[1]
     # Distinta variable raíz -> nunca conflictan
-    si pa[0] != pb[0]:
+    si ra != rb:
         retornar falso
     # Préstamo sobre la raíz entera (campo == "") conflicta con cualquier subcampo/índice
-    si longitud_cadena(pa[1]) == 0 o longitud_cadena(pb[1]) == 0:
+    si longitud_cadena(ca) == 0 o longitud_cadena(cb) == 0:
         retornar verdadero
     # Subcampo anidado o índice sobre el mismo prefijo: x.a vs x.a.b o x.a[i] vs x.a
-    si empieza_con(pa[1], pb[1] + ".") o empieza_con(pb[1], pa[1] + ".") o empieza_con(pa[1], pb[1] + "[") o empieza_con(pb[1], pa[1] + "["):
+    si empieza_con(ca, cb + ".") o empieza_con(cb, ca + ".") o empieza_con(ca, cb + "[") o empieza_con(cb, ca + "["):
         retornar verdadero
     # Dos indexaciones sobre la misma raíz (arr[i] vs arr[j]) pueden aliarse en tiempo de ejecución
-    si empieza_con(pa[1], "[") y empieza_con(pb[1], "["):
+    si empieza_con(ca, "[") y empieza_con(cb, "["):
         retornar verdadero
     retornar falso
 

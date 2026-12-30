@@ -202,7 +202,18 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
 
             sea deref_v: texto = detectar_deref_puntero_mir(tr)
             si longitud_cadena(deref_v) > 0 y no ctx.modo_inseguro y no ctx.modo_manual:
-                agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": desreferencia de puntero '*" + deref_v + "' requiere bloque 'inseguro:' / 'unsafe:'")
+                sea es_ref_segura_deref: booleano = (buscar_cadena(tr_sin_cad, "&*" + deref_v, 0) >= 0) o (buscar_cadena(tr_sin_cad, "&mut *" + deref_v, 0) >= 0)
+                sea parts_dv: lista = es_raiz_o_campo_own(deref_v)
+                sea raiz_dv: texto = parts_dv[0]
+                sea idx_dv: entero = buscar_indice_var_own(ctx, raiz_dv)
+                si idx_dv >= 0:
+                    sea v_dv: VariablePropia = ctx.variables[idx_dv]
+                    si empieza_con(recortar_espacios(v_dv.tipo), "&"):
+                        es_ref_segura_deref = verdadero
+                        si empieza_con(recortar_espacios(tr_sin_cad), "*" + deref_v) y buscar_cadena(tr_sin_cad, "=", 0) > 0 y buscar_cadena(tr_sin_cad, "==", 0) < 0 y no es_referencia_mutable_expr(v_dv.tipo):
+                            agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede mutar a través de referencia inmutable '*" + deref_v + "'")
+                si no es_ref_segura_deref:
+                    agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": desreferencia de puntero '*" + deref_v + "' requiere bloque 'inseguro:' / 'unsafe:'")
 
             sea ei: entero = 0
             mientras ei < longitud(extern_fns_decl):
@@ -245,6 +256,7 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
 
             si longitud_cadena(lhs_asig_linea) > 0:
                 ctx = verificar_mutacion_variable_own(ctx, lhs_asig_linea, linea)
+                ctx = liberar_prestamos_por_titular_own(ctx, lhs_asig_linea)
                 sea ult_uso_r: entero = calcular_nll_cfg_own(cur_fn_mir, lhs_asig_linea, linea, line_texts, line_indents, fn_indent)
                 sea rhs_asg: texto = extraer_rhs_cuerpo_linea_own(tr_sin_cad)
                 si longitud_cadena(rhs_asg) > 0:
@@ -364,6 +376,7 @@ funcion verificar_borrow_codigo(codigo: texto) -> ContextoOwnership:
                 ctx = fusionar_ramas_if_own(ctx, popped_if_e)
                 rama_terminada = falso
 
+    ctx = salir_ambito_drop_check_own(ctx, n_lines + 1)
     retornar ctx
 
 funcion formatear_reporte_borrow(ctx: ContextoOwnership) -> texto:

@@ -8,7 +8,8 @@ importar "borrow_p1.zen"
 funcion agregar_campo_unico_own(dst: lista, campo: texto) -> entero:
     sea i: entero = 0
     mientras i < longitud(dst):
-        si dst[i] == campo:
+        sea cur_d: texto = dst[i]
+        si cur_d == campo:
             retornar 0
         i = i + 1
     agregar_elemento(dst, campo)
@@ -168,7 +169,8 @@ funcion agregar_aristas_outlives_seg_own(edges: lista, seg: texto) -> entero:
         sea sub_lt: texto = ls_izq[0]
         sea di: entero = 0
         mientras di < longitud(ls_der):
-            sea arista: texto = sub_lt + ":" + ls_der[di]
+            sea sup_lt: texto = ls_der[di]
+            sea arista: texto = sub_lt + ":" + sup_lt
             agregar_campo_unico_own(edges, arista)
             di = di + 1
     retornar 0
@@ -198,7 +200,8 @@ funcion lifetime_supera_a_own(edges: lista, sub: texto, sup: texto) -> booleano:
                     sea ya_v: booleano = falso
                     sea vi: entero = 0
                     mientras vi < longitud(vis):
-                        si vis[vi] == b_lt:
+                        sea v_cur: texto = vis[vi]
+                        si v_cur == b_lt:
                             ya_v = verdadero
                         vi = vi + 1
                     si no ya_v:
@@ -342,7 +345,8 @@ funcion verificar_retorno_lifetime_own(ctx: ContextoOwnership, ret_ident: texto,
     sea p_inf: lista = buscar_info_param_lt_own(ctx, ret_ident)
     si longitud(p_inf) >= 3:
         sea reg_var: texto = p_inf[0]
-        sea es_mut_v: booleano = (p_inf[1] == "1")
+        sea mut_s: texto = p_inf[1]
+        sea es_mut_v: booleano = (mut_s == "1")
         sea tip_v: texto = p_inf[2]
         si ctx.fn_ret_es_mut y empieza_con(tip_v, "&") y no es_mut_v:
             agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": no se puede retornar '" + ret_ident + "' como referencia mutable '&mut' desde una referencia inmutable '&'")

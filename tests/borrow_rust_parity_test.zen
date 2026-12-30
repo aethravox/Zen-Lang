@@ -1,0 +1,71 @@
+Lenguaje "español"
+
+estructura CajaNLL:
+    valor: entero
+
+estructura EnvolturaNLL:
+    a: CajaNLL
+    b: CajaNLL
+
+estructura GuardScope:
+    etiqueta: texto
+
+implementar GuardScope:
+    funcion destruir(propio) -> entero:
+        retornar 0
+
+funcion actualizar_caja(c: &mut CajaNLL, delta: entero) -> entero:
+    c.valor = c.valor + delta
+    retornar c.valor
+
+funcion leer_dos_cajas(x: &mut CajaNLL, y: &mut CajaNLL) -> entero:
+    x.valor = x.valor + 10
+    y.valor = y.valor + 20
+    retornar x.valor + y.valor
+
+funcion probar_nll_y_campos() -> entero:
+    sea w: EnvolturaNLL = EnvolturaNLL(CajaNLL(5), CajaNLL(6))
+    sea ra: &CajaNLL = &w.a
+    sea va: entero = ra.valor
+    sea s: entero = leer_dos_cajas(&mut w.a, &mut w.b)
+    si va != 5 o s != 41:
+        retornar -1
+    retornar w.a.valor + w.b.valor
+
+funcion probar_reborrow_y_bucle() -> entero:
+    sea acc: entero = 0
+    sea i: entero = 0
+    mientras i < 4:
+        sea tmp: CajaNLL = CajaNLL(i * 2)
+        sea r: &mut CajaNLL = &mut tmp
+        actualizar_caja(r, 1)
+        acc = acc + tmp.valor
+        i = i + 1
+    retornar acc
+
+funcion probar_two_phase_y_drop() -> entero:
+    sea xs: lista = [10, 20, 30]
+    agregar_elemento(xs, longitud(xs))
+    sea c: CajaNLL = CajaNLL(9)
+    sea g: GuardScope = GuardScope("ok")
+    retornar longitud(xs) + c.valor
+
+funcion principal() -> entero:
+    sea r1: entero = probar_nll_y_campos()
+    si r1 != 41:
+        mostrar "FAIL borrow_rust_parity: r1=" + entero_a_cadena(r1)
+        retornar 1
+
+    # (0+1) + (2+1) + (4+1) + (6+1) = 16
+    sea r2: entero = probar_reborrow_y_bucle()
+    si r2 != 16:
+        mostrar "FAIL borrow_rust_parity: r2=" + entero_a_cadena(r2)
+        retornar 1
+
+    sea r3: entero = probar_two_phase_y_drop()
+    si r3 != 13:
+        mostrar "FAIL borrow_rust_parity: r3=" + entero_a_cadena(r3)
+        retornar 1
+
+    mostrar "PASS borrow_rust_parity_test"
+    retornar 0

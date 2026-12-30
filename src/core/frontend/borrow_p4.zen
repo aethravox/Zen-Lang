@@ -29,7 +29,8 @@ funcion agregar_drop_tipo_unico_own(drop_tipos: lista, t: texto) -> entero:
         retornar 0
     sea i: entero = 0
     mientras i < longitud(drop_tipos):
-        si drop_tipos[i] == bn:
+        sea dt_i: texto = drop_tipos[i]
+        si dt_i == bn:
             retornar 0
         i = i + 1
     agregar_elemento(drop_tipos, bn)
@@ -145,13 +146,15 @@ funcion es_tipo_send_profundo_own(tipo: texto, structs_info: lista, visitados: l
     sea args: lista = extraer_args_genericos_expr(nt)
     sea ai: entero = 0
     mientras ai < longitud(args):
-        si no es_tipo_send_profundo_own(args[ai], structs_info, visitados):
+        sea arg_s: texto = args[ai]
+        si no es_tipo_send_profundo_own(arg_s, structs_info, visitados):
             retornar falso
         ai = ai + 1
     sea bn: texto = base_nombre_tipo_own(nt)
     sea vi: entero = 0
     mientras vi < longitud(visitados):
-        si visitados[vi] == bn:
+        sea vis_s: texto = visitados[vi]
+        si vis_s == bn:
             retornar verdadero
         vi = vi + 1
     sea sidx: entero = buscar_struct_def_own(structs_info, bn)
@@ -160,7 +163,8 @@ funcion es_tipo_send_profundo_own(tipo: texto, structs_info: lista, visitados: l
         sea sd: StructDefOwn = structs_info[sidx]
         sea fi: entero = 0
         mientras fi < longitud(sd.campos_tipos):
-            si no es_tipo_send_profundo_own(sd.campos_tipos[fi], structs_info, visitados):
+            sea cmp_s: texto = sd.campos_tipos[fi]
+            si no es_tipo_send_profundo_own(cmp_s, structs_info, visitados):
                 retornar falso
             fi = fi + 1
     retornar verdadero
@@ -172,13 +176,15 @@ funcion es_tipo_sync_profundo_own(tipo: texto, structs_info: lista, visitados: l
     sea args: lista = extraer_args_genericos_expr(nt)
     sea ai: entero = 0
     mientras ai < longitud(args):
-        si no es_tipo_sync_profundo_own(args[ai], structs_info, visitados):
+        sea arg_y: texto = args[ai]
+        si no es_tipo_sync_profundo_own(arg_y, structs_info, visitados):
             retornar falso
         ai = ai + 1
     sea bn: texto = base_nombre_tipo_own(nt)
     sea vi: entero = 0
     mientras vi < longitud(visitados):
-        si visitados[vi] == bn:
+        sea vis_y: texto = visitados[vi]
+        si vis_y == bn:
             retornar verdadero
         vi = vi + 1
     sea sidx: entero = buscar_struct_def_own(structs_info, bn)
@@ -187,7 +193,8 @@ funcion es_tipo_sync_profundo_own(tipo: texto, structs_info: lista, visitados: l
         sea sd: StructDefOwn = structs_info[sidx]
         sea fi: entero = 0
         mientras fi < longitud(sd.campos_tipos):
-            si no es_tipo_sync_profundo_own(sd.campos_tipos[fi], structs_info, visitados):
+            sea cmp_y: texto = sd.campos_tipos[fi]
+            si no es_tipo_sync_profundo_own(cmp_y, structs_info, visitados):
                 retornar falso
             fi = fi + 1
     retornar es_tipo_send_profundo_own(tipo, structs_info, visitados)
@@ -196,7 +203,8 @@ funcion tipo_tiene_drop_own(ctx: ContextoOwnership, tipo: texto) -> booleano:
     sea bn: texto = base_nombre_tipo_own(tipo)
     sea i: entero = 0
     mientras i < longitud(ctx.drop_tipos):
-        si ctx.drop_tipos[i] == bn:
+        sea dt_c: texto = ctx.drop_tipos[i]
+        si dt_c == bn:
             retornar verdadero
         i = i + 1
     retornar falso
@@ -207,6 +215,17 @@ funcion tipo_tiene_lifetime_struct_own(ctx: ContextoOwnership, tipo: texto) -> b
         sea sd: StructDefOwn = ctx.structs_info[sidx]
         retornar sd.tiene_lifetime
     retornar falso
+
+funcion liberar_prestamos_por_titular_own(ctx: ContextoOwnership, titular: texto) -> ContextoOwnership:
+    sea activos: lista = []
+    sea i: entero = 0
+    mientras i < longitud(ctx.prestamos):
+        sea p: PrestamoActivo = ctx.prestamos[i]
+        si p.titular != titular:
+            agregar_elemento(activos, p)
+        i = i + 1
+    ctx.prestamos = activos
+    retornar ctx
 
 funcion procesar_constructor_struct_ref_own(ctx: ContextoOwnership, lhs_var: texto, tipo_lhs: texto, rhs_expr: texto, ult_uso_nll: entero, linea: entero) -> ContextoOwnership:
     sea r: texto = recortar_espacios(rhs_expr)
@@ -221,22 +240,32 @@ funcion procesar_constructor_struct_ref_own(ctx: ContextoOwnership, lhs_var: tex
     si sidx < 0:
         retornar ctx
     sea sd: StructDefOwn = ctx.structs_info[sidx]
-    si no sd.tiene_lifetime y no tipo_tiene_drop_own(ctx, nom_ctor):
+    sea tiene_drop_st: booleano = tipo_tiene_drop_own(ctx, nom_ctor)
+    si no sd.tiene_lifetime y no tiene_drop_st:
         retornar ctx
+    sea tipo_eff: texto = tipo_lhs
+    si longitud_cadena(tipo_eff) == 0 y longitud_cadena(lhs_var) > 0:
+        sea idx_lhs: entero = buscar_indice_var_own(ctx, lhs_var)
+        si idx_lhs >= 0:
+            sea vl: VariablePropia = ctx.variables[idx_lhs]
+            tipo_eff = vl.tipo
+    sea ult_eff: entero = ult_uso_nll
+    si tiene_drop_st:
+        ult_eff = -1
     sea args_txt: texto = subcadena(r, p_par + 1, longitud_cadena(r) - 1)
     sea args_l: lista = separar_args_call_own(args_txt)
-    sea reg_st: texto = extraer_region_lifetime_own(tipo_lhs)
+    sea reg_st: texto = extraer_region_lifetime_own(tipo_eff)
     sea ai: entero = 0
     mientras ai < longitud(args_l):
         sea ag: texto = recortar_espacios(args_l[ai])
         si empieza_con(ag, "&mut "):
             sea d_m: texto = extraer_ident_antes_own(ag, 5)
             si longitud_cadena(d_m) > 0:
-                ctx = prestar_variable_own(ctx, d_m, lhs_var, verdadero, reg_st, linea, ult_uso_nll)
+                ctx = prestar_variable_own(ctx, d_m, lhs_var, verdadero, reg_st, linea, ult_eff)
         sino si empieza_con(ag, "&") y no empieza_con(ag, "&*"):
             sea d_r: texto = extraer_ident_antes_own(ag, 1)
             si longitud_cadena(d_r) > 0:
-                ctx = prestar_variable_own(ctx, d_r, lhs_var, falso, reg_st, linea, ult_uso_nll)
+                ctx = prestar_variable_own(ctx, d_r, lhs_var, falso, reg_st, linea, ult_eff)
         ai = ai + 1
     retornar ctx
 
@@ -254,7 +283,7 @@ funcion salir_ambito_drop_check_own(ctx: ContextoOwnership, linea: entero) -> Co
                 agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": '" + p.dueno + "' no vive lo suficiente; la referencia en '" + p.titular + "' escaparía del ámbito")
             sino si vd.ambito == ctx.ambito_actual y vt.ambito == ctx.ambito_actual y vt.orden_decl < vd.orden_decl:
                 sea necesita_dropck: booleano = tipo_tiene_drop_own(ctx, vt.tipo) o tipo_tiene_lifetime_struct_own(ctx, vt.tipo)
-                si necesita_dropck y (p.ultima_linea_uso >= linea - 1 o tipo_tiene_drop_own(ctx, vt.tipo)):
+                si necesita_dropck y (p.ultima_linea_uso < 0 o p.ultima_linea_uso >= linea - 1 o tipo_tiene_drop_own(ctx, vt.tipo)):
                     agregar_elemento(ctx.errores, "Línea " + entero_a_cadena(linea) + ": violación de Drop-Check LIFO: '" + p.dueno + "' se destruye antes que '" + p.titular + "', que fue declarada antes y aún mantiene un préstamo activo")
         pi = pi + 1
     sea nuevos_p: lista = []
