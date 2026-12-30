@@ -104,10 +104,19 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
         sea loop_drop_bases: lista = []
         sea vivos_drop: lista = []
         sea blk_term: booleano = falso
+        sea en_unsafe_mir: booleano = falso
+        sea unsafe_ind_mir: entero = -1
 
         sea ni: entero = 0
         mientras ni < longitud(ft.nodos):
             sea nd: NodoTHIR = ft.nodos[ni]
+            si en_unsafe_mir y unsafe_ind_mir >= 0 y nd.indent <= unsafe_ind_mir:
+                si no blk_term y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
+                    sea b_ux: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                    agregar_elemento(b_ux.instrucciones, InstruccionMIR("unsafe_exit", "", "", "", "", nd.linea))
+                    fn_m.bloques[cur_blk_idx] = b_ux
+                en_unsafe_mir = falso
+                unsafe_ind_mir = -1
             mientras longitud(if_stack) > 0 o longitud(loop_stack) > 0:
                 sea pop_if: booleano = falso
                 sea pop_lp: booleano = falso
@@ -206,7 +215,7 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                 agregar_elemento(fn_m.bloques, crear_bloque_mir(else_id, "bb_else_" + entero_a_cadena(else_id)))
                 cur_blk_idx = longitud(fn_m.bloques) - 1
                 blk_term = falso
-            sino si nd.clase == "while" o nd.clase == "for":
+            sino si nd.clase == "while" o nd.clase == "for" o nd.clase == "loop":
                 sea hdr_id: entero = next_blk_id
                 sea body_id: entero = next_blk_id + 1
                 sea exit_id: entero = next_blk_id + 2
@@ -216,16 +225,29 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                 bp.sucesor_a = hdr_id
                 fn_m.bloques[cur_blk_idx] = bp
                 sea bh_l: BloqueBasicoMIR = crear_bloque_mir(hdr_id, "bb_loop_hdr_" + entero_a_cadena(hdr_id))
-                bh_l.terminador = "switchInt"
-                bh_l.condicion = nd.expr
-                bh_l.sucesor_a = body_id
-                bh_l.sucesor_b = exit_id
+                si nd.clase == "loop":
+                    bh_l.terminador = "goto"
+                    bh_l.condicion = "loop"
+                    bh_l.sucesor_a = body_id
+                    bh_l.sucesor_b = -1
+                sino:
+                    bh_l.terminador = "switchInt"
+                    bh_l.condicion = nd.expr
+                    bh_l.sucesor_a = body_id
+                    bh_l.sucesor_b = exit_id
                 agregar_elemento(fn_m.bloques, bh_l)
                 agregar_elemento(fn_m.bloques, crear_bloque_mir(body_id, "bb_loop_body_" + entero_a_cadena(body_id)))
                 cur_blk_idx = longitud(fn_m.bloques) - 1
                 agregar_elemento(loop_stack, MarcoLoopMIR(nd.indent, hdr_id, exit_id, nd.linea))
                 agregar_elemento(loop_drop_bases, longitud(vivos_drop))
                 blk_term = falso
+            sino si nd.clase == "unsafe":
+                si no blk_term y cur_blk_idx >= 0 y cur_blk_idx < longitud(fn_m.bloques):
+                    sea b_ue: BloqueBasicoMIR = fn_m.bloques[cur_blk_idx]
+                    agregar_elemento(b_ue.instrucciones, InstruccionMIR("unsafe_enter", "", "", "", "", nd.linea))
+                    fn_m.bloques[cur_blk_idx] = b_ue
+                en_unsafe_mir = verdadero
+                unsafe_ind_mir = nd.indent
             sino si nd.clase == "break" y longitud(loop_stack) > 0:
                 sea l_br: MarcoLoopMIR = loop_stack[longitud(loop_stack) - 1]
                 sea base_br: entero = loop_drop_bases[longitud(loop_drop_bases) - 1]
@@ -256,7 +278,7 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                     sea orig_i: texto = nd.expr
                     sea der_i: texto = ""
                     sea e_trim: texto = recortar_espacios(orig_i)
-                    sea p_call_a: entero = buscar_cadena(e_trim, "(", 0)
+                    sea call_top_a: texto = extraer_nombre_llamada_top_thir(e_trim)
                     si nd.es_try:
                         op_as = "try_unwrap"
                     sino si nd.es_borrow:
@@ -269,12 +291,12 @@ funcion bajar_thir_a_mir(t: ProgramaTHIR) -> ProgramaMIR:
                     sino si nd.es_move:
                         op_as = "move"
                         orig_i = extraer_args_llamada_mir(e_trim)
-                    sino si p_call_a > 0 y termina_en(e_trim, ")") y buscar_cadena(e_trim, " + ", 0) < 0 y buscar_cadena(e_trim, " - ", 0) < 0:
+                    sino si longitud_cadena(call_top_a) > 0:
                         op_as = "call"
-                        orig_i = recortar_espacios(subcadena(e_trim, 0, p_call_a))
+                        orig_i = call_top_a
                         der_i = extraer_args_llamada_mir(e_trim)
                     agregar_elemento(cur_b.instrucciones, InstruccionMIR(op_as, nd.nombre, nd.tipo, orig_i, der_i, nd.linea))
-                    si nd.clase == "let" y no nd.es_borrow y no es_tipo_copy_thir(nd.tipo) y longitud_cadena(nd.nombre) > 0 y no contiene_texto_lista_mir(vivos_drop, nd.nombre):
+                    si nd.clase == "let" y no nd.es_borrow y nd.tipo != "desconocido" y nd.tipo != "nada" y no es_tipo_copy_thir(nd.tipo) y longitud_cadena(nd.nombre) > 0 y no contiene_texto_lista_mir(vivos_drop, nd.nombre):
                         agregar_elemento(vivos_drop, nd.nombre)
                     fn_m.bloques[cur_blk_idx] = cur_b
                 sino si nd.clase == "return":

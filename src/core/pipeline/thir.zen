@@ -207,10 +207,155 @@ funcion es_numero_float_thir(s: texto) -> booleano:
         i = i + 1
     retornar verdadero
 
+funcion buscar_op_top_thir(expr: texto, op: texto) -> entero:
+    sea n: entero = longitud_cadena(expr)
+    sea m: entero = longitud_cadena(op)
+    si m == 0 o n < m:
+        retornar -1
+    sea i: entero = 0
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i <= n - m:
+        sea c: entero = caracter_en(expr, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40 o c == 91 o c == 123:
+                prof = prof + 1
+            sino si (c == 41 o c == 93 o c == 125) y prof > 0:
+                prof = prof - 1
+            sino si prof == 0 y subcadena(expr, i, i + m) == op:
+                retornar i
+        i = i + 1
+    retornar -1
+
+funcion es_envuelta_en_parens_thir(expr: texto) -> booleano:
+    sea n: entero = longitud_cadena(expr)
+    si n < 2 o caracter_en(expr, 0) != 40 o caracter_en(expr, n - 1) != 41:
+        retornar falso
+    sea i: entero = 0
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(expr, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40:
+                prof = prof + 1
+            sino si c == 41:
+                prof = prof - 1
+                si prof == 0:
+                    retornar i == n - 1
+        i = i + 1
+    retornar falso
+
+funcion extraer_nombre_llamada_top_thir(expr: texto) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    sea n: entero = longitud_cadena(t)
+    si n < 3:
+        retornar ""
+    sea c0: entero = caracter_en(t, 0)
+    si no es_ident_char_thir(c0) o (c0 >= 48 y c0 <= 57):
+        retornar ""
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si es_ident_char_thir(c) o c == 46:
+            i = i + 1
+        sino:
+            romper
+    sea nom: texto = subcadena(t, 0, i)
+    si i < n y caracter_en(t, i) == 60:
+        sea gprof: entero = 0
+        mientras i < n:
+            sea cg: entero = caracter_en(t, i)
+            si cg == 60:
+                gprof = gprof + 1
+            sino si cg == 62:
+                gprof = gprof - 1
+                si gprof == 0:
+                    i = i + 1
+                    romper
+            i = i + 1
+    mientras i < n y (caracter_en(t, i) == 32 o caracter_en(t, i) == 9):
+        i = i + 1
+    si i >= n o caracter_en(t, i) != 40:
+        retornar ""
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    sea j: entero = i
+    mientras j < n:
+        sea ch: entero = caracter_en(t, j)
+        si en_str:
+            si ch == 92 y j + 1 < n:
+                j = j + 2
+                continuar
+            si ch == 34:
+                en_str = falso
+        sino:
+            si ch == 34:
+                en_str = verdadero
+            sino si ch == 40:
+                prof = prof + 1
+            sino si ch == 41:
+                prof = prof - 1
+                si prof == 0:
+                    si j == n - 1:
+                        retornar nom
+                    retornar ""
+        j = j + 1
+    retornar ""
+
+funcion buscar_tipo_campo_struct_thir(h: ProgramaHIR, tipo_struct: texto, campo: texto) -> texto:
+    sea st_nom: texto = recortar_espacios(tipo_struct)
+    si empieza_con(st_nom, "&mut "):
+        st_nom = recortar_espacios(subcadena(st_nom, 5, longitud_cadena(st_nom)))
+    sino si empieza_con(st_nom, "&"):
+        st_nom = recortar_espacios(subcadena(st_nom, 1, longitud_cadena(st_nom)))
+    sea idx: entero = buscar_struct_hir_por_nombre(h, st_nom)
+    si idx < 0:
+        retornar ""
+    sea st: StructHIR = h.structs[idx]
+    sea i: entero = 0
+    mientras i < longitud(st.campos_nombres):
+        si st.campos_nombres[i] == campo:
+            retornar normalizar_tipo_hir(st.campos_tipos[i])
+        i = i + 1
+    retornar ""
+
+funcion es_ident_simple_thir(s: texto) -> booleano:
+    sea n: entero = longitud_cadena(s)
+    si n == 0:
+        retornar falso
+    sea c0: entero = caracter_en(s, 0)
+    si no es_ident_char_thir(c0) o (c0 >= 48 y c0 <= 57):
+        retornar falso
+    sea i: entero = 1
+    mientras i < n:
+        si no es_ident_char_thir(caracter_en(s, i)):
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
 funcion inferir_tipo_expr_thir(expr: texto, locales: lista, h: ProgramaHIR) -> texto:
     sea t: texto = recortar_espacios(expr)
     si longitud_cadena(t) == 0:
         retornar "nada"
+    si es_envuelta_en_parens_thir(t):
+        retornar inferir_tipo_expr_thir(subcadena(t, 1, longitud_cadena(t) - 1), locales, h)
     si t == "verdadero" o t == "falso" o t == "true" o t == "false":
         retornar "booleano"
     si es_literal_cadena_simple_thir(t):
@@ -219,6 +364,60 @@ funcion inferir_tipo_expr_thir(expr: texto, locales: lista, h: ProgramaHIR) -> t
         retornar "lista"
     si empieza_con(t, "{") y termina_en(t, "}"):
         retornar "mapa"
+    si es_numero_entero_thir(t):
+        retornar "entero"
+    si es_numero_float_thir(t):
+        retornar "decimal"
+
+    # Operadores lógicos y comparaciones SOLO a profundidad 0 y fuera de comillas
+    si buscar_op_top_thir(t, " || ") > 0 o buscar_op_top_thir(t, " o ") > 0 o buscar_op_top_thir(t, " && ") > 0 o buscar_op_top_thir(t, " y ") > 0:
+        retornar "booleano"
+    si buscar_op_top_thir(t, " == ") > 0 o buscar_op_top_thir(t, " != ") > 0 o buscar_op_top_thir(t, " <= ") > 0 o buscar_op_top_thir(t, " >= ") > 0 o buscar_op_top_thir(t, " < ") > 0 o buscar_op_top_thir(t, " > ") > 0:
+        retornar "booleano"
+
+    # Negación lógica unaria
+    si empieza_con(t, "no ") o (empieza_con(t, "!") y no empieza_con(t, "!=")):
+        retornar "booleano"
+
+    # Operadores binarios aritméticos / concatenación / bitwise a profundidad 0
+    sea p_plus: entero = buscar_op_top_thir(t, " + ")
+    si p_plus > 0:
+        sea tl_p: texto = inferir_tipo_expr_thir(subcadena(t, 0, p_plus), locales, h)
+        sea tr_p: texto = inferir_tipo_expr_thir(subcadena(t, p_plus + 3, longitud_cadena(t)), locales, h)
+        si tl_p == "texto" o tr_p == "texto":
+            retornar "texto"
+        si tl_p == "decimal" o tr_p == "decimal":
+            retornar "decimal"
+        si tl_p == "entero" y tr_p == "entero":
+            retornar "entero"
+        retornar "desconocido"
+
+    sea bin_ops: lista = [" - ", " * ", " / ", " % "]
+    sea bi_o: entero = 0
+    mientras bi_o < longitud(bin_ops):
+        sea op_b: texto = bin_ops[bi_o]
+        sea p_b: entero = buscar_op_top_thir(t, op_b)
+        si p_b > 0:
+            sea tl_b: texto = inferir_tipo_expr_thir(subcadena(t, 0, p_b), locales, h)
+            sea tr_b: texto = inferir_tipo_expr_thir(subcadena(t, p_b + 3, longitud_cadena(t)), locales, h)
+            si tl_b == "decimal" o tr_b == "decimal":
+                retornar "decimal"
+            si tl_b == "entero" o tr_b == "entero":
+                si tl_b != "desconocido" y tr_b != "desconocido":
+                    retornar "entero"
+            retornar "desconocido"
+        bi_o = bi_o + 1
+
+    si buscar_op_top_thir(t, " << ") > 0 o buscar_op_top_thir(t, " >> ") > 0 o buscar_op_top_thir(t, " & ") > 0 o buscar_op_top_thir(t, " | ") > 0 o buscar_op_top_thir(t, " ^ ") > 0:
+        retornar "entero"
+
+    # Menos unario (-x)
+    si empieza_con(t, "-") y longitud_cadena(t) > 1:
+        sea t_neg: texto = inferir_tipo_expr_thir(subcadena(t, 1, longitud_cadena(t)), locales, h)
+        si t_neg == "entero" o t_neg == "decimal":
+            retornar t_neg
+
+    # Referencias (&x / &mut x)
     si empieza_con(t, "&mut "):
         sea base_m: texto = recortar_espacios(subcadena(t, 5, longitud_cadena(t)))
         sea tm: texto = buscar_tipo_local_thir(locales, base_m)
@@ -231,22 +430,13 @@ funcion inferir_tipo_expr_thir(expr: texto, locales: lista, h: ProgramaHIR) -> t
         si longitud_cadena(ts) > 0:
             retornar "&" + ts
         retornar "desconocido"
-    si es_numero_entero_thir(t):
-        retornar "entero"
-    si es_numero_float_thir(t):
-        retornar "decimal"
-    si buscar_cadena(t, " == ", 0) > 0 o buscar_cadena(t, " != ", 0) > 0 o buscar_cadena(t, " < ", 0) > 0 o buscar_cadena(t, " > ", 0) > 0 o buscar_cadena(t, " <= ", 0) > 0 o buscar_cadena(t, " >= ", 0) > 0:
-        retornar "booleano"
-    si buscar_cadena(t, " y ", 0) > 0 o buscar_cadena(t, " o ", 0) > 0 o buscar_cadena(t, " && ", 0) > 0 o buscar_cadena(t, " || ", 0) > 0 o empieza_con(t, "no ") o empieza_con(t, "!"):
-        retornar "booleano"
-    sea p_op: entero = buscar_cadena(t, "(", 0)
-    si p_op > 0 y termina_en(t, ")") y buscar_cadena(t, " + ", 0) < 0 y buscar_cadena(t, " - ", 0) < 0:
-        sea c_nom: texto = recortar_espacios(subcadena(t, 0, p_op))
-        sea p_lt_c: entero = buscar_cadena(c_nom, "<", 0)
-        si p_lt_c > 0:
-            c_nom = recortar_espacios(subcadena(c_nom, 0, p_lt_c))
+
+    # Llamadas de primer nivel ident(args)
+    sea c_nom: texto = extraer_nombre_llamada_top_thir(t)
+    si longitud_cadena(c_nom) > 0:
         si c_nom == "mover" o c_nom == "move":
-            sea arg_mv: texto = recortar_espacios(subcadena(t, p_op + 1, longitud_cadena(t) - 1))
+            sea p_mv: entero = buscar_cadena(t, "(", 0)
+            sea arg_mv: texto = recortar_espacios(subcadena(t, p_mv + 1, longitud_cadena(t) - 1))
             sea mv_t: texto = buscar_tipo_local_thir(locales, arg_mv)
             si longitud_cadena(mv_t) > 0:
                 retornar mv_t
@@ -258,12 +448,26 @@ funcion inferir_tipo_expr_thir(expr: texto, locales: lista, h: ProgramaHIR) -> t
         sea si_c: entero = buscar_struct_hir_por_nombre(h, c_nom)
         si si_c >= 0:
             retornar c_nom
-        si c_nom == "entero_a_cadena" o c_nom == "leer_archivo" o c_nom == "subcadena" o c_nom == "recortar_espacios" o c_nom == "unir_textos":
+        si c_nom == "entero_a_cadena" o c_nom == "int_to_str" o c_nom == "flotante_a_cadena" o c_nom == "decimal_a_cadena" o c_nom == "bool_a_cadena" o c_nom == "leer_archivo" o c_nom == "subcadena" o c_nom == "recortar_espacios" o c_nom == "unir_textos" o c_nom == "codigo_a_cadena":
             retornar "texto"
-        si c_nom == "longitud" o c_nom == "longitud_cadena" o c_nom == "convertir_entero":
+        si c_nom == "longitud" o c_nom == "longitud_cadena" o c_nom == "string_len" o c_nom == "convertir_entero" o c_nom == "caracter_en" o c_nom == "buscar_cadena" o c_nom == "tiempo_ms":
             retornar "entero"
-        si c_nom == "existe_archivo" o c_nom == "empieza_con" o c_nom == "termina_en":
+        si c_nom == "existe_archivo" o c_nom == "es_directorio" o c_nom == "empieza_con" o c_nom == "termina_en":
             retornar "booleano"
+        retornar "desconocido"
+
+    # Acceso a campo de struct (p.x)
+    sea p_dot: entero = buscar_op_top_thir(t, ".")
+    si p_dot > 0:
+        sea base_d: texto = recortar_espacios(subcadena(t, 0, p_dot))
+        sea campo_d: texto = recortar_espacios(subcadena(t, p_dot + 1, longitud_cadena(t)))
+        si es_ident_simple_thir(base_d) y es_ident_simple_thir(campo_d):
+            sea bt_d: texto = buscar_tipo_local_thir(locales, base_d)
+            si longitud_cadena(bt_d) > 0:
+                sea ft_d: texto = buscar_tipo_campo_struct_thir(h, bt_d, campo_d)
+                si longitud_cadena(ft_d) > 0:
+                    retornar ft_d
+
     sea loc_t: texto = buscar_tipo_local_thir(locales, t)
     si longitud_cadena(loc_t) > 0:
         retornar loc_t
@@ -306,6 +510,22 @@ funcion tamano_tipo_con_nicho_thir(tp: texto) -> entero:
         retornar tamano_enum_con_nicho_ir(extraer_payload_falible_thir(tp))
     retornar tamano_tipo_bytes_ir(tp)
 
+funcion validar_llamada_expr_thir(h: ProgramaHIR, fh: FuncionHIR, expr: texto, linea: entero, en_unsafe: booleano, errs: lista) -> entero:
+    sea c_nom: texto = extraer_nombre_llamada_top_thir(expr)
+    si longitud_cadena(c_nom) == 0:
+        retornar 0
+    sea idx_c: entero = buscar_fn_hir_por_nombre(h, c_nom)
+    si idx_c < 0:
+        retornar 0
+    sea callee: FuncionHIR = h.funciones[idx_c]
+    sea argc_real: entero = contar_args_llamada_thir(expr)
+    sea argc_esp: entero = longitud(callee.params)
+    si argc_real != argc_esp:
+        agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(linea) + "] aridad inválida llamando a '" + c_nom + "()': se esperaban " + entero_a_cadena(argc_esp) + " arg(s), se recibieron " + entero_a_cadena(argc_real))
+    si callee.es_insegura y no en_unsafe y no fh.es_insegura:
+        agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(linea) + "] llamada a función insegura '" + c_nom + "()' fuera de bloque 'inseguro:'/'unsafe:'")
+    retornar 0
+
 funcion bajar_hir_a_thir(h: ProgramaHIR) -> ProgramaTHIR:
     sea fns_out: lista = []
     sea errs: lista = []
@@ -334,12 +554,24 @@ funcion bajar_hir_a_thir(h: ProgramaHIR) -> ProgramaTHIR:
             pi = pi + 1
 
         sea nodos_t: lista = []
+        sea en_unsafe_blk: booleano = fh.es_insegura
+        sea unsafe_ind: entero = -1
         sea ni: entero = fh.nodo_inicio
         mientras ni < fh.nodo_fin y ni < longitud(h.nodos):
             sea nh: NodoHIR = h.nodos[ni]
+            si en_unsafe_blk y no fh.es_insegura y unsafe_ind >= 0 y nh.indent <= unsafe_ind:
+                en_unsafe_blk = falso
+                unsafe_ind = -1
+            si nh.clase == "unsafe":
+                en_unsafe_blk = verdadero
+                unsafe_ind = nh.indent
+
             sea tp: texto = normalizar_tipo_hir(nh.tipo_raw)
             si longitud_cadena(tp) == 0:
-                tp = inferir_tipo_expr_thir(nh.expr, locales, h)
+                si nh.clase == "loop" o nh.clase == "if" o nh.clase == "else_if" o nh.clase == "while":
+                    tp = "booleano"
+                sino:
+                    tp = inferir_tipo_expr_thir(nh.expr, locales, h)
             sea sz: entero = tamano_tipo_con_nicho_thir(tp)
             sea al: entero = alineacion_tipo_bytes_ir(tp)
             sea es_br: booleano = empieza_con(recortar_espacios(nh.expr), "&")
@@ -352,11 +584,14 @@ funcion bajar_hir_a_thir(h: ProgramaHIR) -> ProgramaTHIR:
                 agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] operador '?' usado en '" + fh.nombre + "()' cuyo retorno es '" + fh.retorno_raw + "' (se requiere Resultado<T, E> u Opcion<T>)")
 
             si nh.clase == "let":
+                validar_llamada_expr_thir(h, fh, nh.expr, nh.linea, en_unsafe_blk, errs)
                 sea t_inf: texto = inferir_tipo_expr_thir(nh.expr, locales, h)
                 si longitud_cadena(nh.tipo_raw) > 0 y longitud_cadena(nh.expr) > 0 y no es_try y t_inf != "desconocido" y no es_tipo_compatible_thir(tp, t_inf):
                     agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] tipo incompatible en '" + nh.nombre + "': esperado '" + tp + "', encontrado '" + t_inf + "'")
-                agregar_elemento(locales, LocalTHIR(nh.nombre, tp, sz, al, buscar_cadena(nh.aux, "mut", 0) >= 0, falso))
+                sea es_mut_loc: booleano = buscar_cadena(nh.aux, "const", 0) < 0
+                agregar_elemento(locales, LocalTHIR(nh.nombre, tp, sz, al, es_mut_loc, falso))
             sino si nh.clase == "assign":
+                validar_llamada_expr_thir(h, fh, nh.expr, nh.linea, en_unsafe_blk, errs)
                 sea base_asig: texto = extraer_base_asignacion_thir(nh.nombre)
                 sea prev_t: texto = buscar_tipo_local_thir(locales, base_asig)
                 si longitud_cadena(prev_t) == 0:
@@ -370,6 +605,7 @@ funcion bajar_hir_a_thir(h: ProgramaHIR) -> ProgramaTHIR:
                         si t_asig_inf != "desconocido" y no es_tipo_compatible_thir(prev_t, t_asig_inf):
                             agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] tipo incompatible asignando a '" + nh.nombre + "': esperado '" + prev_t + "', encontrado '" + t_asig_inf + "'")
             sino si nh.clase == "return":
+                validar_llamada_expr_thir(h, fh, nh.expr, nh.linea, en_unsafe_blk, errs)
                 sea r_inf: texto = inferir_tipo_expr_thir(nh.expr, locales, h)
                 tp = r_inf
                 sea ret_esp: texto = normalizar_tipo_hir(fh.retorno_raw)
@@ -385,9 +621,15 @@ funcion bajar_hir_a_thir(h: ProgramaHIR) -> ProgramaTHIR:
                     sea argc_esp: entero = longitud(callee.params)
                     si argc_real != argc_esp:
                         agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] aridad inválida llamando a '" + nh.nombre + "()': se esperaban " + entero_a_cadena(argc_esp) + " arg(s), se recibieron " + entero_a_cadena(argc_real))
+                    si callee.es_insegura y no en_unsafe_blk y no fh.es_insegura:
+                        agregar_elemento(errs, "[" + h.ruta + ":" + entero_a_cadena(nh.linea) + "] llamada a función insegura '" + nh.nombre + "()' fuera de bloque 'inseguro:'/'unsafe:'")
                     tp = callee.retorno_raw
                     sz = tamano_tipo_con_nicho_thir(tp)
                     al = alineacion_tipo_bytes_ir(tp)
+                sino si nh.nombre == "mostrar" o nh.nombre == "print" o nh.nombre == "drop":
+                    tp = "nada"
+                    sz = 0
+                    al = 1
 
             agregar_elemento(nodos_t, NodoTHIR(nh.id, nh.clase, nh.nombre, tp, nh.expr, sz, al, es_mv, es_br, es_try, es_idx, nh.linea, nh.indent))
             ni = ni + 1

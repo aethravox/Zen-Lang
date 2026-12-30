@@ -106,6 +106,12 @@ funcion normalizar_kw_hir(tr: texto) -> texto:
         retornar "break"
     si tr == "continuar":
         retornar "continue"
+    si empieza_con(tr, "constante "):
+        retornar "const " + subcadena(tr, 10, longitud_cadena(tr))
+    si empieza_con(tr, "bucle:") o tr == "bucle" o tr == "loop:" o tr == "loop":
+        retornar "loop:"
+    si empieza_con(tr, "liberar "):
+        retornar "drop " + subcadena(tr, 8, longitud_cadena(tr))
     si empieza_con(tr, "inseguro:") o tr == "inseguro":
         retornar "unsafe:"
     retornar tr
@@ -201,7 +207,29 @@ funcion normalizar_tipo_hir(t: texto) -> texto:
         retornar "nada"
     retornar s
 
-funcion buscar_asignacion_top_hir(tr: texto) -> entero:
+funcion recortar_comentario_inline_hir(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    sea en_str: booleano = falso
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 35:
+                retornar recortar_espacios(subcadena(s, 0, i))
+            sino si c == 47 y i + 1 < n y caracter_en(s, i + 1) == 47:
+                retornar recortar_espacios(subcadena(s, 0, i))
+        i = i + 1
+    retornar recortar_espacios(s)
+
+funcion buscar_eq_top_hir(tr: texto) -> entero:
     sea n: entero = longitud_cadena(tr)
     sea i: entero = 0
     sea prof: entero = 0
@@ -221,10 +249,69 @@ funcion buscar_asignacion_top_hir(tr: texto) -> entero:
                 prof = prof + 1
             sino si (c == 41 o c == 93 o c == 125) y prof > 0:
                 prof = prof - 1
-            sino si prof == 0 y i + 2 < n y c == 32 y caracter_en(tr, i + 1) == 61 y caracter_en(tr, i + 2) == 32:
-                retornar i
+            sino si prof == 0 y c == 61:
+                sea prev_c: entero = 0
+                sea next_c: entero = 0
+                si i > 0:
+                    prev_c = caracter_en(tr, i - 1)
+                si i + 1 < n:
+                    next_c = caracter_en(tr, i + 1)
+                si prev_c != 61 y prev_c != 33 y prev_c != 60 y prev_c != 62 y next_c != 61:
+                    retornar i
         i = i + 1
     retornar -1
+
+funcion buscar_asignacion_top_hir(tr: texto) -> entero:
+    sea eq_p: entero = buscar_eq_top_hir(tr)
+    si eq_p > 0:
+        retornar eq_p
+    retornar -1
+
+funcion extraer_llamada_top_hir(tr: texto) -> texto:
+    sea n: entero = longitud_cadena(tr)
+    si n == 0:
+        retornar ""
+    sea i: entero = 0
+    sea c0: entero = caracter_en(tr, 0)
+    si no es_char_ident_hir(c0) o (c0 >= 48 y c0 <= 57):
+        retornar ""
+    mientras i < n:
+        sea c: entero = caracter_en(tr, i)
+        si es_char_ident_hir(c) o c == 46:
+            i = i + 1
+        sino:
+            romper
+    sea nom: texto = subcadena(tr, 0, i)
+    si longitud_cadena(nom) == 0:
+        retornar ""
+    mientras i < n y (caracter_en(tr, i) == 32 o caracter_en(tr, i) == 9):
+        i = i + 1
+    si i >= n o caracter_en(tr, i) != 40:
+        retornar ""
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    sea j: entero = i
+    mientras j < n:
+        sea ch: entero = caracter_en(tr, j)
+        si en_str:
+            si ch == 92 y j + 1 < n:
+                j = j + 2
+                continuar
+            si ch == 34:
+                en_str = falso
+        sino:
+            si ch == 34:
+                en_str = verdadero
+            sino si ch == 40:
+                prof = prof + 1
+            sino si ch == 41:
+                prof = prof - 1
+                si prof == 0:
+                    si j == n - 1:
+                        retornar nom
+                    retornar ""
+        j = j + 1
+    retornar ""
 
 funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
     sea toks: lista = tokenizar(src)
@@ -261,8 +348,9 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
         sea ind: entero = contar_indent_hir(raw)
         sea tr_orig: texto = recortar_espacios(raw)
         si longitud_cadena(tr_orig) > 0 y no empieza_con(tr_orig, "#") y no empieza_con(tr_orig, "//"):
-            sea es_pub: booleano = empieza_con(tr_orig, "publica ") o empieza_con(tr_orig, "pub ")
-            sea tr: texto = normalizar_kw_hir(tr_orig)
+            sea tr_limpio: texto = recortar_comentario_inline_hir(tr_orig)
+            sea es_pub: booleano = empieza_con(tr_limpio, "publica ") o empieza_con(tr_limpio, "pub ")
+            sea tr: texto = normalizar_kw_hir(tr_limpio)
 
             si en_struct y ind <= struct_ind:
                 agregar_elemento(structs, cur_st)
@@ -286,8 +374,6 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                 cur_st = StructHIR(s_nom, [], [], linea)
                 en_struct = verdadero
                 struct_ind = ind
-            sino si tr_orig == "#[no_panic]" o tr_orig == "#[sin_panico]":
-                pend_no_panic = verdadero
             sino si empieza_con(tr, "fn ") o empieza_con(tr, "unsafe fn ") o empieza_con(tr, "async fn "):
                 sea f_nom: texto = extraer_nombre_fn_hir(tr)
                 sea f_params: lista = parsear_params_hir(tr)
@@ -305,13 +391,21 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                 sea n_tip: texto = ""
                 sea n_expr: texto = tr
                 sea n_aux: texto = ""
-                si empieza_con(tr, "let "):
+                si empieza_con(tr, "let ") o empieza_con(tr, "const "):
                     clase = "let"
-                    sea resto_l: texto = recortar_espacios(subcadena(tr, 4, longitud_cadena(tr)))
+                    sea es_const_d: booleano = empieza_con(tr, "const ")
+                    sea off_d: entero = 4
+                    si es_const_d:
+                        off_d = 6
+                        n_aux = "const"
+                    sea resto_l: texto = recortar_espacios(subcadena(tr, off_d, longitud_cadena(tr)))
                     si empieza_con(resto_l, "mut "):
                         n_aux = "mut"
                         resto_l = recortar_espacios(subcadena(resto_l, 4, longitud_cadena(resto_l)))
-                    sea p_eq: entero = buscar_cadena(resto_l, "=", 0)
+                    sino si empieza_con(resto_l, "inmut "):
+                        n_aux = "const"
+                        resto_l = recortar_espacios(subcadena(resto_l, 6, longitud_cadena(resto_l)))
+                    sea p_eq: entero = buscar_eq_top_hir(resto_l)
                     sea lhs_l: texto = resto_l
                     si p_eq > 0:
                         lhs_l = recortar_espacios(subcadena(resto_l, 0, p_eq))
@@ -339,6 +433,9 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                 sino si empieza_con(tr, "for "):
                     clase = "for"
                     n_expr = quitar_dos_puntos_final_hir(subcadena(tr, 4, longitud_cadena(tr)))
+                sino si tr == "loop:":
+                    clase = "loop"
+                    n_expr = ""
                 sino si empieza_con(tr, "return"):
                     clase = "return"
                     si longitud_cadena(tr) > 6:
@@ -354,17 +451,46 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                 sino si tr == "unsafe:":
                     clase = "unsafe"
                     n_expr = ""
+                sino si empieza_con(tr, "mostrar "):
+                    clase = "call"
+                    n_nom = "mostrar"
+                    sea arg_ms: texto = recortar_espacios(subcadena(tr, 8, longitud_cadena(tr)))
+                    n_expr = "mostrar(" + arg_ms + ")"
+                sino si empieza_con(tr, "print ") y no empieza_con(tr, "print("):
+                    clase = "call"
+                    n_nom = "print"
+                    sea arg_pr: texto = recortar_espacios(subcadena(tr, 6, longitud_cadena(tr)))
+                    n_expr = "print(" + arg_pr + ")"
+                sino si empieza_con(tr, "drop "):
+                    clase = "call"
+                    n_nom = "drop"
+                    sea arg_dr: texto = recortar_espacios(subcadena(tr, 5, longitud_cadena(tr)))
+                    n_expr = "drop(" + arg_dr + ")"
                 sino:
                     sea pa: entero = buscar_asignacion_top_hir(tr)
                     si pa > 0:
                         clase = "assign"
-                        n_nom = recortar_espacios(subcadena(tr, 0, pa))
-                        n_expr = recortar_espacios(subcadena(tr, pa + 3, longitud_cadena(tr)))
-                    sino si buscar_cadena(tr, "(", 0) > 0:
-                        clase = "call"
-                        sea p_par: entero = buscar_cadena(tr, "(", 0)
-                        n_nom = recortar_espacios(subcadena(tr, 0, p_par))
-                        n_expr = tr
+                        sea rhs_as: texto = recortar_espacios(subcadena(tr, pa + 1, longitud_cadena(tr)))
+                        sea ch_pre: entero = caracter_en(tr, pa - 1)
+                        sea es_c2: booleano = pa >= 2 y (subcadena(tr, pa - 2, pa + 1) == "<<=" o subcadena(tr, pa - 2, pa + 1) == ">>=")
+                        sea es_c1: booleano = (ch_pre == 43 o ch_pre == 45 o ch_pre == 42 o ch_pre == 47 o ch_pre == 37 o ch_pre == 38 o ch_pre == 124 o ch_pre == 94)
+                        si es_c2:
+                            n_nom = recortar_espacios(subcadena(tr, 0, pa - 2))
+                            sea op2: texto = subcadena(tr, pa - 2, pa)
+                            n_expr = n_nom + " " + op2 + " " + rhs_as
+                        sino si es_c1:
+                            n_nom = recortar_espacios(subcadena(tr, 0, pa - 1))
+                            sea op1: texto = subcadena(tr, pa - 1, pa)
+                            n_expr = n_nom + " " + op1 + " " + rhs_as
+                        sino:
+                            n_nom = recortar_espacios(subcadena(tr, 0, pa))
+                            n_expr = rhs_as
+                    sino:
+                        sea c_top: texto = extraer_llamada_top_hir(tr)
+                        si longitud_cadena(c_top) > 0:
+                            clase = "call"
+                            n_nom = c_top
+                            n_expr = tr
                 si termina_en(recortar_espacios(n_expr), "?"):
                     sea n_e_trim: texto = recortar_espacios(n_expr)
                     n_expr = recortar_espacios(subcadena(n_e_trim, 0, longitud_cadena(n_e_trim) - 1))
@@ -380,6 +506,8 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                             n_aux = "index"
                 agregar_elemento(nodos, NodoHIR(next_nid, clase, n_nom, n_tip, n_expr, n_aux, linea, ind, cur_fn_id))
                 next_nid = next_nid + 1
+        sino si tr_orig == "#[no_panic]" o tr_orig == "#[sin_panico]":
+            pend_no_panic = verdadero
         pos = fin_l + 1
         linea = linea + 1
 

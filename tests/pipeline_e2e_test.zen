@@ -1,0 +1,163 @@
+Lenguaje "español"
+importar "../src/core/pipeline/mod.zen"
+
+funcion contiene_diag_mir(diags: lista, codigo: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(diags):
+        sea d: DiagnosticoMIR = diags[i]
+        si d.codigo == codigo:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion contiene_error_txt(errs: lista, sub: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(errs):
+        si buscar_cadena(errs[i], sub, 0) >= 0:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion contiene_op_mir(prog: ProgramaMIR, op: texto) -> booleano:
+    sea fi: entero = 0
+    mientras fi < longitud(prog.funciones):
+        sea fm: FuncionMIR = prog.funciones[fi]
+        sea bi: entero = 0
+        mientras bi < longitud(fm.bloques):
+            sea bk: BloqueBasicoMIR = fm.bloques[bi]
+            sea ii: entero = 0
+            mientras ii < longitud(bk.instrucciones):
+                sea ins: InstruccionMIR = bk.instrucciones[ii]
+                si ins.op == op:
+                    retornar verdadero
+                ii = ii + 1
+            bi = bi + 1
+        fi = fi + 1
+    retornar falso
+
+funcion principal() -> entero:
+    sea nl: texto = codigo_a_cadena(10)
+    sea ok: entero = 0
+
+    # 1. HIR: normalizacion ES/EN, comentarios inline, +=, mostrar, bucle
+    sea src_cfg: texto = leer_archivo("tests/pipeline_cfg_test.zen")
+    sea res_cfg: ResultadoPipelineZen = ejecutar_pipeline_unificado_zen("tests/pipeline_cfg_test.zen", src_cfg)
+    si res_cfg.errores_total != 0:
+        mostrar "FAIL cfg_pipeline: errores=" + entero_a_cadena(res_cfg.errores_total)
+        retornar 1
+    sea vio_mostrar_call: booleano = falso
+    sea vio_fact_entero: booleano = falso
+    sea ni0: entero = 0
+    mientras ni0 < longitud(res_cfg.hir.nodos):
+        sea nd0: NodoHIR = res_cfg.hir.nodos[ni0]
+        si nd0.clase == "call" y nd0.nombre == "mostrar":
+            vio_mostrar_call = verdadero
+        ni0 = ni0 + 1
+    sea fi0: entero = 0
+    mientras fi0 < longitud(res_cfg.thir.funciones):
+        sea ft0: FuncionTHIR = res_cfg.thir.funciones[fi0]
+        si ft0.nombre == "factorial":
+            sea ti0: entero = 0
+            mientras ti0 < longitud(ft0.nodos):
+                sea nt0: NodoTHIR = ft0.nodos[ti0]
+                si nt0.clase == "return" y nt0.expr == "n * factorial(n - 1)" y nt0.tipo == "entero":
+                    vio_fact_entero = verdadero
+                ti0 = ti0 + 1
+        fi0 = fi0 + 1
+    si no vio_mostrar_call o no vio_fact_entero:
+        mostrar "FAIL cfg_hir_thir: mostrar=" + bool_a_texto_mir(vio_mostrar_call) + " fact_ent=" + bool_a_texto_mir(vio_fact_entero)
+        retornar 1
+    ok = ok + 1
+
+    # 2. THIR regresion: operadores dentro de strings y argumentos de llamadas NO son falsos positivos
+    sea src_fp: texto = "Lenguaje \"español\"" + nl + "estructura Punto:" + nl + "    x: entero" + nl + "    etiqueta: texto" + nl + "funcion marcar(s: texto, flag: booleano, y: entero) -> texto:" + nl + "    retornar s" + nl + "funcion principal() -> entero:" + nl + "    sea s: texto = \"a == b && c > 0\" # nota" + nl + "    sea p: Punto = Punto(7, \"ok\")" + nl + "    sea y: entero = p.x" + nl + "    s = marcar(s, y > 0 y p.x < 10, y + 1)" + nl + "    y += 3" + nl + "    retornar y" + nl
+    sea res_fp: ResultadoPipelineZen = verificar_pipeline_mir_zen("fp_reg.zen", src_fp)
+    si res_fp.errores_total != 0:
+        mostrar "FAIL false_positives:"
+        mostrar formatear_resumen_pipeline_zen(res_fp)
+        retornar 1
+    ok = ok + 1
+
+    # 3. THIR: inferencia de campo struct y deteccion de incompatibilidad real
+    sea src_fld: texto = "Lenguaje \"español\"" + nl + "estructura Vec:" + nl + "    x: entero" + nl + "funcion principal() -> entero:" + nl + "    sea v: Vec = Vec(4)" + nl + "    sea malo: texto = v.x" + nl + "    retornar 0" + nl
+    sea res_fld: ResultadoPipelineZen = verificar_pipeline_mir_zen("fld_err.zen", src_fld)
+    si no contiene_error_txt(res_fld.thir.errores, "tipo incompatible"):
+        mostrar "FAIL struct_field_type_err"
+        retornar 1
+    ok = ok + 1
+
+    # 4. THIR: concatenacion de texto asignada a entero + asignacion incompatible + return incompatible
+    sea src_types: texto = "Lenguaje \"español\"" + nl + "funcion principal() -> entero:" + nl + "    sea a: entero = \"hola \" + \"zen\"" + nl + "    sea b: entero = 1" + nl + "    b = \"nope\"" + nl + "    retornar \"mal\"" + nl
+    sea res_ty: ResultadoPipelineZen = verificar_pipeline_mir_zen("types_err.zen", src_types)
+    si longitud(res_ty.thir.errores) < 3:
+        mostrar "FAIL types_err: esperado >=3, obtenido " + entero_a_cadena(longitud(res_ty.thir.errores))
+        retornar 1
+    ok = ok + 1
+
+    # 5. THIR: aridad invalida en expresion let y variable no declarada
+    sea src_ar: texto = "Lenguaje \"español\"" + nl + "funcion sumar(a: entero, b: entero) -> entero:" + nl + "    retornar a + b" + nl + "funcion principal() -> entero:" + nl + "    sea r: entero = sumar(1)" + nl + "    fantasma = 42" + nl + "    retornar r" + nl
+    sea res_ar: ResultadoPipelineZen = verificar_pipeline_mir_zen("arity_err.zen", src_ar)
+    si no contiene_error_txt(res_ar.thir.errores, "aridad inválida") o no contiene_error_txt(res_ar.thir.errores, "no declarada"):
+        mostrar "FAIL arity_undeclared"
+        retornar 1
+    ok = ok + 1
+
+    # 6. THIR: operador '?' en funcion no falible
+    sea src_try: texto = "Lenguaje \"español\"" + nl + "funcion f() -> entero:" + nl + "    sea x: entero = abrir()?" + nl + "    retornar x" + nl
+    sea res_try: ResultadoPipelineZen = verificar_pipeline_mir_zen("try_err.zen", src_try)
+    si no contiene_error_txt(res_try.thir.errores, "operador '?'"):
+        mostrar "FAIL try_non_fallible"
+        retornar 1
+    ok = ok + 1
+
+    # 7. THIR + MIR: unsafe fn fuera vs dentro de bloque inseguro:
+    sea src_ubad: texto = "Lenguaje \"español\"" + nl + "inseguro funcion cruda() -> entero:" + nl + "    retornar 1" + nl + "funcion principal() -> entero:" + nl + "    sea x: entero = cruda()" + nl + "    retornar x" + nl
+    sea res_ubad: ResultadoPipelineZen = verificar_pipeline_mir_zen("unsafe_bad.zen", src_ubad)
+    si no contiene_error_txt(res_ubad.thir.errores, "función insegura"):
+        mostrar "FAIL unsafe_outside_block"
+        retornar 1
+    sea src_uok: texto = "Lenguaje \"español\"" + nl + "inseguro funcion cruda() -> entero:" + nl + "    retornar 1" + nl + "funcion principal() -> entero:" + nl + "    sea x: entero = 0" + nl + "    inseguro:" + nl + "        x = cruda()" + nl + "    retornar x" + nl
+    sea res_uok: ResultadoPipelineZen = verificar_pipeline_mir_zen("unsafe_ok.zen", src_uok)
+    si res_uok.errores_total != 0 o no contiene_op_mir(res_uok.mir, "unsafe_enter") o no contiene_op_mir(res_uok.mir, "unsafe_exit"):
+        mostrar "FAIL unsafe_inside_block"
+        mostrar formatear_resumen_pipeline_zen(res_uok)
+        retornar 1
+    ok = ok + 1
+
+    # 8. MIR: bucle: / loop: genera CFG valido con goto
+    sea src_lp: texto = "Lenguaje \"español\"" + nl + "funcion contar() -> entero:" + nl + "    sea i: entero = 0" + nl + "    bucle:" + nl + "        i += 1" + nl + "        si i >= 5:" + nl + "            romper" + nl + "    retornar i" + nl
+    sea res_lp: ResultadoPipelineZen = verificar_pipeline_mir_zen("loop_cfg.zen", src_lp)
+    si res_lp.errores_total != 0:
+        mostrar "FAIL loop_cfg"
+        mostrar formatear_resumen_pipeline_zen(res_lp)
+        retornar 1
+    sea vio_loop_hdr: booleano = falso
+    sea fn_lp: FuncionMIR = res_lp.mir.funciones[0]
+    sea bl_i: entero = 0
+    mientras bl_i < longitud(fn_lp.bloques):
+        sea b_lp: BloqueBasicoMIR = fn_lp.bloques[bl_i]
+        si empieza_con(b_lp.etiqueta, "bb_loop_hdr_") y b_lp.terminador == "goto" y b_lp.condicion == "loop":
+            vio_loop_hdr = verdadero
+        bl_i = bl_i + 1
+    si no vio_loop_hdr:
+        mostrar "FAIL loop_hdr_goto"
+        retornar 1
+    ok = ok + 1
+
+    # 9. MIR: division por cero literal detectada por ZenMIRVerify
+    sea src_div: texto = "Lenguaje \"español\"" + nl + "funcion boom(x: entero) -> entero:" + nl + "    sea y: entero = x / 0" + nl + "    retornar y" + nl
+    sea res_div: ResultadoPipelineZen = verificar_pipeline_mir_zen("div0.zen", src_div)
+    si no contiene_diag_mir(res_div.mir_diags, "E_MIR_DIV0"):
+        mostrar "FAIL mir_div0"
+        retornar 1
+    ok = ok + 1
+
+    # 10. Pipeline completo E2E -> LLVM IR valido (define, main, DWARF)
+    sea ir_txt: texto = res_cfg.llvm_ir
+    si buscar_cadena(ir_txt, "define i64 @zen_mir_factorial", 0) < 0 o buscar_cadena(ir_txt, "define i32 @main()", 0) < 0 o buscar_cadena(ir_txt, "!llvm.dbg.cu", 0) < 0:
+        mostrar "FAIL llvm_ir_e2e"
+        retornar 1
+    ok = ok + 1
+
+    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/10)"
+    retornar 0
