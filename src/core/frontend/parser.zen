@@ -18,8 +18,17 @@ funcion parsear_sentencias(tokens: lista) -> lista:
     para i en 0..longitud(tokens):
         sea token: Token = tokens[i]
         si token.linea != linea_actual:
-            sea ast_linea: lista = parsear_sentencia_linea(tokens_linea)
             sea primer_token_linea: Token = tokens_linea[0]
+            sea en_ext_blk: booleano = falso
+            si longitud(bloques) > 0:
+                sea top_blk: NodoAST = programa[bloques[longitud(bloques) - 1]]
+                si top_blk.tipo == 47 y primer_token_linea.indentacion > niveles[longitud(niveles) - 1]:
+                    en_ext_blk = verdadero
+            sea ast_linea: lista = []
+            si en_ext_blk:
+                ast_linea = parsear_extern_proto_p2(tokens_linea)
+            sino:
+                ast_linea = parsear_sentencia_linea(tokens_linea)
             programa = anexar_linea_ast(programa, ast_linea, bloques, niveles, primer_token_linea.indentacion)
             sea resultado_linea: NodoAST = programa[longitud(programa) - 1]
             si resultado_linea.tipo == 0:
@@ -29,8 +38,17 @@ funcion parsear_sentencias(tokens: lista) -> lista:
             linea_actual = token.linea
         agregar_elemento(tokens_linea, token)
 
-    sea ast_linea: lista = parsear_sentencia_linea(tokens_linea)
+    sea primer_token_fin: Token = tokens_linea[0]
+    sea en_ext_fin: booleano = falso
+    si longitud(bloques) > 0:
+        sea top_fin: NodoAST = programa[bloques[longitud(bloques) - 1]]
+        si top_fin.tipo == 47 y primer_token_fin.indentacion > niveles[longitud(niveles) - 1]:
+            en_ext_fin = verdadero
+    sea ast_linea: lista = []
+    si en_ext_fin:
+        ast_linea = parsear_extern_proto_p2(tokens_linea)
+    sino:
+        ast_linea = parsear_sentencia_linea(tokens_linea)
     si longitud(ast_linea) > 0:
-        sea primer_token_linea: Token = tokens_linea[0]
-        programa = anexar_linea_ast(programa, ast_linea, bloques, niveles, primer_token_linea.indentacion)
+        programa = anexar_linea_ast(programa, ast_linea, bloques, niveles, primer_token_fin.indentacion)
     retornar programa

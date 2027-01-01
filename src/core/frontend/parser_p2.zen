@@ -57,16 +57,37 @@ funcion recolectar_tipo_tokens_p2(tokens: lista, ini: entero, lim: entero) -> Re
             romper
     retornar ResultadoTipoTokensP2(unir_textos(parts), i)
 
+funcion parsear_extern_proto_p2(tokens: lista) -> lista:
+    sea out: lista = []
+    si longitud(tokens) == 0:
+        retornar out
+    sea idx: entero = 0
+    sea p0: texto = tokens[0].lexema
+    si p0 == "pub" o p0 == "publico" o p0 == "public" o p0 == "publica" o p0 == "priv" o p0 == "privado":
+        idx = 1
+    si idx < longitud(tokens) y tokens[idx].lexema == "extern":
+        idx = idx + 1
+        si idx < longitud(tokens) y tokens[idx].tipo == 3:
+            idx = idx + 1
+    si idx + 1 < longitud(tokens):
+        sea kw: texto = tokens[idx].lexema
+        si kw == "funcion" o kw == "fn" o kw == "function":
+            sea nom_ext: texto = tokens[idx + 1].lexema
+            agregar_elemento(out, NodoAST(47, nom_ext, -1, -1, tokens[0].linea, "extern_fn", -1))
+            retornar out
+    agregar_elemento(out, NodoAST(47, p0, -1, -1, tokens[0].linea, "extern_item", -1))
+    retornar out
+
 funcion parsear_sentencia_linea(tokens: lista) -> lista:
     si longitud(tokens) == 0:
         sea vacio: lista = []
         retornar vacio
 
     sea primera_lex: texto = tokens[0].lexema
-    sea es_visibilidad: booleano = primera_lex == "pub" o primera_lex == "publico" o primera_lex == "public" o primera_lex == "priv" o primera_lex == "privado" o primera_lex == "private"
+    sea es_visibilidad: booleano = primera_lex == "pub" o primera_lex == "publico" o primera_lex == "publica" o primera_lex == "public" o primera_lex == "priv" o primera_lex == "privado" o primera_lex == "private"
     si es_visibilidad y longitud(tokens) > 1:
         sea segunda_lex: texto = tokens[1].lexema
-        sea es_decl: booleano = segunda_lex == "funcion" o segunda_lex == "fn" o segunda_lex == "function" o segunda_lex == "estructura" o segunda_lex == "struct" o segunda_lex == "sea" o segunda_lex == "let" o segunda_lex == "constante" o segunda_lex == "const"
+        sea es_decl: booleano = segunda_lex == "funcion" o segunda_lex == "fn" o segunda_lex == "function" o segunda_lex == "estructura" o segunda_lex == "struct" o segunda_lex == "sea" o segunda_lex == "let" o segunda_lex == "constante" o segunda_lex == "const" o segunda_lex == "extern"
         si es_decl o (longitud(tokens) == 4 y tokens[1].tipo == 2 y tokens[2].lexema == ":" y tokens[3].tipo == 2):
             sea tokens_sin_vis: lista = []
             para k en 1..longitud(tokens):
@@ -91,6 +112,17 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         sea linea_unsafe: lista = []
         agregar_elemento(linea_unsafe, NodoAST(44, primero.lexema, -1, -1, primero.linea, "", -1))
         retornar linea_unsafe
+    si primero.lexema == "extern":
+        sea ext_idx: entero = 1
+        sea ext_abi: texto = "C"
+        si ext_idx < longitud(tokens) y tokens[ext_idx].tipo == 3:
+            ext_abi = tokens[ext_idx].lexema
+            ext_idx = ext_idx + 1
+        si ext_idx < longitud(tokens) y (tokens[ext_idx].lexema == ":" o tokens[ext_idx].lexema == "{") y ext_idx == longitud(tokens) - 1:
+            sea linea_ext_blk: lista = []
+            agregar_elemento(linea_ext_blk, NodoAST(47, ext_abi, -1, -1, primero.linea, "extern_block", -1))
+            retornar linea_ext_blk
+        retornar parsear_extern_proto_p2(tokens)
     si (primero.lexema == "tipo" o primero.lexema == "type") y longitud(tokens) >= 4 y tokens[1].tipo == 2 y tokens[2].lexema == "=":
         sea rt_alias: ResultadoTipoTokensP2 = recolectar_tipo_tokens_p2(tokens, 3, longitud(tokens))
         si rt_alias.siguiente == longitud(tokens) y longitud_cadena(rt_alias.tipo_txt) > 0:
@@ -564,7 +596,7 @@ funcion anexar_linea_ast(programa: lista, linea_ast: lista, bloques: lista, nive
         nodo_if.derecha = base + indice_local_raiz
         programa[indice_if] = nodo_if
 
-    si raiz.tipo == 14 o raiz.tipo == 15 o raiz.tipo == 16 o raiz.tipo == 17 o raiz.tipo == 18 o raiz.tipo == 27 o raiz.tipo == 44:
+    si raiz.tipo == 14 o raiz.tipo == 15 o raiz.tipo == 16 o raiz.tipo == 17 o raiz.tipo == 18 o raiz.tipo == 27 o raiz.tipo == 44 o (raiz.tipo == 47 y raiz.detalle == "extern_block"):
         agregar_elemento(bloques, base + indice_local_raiz)
         agregar_elemento(niveles, indentacion)
     si raiz.tipo == 17 y raiz.izquierda >= 0:

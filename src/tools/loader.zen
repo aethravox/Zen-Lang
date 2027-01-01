@@ -114,6 +114,19 @@ funcion listar_conflictos_registrar_proyecto(entrada: texto) -> lista:
     registrar_alias_desde_archivos(todos_zen, alias_reg, rutas_reg, conflictos, falso)
     retornar conflictos
 
+funcion encontrar_dir_src_de_archivo_ldr(archivo: texto) -> texto:
+    sea cur: texto = normalizar_ruta_fs(directorio_padre(archivo))
+    sea paso: entero = 0
+    mientras paso < 6:
+        si cur == "src" o termina_en(cur, "/src"):
+            retornar cur
+        sea anc: texto = subir_directorio(cur)
+        si anc == cur o anc == "/":
+            romper
+        cur = anc
+        paso = paso + 1
+    retornar ""
+
 funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
     sea modulos: lista = []
     sea entrada_limpia: texto = normalizar_ruta_fs(entrada)
@@ -161,6 +174,16 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
         agregar_elemento(visitados, actual)
         si actual != entrada_limpia y indice_texto_en_lista(modulos, actual) < 0:
             agregar_elemento(modulos, actual)
+        sea src_herm: texto = encontrar_dir_src_de_archivo_ldr(actual)
+        si longitud_cadena(src_herm) > 0 y indice_texto_en_lista(raices, src_herm) < 0:
+            agregar_elemento(raices, src_herm)
+            sea lista_src_h: lista = recolectar_zen_en_dir(src_herm)
+            sea nsh: entero = longitud(lista_src_h)
+            sea ish: entero = 0
+            mientras ish < nsh:
+                agregar_texto_unico(todos_zen, normalizar_ruta_fs(lista_src_h[ish]))
+                ish = ish + 1
+            registrar_alias_desde_archivos(lista_src_h, alias_reg, rutas_reg, conflictos, falso)
         sea dir_act: texto = directorio_padre(actual)
         sea raiz_proy_lim: texto = limite_raiz_para_archivo_ldr(actual, raices[0], dep_rutas)
         sea imps: lista = extraer_imports_fuente(leer_archivo(actual))

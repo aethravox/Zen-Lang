@@ -244,5 +244,20 @@ funcion principal() -> entero:
         retornar 1
     ok = ok + 1
 
-    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/13)"
+    # 14. AST -> HIR nativo para extern C (bloque y linea), llaves { } y cero fallback
+    sea src_ext_br: texto = "Lenguaje \"español\"" + nl + "extern \"C\":" + nl + "    fn puts(s: *const c_char) -> c_int" + nl + "publica extern \"C\" funcion c_abs(n: i32) -> i32" + nl + "funcion con_llaves(x: entero) -> entero {" + nl + "    sea msg: texto = \"{ok}\"" + nl + "    retornar x + 1" + nl + "}" + nl
+    si fuente_requiere_fallback_hir(src_ext_br):
+        mostrar "FAIL ast_ext_br_fallback_triggered"
+        retornar 1
+    sea h_ext: ProgramaHIR = bajar_fuente_a_hir("ext_br.zen", src_ext_br)
+    si longitud(h_ext.errores) > 0 o longitud(h_ext.funciones) != 1:
+        mostrar "FAIL ast_ext_br_counts: err=" + entero_a_cadena(longitud(h_ext.errores)) + " fns=" + entero_a_cadena(longitud(h_ext.funciones))
+        retornar 1
+    sea fn_ll: FuncionHIR = h_ext.funciones[0]
+    si fn_ll.nombre != "con_llaves" o (fn_ll.nodo_fin - fn_ll.nodo_inicio) != 2:
+        mostrar "FAIL ast_ext_br_body: nom=" + fn_ll.nombre + " n=" + entero_a_cadena(fn_ll.nodo_fin - fn_ll.nodo_inicio)
+        retornar 1
+    ok = ok + 1
+
+    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/14)"
     retornar 0

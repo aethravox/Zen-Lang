@@ -545,16 +545,10 @@ funcion ast_es_sentencia_hir(ast: lista, idx: entero) -> booleano:
     retornar n.tipo == 10 o n.tipo == 11 o n.tipo == 12 o n.tipo == 13 o n.tipo == 14 o n.tipo == 15 o n.tipo == 17 o n.tipo == 18 o n.tipo == 26 o n.tipo == 30 o n.tipo == 31 o n.tipo == 36 o n.tipo == 37 o n.tipo == 38 o n.tipo == 44
 
 funcion fuente_requiere_fallback_hir(src: texto) -> booleano:
-    # Remaining syntax not yet emitted natively by parser_p2.zen
-    si buscar_cadena(src, "extern ", 0) >= 0:
-        retornar verdadero
-    si buscar_cadena(src, "{", 0) >= 0 o buscar_cadena(src, "}", 0) >= 0:
-        retornar verdadero
     retornar falso
 
 funcion parsear_ast_directo_hir(src: texto) -> lista:
-    sea src_limpio: texto = sanitizar_extern_para_ast_hir(src)
-    retornar parsear_sentencias(tokenizar(src_limpio))
+    retornar parsear_sentencias(tokenizar(src))
 
 funcion bajar_ast_a_hir(ruta: texto, ast: lista, num_tokens: entero) -> ProgramaHIR:
     sea structs: lista = []
