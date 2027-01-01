@@ -1,0 +1,67 @@
+Lenguaje "español"
+Registrar "ZenMatematicasMatrices"
+
+# matrices.zen — Álgebra lineal básica con matrices 2x2 y 3x3 en Zen puro.
+
+estructura Matriz2x2:
+    a: decimal
+    b: decimal
+    c: decimal
+    d: decimal
+
+estructura Matriz3x3:
+    m00: decimal
+    m01: decimal
+    m02: decimal
+    m10: decimal
+    m11: decimal
+    m12: decimal
+    m20: decimal
+    m21: decimal
+    m22: decimal
+
+funcion mat2_identidad() -> Matriz2x2:
+    retornar Matriz2x2(1.0, 0.0, 0.0, 1.0)
+
+funcion mat2_det(m: Matriz2x2) -> decimal:
+    retornar m.a * m.d - m.b * m.c
+
+funcion mat2_multiplicar(x: Matriz2x2, y: Matriz2x2) -> Matriz2x2:
+    retornar Matriz2x2(x.a * y.a + x.b * y.c, x.a * y.b + x.b * y.d, x.c * y.a + x.d * y.c, x.c * y.b + x.d * y.d)
+
+funcion mat2_inversa(m: Matriz2x2) -> Matriz2x2:
+    sea det: decimal = mat2_det(m)
+    si det > -0.0000000001 y det < 0.0000000001:
+        retornar mat2_identidad()
+    sea inv: decimal = 1.0 / det
+    retornar Matriz2x2(m.d * inv, (0.0 - m.b) * inv, (0.0 - m.c) * inv, m.a * inv)
+
+funcion mat2_transpuesta(m: Matriz2x2) -> Matriz2x2:
+    retornar Matriz2x2(m.a, m.c, m.b, m.d)
+
+funcion mat3_identidad() -> Matriz3x3:
+    retornar Matriz3x3(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+funcion mat3_det(m: Matriz3x3) -> decimal:
+    sea c0: decimal = m.m00 * (m.m11 * m.m22 - m.m12 * m.m21)
+    sea c1: decimal = m.m01 * (m.m10 * m.m22 - m.m12 * m.m20)
+    sea c2: decimal = m.m02 * (m.m10 * m.m21 - m.m11 * m.m20)
+    retornar c0 - c1 + c2
+
+funcion mat3_traza(m: Matriz3x3) -> decimal:
+    retornar m.m00 + m.m11 + m.m22
+
+funcion mat3_transpuesta(m: Matriz3x3) -> Matriz3x3:
+    retornar Matriz3x3(m.m00, m.m10, m.m20, m.m01, m.m11, m.m21, m.m02, m.m12, m.m22)
+
+funcion mat3_multiplicar(x: Matriz3x3, y: Matriz3x3) -> Matriz3x3:
+    sea r00: decimal = x.m00 * y.m00 + x.m01 * y.m10 + x.m02 * y.m20
+    sea r01: decimal = x.m00 * y.m01 + x.m01 * y.m11 + x.m02 * y.m21
+    sea r02: decimal = x.m00 * y.m02 + x.m01 * y.m12 + x.m02 * y.m22
+    sea r10: decimal = x.m10 * y.m00 + x.m11 * y.m10 + x.m12 * y.m20
+    sea r11: decimal = x.m10 * y.m01 + x.m11 * y.m11 + x.m12 * y.m21
+    sea r12: decimal = x.m10 * y.m02 + x.m11 * y.m12 + x.m12 * y.m22
+    sea r20: decimal = x.m20 * y.m00 + x.m21 * y.m10 + x.m22 * y.m20
+    sea r21: decimal = x.m20 * y.m01 + x.m21 * y.m11 + x.m22 * y.m21
+    sea r22: decimal = x.m20 * y.m02 + x.m21 * y.m12 + x.m22 * y.m22
+    retornar Matriz3x3(r00, r01, r02, r10, r11, r12, r20, r21, r22)

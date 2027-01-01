@@ -1,0 +1,42 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] matematicas: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    sea ok: entero = 0
+    si mcd(24, 36) != 12:
+        retornar fallo("mcd(24, 36)")
+    si mcm(4, 6) != 12:
+        retornar fallo("mcm(4, 6)")
+    si no es_primo(17) o es_primo(18):
+        retornar fallo("es_primo")
+    sea r: decimal = raiz_cuadrada(25.0)
+    si r < 4.999 o r > 5.001:
+        retornar fallo("raiz_cuadrada(25)")
+    sea datos: lista = [1.0, 2.0, 3.0, 4.0, 5.0]
+    si est_min_dec(datos) != 1.0 o est_max_dec(datos) != 5.0:
+        retornar fallo("min/max")
+    si est_media_dec(datos) < 2.999 o est_media_dec(datos) > 3.001:
+        retornar fallo("media")
+    si est_mediana_dec(datos) != 3.0:
+        retornar fallo("mediana")
+    si est_factorial(5) != 120:
+        retornar fallo("factorial(5)")
+    si est_combinaciones(5, 2) != 10:
+        retornar fallo("combinaciones(5,2)")
+    sea m: Matriz2x2 = Matriz2x2(4.0, 7.0, 2.0, 6.0)
+    si mat2_det(m) < 9.999 o mat2_det(m) > 10.001:
+        retornar fallo("mat2_det")
+    sea inv: Matriz2x2 = mat2_inversa(m)
+    sea prod: Matriz2x2 = mat2_multiplicar(m, inv)
+    si prod.a < 0.999 o prod.a > 1.001 o prod.d < 0.999 o prod.d > 1.001:
+        retornar fallo("mat2_inversa")
+    sea m3: Matriz3x3 = mat3_identidad()
+    si mat3_det(m3) != 1.0 o mat3_traza(m3) != 3.0:
+        retornar fallo("mat3_identidad")
+    ok = 12
+    mostrar "[OK] matematicas (" + entero_a_cadena(ok) + " pruebas)"
+    retornar 0

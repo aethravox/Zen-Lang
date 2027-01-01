@@ -1,0 +1,35 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] cripto: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    sea h_vacio: texto = sha256_texto("")
+    si h_vacio != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855":
+        retornar fallo("sha256('') = " + h_vacio)
+    sea h_abc: texto = sha256_texto("abc")
+    si h_abc != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad":
+        retornar fallo("sha256('abc') = " + h_abc)
+    sea c: entero = crc32_texto("123456789")
+    si c != 3421780262:
+        retornar fallo("crc32('123456789') = " + entero_a_cadena(c))
+    sea b64: texto = base64_codificar_texto("Hola")
+    si base64_decodificar_texto(b64) != "Hola":
+        retornar fallo("base64 roundtrip")
+    sea hx: texto = texto_a_hex("Zen")
+    si hex_a_texto(hx) != "Zen":
+        retornar fallo("hex roundtrip")
+    si no comparar_tiempo_constante("secreto", "secreto"):
+        retornar fallo("comparar_tiempo_constante igual")
+    si comparar_tiempo_constante("secreto", "secretx"):
+        retornar fallo("comparar_tiempo_constante distinto")
+    sea hm: texto = hmac_sha256_texto("key", "The quick brown fox jumps over the lazy dog")
+    si hm != "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8":
+        retornar fallo("hmac_sha256 = " + hm)
+    sea b64u: texto = base64url_codificar_texto("a+b/c?")
+    si longitud_cadena(b64u) == 0:
+        retornar fallo("base64url vacio")
+    mostrar "[OK] cripto (9 pruebas, NIST SHA-256/HMAC/CRC-32 exactos)"
+    retornar 0

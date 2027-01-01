@@ -1,0 +1,35 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] tiempo: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    si no es_bisiesto(2024) o es_bisiesto(1900) o no es_bisiesto(2000):
+        retornar fallo("es_bisiesto")
+    si dias_en_mes(2024, 2) != 29 o dias_en_mes(2025, 2) != 28:
+        retornar fallo("dias_en_mes")
+    sea f: Fecha = Fecha(2027, 1, 1)
+    si no fecha_valida(f):
+        retornar fallo("fecha_valida")
+    si formatear_iso_fecha(f) != "2027-01-01":
+        retornar fallo("formatear_iso_fecha")
+    sea d: entero = fecha_a_epoch_dias(f)
+    sea f2: Fecha = epoch_dias_a_fecha(d)
+    si f2.anio != 2027 o f2.mes != 1 o f2.dia != 1:
+        retornar fallo("epoch roundtrip")
+    si longitud_cadena(dia_semana_nombre(f)) == 0:
+        retornar fallo("dia_semana_nombre")
+    sea m: MedidorTiempo = crear_medidor("op")
+    m = medidor_registrar(m, 10)
+    m = medidor_registrar(m, 20)
+    m = medidor_registrar(m, 30)
+    si medidor_min_ms(m) != 10 o medidor_max_ms(m) != 30:
+        retornar fallo("medidor min/max")
+    si medidor_promedio_ms(m) < 19.9 o medidor_promedio_ms(m) > 20.1:
+        retornar fallo("medidor promedio")
+    si formatear_hhmmss(3661) != "01:01:01":
+        retornar fallo("formatear_hhmmss")
+    mostrar "[OK] tiempo (9 pruebas)"
+    retornar 0

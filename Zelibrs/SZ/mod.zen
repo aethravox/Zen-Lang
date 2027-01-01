@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenSZ"
+importar "biblioteca_fx.zen"
+importar "validador_sz.zen"
 
-# ZenSZ — Transpilador y biblioteca de shaders multi-target de Zen (WGSL / GLSL 110..430 / GLES 100..310).
+# ZenSZ v0.2.0 — Transpilador, biblioteca FX, validador estático y shaders multi-target (WGSL / GLSL / GLES).
 # Port real desde arxi/src/shaders/ y arxi/src/resources/shader_preprocessor.rs.
 
 estructura ZenShader:

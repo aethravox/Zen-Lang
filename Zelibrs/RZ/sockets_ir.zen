@@ -1,9 +1,8 @@
 Lenguaje "español"
 Registrar "ZenRZSocketsIR"
-importar "../../src/LLVMZ/platform.zen"
+importar "plataforma_rz.zen"
 
-# ZenRZSocketsIR — Syscalls/wrappers de sockets multiplataforma para RZ.
-# Parity con emitir_sockets_linux_x64_ir() en Zelibrs/RZ/mod.zen.
+# ZenRZSocketsIR — Syscalls/wrappers de sockets multiplataforma para RZ (sin depender de src/).
 
 funcion emitir_sockets_linux_arm64_ir() -> texto:
     sea p: lista = []
@@ -91,16 +90,42 @@ funcion emitir_sockets_stub_ir(etiqueta: texto) -> texto:
     agregar_elemento(p, "define i64 @zen_rz_sys_close(i64 %fd) {\n  ret i64 -38\n}\n")
     retornar unir_textos(p)
 
+funcion emitir_sockets_windows_winsock_ir() -> texto:
+    sea p: lista = []
+    agregar_elemento(p, "; Zen RZ Windows x86_64 WinSock2 (ws2_32.lib)\n")
+    agregar_elemento(p, "declare dllimport i32 @WSAStartup(i16, ptr)\n")
+    agregar_elemento(p, "declare dllimport i64 @socket(i32, i32, i32)\n")
+    agregar_elemento(p, "declare dllimport i32 @connect(i64, ptr, i32)\n")
+    agregar_elemento(p, "declare dllimport i32 @bind(i64, ptr, i32)\n")
+    agregar_elemento(p, "declare dllimport i32 @listen(i64, i32)\n")
+    agregar_elemento(p, "declare dllimport i64 @accept(i64, ptr, ptr)\n")
+    agregar_elemento(p, "declare dllimport i32 @sendto(i64, ptr, i32, i32, ptr, i32)\n")
+    agregar_elemento(p, "declare dllimport i32 @recvfrom(i64, ptr, i32, i32, ptr, ptr)\n")
+    agregar_elemento(p, "declare dllimport i32 @shutdown(i64, i32)\n")
+    agregar_elemento(p, "declare dllimport i32 @setsockopt(i64, i32, i32, ptr, i32)\n")
+    agregar_elemento(p, "declare dllimport i32 @closesocket(i64)\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_socket(i64 %d, i64 %t, i64 %pr) {\n  %d3 = trunc i64 %d to i32\n  %t3 = trunc i64 %t to i32\n  %p3 = trunc i64 %pr to i32\n  %r = call i64 @socket(i32 %d3, i32 %t3, i32 %p3)\n  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_connect(i64 %fd, ptr %addr, i64 %alen) {\n  %a3 = trunc i64 %alen to i32\n  %r = call i32 @connect(i64 %fd, ptr %addr, i32 %a3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_bind(i64 %fd, ptr %addr, i64 %alen) {\n  %a3 = trunc i64 %alen to i32\n  %r = call i32 @bind(i64 %fd, ptr %addr, i32 %a3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_listen(i64 %fd, i64 %bl) {\n  %b3 = trunc i64 %bl to i32\n  %r = call i32 @listen(i64 %fd, i32 %b3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_accept(i64 %fd, ptr %addr, ptr %alen) {\n  %r = call i64 @accept(i64 %fd, ptr %addr, ptr %alen)\n  ret i64 %r\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_sendto(i64 %fd, ptr %buf, i64 %len, i64 %fl, ptr %addr, i64 %alen) {\n  %l3 = trunc i64 %len to i32\n  %f3 = trunc i64 %fl to i32\n  %a3 = trunc i64 %alen to i32\n  %r = call i32 @sendto(i64 %fd, ptr %buf, i32 %l3, i32 %f3, ptr %addr, i32 %a3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_recvfrom(i64 %fd, ptr %buf, i64 %len, i64 %fl, ptr %addr, ptr %alen) {\n  %l3 = trunc i64 %len to i32\n  %f3 = trunc i64 %fl to i32\n  %r = call i32 @recvfrom(i64 %fd, ptr %buf, i32 %l3, i32 %f3, ptr %addr, ptr %alen)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_shutdown(i64 %fd, i64 %how) {\n  %h3 = trunc i64 %how to i32\n  %r = call i32 @shutdown(i64 %fd, i32 %h3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_setsockopt(i64 %fd, i64 %lv, i64 %on, ptr %ov, i64 %ol) {\n  %lv3 = trunc i64 %lv to i32\n  %on3 = trunc i64 %on to i32\n  %ol3 = trunc i64 %ol to i32\n  %r = call i32 @setsockopt(i64 %fd, i32 %lv3, i32 %on3, ptr %ov, i32 %ol3)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    agregar_elemento(p, "define i64 @zen_rz_sys_close(i64 %fd) {\n  %r = call i32 @closesocket(i64 %fd)\n  %r64 = sext i32 %r to i64\n  ret i64 %r64\n}\n")
+    retornar unir_textos(p)
+
 funcion emitir_sockets_target_ir(spec: texto) -> texto:
-    sea info: InfoTarget = resolver_target_zen(spec)
-    si info.nombre == "linux-arm64":
+    sea nombre: texto = normalizar_target_rz(spec)
+    si nombre == "linux-arm64":
         retornar emitir_sockets_linux_arm64_ir()
-    si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
-        retornar emitir_sockets_posix_libc_ir(info.nombre, falso)
-    si info.android_abi != "":
-        retornar emitir_sockets_posix_libc_ir(info.nombre, info.nombre == "android-arm32")
-    si info.nombre == "windows-x86_64":
-        retornar emitir_sockets_stub_ir("windows-x86_64 no_std")
-    si info.es_wasm:
-        retornar emitir_sockets_stub_ir("wasm32")
-    retornar emitir_sockets_stub_ir(info.nombre)
+    si nombre == "macos-arm64" o nombre == "macos-x86_64":
+        retornar emitir_sockets_posix_libc_ir(nombre, falso)
+    si es_target_android_rz(nombre):
+        retornar emitir_sockets_posix_libc_ir(nombre, nombre == "android-arm32")
+    si nombre == "windows-x86_64":
+        retornar emitir_sockets_windows_winsock_ir()
+    si es_target_wasm_rz(nombre):
+        retornar emitir_sockets_stub_ir("wasm32 (sin sockets POSIX nativos)")
+    retornar emitir_sockets_stub_ir(nombre)

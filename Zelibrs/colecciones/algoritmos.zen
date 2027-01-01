@@ -1,0 +1,116 @@
+Lenguaje "español"
+Registrar "ZenColeccionesAlgoritmos"
+
+# algoritmos.zen — Merge sort, deduplicación, tabla clave-valor texto->entero y utilidades de listas.
+
+estructura TablaTextoEntero:
+    claves: lista
+    valores: lista
+
+funcion crear_tabla_te() -> TablaTextoEntero:
+    sea cs: lista = []
+    sea vs: lista = []
+    retornar TablaTextoEntero(cs, vs)
+
+funcion tabla_te_indice(t: TablaTextoEntero, clave: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(t.claves):
+        si t.claves[i] == clave:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion tabla_te_poner(t: TablaTextoEntero, clave: texto, valor: entero) -> TablaTextoEntero:
+    sea idx: entero = tabla_te_indice(t, clave)
+    si idx >= 0:
+        t.valores[idx] = valor
+    sino:
+        agregar_elemento(t.claves, clave)
+        agregar_elemento(t.valores, valor)
+    retornar t
+
+funcion tabla_te_obtener(t: TablaTextoEntero, clave: texto, defecto: entero) -> entero:
+    sea idx: entero = tabla_te_indice(t, clave)
+    si idx < 0:
+        retornar defecto
+    retornar t.valores[idx]
+
+funcion tabla_te_existe(t: TablaTextoEntero, clave: texto) -> booleano:
+    retornar tabla_te_indice(t, clave) >= 0
+
+funcion tabla_te_tamano(t: TablaTextoEntero) -> entero:
+    retornar longitud(t.claves)
+
+funcion mezclar_enteros_col(izq: lista, der: lista) -> lista:
+    sea out: lista = []
+    sea i: entero = 0
+    sea j: entero = 0
+    mientras i < longitud(izq) y j < longitud(der):
+        si izq[i] <= der[j]:
+            agregar_elemento(out, izq[i])
+            i = i + 1
+        sino:
+            agregar_elemento(out, der[j])
+            j = j + 1
+    mientras i < longitud(izq):
+        agregar_elemento(out, izq[i])
+        i = i + 1
+    mientras j < longitud(der):
+        agregar_elemento(out, der[j])
+        j = j + 1
+    retornar out
+
+funcion merge_sort_enteros(nums: lista) -> lista:
+    sea n: entero = longitud(nums)
+    si n <= 1:
+        sea cp: lista = []
+        si n == 1:
+            agregar_elemento(cp, nums[0])
+        retornar cp
+    sea med: entero = n / 2
+    sea izq: lista = []
+    sea der: lista = []
+    sea i: entero = 0
+    mientras i < med:
+        agregar_elemento(izq, nums[i])
+        i = i + 1
+    mientras i < n:
+        agregar_elemento(der, nums[i])
+        i = i + 1
+    retornar mezclar_enteros_col(merge_sort_enteros(izq), merge_sort_enteros(der))
+
+funcion deduplicar_enteros(nums: lista) -> lista:
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(nums):
+        sea v: entero = nums[i]
+        sea hallado: booleano = falso
+        sea j: entero = 0
+        mientras j < longitud(out):
+            si out[j] == v:
+                hallado = verdadero
+                romper
+            j = j + 1
+        si no hallado:
+            agregar_elemento(out, v)
+        i = i + 1
+    retornar out
+
+funcion rango_enteros(inicio: entero, fin_exclusivo: entero, paso: entero) -> lista:
+    sea out: lista = []
+    si paso <= 0:
+        retornar out
+    sea cur: entero = inicio
+    mientras cur < fin_exclusivo:
+        agregar_elemento(out, cur)
+        cur = cur + paso
+    retornar out
+
+funcion contar_en_lista(nums: lista, objetivo: entero) -> entero:
+    sea c: entero = 0
+    sea i: entero = 0
+    mientras i < longitud(nums):
+        si nums[i] == objetivo:
+            c = c + 1
+        i = i + 1
+    retornar c

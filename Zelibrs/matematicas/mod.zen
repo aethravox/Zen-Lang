@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenMatematicas"
+importar "estadistica.zen"
+importar "matrices.zen"
 
-# matematicas v0.1.0 — Funciones matemáticas, teoría de números y vectores 2D/3D para Zen Lang.
+# matematicas v0.2.0 — Funciones matemáticas, estadística, matrices 2x2/3x3, teoría de números y vectores 2D/3D.
 
 estructura Vector2D:
     vx: decimal

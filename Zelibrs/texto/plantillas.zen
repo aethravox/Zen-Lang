@@ -1,0 +1,52 @@
+Lenguaje "español"
+Registrar "ZenTextoPlantillas"
+
+# plantillas.zen — Sustitución de variables {{clave}} y escape seguro HTML/XML.
+
+funcion txt_escapar_html(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 38:
+            agregar_elemento(out, "&amp;")
+        sino si c == 60:
+            agregar_elemento(out, "&lt;")
+        sino si c == 62:
+            agregar_elemento(out, "&gt;")
+        sino si c == 34:
+            agregar_elemento(out, "&quot;")
+        sino si c == 39:
+            agregar_elemento(out, "&#39;")
+        sino:
+            agregar_elemento(out, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion txt_plantilla_reemplazar(tpl: texto, clave: texto, valor: texto) -> texto:
+    sea marca: texto = "{{" + clave + "}}"
+    sea nm: entero = longitud_cadena(marca)
+    sea n: entero = longitud_cadena(tpl)
+    sea out: lista = []
+    sea pos: entero = 0
+    mientras pos < n:
+        sea hallado: entero = buscar_cadena(tpl, marca, pos)
+        si hallado < 0:
+            agregar_elemento(out, subcadena(tpl, pos, n))
+            romper
+        agregar_elemento(out, subcadena(tpl, pos, hallado))
+        agregar_elemento(out, valor)
+        pos = hallado + nm
+    retornar unir_textos(out)
+
+funcion txt_renderizar_plantilla(tpl: texto, claves: lista, valores: lista) -> texto:
+    sea res: texto = tpl
+    sea n: entero = longitud(claves)
+    si longitud(valores) < n:
+        n = longitud(valores)
+    sea i: entero = 0
+    mientras i < n:
+        res = txt_plantilla_reemplazar(res, claves[i], valores[i])
+        i = i + 1
+    retornar res

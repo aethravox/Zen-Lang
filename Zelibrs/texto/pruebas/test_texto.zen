@@ -1,0 +1,34 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] texto: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    si txt_a_mayusculas("hola Zen!") != "HOLA ZEN!":
+        retornar fallo("txt_a_mayusculas")
+    si txt_a_minusculas("HOLA Zen!") != "hola zen!":
+        retornar fallo("txt_a_minusculas")
+    si txt_capitalizar("zen lang") != "Zen lang":
+        retornar fallo("txt_capitalizar")
+    si txt_slugify("Hola Mundo Zen 2027!") != "hola-mundo-zen-2027":
+        retornar fallo("txt_slugify")
+    si txt_truncar("abcdefghij", 7, "...") != "abcd...":
+        retornar fallo("txt_truncar")
+    si txt_invertir("abcd") != "dcba":
+        retornar fallo("txt_invertir")
+    si txt_escapar_html("<a href=\"x\">a&b</a>") != "&lt;a href=&quot;x&quot;&gt;a&amp;b&lt;/a&gt;":
+        retornar fallo("txt_escapar_html")
+    sea html: texto = txt_renderizar_plantilla("Hola {{quien}} v{{ver}}", ["quien", "ver"], ["Zen", "2"])
+    si html != "Hola Zen v2":
+        retornar fallo("txt_renderizar_plantilla -> " + html)
+    si txt_a_entero_seguro("  -42 ", 0) != -42:
+        retornar fallo("txt_a_entero_seguro")
+    si txt_contar_ocurrencias("aba aba aba", "aba") != 3:
+        retornar fallo("txt_contar_ocurrencias")
+    sea partes: lista = txt_dividir("a,b,c", ",")
+    si longitud(partes) != 3 o txt_unir(partes, "-") != "a-b-c":
+        retornar fallo("dividir/unir")
+    mostrar "[OK] texto (11 pruebas)"
+    retornar 0

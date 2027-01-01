@@ -1,0 +1,28 @@
+Lenguaje "español"
+Registrar "ZenPruebasExt"
+
+# aserciones_ext.zen — Aserciones extendidas para decimales, booleanos, texto y listas.
+
+funcion abs_diff_dec_pr(a: decimal, b: decimal) -> decimal:
+    sea d: decimal = a - b
+    si d < 0.0:
+        retornar 0.0 - d
+    retornar d
+
+funcion bool_a_txt_pr(v: booleano) -> texto:
+    si v:
+        retornar "verdadero"
+    retornar "falso"
+
+funcion contiene_txt_pr(pajar: texto, aguja: texto) -> booleano:
+    retornar buscar_cadena(pajar, aguja, 0) >= 0
+
+funcion listas_ent_iguales_pr(a: lista, b: lista) -> booleano:
+    si longitud(a) != longitud(b):
+        retornar falso
+    sea i: entero = 0
+    mientras i < longitud(a):
+        si a[i] != b[i]:
+            retornar falso
+        i = i + 1
+    retornar verdadero

@@ -1,0 +1,105 @@
+Lenguaje "español"
+Registrar "Zen3DZGeometria"
+
+# Zen3DZGeometria — Mallas procedurales, cajas envolventes y normales de cara para 3DZ.
+
+estructura Malla3DZ:
+    nombre: texto
+    vertices: lista
+    indices: lista
+
+funcion crear_malla_3dz(nombre: texto) -> Malla3DZ:
+    retornar Malla3DZ(nombre, [], [])
+
+funcion malla_agregar_vertice_3dz(m: Malla3DZ, v: Vec3) -> Malla3DZ:
+    sea vs: lista = m.vertices
+    agregar_elemento(vs, v)
+    retornar Malla3DZ(m.nombre, vs, m.indices)
+
+funcion malla_agregar_triangulo_3dz(m: Malla3DZ, ia: entero, ib: entero, ic: entero) -> Malla3DZ:
+    sea idxs: lista = m.indices
+    agregar_elemento(idxs, ia)
+    agregar_elemento(idxs, ib)
+    agregar_elemento(idxs, ic)
+    retornar Malla3DZ(m.nombre, m.vertices, idxs)
+
+funcion malla_num_vertices_3dz(m: Malla3DZ) -> entero:
+    retornar longitud(m.vertices)
+
+funcion malla_num_triangulos_3dz(m: Malla3DZ) -> entero:
+    retornar longitud(m.indices) / 3
+
+funcion normal_cara_3dz(va: Vec3, vb: Vec3, vc: Vec3) -> Vec3:
+    sea e1: Vec3 = vec3_sub(vb, va)
+    sea e2: Vec3 = vec3_sub(vc, va)
+    retornar vec3_normalized(vec3_cross(e1, e2))
+
+funcion malla_calcular_aabb_3dz(m: Malla3DZ) -> Aabb:
+    sea box: Aabb = aabb_empty()
+    sea i: entero = 0
+    mientras i < longitud(m.vertices):
+        box = aabb_include_point(box, m.vertices[i])
+        i = i + 1
+    retornar box
+
+funcion malla_cubo_unitario_3dz(tamano: decimal) -> Malla3DZ:
+    sea h: decimal = tamano * 0.5
+    sea vs: lista = [Vec3(-h, -h, h), Vec3(h, -h, h), Vec3(h, h, h), Vec3(-h, h, h), Vec3(-h, -h, -h), Vec3(h, -h, -h), Vec3(h, h, -h), Vec3(-h, h, -h)]
+    sea idxs: lista = [0, 1, 2, 0, 2, 3, 1, 5, 6, 1, 6, 2, 5, 4, 7, 5, 7, 6, 4, 0, 3, 4, 3, 7, 3, 2, 6, 3, 6, 7, 4, 5, 1, 4, 1, 0]
+    retornar Malla3DZ("cubo", vs, idxs)
+
+funcion malla_plano_xz_3dz(ancho: decimal, profundidad: decimal, subdivs: entero) -> Malla3DZ:
+    sea segs: entero = subdivs
+    si segs < 1:
+        segs = 1
+    sea vs: lista = []
+    sea idxs: lista = []
+    sea fsegs: decimal = convertir_decimal(entero_a_cadena(segs))
+    sea x0: decimal = -ancho * 0.5
+    sea z0: decimal = -profundidad * 0.5
+    sea iz: entero = 0
+    mientras iz <= segs:
+        sea fz: decimal = convertir_decimal(entero_a_cadena(iz)) / fsegs
+        sea pz: decimal = z0 + profundidad * fz
+        sea ix: entero = 0
+        mientras ix <= segs:
+            sea fx: decimal = convertir_decimal(entero_a_cadena(ix)) / fsegs
+            sea px: decimal = x0 + ancho * fx
+            agregar_elemento(vs, Vec3(px, 0.0, pz))
+            ix = ix + 1
+        iz = iz + 1
+    sea stride: entero = segs + 1
+    sea rz: entero = 0
+    mientras rz < segs:
+        sea rx: entero = 0
+        mientras rx < segs:
+            sea a: entero = rz * stride + rx
+            sea b: entero = a + 1
+            sea c: entero = a + stride
+            sea d: entero = c + 1
+            agregar_elemento(idxs, a)
+            agregar_elemento(idxs, c)
+            agregar_elemento(idxs, b)
+            agregar_elemento(idxs, b)
+            agregar_elemento(idxs, c)
+            agregar_elemento(idxs, d)
+            rx = rx + 1
+        rz = rz + 1
+    retornar Malla3DZ("plano_xz", vs, idxs)
+
+funcion malla_cuadricula_lineas_3dz(tamano: decimal, divisiones: entero) -> lista:
+    sea divs: entero = divisiones
+    si divs < 1:
+        divs = 1
+    sea half: decimal = tamano * 0.5
+    sea fdivs: decimal = convertir_decimal(entero_a_cadena(divs))
+    sea segs: lista = []
+    sea i: entero = 0
+    mientras i <= divs:
+        sea t: decimal = -half + tamano * (convertir_decimal(entero_a_cadena(i)) / fdivs)
+        agregar_elemento(segs, Vec3(t, 0.0, -half))
+        agregar_elemento(segs, Vec3(t, 0.0, half))
+        agregar_elemento(segs, Vec3(-half, 0.0, t))
+        agregar_elemento(segs, Vec3(half, 0.0, t))
+        i = i + 1
+    retornar segs

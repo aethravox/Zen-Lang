@@ -1,0 +1,55 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] colecciones: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    sea p: Pila = crear_pila()
+    si no pila_vacia(p):
+        retornar fallo("pila_vacia inicial")
+    p = pila_apilar(p, 10)
+    p = pila_apilar(p, 20)
+    si pila_cima(p) != 20 o pila_tamano(p) != 2:
+        retornar fallo("pila_apilar/cima")
+    sea top_val: entero = pila_desapilar(p)
+    si top_val != 20 o pila_cima(p) != 10:
+        retornar fallo("pila_desapilar")
+    sea q: Cola = crear_cola()
+    si no cola_vacia(q):
+        retornar fallo("cola_vacia inicial")
+    q = cola_encolar(q, 1)
+    q = cola_encolar(q, 2)
+    q = cola_encolar(q, 3)
+    si cola_frente(q) != 1:
+        retornar fallo("cola_frente")
+    q = cola_desencolar(q)
+    si cola_frente(q) != 2 o cola_tamano(q) != 2:
+        retornar fallo("cola_desencolar")
+    sea a: Conjunto = crear_conjunto()
+    a = conjunto_agregar(a, 1)
+    a = conjunto_agregar(a, 2)
+    a = conjunto_agregar(a, 2)
+    sea b: Conjunto = crear_conjunto()
+    b = conjunto_agregar(b, 2)
+    b = conjunto_agregar(b, 3)
+    si conjunto_tamano(a) != 2:
+        retornar fallo("conjunto dedup")
+    sea u: Conjunto = conjunto_union(a, b)
+    sea inter: Conjunto = conjunto_interseccion(a, b)
+    sea dif: Conjunto = conjunto_diferencia(a, b)
+    si conjunto_tamano(u) != 3:
+        retornar fallo("conjunto_union")
+    si conjunto_tamano(inter) != 1 o no conjunto_contiene(inter, 2):
+        retornar fallo("conjunto_interseccion")
+    si conjunto_tamano(dif) != 1 o no conjunto_contiene(dif, 1):
+        retornar fallo("conjunto_diferencia")
+    a = conjunto_quitar(a, 1)
+    si conjunto_tamano(a) != 1:
+        retornar fallo("conjunto_quitar")
+    sea ord: lista = ordenar_enteros([5, 2, 9, 1, 5])
+    si buscar_binario(ord, 9) != 4 o buscar_binario(ord, 7) != -1:
+        retornar fallo("buscar_binario")
+    mostrar "[OK] colecciones (12 pruebas)"
+    retornar 0

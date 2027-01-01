@@ -1,0 +1,32 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] red_http: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    si parsear_host_url("https://ejemplo.org/api/v1?x=1") != "ejemplo.org":
+        retornar fallo("parsear_host_url")
+    si parsear_ruta_url("https://ejemplo.org/api/v1") != "/api/v1":
+        retornar fallo("parsear_ruta_url")
+    si no http_es_exitoso(200) o http_es_exitoso(404):
+        retornar fallo("http_es_exitoso")
+    sea req: texto = construir_peticion_get("ejemplo.org", "/estado")
+    si buscar_cadena(req, "GET /estado HTTP/1.1", 0) < 0:
+        retornar fallo("construir_peticion_get")
+    sea hdrs: texto = "Content-Type: application/json\r\nX-Custom: Zen\r\n"
+    si hdr_obtener(hdrs, "content-type") != "application/json":
+        retornar fallo("hdr_obtener case-insensitive")
+    si query_obtener_param("/buscar?q=zen&pag=2", "pag") != "2":
+        retornar fallo("query_obtener_param")
+    si url_codificar_segmento("hola mundo") != "hola%20mundo":
+        retornar fallo("url_codificar_segmento")
+    si no ruta_coincide("/usuarios/:id/posts/:post", "/usuarios/42/posts/7"):
+        retornar fallo("ruta_coincide valido")
+    si ruta_coincide("/usuarios/:id", "/otra/42"):
+        retornar fallo("ruta_coincide invalido")
+    si ruta_extraer_param("/usuarios/:id/posts/:post", "/usuarios/42/posts/7", "post") != "7":
+        retornar fallo("ruta_extraer_param")
+    mostrar "[OK] red_http (10 pruebas)"
+    retornar 0

@@ -1,0 +1,274 @@
+Lenguaje "español"
+Registrar "ZenJSONParser"
+
+# parser.zen — Parser JSON recursivo real (objetos anidados, arreglos, escapes, números, bool y null).
+# Usa una representación plana basada en nodos para evitar colisiones de claves en cadenas.
+
+estructura NodoJson:
+    tipo: texto
+    texto_val: texto
+    num_val: decimal
+    ent_val: entero
+    bool_val: booleano
+    claves: lista
+    hijos: lista
+
+estructura CursorJson:
+    src: texto
+    pos: entero
+    largo: entero
+    ok: booleano
+    error: texto
+
+funcion json_es_espacio(c: entero) -> booleano:
+    retornar c == 32 o c == 9 o c == 10 o c == 13
+
+funcion json_saltar_espacios(cur: CursorJson) -> CursorJson:
+    mientras cur.pos < cur.largo y json_es_espacio(caracter_en(cur.src, cur.pos)):
+        cur.pos = cur.pos + 1
+    retornar cur
+
+funcion json_nodo_nulo() -> NodoJson:
+    sea cs: lista = []
+    sea hs: lista = []
+    retornar NodoJson("null", "", 0.0, 0, falso, cs, hs)
+
+funcion json_nodo_bool(v: booleano) -> NodoJson:
+    sea cs: lista = []
+    sea hs: lista = []
+    retornar NodoJson("bool", "", 0.0, 0, v, cs, hs)
+
+funcion json_nodo_entero(v: entero) -> NodoJson:
+    sea cs: lista = []
+    sea hs: lista = []
+    retornar NodoJson("numero", "", 1.0 * v, v, falso, cs, hs)
+
+funcion json_nodo_decimal(v: decimal, ev: entero) -> NodoJson:
+    sea cs: lista = []
+    sea hs: lista = []
+    retornar NodoJson("numero", "", v, ev, falso, cs, hs)
+
+funcion json_nodo_texto(v: texto) -> NodoJson:
+    sea cs: lista = []
+    sea hs: lista = []
+    retornar NodoJson("texto", v, 0.0, 0, falso, cs, hs)
+
+funcion json_leer_cadena(cur: CursorJson) -> texto:
+    si cur.pos >= cur.largo o caracter_en(cur.src, cur.pos) != 34:
+        cur.ok = falso
+        cur.error = "Se esperaba comilla '\"' en pos " + entero_a_cadena(cur.pos)
+        retornar ""
+    cur.pos = cur.pos + 1
+    sea out: lista = []
+    mientras cur.pos < cur.largo:
+        sea c: entero = caracter_en(cur.src, cur.pos)
+        cur.pos = cur.pos + 1
+        si c == 34:
+            retornar unir_textos(out)
+        si c == 92:
+            si cur.pos >= cur.largo:
+                cur.ok = falso
+                cur.error = "Escape incompleto"
+                retornar unir_textos(out)
+            sea sig: entero = caracter_en(cur.src, cur.pos)
+            cur.pos = cur.pos + 1
+            si sig == 110:
+                agregar_elemento(out, "\n")
+            sino si sig == 114:
+                agregar_elemento(out, "\r")
+            sino si sig == 116:
+                agregar_elemento(out, "\t")
+            sino si sig == 98:
+                agregar_elemento(out, codigo_a_cadena(8))
+            sino si sig == 102:
+                agregar_elemento(out, codigo_a_cadena(12))
+            sino:
+                agregar_elemento(out, codigo_a_cadena(sig))
+        sino:
+            agregar_elemento(out, subcadena(cur.src, cur.pos - 1, cur.pos))
+    cur.ok = falso
+    cur.error = "Cadena JSON sin cerrar"
+    retornar unir_textos(out)
+
+funcion json_leer_numero(cur: CursorJson) -> NodoJson:
+    sea ini: entero = cur.pos
+    sea neg: booleano = falso
+    si cur.pos < cur.largo y caracter_en(cur.src, cur.pos) == 45:
+        neg = verdadero
+        cur.pos = cur.pos + 1
+    sea ent: entero = 0
+    sea digitos: entero = 0
+    mientras cur.pos < cur.largo:
+        sea c: entero = caracter_en(cur.src, cur.pos)
+        si c < 48 o c > 57:
+            romper
+        ent = ent * 10 + (c - 48)
+        digitos = digitos + 1
+        cur.pos = cur.pos + 1
+    si digitos == 0:
+        cur.ok = falso
+        cur.error = "Número inválido en pos " + entero_a_cadena(ini)
+        retornar json_nodo_nulo()
+    sea dec_val: decimal = 1.0 * ent
+    si cur.pos < cur.largo y caracter_en(cur.src, cur.pos) == 46:
+        cur.pos = cur.pos + 1
+        sea escala: decimal = 0.1
+        sea fd: entero = 0
+        mientras cur.pos < cur.largo:
+            sea c2: entero = caracter_en(cur.src, cur.pos)
+            si c2 < 48 o c2 > 57:
+                romper
+            dec_val = dec_val + (1.0 * (c2 - 48)) * escala
+            escala = escala * 0.1
+            fd = fd + 1
+            cur.pos = cur.pos + 1
+        si fd == 0:
+            cur.ok = falso
+            cur.error = "Fracción inválida en número"
+            retornar json_nodo_nulo()
+    si neg:
+        ent = 0 - ent
+        dec_val = 0.0 - dec_val
+    retornar json_nodo_decimal(dec_val, ent)
+
+funcion json_parsear_valor(cur: CursorJson) -> NodoJson:
+    json_saltar_espacios(cur)
+    si cur.pos >= cur.largo:
+        cur.ok = falso
+        cur.error = "Fin inesperado de JSON"
+        retornar json_nodo_nulo()
+    sea c: entero = caracter_en(cur.src, cur.pos)
+    si c == 34:
+        sea txt: texto = json_leer_cadena(cur)
+        retornar json_nodo_texto(txt)
+    si c == 123:
+        cur.pos = cur.pos + 1
+        sea claves: lista = []
+        sea hijos: lista = []
+        json_saltar_espacios(cur)
+        si cur.pos < cur.largo y caracter_en(cur.src, cur.pos) == 125:
+            cur.pos = cur.pos + 1
+            retornar NodoJson("objeto", "", 0.0, 0, falso, claves, hijos)
+        mientras cur.ok:
+            json_saltar_espacios(cur)
+            sea k: texto = json_leer_cadena(cur)
+            si no cur.ok:
+                retornar json_nodo_nulo()
+            json_saltar_espacios(cur)
+            si cur.pos >= cur.largo o caracter_en(cur.src, cur.pos) != 58:
+                cur.ok = falso
+                cur.error = "Se esperaba ':' tras clave '" + k + "'"
+                retornar json_nodo_nulo()
+            cur.pos = cur.pos + 1
+            sea v: NodoJson = json_parsear_valor(cur)
+            si no cur.ok:
+                retornar json_nodo_nulo()
+            agregar_elemento(claves, k)
+            agregar_elemento(hijos, v)
+            json_saltar_espacios(cur)
+            si cur.pos >= cur.largo:
+                cur.ok = falso
+                cur.error = "Objeto JSON sin cerrar"
+                retornar json_nodo_nulo()
+            sea sep: entero = caracter_en(cur.src, cur.pos)
+            si sep == 125:
+                cur.pos = cur.pos + 1
+                retornar NodoJson("objeto", "", 0.0, 0, falso, claves, hijos)
+            si sep == 44:
+                cur.pos = cur.pos + 1
+            sino:
+                cur.ok = falso
+                cur.error = "Se esperaba ',' o '}' en objeto JSON"
+                retornar json_nodo_nulo()
+        retornar json_nodo_nulo()
+    si c == 91:
+        cur.pos = cur.pos + 1
+        sea cs_a: lista = []
+        sea hs_a: lista = []
+        json_saltar_espacios(cur)
+        si cur.pos < cur.largo y caracter_en(cur.src, cur.pos) == 93:
+            cur.pos = cur.pos + 1
+            retornar NodoJson("lista", "", 0.0, 0, falso, cs_a, hs_a)
+        mientras cur.ok:
+            sea item: NodoJson = json_parsear_valor(cur)
+            si no cur.ok:
+                retornar json_nodo_nulo()
+            agregar_elemento(hs_a, item)
+            json_saltar_espacios(cur)
+            si cur.pos >= cur.largo:
+                cur.ok = falso
+                cur.error = "Arreglo JSON sin cerrar"
+                retornar json_nodo_nulo()
+            sea sep_a: entero = caracter_en(cur.src, cur.pos)
+            si sep_a == 93:
+                cur.pos = cur.pos + 1
+                retornar NodoJson("lista", "", 0.0, 0, falso, cs_a, hs_a)
+            si sep_a == 44:
+                cur.pos = cur.pos + 1
+            sino:
+                cur.ok = falso
+                cur.error = "Se esperaba ',' o ']' en arreglo JSON"
+                retornar json_nodo_nulo()
+        retornar json_nodo_nulo()
+    si cur.pos + 4 <= cur.largo y subcadena(cur.src, cur.pos, cur.pos + 4) == "true":
+        cur.pos = cur.pos + 4
+        retornar json_nodo_bool(verdadero)
+    si cur.pos + 5 <= cur.largo y subcadena(cur.src, cur.pos, cur.pos + 5) == "false":
+        cur.pos = cur.pos + 5
+        retornar json_nodo_bool(falso)
+    si cur.pos + 4 <= cur.largo y subcadena(cur.src, cur.pos, cur.pos + 4) == "null":
+        cur.pos = cur.pos + 4
+        retornar json_nodo_nulo()
+    si c == 45 o (c >= 48 y c <= 57):
+        retornar json_leer_numero(cur)
+    cur.ok = falso
+    cur.error = "Token JSON inesperado en pos " + entero_a_cadena(cur.pos)
+    retornar json_nodo_nulo()
+
+funcion json_parsear(doc: texto) -> NodoJson:
+    sea cur: CursorJson = CursorJson(doc, 0, longitud_cadena(doc), verdadero, "")
+    sea nodo: NodoJson = json_parsear_valor(cur)
+    json_saltar_espacios(cur)
+    si no cur.ok:
+        retornar json_nodo_nulo()
+    retornar nodo
+
+funcion json_es_valido(doc: texto) -> booleano:
+    sea cur: CursorJson = CursorJson(doc, 0, longitud_cadena(doc), verdadero, "")
+    json_parsear_valor(cur)
+    json_saltar_espacios(cur)
+    retornar cur.ok y cur.pos == cur.largo
+
+funcion json_obtener_campo(obj: NodoJson, clave: texto) -> NodoJson:
+    si obj.tipo != "objeto":
+        retornar json_nodo_nulo()
+    sea i: entero = 0
+    mientras i < longitud(obj.claves):
+        si obj.claves[i] == clave:
+            retornar obj.hijos[i]
+        i = i + 1
+    retornar json_nodo_nulo()
+
+funcion json_obtener_indice(arr: NodoJson, idx: entero) -> NodoJson:
+    si arr.tipo != "lista" o idx < 0 o idx >= longitud(arr.hijos):
+        retornar json_nodo_nulo()
+    retornar arr.hijos[idx]
+
+funcion json_obtener_ruta(raiz: NodoJson, ruta_puntos: texto) -> NodoJson:
+    sea cur_n: NodoJson = raiz
+    sea n: entero = longitud_cadena(ruta_puntos)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(ruta_puntos, i) == 46:
+            si i > ini:
+                sea seg: texto = subcadena(ruta_puntos, ini, i)
+                si cur_n.tipo == "objeto":
+                    cur_n = json_obtener_campo(cur_n, seg)
+                sino si cur_n.tipo == "lista":
+                    cur_n = json_obtener_indice(cur_n, convertir_entero(seg))
+                sino:
+                    retornar json_nodo_nulo()
+            ini = i + 1
+        i = i + 1
+    retornar cur_n

@@ -1,0 +1,65 @@
+Lenguaje "español"
+Registrar "ZenSZValidador"
+
+# ZenSZValidador — Diagnóstico estático básico para shaders GLSL/WGSL generados con SZ.
+
+estructura DiagnosticoShaderSZ:
+    ok: booleano
+    mensaje: texto
+    lineas: entero
+    uniforms: entero
+    entradas: entero
+
+funcion contar_prefijo_lineas_sz(lineas: lista, prefijo: texto) -> entero:
+    sea np: entero = longitud_cadena(prefijo)
+    sea cuenta: entero = 0
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea tr: texto = recortar_esp_sz(lineas[i])
+        si longitud_cadena(tr) >= np y subcadena(tr, 0, np) == prefijo:
+            cuenta = cuenta + 1
+        i = i + 1
+    retornar cuenta
+
+funcion validar_llaves_sz(codigo: texto) -> booleano:
+    sea prof: entero = 0
+    sea n: entero = longitud_cadena(codigo)
+    sea i: entero = 0
+    mientras i < n:
+        sea ch: entero = caracter_en(codigo, i)
+        si ch == 123:
+            prof = prof + 1
+        si ch == 125:
+            prof = prof - 1
+            si prof < 0:
+                retornar falso
+        i = i + 1
+    retornar prof == 0
+
+funcion tiene_directiva_version_sz(codigo: texto) -> booleano:
+    sea lineas: lista = dividir_lineas_sz(codigo)
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea tr: texto = recortar_esp_sz(lineas[i])
+        si longitud_cadena(tr) >= 9 y subcadena(tr, 0, 9) == "#version ":
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion validar_shader_glsl_sz(codigo: texto) -> DiagnosticoShaderSZ:
+    sea lineas: lista = dividir_lineas_sz(codigo)
+    sea num_lineas: entero = longitud(lineas)
+    sea num_uniforms: entero = contar_prefijo_lineas_sz(lineas, "uniform ")
+    sea num_entradas: entero = contar_prefijo_lineas_sz(lineas, "in ") + contar_prefijo_lineas_sz(lineas, "layout(")
+    si longitud_cadena(recortar_esp_sz(codigo)) == 0:
+        retornar DiagnosticoShaderSZ(falso, "shader vacio", 0, 0, 0)
+    si no validar_llaves_sz(codigo):
+        retornar DiagnosticoShaderSZ(falso, "llaves { } desbalanceadas", num_lineas, num_uniforms, num_entradas)
+    si no tiene_directiva_version_sz(codigo):
+        retornar DiagnosticoShaderSZ(falso, "falta directiva #version", num_lineas, num_uniforms, num_entradas)
+    retornar DiagnosticoShaderSZ(verdadero, "OK", num_lineas, num_uniforms, num_entradas)
+
+funcion validar_programa_sz(par: ParShaderSZ) -> booleano:
+    sea dv: DiagnosticoShaderSZ = validar_shader_glsl_sz(par.vertex)
+    sea df: DiagnosticoShaderSZ = validar_shader_glsl_sz(par.fragment)
+    retornar dv.ok y df.ok

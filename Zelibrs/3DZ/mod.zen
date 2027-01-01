@@ -2,9 +2,11 @@ Lenguaje "español"
 Registrar "Zen3DZ"
 
 importar "math_core.zen"
+importar "geometria.zen"
+importar "picking.zen"
 
-# Zen3DZ — Núcleo 3D de Zen: grafo de escena jerárquico, cámara, luces, materiales PBR,
-# matrices de proyección/vista, vectores, matrices, cuaterniones y Aabb.
+# Zen3DZ v0.2.0 — Núcleo 3D de Zen: grafo de escena jerárquico, cámara, luces, materiales PBR,
+# mallas procedurales, ray picking, matrices, cuaterniones y Aabb.
 # Port combinado desde forja3d/src/math.rs y arxi/src/scene/{camera,light,material,transform}.rs.
 
 estructura Scene3D:

@@ -1,0 +1,38 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] json: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    sea doc: texto = "{\"nombre\":\"Zen\",\"ver\":2,\"activo\":true,\"nada\":null,\"tags\":[\"rapido\",\"puro\"],\"meta\":{\"autor\":\"aethra\",\"linea\":\"a\\nb\"}}"
+    si no json_es_valido(doc):
+        retornar fallo("json_es_valido(doc) dio falso")
+    si json_es_valido("{\"roto\": [1, 2}"):
+        retornar fallo("json_es_valido acepto JSON invalido")
+    si json_es_valido("{\"a\":1} basura"):
+        retornar fallo("json_es_valido acepto texto extra")
+    sea raiz: NodoJson = json_parsear(doc)
+    si raiz.tipo != "objeto":
+        retornar fallo("raiz.tipo != objeto")
+    sea nom: NodoJson = json_obtener_campo(raiz, "nombre")
+    si nom.texto_val != "Zen":
+        retornar fallo("nombre != Zen -> " + nom.texto_val)
+    sea ver: NodoJson = json_obtener_campo(raiz, "ver")
+    si ver.ent_val != 2:
+        retornar fallo("ver != 2")
+    sea act: NodoJson = json_obtener_campo(raiz, "activo")
+    si no act.bool_val:
+        retornar fallo("activo != true")
+    sea tag1: NodoJson = json_obtener_ruta(raiz, "tags.1")
+    si tag1.texto_val != "puro":
+        retornar fallo("tags.1 != puro -> " + tag1.texto_val)
+    sea autor: NodoJson = json_obtener_ruta(raiz, "meta.autor")
+    si autor.texto_val != "aethra":
+        retornar fallo("meta.autor != aethra -> " + autor.texto_val)
+    sea ser: texto = json_objeto([json_par("k", json_texto("v"))])
+    si no json_es_valido(ser):
+        retornar fallo("serializacion invalida")
+    mostrar "[OK] json (10 pruebas)"
+    retornar 0

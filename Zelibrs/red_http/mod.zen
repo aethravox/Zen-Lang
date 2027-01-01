@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenRedHTTP"
+importar "headers.zen"
+importar "router.zen"
 
-# red_http v0.1.0 — Estructuras HTTP/1.1, construcción de peticiones/respuestas y parseo de rutas URL.
+# red_http v0.2.0 — HTTP/1.1, encabezados insensibles a mayúsculas, URL/query string y router :param.
 
 estructura PeticionHTTP:
     metodo: texto

@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenCripto"
+importar "sha256.zen"
+importar "crc32.zen"
 
-# cripto v0.1.0 — Hashes rápidos no criptográficos (FNV-1a, DJB2), hexadecimal y Base64.
+# cripto v0.2.0 — SHA-256, HMAC-SHA256, CRC-32, Adler-32, FNV-1a, DJB2, Hex, Base64/Base64URL.
 
 funcion fnv1a_32_texto(datos: texto) -> entero:
     sea h: entero = 2166136261

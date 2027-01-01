@@ -4,22 +4,24 @@ Cada carpeta aquí es una librería o herramienta **independiente y publicable**
 
 ## Paquetes incluidos (16)
 
+Todas las librerías base están en versión **`0.2.0`**, organizadas en múltiples módulos y con su propio `README.md` y carpeta `pruebas/`.
+
 ### Gráficos, Físicas, 3D, Shaders y Red
-- **`VGZ/`** (`zen_vgz`): ventana gráfica, framebuffer RGB y exportación PPM/canvas.
-- **`FZ/`** (`zen_fz`): motor de físicas 2D/3D (broadphase, BVH, joints, manifolds, softbody, fluidos SPH).
-- **`3DZ/`** (`zen_3dz`): matemáticas 3D (`math_core.zen`), escena y vectores.
-- **`SZ/`** (`zen_sz`): transpilador y biblioteca de shaders (WGSL / GLSL).
-- **`RZ/`** (`zen_rz`): utilidades de red (TCP/UDP, URL y HTTP/1.1 puro en Zen).
+- **`VGZ/`** (`zen_vgz`): ventana gráfica, framebuffer RGB, primitivas 2D (`primitivas.zen`), widgets UI (`ui_basico.zen`) y exportación PPM.
+- **`FZ/`** (`zen_fz`): motor de físicas 2D/3D (broadphase, BVH, joints, manifolds, softbody, fluidos SPH). Declara `dep zen_3dz`.
+- **`3DZ/`** (`zen_3dz`): matemáticas 3D (`math_core.zen`), escena, mallas procedurales (`geometria.zen`) y ray picking (`picking.zen`).
+- **`SZ/`** (`zen_sz`): transpilador WGSL/GLSL, biblioteca FX (`biblioteca_fx.zen`) y validador estático (`validador_sz.zen`).
+- **`RZ/`** (`zen_rz`): endpoints TCP/UDP, cliente HTTP/1.1 (`http_cliente.zen`), utilidades de plataforma (`plataforma_rz.zen`) e IR de sockets multi-target (`sockets_ir.zen`).
 
 ### Librerías estándar
-- **`matematicas/`** (`matematicas`): funciones matemáticas, Newton-Raphson `raiz_cuadrada`, trigonometría por Taylor, `mcd`/`mcm`, `es_primo`, `Vector2D` y `Vector3D`.
-- **`texto/`** (`texto`): manipulación de cadenas (`txt_dividir`, `txt_unir`, `txt_reemplazar`, `txt_rellenar_izq/der`, `txt_a_entero_seguro`).
-- **`json/`** (`json`): escape seguro, serialización (`json_objeto`, `json_lista`, `json_par`) y extracción de campos (`json_extraer_texto`).
-- **`colecciones/`** (`colecciones`): `Pila`, `Cola`, `Conjunto`, `ordenar_enteros`, `buscar_binario`, `invertir_lista`, `sumar_enteros` y `promedio_enteros`.
-- **`tiempo/`** (`tiempo`): `Cronometro`, `ms_a_segundos`, `formatear_duracion_humana` y `formatear_hhmmss`.
-- **`pruebas/`** (`pruebas`): `SuitePruebas`, `afirmar`, `afirmar_igual_ent`, `afirmar_igual_txt` y `resumen_suite`.
-- **`red_http/`** (`red_http`): construcción de peticiones/respuestas HTTP/1.1 y parseo de URLs (`parsear_host_url`, `parsear_ruta_url`).
-- **`cripto/`** (`cripto`): hashes `fnv1a_32_texto`, `djb2_hash_texto`, conversión hexadecimal y codificación Base64.
+- **`matematicas/`** (`matematicas`): cálculo numérico, `estadistica.zen`, `matrices.zen` (2x2/3x3), `mcd`/`mcm`, `es_primo`, `Vector2D` y `Vector3D`.
+- **`texto/`** (`texto`): manipulación de cadenas, `formato.zen` (mayúsculas, slugify, truncar, sangrar) y `plantillas.zen` (`{{clave}}` + escape HTML).
+- **`json/`** (`json`): serialización, extractores rápidos y `parser.zen` (parser recursivo `NodoJson` con validación y consultas por ruta).
+- **`colecciones/`** (`colecciones`): `Pila`, `Cola`, `Conjunto`, álgebra de conjuntos (`cola_ops.zen`), `TablaTextoEntero` y ordenamiento (`algoritmos.zen`).
+- **`tiempo/`** (`tiempo`): `Cronometro`, `calendario.zen` (gregoriano ISO-8601 y epoch días) y `medicion.zen` (`MedidorTiempo`).
+- **`pruebas/`** (`pruebas`): `SuitePruebas`, aserciones extendidas (`aserciones_ext.zen`) y `codigo_salida_suite`.
+- **`red_http/`** (`red_http`): HTTP/1.1, `headers.zen` (headers insensibles a mayúsculas y query params) y `router.zen` (`:param`).
+- **`cripto/`** (`cripto`): `sha256.zen` (SHA-256 / HMAC-SHA256), `crc32.zen` (CRC-32 / Adler-32 / Base64URL), FNV-1a, DJB2, Hex y Base64.
 
 ### Herramientas (`tipo "bin"`)
 - **`zconv/`** (`zconv`): conversor y librería Rust → Zen en Zen puro.

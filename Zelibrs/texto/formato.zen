@@ -1,0 +1,123 @@
+Lenguaje "español"
+Registrar "ZenTextoFormato"
+
+# formato.zen — Transformaciones de caso ASCII, slugify, truncado y formato de líneas.
+
+funcion txt_a_mayusculas(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c >= 97 y c <= 122:
+            agregar_elemento(out, codigo_a_cadena(c - 32))
+        sino:
+            agregar_elemento(out, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion txt_a_minusculas(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c >= 65 y c <= 90:
+            agregar_elemento(out, codigo_a_cadena(c + 32))
+        sino:
+            agregar_elemento(out, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion txt_capitalizar(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    si n == 0:
+        retornar ""
+    sea primera: texto = txt_a_mayusculas(subcadena(s, 0, 1))
+    si n == 1:
+        retornar primera
+    retornar primera + txt_a_minusculas(subcadena(s, 1, n))
+
+funcion txt_slugify(s: texto) -> texto:
+    sea min_s: texto = txt_a_minusculas(s)
+    sea n: entero = longitud_cadena(min_s)
+    sea out: lista = []
+    sea prev_guion: booleano = verdadero
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(min_s, i)
+        sea es_alnum: booleano = (c >= 97 y c <= 122) o (c >= 48 y c <= 57)
+        si es_alnum:
+            agregar_elemento(out, subcadena(min_s, i, i + 1))
+            prev_guion = falso
+        sino:
+            si no prev_guion:
+                agregar_elemento(out, "-")
+                prev_guion = verdadero
+        i = i + 1
+    sea res: texto = unir_textos(out)
+    sea nr: entero = longitud_cadena(res)
+    si nr > 0 y caracter_en(res, nr - 1) == 45:
+        retornar subcadena(res, 0, nr - 1)
+    retornar res
+
+funcion txt_truncar(s: texto, max_len: entero, sufijo: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    si n <= max_len:
+        retornar s
+    si max_len <= 0:
+        retornar ""
+    sea ns: entero = longitud_cadena(sufijo)
+    si max_len <= ns:
+        retornar subcadena(s, 0, max_len)
+    retornar subcadena(s, 0, max_len - ns) + sufijo
+
+funcion txt_sangrar(s: texto, espacios: entero) -> texto:
+    sea pad: texto = ""
+    sea k: entero = 0
+    mientras k < espacios:
+        pad = pad + " "
+        k = k + 1
+    sea n: entero = longitud_cadena(s)
+    sea out: lista = []
+    sea ini_linea: booleano = verdadero
+    sea i: entero = 0
+    mientras i < n:
+        si ini_linea:
+            agregar_elemento(out, pad)
+            ini_linea = falso
+        sea c: entero = caracter_en(s, i)
+        agregar_elemento(out, subcadena(s, i, i + 1))
+        si c == 10:
+            ini_linea = verdadero
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion txt_invertir(s: texto) -> texto:
+    sea out: lista = []
+    sea i: entero = longitud_cadena(s) - 1
+    mientras i >= 0:
+        agregar_elemento(out, subcadena(s, i, i + 1))
+        i = i - 1
+    retornar unir_textos(out)
+
+funcion txt_lineas(s: texto) -> lista:
+    sea res: lista = []
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 10:
+            sea fin_l: entero = i
+            si fin_l > ini y caracter_en(s, fin_l - 1) == 13:
+                fin_l = fin_l - 1
+            agregar_elemento(res, subcadena(s, ini, fin_l))
+            ini = i + 1
+        i = i + 1
+    si ini <= n:
+        sea fin_u: entero = n
+        si fin_u > ini y caracter_en(s, fin_u - 1) == 13:
+            fin_u = fin_u - 1
+        agregar_elemento(res, subcadena(s, ini, fin_u))
+    retornar res

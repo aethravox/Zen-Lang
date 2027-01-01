@@ -1,0 +1,72 @@
+Lenguaje "español"
+Registrar "ZenColeccionesOps"
+
+# cola_ops.zen — Operaciones faltantes de Pila, Cola y álgebra de Conjuntos.
+
+funcion pila_cima_raw(datos: lista) -> entero:
+    sea n: entero = longitud(datos)
+    si n == 0:
+        retornar -1
+    retornar datos[n - 1]
+
+funcion pila_esta_vacia_raw(datos: lista) -> booleano:
+    retornar longitud(datos) == 0
+
+funcion cola_frente_raw(datos: lista, frente: entero) -> entero:
+    si frente >= longitud(datos):
+        retornar -1
+    retornar datos[frente]
+
+funcion cola_vacia_raw(datos: lista, frente: entero) -> booleano:
+    retornar frente >= longitud(datos)
+
+funcion conjunto_indice_raw(datos: lista, val: entero) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(datos):
+        si datos[i] == val:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion conjunto_quitar_raw(datos: lista, val: entero) -> lista:
+    sea res: lista = []
+    sea i: entero = 0
+    mientras i < longitud(datos):
+        si datos[i] != val:
+            agregar_elemento(res, datos[i])
+        i = i + 1
+    retornar res
+
+funcion conjunto_union_raw(a: lista, b: lista) -> lista:
+    sea res: lista = []
+    sea i: entero = 0
+    mientras i < longitud(a):
+        si conjunto_indice_raw(res, a[i]) < 0:
+            agregar_elemento(res, a[i])
+        i = i + 1
+    sea j: entero = 0
+    mientras j < longitud(b):
+        si conjunto_indice_raw(res, b[j]) < 0:
+            agregar_elemento(res, b[j])
+        j = j + 1
+    retornar res
+
+funcion conjunto_interseccion_raw(a: lista, b: lista) -> lista:
+    sea res: lista = []
+    sea i: entero = 0
+    mientras i < longitud(a):
+        sea v: entero = a[i]
+        si conjunto_indice_raw(b, v) >= 0 y conjunto_indice_raw(res, v) < 0:
+            agregar_elemento(res, v)
+        i = i + 1
+    retornar res
+
+funcion conjunto_diferencia_raw(a: lista, b: lista) -> lista:
+    sea res: lista = []
+    sea i: entero = 0
+    mientras i < longitud(a):
+        sea v: entero = a[i]
+        si conjunto_indice_raw(b, v) < 0 y conjunto_indice_raw(res, v) < 0:
+            agregar_elemento(res, v)
+        i = i + 1
+    retornar res

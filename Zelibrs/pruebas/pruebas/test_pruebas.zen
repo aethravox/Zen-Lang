@@ -1,0 +1,17 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion principal() -> entero:
+    sea s: SuitePruebas = crear_suite("autoprueba_pruebas")
+    s = afirmar(s, verdadero, "booleano verdadero")
+    s = afirmar_igual_ent(s, 4, 2 + 2, "igual entero")
+    s = afirmar_no_igual_ent(s, 3, 5, "distinto entero")
+    s = afirmar_mayor_ent(s, 10, 2, "mayor entero")
+    s = afirmar_igual_bool(s, verdadero, verdadero, "igual bool")
+    s = afirmar_cerca_dec(s, 3.14159, 3.14, 0.01, "cerca decimal")
+    s = afirmar_igual_txt(s, "zen", "zen", "igual texto")
+    s = afirmar_contiene_txt(s, "hola mundo zen", "mundo", "contiene texto")
+    s = afirmar_no_vacio_txt(s, "ok", "no vacio")
+    s = afirmar_igual_lista_ent(s, [1, 2, 3], [1, 2, 3], "lista ent")
+    mostrar resumen_suite(s)
+    retornar codigo_salida_suite(s)

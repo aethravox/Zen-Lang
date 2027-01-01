@@ -1,0 +1,27 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] FZ: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    si no comprobar_aabb(0, 0, 10, 10, 5, 5, 10, 10):
+        retornar fallo("comprobar_aabb solapado")
+    si comprobar_aabb(0, 0, 10, 10, 20, 20, 5, 5):
+        retornar fallo("comprobar_aabb separado")
+    sea c: RigidBody = crear_cuerpo_rigido(0.0, 10.0, 0.0, 0.0, 1.0)
+    c = paso_cuerpo_rigido(c, -9.8, 0.1)
+    si c.y >= 10.0:
+        retornar fallo("paso_cuerpo_rigido gravedad")
+    sea w: PhysicsWorld3D = physics_world_with_ground(0.0)
+    sea sph: RigidBody3D = rigid_body_dynamic_sphere("pelota", Vec3(0.0, 3.0, 0.0), 0.5, 1.0)
+    sea idx: entero = physics_world_add_body(w, sph)
+    si idx != 0:
+        retornar fallo("physics_world_add_body")
+    physics_world_step(w, 0.016, 2)
+    sea hit: RaycastHit3D = physics_world_raycast(w, Vec3(0.0, 3.0, 5.0), Vec3(0.0, 0.0, -1.0), 20.0)
+    si no hit.hit:
+        retornar fallo("physics_world_raycast")
+    mostrar "[OK] FZ (5 pruebas)"
+    retornar 0

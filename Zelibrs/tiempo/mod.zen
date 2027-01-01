@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenTiempo"
+importar "calendario.zen"
+importar "medicion.zen"
 
-# tiempo v0.1.0 — Cronómetros, medición de rendimiento y formateo de duraciones.
+# tiempo v0.2.0 — Cronómetros, calendario gregoriano ISO-8601, benchmarks y formateo de duraciones.
 
 estructura Cronometro:
     inicio_ms: entero

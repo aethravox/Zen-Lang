@@ -1,0 +1,174 @@
+Lenguaje "español"
+Registrar "ZenCriptoSHA256"
+
+# sha256.zen — Implementación pura en Zen de FIPS 180-4 SHA-256 y HMAC-SHA256.
+
+funcion sha_u32(x: entero) -> entero:
+    retornar x & 4294967295
+
+funcion sha_rotr(x: entero, n: entero) -> entero:
+    sea v: entero = x & 4294967295
+    retornar ((v >> n) | (v << (32 - n))) & 4294967295
+
+funcion sha_hex8(val: entero) -> texto:
+    sea tabla: texto = "0123456789abcdef"
+    sea v: entero = val & 4294967295
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < 8:
+        sea nib: entero = (v >> ((7 - i) * 4)) & 15
+        out = out + subcadena(tabla, nib, nib + 1)
+        i = i + 1
+    retornar out
+
+funcion sha256_constantes_k() -> lista:
+    retornar [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298]
+
+funcion sha256_bytes(msg: lista) -> lista:
+    sea k: lista = sha256_constantes_k()
+    sea h0: entero = 1779033703
+    sea h1: entero = 3144134277
+    sea h2: entero = 1013904242
+    sea h3: entero = 2773480762
+    sea h4: entero = 1359893119
+    sea h5: entero = 2600822924
+    sea h6: entero = 528734635
+    sea h7: entero = 1541459225
+
+    sea buf: lista = []
+    sea orig_len: entero = longitud(msg)
+    sea i: entero = 0
+    mientras i < orig_len:
+        agregar_elemento(buf, msg[i] & 255)
+        i = i + 1
+    agregar_elemento(buf, 128)
+    mientras (longitud(buf) % 64) != 56:
+        agregar_elemento(buf, 0)
+
+    sea bit_len: entero = orig_len * 8
+    sea b_idx: entero = 7
+    mientras b_idx >= 0:
+        agregar_elemento(buf, (bit_len >> (b_idx * 8)) & 255)
+        b_idx = b_idx - 1
+
+    sea total: entero = longitud(buf)
+    sea off: entero = 0
+    mientras off < total:
+        sea w: lista = []
+        sea t: entero = 0
+        mientras t < 16:
+            sea p: entero = off + t * 4
+            sea word: entero = (buf[p] << 24) | (buf[p + 1] << 16) | (buf[p + 2] << 8) | buf[p + 3]
+            agregar_elemento(w, word & 4294967295)
+            t = t + 1
+        mientras t < 64:
+            sea wm15: entero = w[t - 15]
+            sea wm2: entero = w[t - 2]
+            sea s0: entero = sha_rotr(wm15, 7) ^ sha_rotr(wm15, 18) ^ (wm15 >> 3)
+            sea s1: entero = sha_rotr(wm2, 17) ^ sha_rotr(wm2, 19) ^ (wm2 >> 10)
+            sea w_new: entero = (w[t - 16] + s0 + w[t - 7] + s1) & 4294967295
+            agregar_elemento(w, w_new)
+            t = t + 1
+
+        sea a: entero = h0
+        sea b: entero = h1
+        sea c: entero = h2
+        sea d: entero = h3
+        sea e: entero = h4
+        sea f: entero = h5
+        sea g: entero = h6
+        sea h: entero = h7
+
+        t = 0
+        mientras t < 64:
+            sea s1b: entero = sha_rotr(e, 6) ^ sha_rotr(e, 11) ^ sha_rotr(e, 25)
+            sea ch: entero = (e & f) ^ ((e ^ 4294967295) & g)
+            sea temp1: entero = (h + s1b + ch + k[t] + w[t]) & 4294967295
+            sea s0b: entero = sha_rotr(a, 2) ^ sha_rotr(a, 13) ^ sha_rotr(a, 22)
+            sea maj: entero = (a & b) ^ (a & c) ^ (b & c)
+            sea temp2: entero = (s0b + maj) & 4294967295
+
+            h = g
+            g = f
+            f = e
+            e = (d + temp1) & 4294967295
+            d = c
+            c = b
+            b = a
+            a = (temp1 + temp2) & 4294967295
+            t = t + 1
+
+        h0 = (h0 + a) & 4294967295
+        h1 = (h1 + b) & 4294967295
+        h2 = (h2 + c) & 4294967295
+        h3 = (h3 + d) & 4294967295
+        h4 = (h4 + e) & 4294967295
+        h5 = (h5 + f) & 4294967295
+        h6 = (h6 + g) & 4294967295
+        h7 = (h7 + h) & 4294967295
+        off = off + 64
+
+    sea words: lista = [h0, h1, h2, h3, h4, h5, h6, h7]
+    sea digest: lista = []
+    sea wi: entero = 0
+    mientras wi < 8:
+        sea wv: entero = words[wi]
+        agregar_elemento(digest, (wv >> 24) & 255)
+        agregar_elemento(digest, (wv >> 16) & 255)
+        agregar_elemento(digest, (wv >> 8) & 255)
+        agregar_elemento(digest, wv & 255)
+        wi = wi + 1
+    retornar digest
+
+funcion sha256_texto_a_bytes(s: texto) -> lista:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c < 0:
+            c = c + 256
+        agregar_elemento(out, c & 255)
+        i = i + 1
+    retornar out
+
+funcion sha256_digest_a_hex(digest: lista) -> texto:
+    sea tabla: texto = "0123456789abcdef"
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(digest):
+        sea b: entero = digest[i] & 255
+        sea hi: entero = (b >> 4) & 15
+        sea lo: entero = b & 15
+        agregar_elemento(out, subcadena(tabla, hi, hi + 1))
+        agregar_elemento(out, subcadena(tabla, lo, lo + 1))
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion sha256_texto(s: texto) -> texto:
+    retornar sha256_digest_a_hex(sha256_bytes(sha256_texto_a_bytes(s)))
+
+funcion hmac_sha256_texto(clave: texto, mensaje: texto) -> texto:
+    sea kb: lista = sha256_texto_a_bytes(clave)
+    si longitud(kb) > 64:
+        kb = sha256_bytes(kb)
+    mientras longitud(kb) < 64:
+        agregar_elemento(kb, 0)
+    sea ipad: lista = []
+    sea opad: lista = []
+    sea i: entero = 0
+    mientras i < 64:
+        agregar_elemento(ipad, kb[i] ^ 54)
+        agregar_elemento(opad, kb[i] ^ 92)
+        i = i + 1
+    sea mb: lista = sha256_texto_a_bytes(mensaje)
+    i = 0
+    mientras i < longitud(mb):
+        agregar_elemento(ipad, mb[i])
+        i = i + 1
+    sea inner: lista = sha256_bytes(ipad)
+    i = 0
+    mientras i < longitud(inner):
+        agregar_elemento(opad, inner[i])
+        i = i + 1
+    retornar sha256_digest_a_hex(sha256_bytes(opad))

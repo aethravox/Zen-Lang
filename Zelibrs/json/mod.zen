@@ -1,7 +1,8 @@
 Lenguaje "español"
 Registrar "ZenJSON"
+importar "parser.zen"
 
-# json v0.1.0 — Serialización, escape seguro y extracción de campos JSON en Zen puro.
+# json v0.2.0 — Serialización, parser recursivo real (NodoJson), rutas y extracción de campos JSON.
 
 funcion json_escapar(s: texto) -> texto:
     sea n: entero = longitud_cadena(s)

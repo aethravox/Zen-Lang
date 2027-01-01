@@ -1,0 +1,38 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] SZ: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    sea sh: ZenShader = shader_pbr_defecto("demo")
+    sea wgsl: texto = shader_a_wgsl(sh)
+    si buscar_cadena(wgsl, "@fragment", 0) < 0:
+        retornar fallo("shader_a_wgsl")
+    sea toon: ParShaderSZ = shader_toon_cel_sz("gl330")
+    si no validar_programa_sz(toon):
+        retornar fallo("shader_toon_cel_sz invalido")
+    sea agua: ParShaderSZ = shader_agua_ondas_sz("gles300")
+    si no validar_programa_sz(agua):
+        retornar fallo("shader_agua_ondas_sz invalido")
+    sea ruido: ParShaderSZ = shader_ruido_valor_sz("gl330")
+    si no validar_programa_sz(ruido):
+        retornar fallo("shader_ruido_valor_sz invalido")
+    sea part: ParShaderSZ = shader_particula_billboard_sz("gl330")
+    si no validar_programa_sz(part):
+        retornar fallo("shader_particula_billboard_sz invalido")
+    sea outl: ParShaderSZ = shader_outline_sz("gl330")
+    si no validar_programa_sz(outl):
+        retornar fallo("shader_outline_sz invalido")
+    sea roto: DiagnosticoShaderSZ = validar_shader_glsl_sz("#version 330 core\nvoid main() {")
+    si roto.ok:
+        retornar fallo("validador acepto llaves desbalanceadas")
+    sea sin_v: DiagnosticoShaderSZ = validar_shader_glsl_sz("void main() {}")
+    si sin_v.ok:
+        retornar fallo("validador acepto shader sin #version")
+    sea pp: ResultadoPreprocSZ = preprocesar_shader_sz("#version 330 core\n#ifdef X\nfloat a = 1.0;\n#endif\n", ["X"], [], [])
+    si no pp.ok o buscar_cadena(pp.codigo, "float a = 1.0;", 0) < 0:
+        retornar fallo("preprocesar_shader_sz")
+    mostrar "[OK] SZ (9 pruebas)"
+    retornar 0

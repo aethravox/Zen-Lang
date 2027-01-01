@@ -1,0 +1,37 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] RZ: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    sea ep: Endpoint = endpoint_tcp("127.0.0.1", 8080)
+    si no endpoint_valido(ep):
+        retornar fallo("endpoint_valido")
+    si formatear_endpoint(ep) != "TCP://127.0.0.1:8080":
+        retornar fallo("formatear_endpoint -> " + formatear_endpoint(ep))
+    sea u: UrlRZ = parsear_url_rz("http://localhost:3000/hola")
+    si u.host != "localhost" o u.puerto != 3000 o u.ruta != "/hola":
+        retornar fallo("parsear_url_rz")
+    si empacar_ipv4_entero_rz("127.0.0.1") <= 0:
+        retornar fallo("empacar_ipv4_entero_rz")
+    si rz_hex_a_entero("1a") != 26:
+        retornar fallo("rz_hex_a_entero")
+    sea chunked: texto = "4\r\nHola\r\n4\r\n Zen\r\n0\r\n\r\n"
+    si rz_decodificar_chunked(chunked) != "Hola Zen":
+        retornar fallo("rz_decodificar_chunked -> " + rz_decodificar_chunked(chunked))
+    sea hdrs: texto = "Transfer-Encoding: chunked\r\nContent-Type: text/plain\r\n"
+    si rz_obtener_header(hdrs, "transfer-encoding") != "chunked":
+        retornar fallo("rz_obtener_header")
+    sea win_ir: texto = emitir_sockets_target_ir("windows-x86_64")
+    si buscar_cadena(win_ir, "WSAStartup", 0) < 0:
+        retornar fallo("emitir_sockets_windows_winsock_ir sin WSAStartup")
+    sea wasm_ir: texto = emitir_sockets_target_ir("wasm32")
+    si buscar_cadena(wasm_ir, "zen_rz_sys_socket", 0) < 0:
+        retornar fallo("emitir_sockets_target_ir wasm32")
+    sea esc: texto = escapar_sh_rz("a'b")
+    si longitud_cadena(esc) <= 3:
+        retornar fallo("escapar_sh_rz")
+    mostrar "[OK] RZ (10 pruebas)"
+    retornar 0

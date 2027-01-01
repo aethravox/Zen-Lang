@@ -1,0 +1,88 @@
+Lenguaje "español"
+Registrar "ZenRZHttpUtil"
+
+# http_cliente.zen — Utilidades de cabeceras, decodificación chunked y validación HTTP/1.1 en RZ.
+
+funcion rz_minusc_ascii(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c >= 65 y c <= 90:
+            agregar_elemento(out, codigo_a_cadena(c + 32))
+        sino:
+            agregar_elemento(out, subcadena(s, i, i + 1))
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion rz_recortar(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    mientras ini < n y (caracter_en(s, ini) == 32 o caracter_en(s, ini) == 9 o caracter_en(s, ini) == 13):
+        ini = ini + 1
+    sea fin_s: entero = n
+    mientras fin_s > ini y (caracter_en(s, fin_s - 1) == 32 o caracter_en(s, fin_s - 1) == 9 o caracter_en(s, fin_s - 1) == 13):
+        fin_s = fin_s - 1
+    retornar subcadena(s, ini, fin_s)
+
+funcion rz_obtener_header(headers_raw: texto, nombre: texto) -> texto:
+    sea busc: texto = rz_minusc_ascii(nombre)
+    sea n: entero = longitud_cadena(headers_raw)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea fin_l: entero = buscar_cadena(headers_raw, "\n", ini)
+        si fin_l < 0:
+            fin_l = n
+        sea lin: texto = subcadena(headers_raw, ini, fin_l)
+        sea ln: entero = longitud_cadena(lin)
+        si ln > 0 y caracter_en(lin, ln - 1) == 13:
+            lin = subcadena(lin, 0, ln - 1)
+        sea dp: entero = buscar_cadena(lin, ":", 0)
+        si dp > 0:
+            sea k: texto = rz_minusc_ascii(rz_recortar(subcadena(lin, 0, dp)))
+            si k == busc:
+                retornar rz_recortar(subcadena(lin, dp + 1, longitud_cadena(lin)))
+        ini = fin_l + 1
+    retornar ""
+
+funcion rz_hex_a_entero(h: texto) -> entero:
+    sea s: texto = rz_recortar(h)
+    sea n: entero = longitud_cadena(s)
+    sea val: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c >= 48 y c <= 57:
+            val = val * 16 + (c - 48)
+        sino si c >= 97 y c <= 102:
+            val = val * 16 + (c - 87)
+        sino si c >= 65 y c <= 70:
+            val = val * 16 + (c - 55)
+        sino:
+            romper
+        i = i + 1
+    retornar val
+
+funcion rz_decodificar_chunked(cuerpo: texto) -> texto:
+    sea out: lista = []
+    sea n: entero = longitud_cadena(cuerpo)
+    sea pos: entero = 0
+    mientras pos < n:
+        sea eol: entero = buscar_cadena(cuerpo, "\r\n", pos)
+        sea sep_len: entero = 2
+        si eol < 0:
+            eol = buscar_cadena(cuerpo, "\n", pos)
+            sep_len = 1
+        si eol < 0:
+            romper
+        sea tam_hex: texto = subcadena(cuerpo, pos, eol)
+        sea tam: entero = rz_hex_a_entero(tam_hex)
+        si tam <= 0:
+            romper
+        pos = eol + sep_len
+        si pos + tam > n:
+            tam = n - pos
+        agregar_elemento(out, subcadena(cuerpo, pos, pos + tam))
+        pos = pos + tam + sep_len
+    retornar unir_textos(out)

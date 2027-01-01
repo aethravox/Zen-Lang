@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenColecciones"
+importar "cola_ops.zen"
+importar "algoritmos.zen"
 
-# colecciones v0.1.0 — Pila, Cola, Conjunto y algoritmos de listas en Zen puro.
+# colecciones v0.2.0 — Pila, Cola, Conjunto, TablaTextoEntero y algoritmos de listas en Zen puro.
 
 estructura Pila:
     datos: lista
@@ -56,6 +58,38 @@ funcion conjunto_agregar(c: Conjunto, val: entero) -> Conjunto:
     si no conjunto_contiene(c, val):
         agregar_elemento(c.datos, val)
     retornar c
+
+funcion pila_cima(p: Pila) -> entero:
+    retornar pila_cima_raw(p.datos)
+
+funcion pila_vacia(p: Pila) -> booleano:
+    retornar pila_esta_vacia_raw(p.datos)
+
+funcion cola_frente(q: Cola) -> entero:
+    retornar cola_frente_raw(q.datos, q.frente)
+
+funcion cola_vacia(q: Cola) -> booleano:
+    retornar cola_vacia_raw(q.datos, q.frente)
+
+funcion cola_desencolar(q: Cola) -> Cola:
+    si q.frente < longitud(q.datos):
+        q.frente = q.frente + 1
+    retornar q
+
+funcion conjunto_quitar(c: Conjunto, val: entero) -> Conjunto:
+    retornar Conjunto(conjunto_quitar_raw(c.datos, val))
+
+funcion conjunto_tamano(c: Conjunto) -> entero:
+    retornar longitud(c.datos)
+
+funcion conjunto_union(a: Conjunto, b: Conjunto) -> Conjunto:
+    retornar Conjunto(conjunto_union_raw(a.datos, b.datos))
+
+funcion conjunto_interseccion(a: Conjunto, b: Conjunto) -> Conjunto:
+    retornar Conjunto(conjunto_interseccion_raw(a.datos, b.datos))
+
+funcion conjunto_diferencia(a: Conjunto, b: Conjunto) -> Conjunto:
+    retornar Conjunto(conjunto_diferencia_raw(a.datos, b.datos))
 
 funcion ordenar_enteros(nums: lista) -> lista:
     sea res: lista = []

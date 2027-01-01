@@ -1,0 +1,167 @@
+Lenguaje "español"
+Registrar "ZenVGZPrimitivas"
+
+# ZenVGZPrimitivas — Primitivas de dibujo 2D en framebuffer RGB (píxel, línea Bresenham,
+# círculo, rectángulo redondeado, degradado vertical y mezcla alfa).
+
+estructura ColorRGB:
+    r: entero
+    g: entero
+    b: entero
+
+funcion crear_color_rgb(r: entero, g: entero, b: entero) -> ColorRGB:
+    retornar ColorRGB(limitar_byte_vgz(r), limitar_byte_vgz(g), limitar_byte_vgz(b))
+
+funcion poner_pixel_fb(fb: Framebuffer, x: entero, y: entero, r: entero, g: entero, b: entero) -> Framebuffer:
+    si x < 0 o y < 0 o x >= fb.ancho o y >= fb.alto:
+        retornar fb
+    sea idx: entero = y * fb.ancho + x
+    fb.pixeles_r[idx] = limitar_byte_vgz(r)
+    fb.pixeles_g[idx] = limitar_byte_vgz(g)
+    fb.pixeles_b[idx] = limitar_byte_vgz(b)
+    retornar fb
+
+funcion obtener_pixel_fb(fb: Framebuffer, x: entero, y: entero) -> ColorRGB:
+    si x < 0 o y < 0 o x >= fb.ancho o y >= fb.alto:
+        retornar ColorRGB(0, 0, 0)
+    sea idx: entero = y * fb.ancho + x
+    retornar ColorRGB(fb.pixeles_r[idx], fb.pixeles_g[idx], fb.pixeles_b[idx])
+
+funcion mezclar_canal_vgz(fondo: entero, frente: entero, alfa_0_255: entero) -> entero:
+    sea a: entero = limitar_byte_vgz(alfa_0_255)
+    sea res: entero = (frente * a + fondo * (255 - a)) / 255
+    retornar limitar_byte_vgz(res)
+
+funcion poner_pixel_alfa_fb(fb: Framebuffer, x: entero, y: entero, r: entero, g: entero, b: entero, alfa: entero) -> Framebuffer:
+    si x < 0 o y < 0 o x >= fb.ancho o y >= fb.alto:
+        retornar fb
+    sea idx: entero = y * fb.ancho + x
+    fb.pixeles_r[idx] = mezclar_canal_vgz(fb.pixeles_r[idx], limitar_byte_vgz(r), alfa)
+    fb.pixeles_g[idx] = mezclar_canal_vgz(fb.pixeles_g[idx], limitar_byte_vgz(g), alfa)
+    fb.pixeles_b[idx] = mezclar_canal_vgz(fb.pixeles_b[idx], limitar_byte_vgz(b), alfa)
+    retornar fb
+
+funcion dibujar_linea_fb(fb: Framebuffer, x0_in: entero, y0_in: entero, x1: entero, y1: entero, r: entero, g: entero, b: entero) -> Framebuffer:
+    sea x0: entero = x0_in
+    sea y0: entero = y0_in
+    sea dx: entero = x1 - x0
+    si dx < 0:
+        dx = -dx
+    sea dy: entero = y1 - y0
+    si dy < 0:
+        dy = -dy
+    sea sx: entero = 1
+    si x0 > x1:
+        sx = -1
+    sea sy: entero = 1
+    si y0 > y1:
+        sy = -1
+    sea err: entero = dx - dy
+    sea max_pasos: entero = dx + dy + 2
+    sea paso: entero = 0
+    mientras paso < max_pasos:
+        fb = poner_pixel_fb(fb, x0, y0, r, g, b)
+        si x0 == x1 y y0 == y1:
+            retornar fb
+        sea e2: entero = err * 2
+        si e2 > -dy:
+            err = err - dy
+            x0 = x0 + sx
+        si e2 < dx:
+            err = err + dx
+            y0 = y0 + sy
+        paso = paso + 1
+    retornar fb
+
+funcion dibujar_rect_borde_fb(fb: Framebuffer, x: entero, y: entero, w: entero, h: entero, r: entero, g: entero, b: entero) -> Framebuffer:
+    si w <= 0 o h <= 0:
+        retornar fb
+    fb = rellenar_rect_fb(fb, x, y, w, 1, r, g, b)
+    fb = rellenar_rect_fb(fb, x, y + h - 1, w, 1, r, g, b)
+    fb = rellenar_rect_fb(fb, x, y, 1, h, r, g, b)
+    fb = rellenar_rect_fb(fb, x + w - 1, y, 1, h, r, g, b)
+    retornar fb
+
+funcion dibujar_circulo_fb(fb: Framebuffer, cx: entero, cy: entero, radio: entero, r: entero, g: entero, b: entero) -> Framebuffer:
+    si radio <= 0:
+        retornar poner_pixel_fb(fb, cx, cy, r, g, b)
+    sea x: entero = radio
+    sea y: entero = 0
+    sea d: entero = 1 - radio
+    mientras x >= y:
+        fb = poner_pixel_fb(fb, cx + x, cy + y, r, g, b)
+        fb = poner_pixel_fb(fb, cx + y, cy + x, r, g, b)
+        fb = poner_pixel_fb(fb, cx - y, cy + x, r, g, b)
+        fb = poner_pixel_fb(fb, cx - x, cy + y, r, g, b)
+        fb = poner_pixel_fb(fb, cx - x, cy - y, r, g, b)
+        fb = poner_pixel_fb(fb, cx - y, cy - x, r, g, b)
+        fb = poner_pixel_fb(fb, cx + y, cy - x, r, g, b)
+        fb = poner_pixel_fb(fb, cx + x, cy - y, r, g, b)
+        y = y + 1
+        si d <= 0:
+            d = d + 2 * y + 1
+        sino:
+            x = x - 1
+            d = d + 2 * (y - x) + 1
+    retornar fb
+
+funcion rellenar_circulo_fb(fb: Framebuffer, cx: entero, cy: entero, radio: entero, r: entero, g: entero, b: entero) -> Framebuffer:
+    si radio <= 0:
+        retornar poner_pixel_fb(fb, cx, cy, r, g, b)
+    sea r2: entero = radio * radio
+    sea dy: entero = -radio
+    mientras dy <= radio:
+        sea dx: entero = -radio
+        mientras dx <= radio:
+            si dx * dx + dy * dy <= r2:
+                fb = poner_pixel_fb(fb, cx + dx, cy + dy, r, g, b)
+            dx = dx + 1
+        dy = dy + 1
+    retornar fb
+
+funcion rellenar_rect_redondeado_fb(fb: Framebuffer, x: entero, y: entero, w: entero, h: entero, radio: entero, r: entero, g: entero, b: entero) -> Framebuffer:
+    si w <= 0 o h <= 0:
+        retornar fb
+    sea rad: entero = radio
+    si rad < 0:
+        rad = 0
+    si rad > w / 2:
+        rad = w / 2
+    si rad > h / 2:
+        rad = h / 2
+    si rad == 0:
+        retornar rellenar_rect_fb(fb, x, y, w, h, r, g, b)
+    # Cuerpo central
+    fb = rellenar_rect_fb(fb, x + rad, y, w - rad * 2, h, r, g, b)
+    fb = rellenar_rect_fb(fb, x, y + rad, w, h - rad * 2, r, g, b)
+    # Cuatro esquinas redondeadas
+    sea rad2: entero = rad * rad
+    sea oy: entero = 0
+    mientras oy < rad:
+        sea dy: entero = rad - oy - 1
+        sea ox: entero = 0
+        mientras ox < rad:
+            sea dx: entero = rad - ox - 1
+            si dx * dx + dy * dy <= rad2:
+                fb = poner_pixel_fb(fb, x + ox, y + oy, r, g, b)
+                fb = poner_pixel_fb(fb, x + w - 1 - ox, y + oy, r, g, b)
+                fb = poner_pixel_fb(fb, x + ox, y + h - 1 - oy, r, g, b)
+                fb = poner_pixel_fb(fb, x + w - 1 - ox, y + h - 1 - oy, r, g, b)
+            ox = ox + 1
+        oy = oy + 1
+    retornar fb
+
+funcion degradado_vertical_fb(fb: Framebuffer, x: entero, y: entero, w: entero, h: entero, c_top: ColorRGB, c_bot: ColorRGB) -> Framebuffer:
+    si w <= 0 o h <= 0:
+        retornar fb
+    sea denom: entero = h - 1
+    si denom < 1:
+        denom = 1
+    sea row: entero = 0
+    mientras row < h:
+        sea cr: entero = c_top.r + ((c_bot.r - c_top.r) * row) / denom
+        sea cg: entero = c_top.g + ((c_bot.g - c_top.g) * row) / denom
+        sea cb: entero = c_top.b + ((c_bot.b - c_top.b) * row) / denom
+        fb = rellenar_rect_fb(fb, x, y + row, w, 1, cr, cg, cb)
+        row = row + 1
+    retornar fb

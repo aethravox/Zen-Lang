@@ -1,0 +1,37 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] 3DZ: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    sea cubo: Malla3DZ = malla_cubo_unitario_3dz(2.0)
+    si malla_num_vertices_3dz(cubo) != 8 o malla_num_triangulos_3dz(cubo) != 12:
+        retornar fallo("malla_cubo_unitario_3dz")
+    sea box: Aabb = malla_calcular_aabb_3dz(cubo)
+    si box.min.x != -1.0 o box.max.z != 1.0:
+        retornar fallo("malla_calcular_aabb_3dz")
+    sea plano: Malla3DZ = malla_plano_xz_3dz(4.0, 4.0, 2)
+    si malla_num_vertices_3dz(plano) != 9 o malla_num_triangulos_3dz(plano) != 8:
+        retornar fallo("malla_plano_xz_3dz")
+    sea nrm: Vec3 = normal_cara_3dz(Vec3(0.0, 0.0, 0.0), Vec3(1.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
+    si nrm.y < 0.99:
+        retornar fallo("normal_cara_3dz")
+    sea rayo: Rayo3DZ = crear_rayo_3dz(Vec3(0.0, 0.0, 5.0), Vec3(0.0, 0.0, -1.0))
+    sea imp_e: ImpactoRayo3DZ = rayo_esfera_3dz(rayo, Esfera3DZ(Vec3(0.0, 0.0, 0.0), 1.0))
+    si no imp_e.impacta o imp_e.distancia < 3.99 o imp_e.distancia > 4.01:
+        retornar fallo("rayo_esfera_3dz")
+    sea imp_b: ImpactoRayo3DZ = rayo_aabb_3dz(rayo, box)
+    si no imp_b.impacta o imp_b.distancia < 3.99 o imp_b.distancia > 4.01:
+        retornar fallo("rayo_aabb_3dz")
+    sea imp_p: ImpactoRayo3DZ = rayo_plano_3dz(crear_rayo_3dz(Vec3(0.0, 3.0, 0.0), Vec3(0.0, -1.0, 0.0)), Vec3(0.0, 0.0, 0.0), Vec3(0.0, 1.0, 0.0))
+    si no imp_p.impacta o imp_p.distancia < 2.99 o imp_p.distancia > 3.01:
+        retornar fallo("rayo_plano_3dz")
+    si no esfera_en_cono_3dz(Esfera3DZ(Vec3(0.0, 0.0, -10.0), 1.0), vec3_zero(), Vec3(0.0, 0.0, -1.0), 0.7):
+        retornar fallo("esfera_en_cono_3dz dentro")
+    sea grid: lista = malla_cuadricula_lineas_3dz(10.0, 4)
+    si longitud(grid) != 20:
+        retornar fallo("malla_cuadricula_lineas_3dz")
+    mostrar "[OK] 3DZ (9 pruebas)"
+    retornar 0

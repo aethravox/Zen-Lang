@@ -1,0 +1,50 @@
+Lenguaje "español"
+Registrar "ZenRedHTTPRouter"
+
+# router.zen — Coincidencia de rutas HTTP con soporte de parámetros dinámicos (:id).
+
+funcion dividir_ruta_http(ruta: texto) -> lista:
+    sea out: lista = []
+    sea r: texto = ruta
+    sea pq: entero = buscar_cadena(r, "?", 0)
+    si pq >= 0:
+        r = subcadena(r, 0, pq)
+    sea n: entero = longitud_cadena(r)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        si i == n o caracter_en(r, i) == 47:
+            si i > ini:
+                agregar_elemento(out, subcadena(r, ini, i))
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion ruta_coincide(patron: texto, ruta_actual: texto) -> booleano:
+    sea ps: lista = dividir_ruta_http(patron)
+    sea rs: lista = dividir_ruta_http(ruta_actual)
+    si longitud(ps) != longitud(rs):
+        retornar falso
+    sea i: entero = 0
+    mientras i < longitud(ps):
+        sea p: texto = ps[i]
+        si longitud_cadena(p) > 0 y caracter_en(p, 0) == 58:
+            i = i + 1
+            continuar
+        si p != rs[i]:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion ruta_extraer_param(patron: texto, ruta_actual: texto, nombre_param: texto) -> texto:
+    sea ps: lista = dividir_ruta_http(patron)
+    sea rs: lista = dividir_ruta_http(ruta_actual)
+    si longitud(ps) != longitud(rs):
+        retornar ""
+    sea buscado: texto = ":" + nombre_param
+    sea i: entero = 0
+    mientras i < longitud(ps):
+        si ps[i] == buscado:
+            retornar rs[i]
+        i = i + 1
+    retornar ""

@@ -1,0 +1,142 @@
+Lenguaje "español"
+Registrar "ZenMatematicasEstadistica"
+
+# estadistica.zen — Estadística descriptiva para listas de enteros y decimales.
+
+funcion est_min_dec(nums: lista) -> decimal:
+    sea n: entero = longitud(nums)
+    si n == 0:
+        retornar 0.0
+    sea m: decimal = nums[0]
+    sea i: entero = 1
+    mientras i < n:
+        sea v: decimal = nums[i]
+        si v < m:
+            m = v
+        i = i + 1
+    retornar m
+
+funcion est_max_dec(nums: lista) -> decimal:
+    sea n: entero = longitud(nums)
+    si n == 0:
+        retornar 0.0
+    sea m: decimal = nums[0]
+    sea i: entero = 1
+    mientras i < n:
+        sea v: decimal = nums[i]
+        si v > m:
+            m = v
+        i = i + 1
+    retornar m
+
+funcion est_suma_dec(nums: lista) -> decimal:
+    sea total: decimal = 0.0
+    sea i: entero = 0
+    mientras i < longitud(nums):
+        total = total + nums[i]
+        i = i + 1
+    retornar total
+
+funcion est_media_dec(nums: lista) -> decimal:
+    sea n: entero = longitud(nums)
+    si n == 0:
+        retornar 0.0
+    retornar est_suma_dec(nums) / (1.0 * n)
+
+funcion est_ordenar_dec(nums: lista) -> lista:
+    sea out: lista = []
+    sea n: entero = longitud(nums)
+    sea i: entero = 0
+    mientras i < n:
+        agregar_elemento(out, nums[i])
+        i = i + 1
+    sea a: entero = 1
+    mientras a < n:
+        sea clave: decimal = out[a]
+        sea b: entero = a - 1
+        mientras b >= 0 y out[b] > clave:
+            out[b + 1] = out[b]
+            b = b - 1
+        out[b + 1] = clave
+        a = a + 1
+    retornar out
+
+funcion est_mediana_dec(nums: lista) -> decimal:
+    sea n: entero = longitud(nums)
+    si n == 0:
+        retornar 0.0
+    sea ord: lista = est_ordenar_dec(nums)
+    sea mid: entero = n / 2
+    si n % 2 == 1:
+        retornar ord[mid]
+    retornar (ord[mid - 1] + ord[mid]) * 0.5
+
+funcion est_varianza_dec(nums: lista) -> decimal:
+    sea n: entero = longitud(nums)
+    si n == 0:
+        retornar 0.0
+    sea med: decimal = est_media_dec(nums)
+    sea acc: decimal = 0.0
+    sea i: entero = 0
+    mientras i < n:
+        sea d: decimal = nums[i] - med
+        acc = acc + d * d
+        i = i + 1
+    retornar acc / (1.0 * n)
+
+funcion est_raiz_interna(x: decimal) -> decimal:
+    si x <= 0.0:
+        retornar 0.0
+    sea est: decimal = x
+    si x < 1.0:
+        est = 1.0
+    sea i: entero = 0
+    mientras i < 20:
+        est = 0.5 * (est + x / est)
+        i = i + 1
+    retornar est
+
+funcion est_desviacion_dec(nums: lista) -> decimal:
+    retornar est_raiz_interna(est_varianza_dec(nums))
+
+funcion est_percentil_dec(nums: lista, p: decimal) -> decimal:
+    sea n: entero = longitud(nums)
+    si n == 0:
+        retornar 0.0
+    sea ord: lista = est_ordenar_dec(nums)
+    si p <= 0.0:
+        retornar ord[0]
+    si p >= 100.0:
+        retornar ord[n - 1]
+    sea pos: decimal = (p / 100.0) * (1.0 * (n - 1))
+    sea lo: entero = 0
+    mientras (1.0 * (lo + 1)) <= pos y lo + 1 < n:
+        lo = lo + 1
+    sea hi: entero = lo + 1
+    si hi >= n:
+        retornar ord[n - 1]
+    sea frac: decimal = pos - (1.0 * lo)
+    retornar ord[lo] + (ord[hi] - ord[lo]) * frac
+
+funcion est_factorial(n: entero) -> entero:
+    si n <= 1:
+        retornar 1
+    sea res: entero = 1
+    sea i: entero = 2
+    mientras i <= n:
+        res = res * i
+        i = i + 1
+    retornar res
+
+funcion est_combinaciones(n: entero, k: entero) -> entero:
+    si k < 0 o k > n:
+        retornar 0
+    sea kk: entero = k
+    si kk > n - kk:
+        kk = n - kk
+    sea res: entero = 1
+    sea i: entero = 0
+    mientras i < kk:
+        res = (res * (n - i)) / (i + 1)
+        i = i + 1
+    retornar res

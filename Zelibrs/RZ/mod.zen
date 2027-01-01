@@ -1,6 +1,7 @@
 Lenguaje "español"
 Registrar "ZenRZ"
-importar "../../src/tools/fs.zen"
+importar "plataforma_rz.zen"
+importar "http_cliente.zen"
 importar "sockets_ir.zen"
 
 # ZenRZ — Red de Zen: descriptores TCP/UDP, URL/HTTP/1.1 puro en Zen,
@@ -62,7 +63,7 @@ funcion estado_http_texto_rz(estado: entero) -> texto:
         retornar "Bad Gateway"
     si estado == 503:
         retornar "Service Unavailable"
-    retornar "OK"
+    retornar "Status"
 
 funcion construir_respuesta_http(estado: entero, tipo_mime: texto, cuerpo: texto) -> texto:
     sea razon: texto = estado_http_texto_rz(estado)
@@ -163,7 +164,7 @@ funcion empacar_ipv4_entero_rz(ip_txt: texto) -> entero:
 
 funcion http_get_rz(url: texto) -> texto:
     sea tmp: texto = "/tmp/zen_rz_http_body.tmp"
-    sea cmd: texto = "curl -fsSL --max-time 5 " + escapar_sh_simple(url) + " -o " + tmp + " 2>/dev/null"
+    sea cmd: texto = "curl -fsSL --max-time 5 " + escapar_sh_rz(url) + " -o " + tmp + " 2>/dev/null"
     sea rc: entero = ejecutar_comando(cmd)
     si rc != 0 o no existe_archivo(tmp):
         retornar ""

@@ -1,0 +1,66 @@
+Lenguaje "español"
+Registrar "ZenCriptoCRC32"
+
+# crc32.zen — Checksums IEEE 802.3 CRC-32, Adler-32 y Base64URL seguro para web/JWT.
+
+funcion crc32_texto(datos: texto) -> entero:
+    sea crc: entero = 4294967295
+    sea n: entero = longitud_cadena(datos)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(datos, i)
+        si c < 0:
+            c = c + 256
+        crc = crc ^ (c & 255)
+        sea bit: entero = 0
+        mientras bit < 8:
+            si (crc & 1) != 0:
+                crc = (crc >> 1) ^ 3988292384
+            sino:
+                crc = crc >> 1
+            bit = bit + 1
+        i = i + 1
+    retornar (crc ^ 4294967295) & 4294967295
+
+funcion adler32_texto_c(datos: texto) -> entero:
+    sea a: entero = 1
+    sea b: entero = 0
+    sea n: entero = longitud_cadena(datos)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(datos, i)
+        si c < 0:
+            c = c + 256
+        a = (a + (c & 255)) % 65521
+        b = (b + a) % 65521
+        i = i + 1
+    retornar ((b << 16) | a) & 4294967295
+
+funcion base64url_codificar_texto(datos: texto) -> texto:
+    sea alfabeto: texto = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    sea n: entero = longitud_cadena(datos)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < n:
+        sea b0: entero = caracter_en(datos, i) & 255
+        sea b1: entero = 0
+        sea b2: entero = 0
+        sea t1: booleano = i + 1 < n
+        sea t2: booleano = i + 2 < n
+        si t1:
+            b1 = caracter_en(datos, i + 1) & 255
+        si t2:
+            b2 = caracter_en(datos, i + 2) & 255
+        sea triple: entero = (b0 << 16) | (b1 << 8) | b2
+        sea c0: entero = (triple >> 18) & 63
+        sea c1: entero = (triple >> 12) & 63
+        sea c2: entero = (triple >> 6) & 63
+        sea c3: entero = triple & 63
+        agregar_elemento(out, subcadena(alfabeto, c0, c0 + 1))
+        agregar_elemento(out, subcadena(alfabeto, c1, c1 + 1))
+        si t1:
+            agregar_elemento(out, subcadena(alfabeto, c2, c2 + 1))
+        si t2:
+            agregar_elemento(out, subcadena(alfabeto, c3, c3 + 1))
+        i = i + 3
+    retornar unir_textos(out)

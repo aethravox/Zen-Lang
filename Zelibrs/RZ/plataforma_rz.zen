@@ -1,0 +1,47 @@
+Lenguaje "español"
+Registrar "ZenRZPlataforma"
+
+# plataforma_rz.zen — Utilidades autónomas de plataforma y shell para ZenRZ (sin depender de src/).
+
+funcion escapar_sh_rz(s: texto) -> texto:
+    sea out: lista = []
+    agregar_elemento(out, "'")
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si c == 39:
+            agregar_elemento(out, "'\\''")
+        sino:
+            agregar_elemento(out, subcadena(s, i, i + 1))
+        i = i + 1
+    agregar_elemento(out, "'")
+    retornar unir_textos(out)
+
+funcion normalizar_target_rz(spec: texto) -> texto:
+    sea s: texto = rz_recortar(spec)
+    si s == "linux" o s == "linux-x86_64" o s == "linux-x64" o longitud_cadena(s) == 0:
+        retornar "linux-x86_64"
+    si s == "linux-arm64" o s == "linux-aarch64":
+        retornar "linux-arm64"
+    si s == "windows" o s == "windows-x86_64" o s == "win64":
+        retornar "windows-x86_64"
+    si s == "macos" o s == "macos-arm64" o s == "darwin-arm64":
+        retornar "macos-arm64"
+    si s == "macos-x86_64" o s == "darwin-x86_64":
+        retornar "macos-x86_64"
+    si s == "android-arm64" o s == "arm64-v8a":
+        retornar "android-arm64"
+    si s == "android-arm32" o s == "armeabi-v7a":
+        retornar "android-arm32"
+    si s == "android-x86_64" o s == "x86_64-linux-android":
+        retornar "android-x86_64"
+    si s == "wasm" o s == "wasm32" o s == "web":
+        retornar "wasm32"
+    retornar s
+
+funcion es_target_android_rz(nombre: texto) -> booleano:
+    retornar nombre == "android-arm64" o nombre == "android-arm32" o nombre == "android-x86_64"
+
+funcion es_target_wasm_rz(nombre: texto) -> booleano:
+    retornar nombre == "wasm32"

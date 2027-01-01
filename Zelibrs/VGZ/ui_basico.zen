@@ -1,0 +1,64 @@
+Lenguaje "español"
+Registrar "ZenVGZUI"
+
+# ZenVGZUI — Componentes de interfaz básica sobre Framebuffer RGB con paleta oscura.
+
+estructura PaletaUI:
+    fondo: ColorRGB
+    panel: ColorRGB
+    borde: ColorRGB
+    acento: ColorRGB
+    texto_color: ColorRGB
+    texto_suave: ColorRGB
+
+funcion paleta_oscura_vgz() -> PaletaUI:
+    retornar PaletaUI(ColorRGB(18, 20, 26), ColorRGB(28, 32, 42), ColorRGB(60, 68, 86), ColorRGB(66, 165, 145), ColorRGB(232, 236, 244), ColorRGB(148, 158, 178))
+
+funcion ancho_texto_vgz(mensaje: texto, escala: entero) -> entero:
+    sea sc: entero = escala
+    si sc < 1:
+        sc = 1
+    sea n: entero = longitud_cadena(mensaje)
+    si n <= 0:
+        retornar 0
+    retornar n * 6 * sc - sc
+
+funcion ui_panel_fb(fb: Framebuffer, x: entero, y: entero, w: entero, h: entero, pal: PaletaUI) -> Framebuffer:
+    fb = rellenar_rect_redondeado_fb(fb, x, y, w, h, 4, pal.panel.r, pal.panel.g, pal.panel.b)
+    fb = dibujar_rect_borde_fb(fb, x, y, w, h, pal.borde.r, pal.borde.g, pal.borde.b)
+    retornar fb
+
+funcion ui_boton_fb(fb: Framebuffer, x: entero, y: entero, w: entero, h: entero, etiqueta: texto, activo: booleano, pal: PaletaUI) -> Framebuffer:
+    sea bg: ColorRGB = pal.panel
+    sea br: ColorRGB = pal.borde
+    si activo:
+        bg = pal.acento
+        br = pal.texto_color
+    fb = rellenar_rect_redondeado_fb(fb, x, y, w, h, 3, bg.r, bg.g, bg.b)
+    fb = dibujar_rect_borde_fb(fb, x, y, w, h, br.r, br.g, br.b)
+    sea tw: entero = ancho_texto_vgz(etiqueta, 1)
+    sea tx: entero = x + (w - tw) / 2
+    sea ty: entero = y + (h - 7) / 2
+    sea fg: ColorRGB = pal.texto_color
+    si activo:
+        fg = pal.fondo
+    fb = dibujar_texto_fb(fb, tx, ty, etiqueta, 1, fg.r, fg.g, fg.b)
+    retornar fb
+
+funcion ui_barra_progreso_fb(fb: Framebuffer, x: entero, y: entero, w: entero, h: entero, porcentaje: entero, pal: PaletaUI) -> Framebuffer:
+    sea p: entero = porcentaje
+    si p < 0:
+        p = 0
+    si p > 100:
+        p = 100
+    fb = rellenar_rect_redondeado_fb(fb, x, y, w, h, 2, pal.fondo.r, pal.fondo.g, pal.fondo.b)
+    sea relleno: entero = (w * p) / 100
+    si relleno > 0:
+        fb = rellenar_rect_redondeado_fb(fb, x, y, relleno, h, 2, pal.acento.r, pal.acento.g, pal.acento.b)
+    fb = dibujar_rect_borde_fb(fb, x, y, w, h, pal.borde.r, pal.borde.g, pal.borde.b)
+    retornar fb
+
+funcion ui_etiqueta_centrada_fb(fb: Framebuffer, x: entero, y: entero, w: entero, mensaje: texto, escala: entero, col: ColorRGB) -> Framebuffer:
+    sea tw: entero = ancho_texto_vgz(mensaje, escala)
+    sea tx: entero = x + (w - tw) / 2
+    retornar dibujar_texto_fb(fb, tx, y, mensaje, escala, col.r, col.g, col.b)

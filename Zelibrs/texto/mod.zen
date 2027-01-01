@@ -1,7 +1,9 @@
 Lenguaje "español"
 Registrar "ZenTexto"
+importar "formato.zen"
+importar "plantillas.zen"
 
-# texto v0.1.0 — Utilidades de cadenas, búsqueda, división, relleno y conversión segura.
+# texto v0.2.0 — Manipulación de cadenas, formato ASCII, slugify, plantillas y escape HTML.
 
 funcion txt_es_vacio(s: texto) -> booleano:
     retornar longitud_cadena(s) == 0

@@ -1,7 +1,8 @@
 Lenguaje "español"
 Registrar "ZenPruebas"
+importar "aserciones_ext.zen"
 
-# pruebas v0.1.0 — Aserciones y suites de pruebas unitarias en Zen puro.
+# pruebas v0.2.0 — Aserciones completas y suites de pruebas unitarias en Zen puro.
 
 estructura SuitePruebas:
     nombre: texto
@@ -39,6 +40,30 @@ funcion afirmar_igual_txt(suite: SuitePruebas, esperado: texto, actual: texto, c
 
 funcion afirmar_mayor_ent(suite: SuitePruebas, valor: entero, minimo: entero, caso: texto) -> SuitePruebas:
     retornar afirmar(suite, valor > minimo, caso + " (" + entero_a_cadena(valor) + " <= " + entero_a_cadena(minimo) + ")")
+
+funcion afirmar_no_igual_ent(suite: SuitePruebas, prohibido: entero, actual: entero, caso: texto) -> SuitePruebas:
+    retornar afirmar(suite, prohibido != actual, caso + " (no debía ser " + entero_a_cadena(actual) + ")")
+
+funcion afirmar_igual_bool(suite: SuitePruebas, esperado: booleano, actual: booleano, caso: texto) -> SuitePruebas:
+    retornar afirmar(suite, esperado == actual, caso + " (esperado=" + bool_a_txt_pr(esperado) + ", actual=" + bool_a_txt_pr(actual) + ")")
+
+funcion afirmar_cerca_dec(suite: SuitePruebas, esperado: decimal, actual: decimal, tolerancia: decimal, caso: texto) -> SuitePruebas:
+    sea diff: decimal = abs_diff_dec_pr(esperado, actual)
+    retornar afirmar(suite, diff <= tolerancia, caso + " (diferencia fuera de tolerancia)")
+
+funcion afirmar_contiene_txt(suite: SuitePruebas, texto_completo: texto, sub: texto, caso: texto) -> SuitePruebas:
+    retornar afirmar(suite, contiene_txt_pr(texto_completo, sub), caso + " (no contiene '" + sub + "')")
+
+funcion afirmar_no_vacio_txt(suite: SuitePruebas, valor: texto, caso: texto) -> SuitePruebas:
+    retornar afirmar(suite, longitud_cadena(valor) > 0, caso + " (texto vacío)")
+
+funcion afirmar_igual_lista_ent(suite: SuitePruebas, esperada: lista, actual: lista, caso: texto) -> SuitePruebas:
+    retornar afirmar(suite, listas_ent_iguales_pr(esperada, actual), caso + " (listas distintas)")
+
+funcion codigo_salida_suite(suite: SuitePruebas) -> entero:
+    si suite.falladas > 0:
+        retornar 1
+    retornar 0
 
 funcion resumen_suite(suite: SuitePruebas) -> texto:
     sea total: entero = suite.pasadas + suite.falladas

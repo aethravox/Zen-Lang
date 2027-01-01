@@ -1,0 +1,132 @@
+Lenguaje "español"
+Registrar "Zen3DZPicking"
+
+# Zen3DZPicking — Rayos 3D e intersecciones rayo-esfera / rayo-AABB / plano / visibilidad esférica.
+
+estructura Rayo3DZ:
+    origen: Vec3
+    direccion: Vec3
+
+estructura ImpactoRayo3DZ:
+    impacta: booleano
+    distancia: decimal
+    punto: Vec3
+    normal: Vec3
+
+estructura Esfera3DZ:
+    centro: Vec3
+    radio: decimal
+
+funcion crear_rayo_3dz(origen: Vec3, direccion: Vec3) -> Rayo3DZ:
+    retornar Rayo3DZ(origen, vec3_normalized(direccion))
+
+funcion punto_en_rayo_3dz(r: Rayo3DZ, t: decimal) -> Vec3:
+    retornar vec3_add(r.origen, vec3_scale_s(r.direccion, t))
+
+funcion rayo_esfera_3dz(r: Rayo3DZ, esp: Esfera3DZ) -> ImpactoRayo3DZ:
+    sea oc: Vec3 = vec3_sub(r.origen, esp.centro)
+    sea b: decimal = vec3_dot(oc, r.direccion)
+    sea c: decimal = vec3_dot(oc, oc) - esp.radio * esp.radio
+    sea disc: decimal = b * b - c
+    si disc < 0.0:
+        retornar ImpactoRayo3DZ(falso, 0.0, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    sea sqrt_d: decimal = z3d_sqrt(disc)
+    sea t: decimal = -b - sqrt_d
+    si t < 0.0:
+        t = -b + sqrt_d
+    si t < 0.0:
+        retornar ImpactoRayo3DZ(falso, 0.0, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    sea pt: Vec3 = punto_en_rayo_3dz(r, t)
+    sea nrm: Vec3 = vec3_normalized(vec3_sub(pt, esp.centro))
+    retornar ImpactoRayo3DZ(verdadero, t, pt, nrm)
+
+funcion rayo_aabb_3dz(r: Rayo3DZ, box: Aabb) -> ImpactoRayo3DZ:
+    si no aabb_is_valid(box):
+        retornar ImpactoRayo3DZ(falso, 0.0, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    sea tmin: decimal = -1.0e20
+    sea tmax: decimal = 1.0e20
+    sea nrm: Vec3 = Vec3(0.0, 1.0, 0.0)
+    # Eje X
+    si z3d_abs(r.direccion.x) < 1.0e-7:
+        si r.origen.x < box.min.x o r.origen.x > box.max.x:
+            retornar ImpactoRayo3DZ(falso, 0.0, vec3_zero(), nrm)
+    sino:
+        sea inv_x: decimal = 1.0 / r.direccion.x
+        sea tx1: decimal = (box.min.x - r.origen.x) * inv_x
+        sea tx2: decimal = (box.max.x - r.origen.x) * inv_x
+        sea nx_sign: decimal = -1.0
+        si tx1 > tx2:
+            sea tmp_x: decimal = tx1
+            tx1 = tx2
+            tx2 = tmp_x
+            nx_sign = 1.0
+        si tx1 > tmin:
+            tmin = tx1
+            nrm = Vec3(nx_sign, 0.0, 0.0)
+        si tx2 < tmax:
+            tmax = tx2
+    # Eje Y
+    si z3d_abs(r.direccion.y) < 1.0e-7:
+        si r.origen.y < box.min.y o r.origen.y > box.max.y:
+            retornar ImpactoRayo3DZ(falso, 0.0, vec3_zero(), nrm)
+    sino:
+        sea inv_y: decimal = 1.0 / r.direccion.y
+        sea ty1: decimal = (box.min.y - r.origen.y) * inv_y
+        sea ty2: decimal = (box.max.y - r.origen.y) * inv_y
+        sea ny_sign: decimal = -1.0
+        si ty1 > ty2:
+            sea tmp_y: decimal = ty1
+            ty1 = ty2
+            ty2 = tmp_y
+            ny_sign = 1.0
+        si ty1 > tmin:
+            tmin = ty1
+            nrm = Vec3(0.0, ny_sign, 0.0)
+        si ty2 < tmax:
+            tmax = ty2
+    # Eje Z
+    si z3d_abs(r.direccion.z) < 1.0e-7:
+        si r.origen.z < box.min.z o r.origen.z > box.max.z:
+            retornar ImpactoRayo3DZ(falso, 0.0, vec3_zero(), nrm)
+    sino:
+        sea inv_z: decimal = 1.0 / r.direccion.z
+        sea tz1: decimal = (box.min.z - r.origen.z) * inv_z
+        sea tz2: decimal = (box.max.z - r.origen.z) * inv_z
+        sea nz_sign: decimal = -1.0
+        si tz1 > tz2:
+            sea tmp_z: decimal = tz1
+            tz1 = tz2
+            tz2 = tmp_z
+            nz_sign = 1.0
+        si tz1 > tmin:
+            tmin = tz1
+            nrm = Vec3(0.0, 0.0, nz_sign)
+        si tz2 < tmax:
+            tmax = tz2
+    si tmax < tmin o tmax < 0.0:
+        retornar ImpactoRayo3DZ(falso, 0.0, vec3_zero(), Vec3(0.0, 1.0, 0.0))
+    sea t_hit: decimal = tmin
+    si t_hit < 0.0:
+        t_hit = tmax
+    retornar ImpactoRayo3DZ(verdadero, t_hit, punto_en_rayo_3dz(r, t_hit), nrm)
+
+funcion rayo_plano_3dz(r: Rayo3DZ, punto_plano: Vec3, normal_plano: Vec3) -> ImpactoRayo3DZ:
+    sea n: Vec3 = vec3_normalized(normal_plano)
+    sea denom: decimal = vec3_dot(n, r.direccion)
+    si z3d_abs(denom) < 1.0e-7:
+        retornar ImpactoRayo3DZ(falso, 0.0, vec3_zero(), n)
+    sea t: decimal = vec3_dot(vec3_sub(punto_plano, r.origen), n) / denom
+    si t < 0.0:
+        retornar ImpactoRayo3DZ(falso, 0.0, vec3_zero(), n)
+    retornar ImpactoRayo3DZ(verdadero, t, punto_en_rayo_3dz(r, t), n)
+
+funcion esfera_en_cono_3dz(esp: Esfera3DZ, cam_pos: Vec3, cam_fwd: Vec3, cos_half_fov: decimal) -> booleano:
+    sea to_obj: Vec3 = vec3_sub(esp.centro, cam_pos)
+    sea dist: decimal = vec3_length(to_obj)
+    si dist <= esp.radio:
+        retornar verdadero
+    sea dir_obj: Vec3 = vec3_scale_s(to_obj, 1.0 / dist)
+    sea fwd: Vec3 = vec3_normalized(cam_fwd)
+    sea proj: decimal = vec3_dot(dir_obj, fwd)
+    sea angular_pad: decimal = esp.radio / dist
+    retornar (proj + angular_pad) >= cos_half_fov

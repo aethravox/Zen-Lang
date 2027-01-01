@@ -1,0 +1,54 @@
+Lenguaje "español"
+Registrar "ZenTiempoMedicion"
+
+# medicion.zen — Acumulador de muestras para benchmarks y medición de rendimiento.
+
+estructura MedidorTiempo:
+    nombre: texto
+    muestras_ms: lista
+
+funcion crear_medidor(nombre: texto) -> MedidorTiempo:
+    sea ms: lista = []
+    retornar MedidorTiempo(nombre, ms)
+
+funcion medidor_registrar(m: MedidorTiempo, duracion_ms: entero) -> MedidorTiempo:
+    agregar_elemento(m.muestras_ms, duracion_ms)
+    retornar m
+
+funcion medidor_min_ms(m: MedidorTiempo) -> entero:
+    sea n: entero = longitud(m.muestras_ms)
+    si n == 0:
+        retornar 0
+    sea v: entero = m.muestras_ms[0]
+    sea i: entero = 1
+    mientras i < n:
+        si m.muestras_ms[i] < v:
+            v = m.muestras_ms[i]
+        i = i + 1
+    retornar v
+
+funcion medidor_max_ms(m: MedidorTiempo) -> entero:
+    sea n: entero = longitud(m.muestras_ms)
+    si n == 0:
+        retornar 0
+    sea v: entero = m.muestras_ms[0]
+    sea i: entero = 1
+    mientras i < n:
+        si m.muestras_ms[i] > v:
+            v = m.muestras_ms[i]
+        i = i + 1
+    retornar v
+
+funcion medidor_promedio_ms(m: MedidorTiempo) -> decimal:
+    sea n: entero = longitud(m.muestras_ms)
+    si n == 0:
+        retornar 0.0
+    sea suma: entero = 0
+    sea i: entero = 0
+    mientras i < n:
+        suma = suma + m.muestras_ms[i]
+        i = i + 1
+    retornar (1.0 * suma) / (1.0 * n)
+
+funcion medidor_resumen(m: MedidorTiempo) -> texto:
+    retornar "[bench:" + m.nombre + "] n=" + entero_a_cadena(longitud(m.muestras_ms)) + " min=" + entero_a_cadena(medidor_min_ms(m)) + "ms max=" + entero_a_cadena(medidor_max_ms(m)) + "ms"

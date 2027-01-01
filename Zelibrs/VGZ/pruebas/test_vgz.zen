@@ -1,0 +1,39 @@
+Lenguaje "español"
+importar "../mod.zen"
+
+funcion fallo(msg: texto) -> entero:
+    mostrar "[FAIL] VGZ: " + msg
+    retornar 1
+
+funcion principal() -> entero:
+    sea spec: WindowSpec = crear_ventana_spec(320, 200, "Test")
+    si spec.ancho != 320 o spec.alto != 200:
+        retornar fallo("crear_ventana_spec")
+    sea fb: Framebuffer = crear_framebuffer(64, 48)
+    fb = limpiar_framebuffer(fb, 10, 20, 30)
+    sea p0: ColorRGB = obtener_pixel_fb(fb, 0, 0)
+    si p0.r != 10 o p0.g != 20 o p0.b != 30:
+        retornar fallo("limpiar_framebuffer")
+    fb = poner_pixel_fb(fb, 5, 5, 200, 100, 50)
+    sea p1: ColorRGB = obtener_pixel_fb(fb, 5, 5)
+    si p1.r != 200 o p1.g != 100 o p1.b != 50:
+        retornar fallo("poner_pixel_fb")
+    fb = dibujar_linea_fb(fb, 0, 0, 10, 0, 255, 0, 0)
+    si obtener_pixel_fb(fb, 6, 0).r != 255:
+        retornar fallo("dibujar_linea_fb")
+    fb = rellenar_circulo_fb(fb, 32, 24, 6, 0, 255, 0)
+    si obtener_pixel_fb(fb, 32, 24).g != 255:
+        retornar fallo("rellenar_circulo_fb")
+    fb = dibujar_circulo_fb(fb, 32, 24, 10, 0, 0, 255)
+    si obtener_pixel_fb(fb, 42, 24).b != 255:
+        retornar fallo("dibujar_circulo_fb")
+    sea pal: PaletaUI = paleta_oscura_vgz()
+    fb = ui_panel_fb(fb, 2, 2, 40, 20, pal)
+    fb = ui_boton_fb(fb, 6, 6, 30, 12, "OK", verdadero, pal)
+    fb = ui_barra_progreso_fb(fb, 2, 26, 40, 6, 50, pal)
+    fb = degradado_vertical_fb(fb, 0, 36, 10, 10, ColorRGB(0, 0, 0), ColorRGB(255, 255, 255))
+    sea ppm: texto = exportar_ppm_p3(fb)
+    si subcadena(ppm, 0, 3) != "P3\n":
+        retornar fallo("exportar_ppm_p3 cabecera")
+    mostrar "[OK] VGZ (9 pruebas)"
+    retornar 0
