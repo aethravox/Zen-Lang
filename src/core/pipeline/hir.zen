@@ -502,20 +502,42 @@ funcion agregar_flag_aux_hir(aux: texto, flag: texto) -> texto:
         retornar aux + "+" + flag
     retornar flag
 
+funcion ast_saltar_cadena_if_hir(ast: lista, cur_ini: entero, fn_idx: entero) -> entero:
+    sea cur: entero = cur_ini
+    sea pasos: entero = 0
+    mientras cur >= 0 y cur < longitud(ast) y cur != fn_idx y pasos < 64:
+        sea nc: NodoAST = ast[cur]
+        si nc.tipo == 14 y nc.padre >= 0 y nc.padre < longitud(ast):
+            sea gp: NodoAST = ast[nc.padre]
+            si gp.tipo == 17 y gp.detalle == "sino_si":
+                # Este 'si' es interno de un 'sino si': saltar al 'si' hermano anterior
+                cur = gp.padre
+                pasos = pasos + 1
+                continuar
+        # 'si' raiz de la cadena: el padre real es nc.padre
+        retornar nc.padre
+    retornar cur
+
 funcion ast_profundidad_bloque_hir(ast: lista, idx: entero, fn_idx: entero) -> entero:
     sea prof: entero = 0
     sea cur: entero = ast[idx].padre
+    si ast[idx].tipo == 17:
+        cur = ast_saltar_cadena_if_hir(ast, cur, fn_idx)
     sea pasos: entero = 0
     mientras cur >= 0 y cur < longitud(ast) y cur != fn_idx y pasos < 64:
         sea np: NodoAST = ast[cur]
-        # No duplicar nivel para el 'si' interno de un 'sino si' (padre == 17 con detalle 'sino_si')
         si np.tipo == 14 y np.padre >= 0 y np.padre < longitud(ast):
             sea gp: NodoAST = ast[np.padre]
             si gp.tipo == 17 y gp.detalle == "sino_si":
                 cur = np.padre
                 pasos = pasos + 1
                 continuar
-        si np.tipo == 14 o np.tipo == 15 o np.tipo == 17 o np.tipo == 18 o np.tipo == 44:
+        si np.tipo == 17:
+            prof = prof + 1
+            cur = ast_saltar_cadena_if_hir(ast, np.padre, fn_idx)
+            pasos = pasos + 1
+            continuar
+        si np.tipo == 14 o np.tipo == 15 o np.tipo == 18 o np.tipo == 44:
             prof = prof + 1
         cur = np.padre
         pasos = pasos + 1

@@ -259,5 +259,26 @@ funcion principal() -> entero:
         retornar 1
     ok = ok + 1
 
-    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/14)"
+    # 15. AST -> HIR -> MIR: cadena anidada si/sino si/sino si/sino conserva indentacion exacta y CFG valido
+    sea src_ei_cfg: texto = "Lenguaje \"español\"" + nl + "funcion clasificar(a: entero, b: entero) -> entero:" + nl + "    si a > 0:" + nl + "        si b == 1:" + nl + "            retornar 1" + nl + "        sino si b == 2:" + nl + "            retornar 2" + nl + "        sino si b == 3:" + nl + "            retornar 3" + nl + "        sino:" + nl + "            retornar 4" + nl + "    retornar 0" + nl
+    sea res_ei: ResultadoPipelineZen = verificar_pipeline_mir_zen("ei_cfg.zen", src_ei_cfg)
+    si res_ei.errores_total != 0:
+        mostrar "FAIL ast_elseif_cfg:"
+        mostrar formatear_resumen_pipeline_zen(res_ei)
+        retornar 1
+    sea ok_ind_ei: booleano = verdadero
+    sea ei_k: entero = 0
+    mientras ei_k < longitud(res_ei.hir.nodos):
+        sea nd_ei: NodoHIR = res_ei.hir.nodos[ei_k]
+        si (nd_ei.clase == "else_if" o nd_ei.clase == "else") y nd_ei.indent != 8:
+            ok_ind_ei = falso
+        si nd_ei.clase == "return" y (nd_ei.expr == "1" o nd_ei.expr == "2" o nd_ei.expr == "3" o nd_ei.expr == "4") y nd_ei.indent != 12:
+            ok_ind_ei = falso
+        ei_k = ei_k + 1
+    si no ok_ind_ei:
+        mostrar "FAIL ast_elseif_indent"
+        retornar 1
+    ok = ok + 1
+
+    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/15)"
     retornar 0
