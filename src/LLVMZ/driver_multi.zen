@@ -6,8 +6,9 @@ importar "driver.zen"
 importar "../tools/fs.zen"
 importar "../core/color.zen"
 importar "../core/progress.zen"
+importar "../tools/apk_builder.zen"
 
-# ZenDriverMulti — Compilación por lotes multi-target y detección de núcleos.
+# ZenDriverMulti — Compilación por lotes multi-target, avisos visibles y APK único multi-ABI.
 
 funcion detectar_nucleos_host_zen() -> entero:
     sea tmp_f: texto = "/tmp/zen_nproc.txt"
@@ -94,16 +95,42 @@ funcion formatear_ms_dm(ms: entero) -> texto:
         c_txt = "0" + c_txt
     retornar entero_a_cadena(segs) + "." + c_txt + "s"
 
-funcion artefacto_esperado_target_dm(info: InfoTarget, dest_dir: texto, base_nom: texto) -> texto:
+funcion ruta_artefacto_final_dm(info: InfoTarget, dest_dir: texto, base_nom: texto) -> texto:
     sea out_art: texto = unir_ruta(dest_dir, nombre_salida_target(base_nom, info.nombre))
     si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
         out_art = unir_ruta(dest_dir, "lib" + base_nom + "_" + info.nombre + ".dylib")
+    retornar out_art
+
+funcion artefacto_esperado_target_dm(info: InfoTarget, dest_dir: texto, base_nom: texto) -> texto:
+    sea out_art: texto = ruta_artefacto_final_dm(info, dest_dir, base_nom)
     si existe_archivo(out_art):
         retornar out_art
     sea obj_fallback: texto = unir_ruta(dest_dir, "obj")
     si es_directorio(obj_fallback):
-        retornar obj_fallback + " (objetos .o)"
+        retornar obj_fallback + " (.o + .ll)"
     retornar dest_dir
+
+funcion extraer_avisos_log_dm(txt: texto) -> texto:
+    sea lineas: lista = dividir_lineas_fs(txt)
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = lineas[i]
+        sea low: texto = a_minusculas_ascii_fs(ln)
+        si buscar_cadena(low, "aviso", 0) >= 0 o buscar_cadena(low, "warning", 0) >= 0 o buscar_cadena(low, "advertencia", 0) >= 0 o buscar_cadena(low, "falta enlazador", 0) >= 0 o buscar_cadena(low, "falta sdk", 0) >= 0 o buscar_cadena(low, "error:", 0) >= 0:
+            agregar_elemento(out, "         " + recortar_espacios(ln) + "\n")
+        i = i + 1
+    retornar unir_textos(out)
+
+funcion unir_csv_dm(items: lista) -> texto:
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < longitud(items):
+        si i > 0:
+            out = out + ","
+        out = out + items[i]
+        i = i + 1
+    retornar out
 
 funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: entero, es_release: booleano, bootstrap: booleano) -> entero:
     sea lista_t: lista = dividir_targets_csv_zen(targets_csv)
@@ -126,7 +153,11 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
         mostrar texto_cian("[HZ · Multi-Target]") + " " + entero_a_cadena(total_t) + " plataforma(s) · " + perfil_short + " · -j" + entero_a_cadena(j_eff)
 
     sea ok_n: entero = 0
+    sea linked_n: entero = 0
+    sea partial_n: entero = 0
     sea fail_n: entero = 0
+    sea android_abis: lista = []
+    sea android_sos: lista = []
     sea base_nom: texto = nombre_base_sin_ext(entrada)
     sea usar_subproc: booleano = (total_t > 1 y cantidad_args() > 0 y longitud_cadena(obtener_arg(0)) > 0)
     sea self_exe: texto = ""
@@ -180,14 +211,20 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
             rc_tgt = ejecutar_plan_compilacion_llvmz(pc, dest_t, falso, "")
 
         sea dt_tgt: entero = tiempo_ms() - t_tgt_ini
+        sea out_art_path: texto = ruta_artefacto_final_dm(info, dest_t, base_nom)
+        sea tiene_bin: booleano = (rc_tgt == 0 y existe_archivo(out_art_path))
         si barra_dibujada:
             sea esc_b: texto = codigo_a_cadena(27)
             sea cr_b: texto = codigo_a_cadena(13)
             sea art_txt: texto = artefacto_esperado_target_dm(info, dest_t, base_nom)
             sea clear_prefix: texto = esc_b + "[2A" + cr_b + esc_b + "[2K"
             si rc_tgt == 0:
-                sea ok_line: texto = verde_negrita("       Listo") + " " + negrita(info.nombre) + " -> " + art_txt + " " + tenue("(" + formatear_ms_dm(dt_tgt) + ")")
-                mostrar clear_prefix + ok_line + "\n" + cr_b + esc_b + "[2K" + esc_b + "[1A"
+                si tiene_bin:
+                    sea ok_line: texto = verde_negrita("       Listo") + " " + negrita(info.nombre) + " -> " + art_txt + " " + tenue("(" + formatear_ms_dm(dt_tgt) + ")")
+                    mostrar clear_prefix + ok_line + "\n" + cr_b + esc_b + "[2K" + esc_b + "[1A"
+                sino:
+                    sea part_line: texto = ambar_negrita("     Parcial") + " " + negrita(info.nombre) + " -> " + art_txt + " " + tenue("(" + formatear_ms_dm(dt_tgt) + " · sin linker/SDK)")
+                    mostrar clear_prefix + part_line + "\n" + cr_b + esc_b + "[2K" + esc_b + "[1A"
                 barra_dibujada = falso
             sino:
                 borrar_barra_target_dm()
@@ -197,23 +234,58 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
         si existe_archivo(log_t):
             sea txt_log: texto = leer_archivo(log_t)
             borrar_archivo(log_t)
-            si rc_tgt != 0 y longitud_cadena(recortar_espacios(txt_log)) > 0:
-                mostrar txt_log
+            si rc_tgt != 0:
+                si longitud_cadena(recortar_espacios(txt_log)) > 0:
+                    mostrar txt_log
+            sino:
+                sea avisos_txt: texto = extraer_avisos_log_dm(txt_log)
+                si longitud_cadena(recortar_espacios(avisos_txt)) > 0:
+                    mostrar avisos_txt
 
         si rc_tgt == 0:
             ok_n = ok_n + 1
+            si tiene_bin:
+                linked_n = linked_n + 1
+            sino:
+                partial_n = partial_n + 1
+            si info.android_abi != "":
+                sea ya_abi: booleano = falso
+                sea aj: entero = 0
+                mientras aj < longitud(android_abis):
+                    si android_abis[aj] == info.android_abi:
+                        ya_abi = verdadero
+                    aj = aj + 1
+                si no ya_abi:
+                    agregar_elemento(android_abis, info.android_abi)
+                    si tiene_bin:
+                        agregar_elemento(android_sos, out_art_path)
+                    sino:
+                        agregar_elemento(android_sos, "")
         sino:
             fail_n = fail_n + 1
         i_seq = i_seq + 1
 
     si prog_vis y total_t > 1:
-        dibujar_progreso_target_dm(total_t, total_t, entero_a_cadena(ok_n) + "/" + entero_a_cadena(total_t) + " completado(s)", verdadero, barra_dibujada)
+        dibujar_progreso_target_dm(total_t, total_t, entero_a_cadena(linked_n) + " enlazado(s), " + entero_a_cadena(partial_n) + " solo .o/.ll, " + entero_a_cadena(fail_n) + " fallo(s)", verdadero, barra_dibujada)
+
+    si longitud(android_abis) > 0 y obtener_env("ZEN_NO_APK") != "1":
+        sea abis_csv_apk: texto = unir_csv_dm(android_abis)
+        sea sos_csv_apk: texto = unir_csv_dm(android_sos)
+        sea dir_apk_out: texto = "zentarget/apk"
+        si es_release y es_mz:
+            dir_apk_out = "zentarget/release/apk"
+        sea dir_proy_apk: texto = normalizar_ruta_fs(directorio_padre(entrada))
+        sea pkg_apk: texto = "com.zen." + a_minusculas_ascii_fs(base_nom)
+        mostrar texto_cian("[HZ · APK]") + " Empaquetando 1 APK único multi-ABI (" + abis_csv_apk + ")..."
+        sea rc_apk: entero = construir_artefactos_apk_multi_desde_fuente(entrada, base_nom, pkg_apk, abis_csv_apk, sos_csv_apk, dir_apk_out, dir_proy_apk, "", "")
+        si rc_apk != 0:
+            mostrar texto_amarillo("[HZ · APK] Aviso:") + " no se pudo generar el APK multi-ABI (rc=" + entero_a_cadena(rc_apk) + ")"
 
     sea dt_all: entero = tiempo_ms() - t_ini
     si es_mz:
-        mostrar estado_cargo("Terminado", "`" + perfil_short + "` · " + entero_a_cadena(ok_n) + " objetivo(s) OK, " + entero_a_cadena(fail_n) + " fallo(s) en " + formatear_duracion_ms(dt_all))
+        mostrar estado_cargo("Terminado", "`" + perfil_short + "` · " + entero_a_cadena(linked_n) + " enlazado(s), " + entero_a_cadena(partial_n) + " solo .o/.ll, " + entero_a_cadena(fail_n) + " fallo(s) en " + formatear_duracion_ms(dt_all))
     sino:
-        mostrar "zen: multi done ok=" + entero_a_cadena(ok_n) + " fail=" + entero_a_cadena(fail_n) + " (" + entero_a_cadena(dt_all) + "ms)"
+        mostrar "zen: multi done linked=" + entero_a_cadena(linked_n) + " obj_only=" + entero_a_cadena(partial_n) + " fail=" + entero_a_cadena(fail_n) + " (" + entero_a_cadena(dt_all) + "ms)"
     si fail_n > 0:
         retornar 1
     retornar 0

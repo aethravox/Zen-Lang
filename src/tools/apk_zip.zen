@@ -41,11 +41,44 @@ funcion crear_entrada_zip(ruta_interna: texto, contenido_muestra: texto, es_so: 
     sea crc: entero = crc32_ieee_texto(contenido_muestra)
     retornar EntradaZipApk(ruta_interna, sz, crc, align, metodo)
 
+funcion dividir_abis_csv_apk(abis_csv: texto) -> lista:
+    sea out: lista = []
+    sea s: texto = recortar_espacios(abis_csv)
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea fin_seg: booleano = (i == n)
+        si no fin_seg:
+            sea ch: entero = caracter_en(s, i)
+            fin_seg = (ch == 44 o ch == 59)
+        si fin_seg:
+            sea item: texto = recortar_espacios(subcadena(s, ini, i))
+            si longitud_cadena(item) > 0:
+                sea ya: booleano = falso
+                sea j: entero = 0
+                mientras j < longitud(out):
+                    si out[j] == item:
+                        ya = verdadero
+                    j = j + 1
+                si no ya:
+                    agregar_elemento(out, item)
+            ini = i + 1
+        i = i + 1
+    si longitud(out) == 0:
+        agregar_elemento(out, "arm64-v8a")
+    retornar out
+
 funcion construir_plan_apk(nombre_app: texto, paquete: texto, abi: texto) -> PlanPaqueteApk:
     sea es: lista = []
+    sea abis: lista = dividir_abis_csv_apk(abi)
     agregar_elemento(es, crear_entrada_zip("AndroidManifest.xml", paquete + ":" + nombre_app, falso))
     agregar_elemento(es, crear_entrada_zip("classes.dex", "dex035:" + paquete, falso))
-    agregar_elemento(es, crear_entrada_zip("lib/" + abi + "/lib" + nombre_app + ".so", "ELF:" + abi + ":" + nombre_app, verdadero))
+    sea ai: entero = 0
+    mientras ai < longitud(abis):
+        sea abi_i: texto = abis[ai]
+        agregar_elemento(es, crear_entrada_zip("lib/" + abi_i + "/lib" + nombre_app + ".so", "ELF:" + abi_i + ":" + nombre_app, verdadero))
+        ai = ai + 1
     agregar_elemento(es, crear_entrada_zip("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\nCreated-By: zen", falso))
     sea total: entero = 0
     sea i: entero = 0

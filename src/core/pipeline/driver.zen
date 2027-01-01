@@ -117,10 +117,9 @@ funcion compilar_binario_pipeline_mir(entrada: texto, es_release: booleano, ejec
     sea out_dir: texto = "zentarget/pipeline"
     si es_release:
         out_dir = "zentarget/pipeline-release"
-    sea ir_dir: texto = unir_ruta(out_dir, "ir")
     sea obj_dir: texto = unir_ruta(out_dir, "obj")
+    sea ir_dir: texto = obj_dir
     asegurar_dir_recursivo_fs(out_dir)
-    asegurar_dir_recursivo_fs(ir_dir)
     asegurar_dir_recursivo_fs(obj_dir)
 
     sea base_nom: texto = nombre_base_sin_ext(entrada)

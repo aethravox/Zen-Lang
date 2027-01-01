@@ -424,7 +424,7 @@ funcion principal() -> entero:
 
     si cmd == "__emit_ir_modular":
         sea ent_em: texto = resolver_entrada_cli(obtener_arg(2))
-        sea ir_dir_em: texto = unir_ruta("zentarget/linux-x86_64", "ir")
+        sea ir_dir_em: texto = unir_ruta("zentarget/linux-x86_64", "obj")
         si total >= 4 y longitud_cadena(recortar_espacios(obtener_arg(3))) > 0:
             ir_dir_em = obtener_arg(3)
         sea triple_em: texto = "x86_64-unknown-linux-gnu"

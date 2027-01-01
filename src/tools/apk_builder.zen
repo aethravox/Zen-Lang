@@ -11,8 +11,40 @@ importar "../DEXZ/mod.zen"
 # ZenAPKBuilder — Constructor binario real de paquetes Android (.apk) firmados v2 en disco.
 # Port coordinador de src_rust/HZ/apk/mod.rs.
 
-funcion construir_artefactos_apk_desde_fuente(ruta_zen: texto, nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto, pass_explicito: texto) -> entero:
+funcion dividir_rutas_csv_apk(rutas_csv: texto) -> lista:
+    sea out: lista = []
+    sea s: texto = recortar_espacios(rutas_csv)
+    si longitud_cadena(s) == 0:
+        retornar out
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    sea i: entero = 0
+    mientras i <= n:
+        sea fin_seg: booleano = (i == n)
+        si no fin_seg:
+            sea ch: entero = caracter_en(s, i)
+            fin_seg = (ch == 44 o ch == 59)
+        si fin_seg:
+            agregar_elemento(out, recortar_espacios(subcadena(s, ini, i)))
+            ini = i + 1
+        i = i + 1
+    retornar out
+
+funcion unir_lista_coma_apk(items: lista) -> texto:
+    sea out: texto = ""
+    sea i: entero = 0
+    mientras i < longitud(items):
+        si i > 0:
+            out = out + ","
+        out = out + items[i]
+        i = i + 1
+    retornar out
+
+funcion construir_artefactos_apk_multi_desde_fuente(ruta_zen: texto, nombre_app: texto, paquete: texto, abis_csv: texto, so_rutas_csv: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto, pass_explicito: texto) -> entero:
     crear_dir(dir_salida)
+    sea abis: lista = dividir_abis_csv_apk(abis_csv)
+    sea abis_norm: texto = unir_lista_coma_apk(abis)
+    sea so_rutas: lista = dividir_rutas_csv_apk(so_rutas_csv)
     sea perms: lista = []
     agregar_elemento(perms, "android.permission.INTERNET")
 
@@ -43,19 +75,40 @@ funcion construir_artefactos_apk_desde_fuente(ruta_zen: texto, nombre_app: texto
     sea ruta_axml: texto = unir_ruta(dir_salida, "AndroidManifest.axml")
     escribir_archivo_bytes_b64(ruta_axml, axml_bin)
 
-    sea stub_so: lista = []
-    push_u8(stub_so, 127)
-    push_bytes_texto(stub_so, "ELF")
-    push_bytes_texto(stub_so, "-zen-" + abi + "-" + nombre_app)
-
     sea mf_bytes: lista = []
-    push_bytes_texto(mf_bytes, "Manifest-Version: 1.0\nCreated-By: zen\nPackage: " + paquete + "\n")
+    push_bytes_texto(mf_bytes, "Manifest-Version: 1.0\nCreated-By: zen\nPackage: " + paquete + "\nABIs: " + abis_norm + "\n")
 
     sea zip_entradas: lista = []
     agregar_elemento(zip_entradas, EntradaBinariaZip("AndroidManifest.xml", axml_bin, 4))
     agregar_elemento(zip_entradas, EntradaBinariaZip("classes.dex", dex_bin, 4))
     agregar_elemento(zip_entradas, EntradaBinariaZip("resources.arsc", arsc_bin, 4))
-    agregar_elemento(zip_entradas, EntradaBinariaZip("lib/" + abi + "/libzen_app.so", stub_so, 4096))
+
+    sea abi_resumen: lista = []
+    sea real_so_n: entero = 0
+    sea stub_so_n: entero = 0
+    sea ai: entero = 0
+    mientras ai < longitud(abis):
+        sea abi_i: texto = abis[ai]
+        sea so_bytes: lista = []
+        sea modo_so: texto = "stub"
+        si ai < longitud(so_rutas):
+            sea so_p: texto = so_rutas[ai]
+            si longitud_cadena(so_p) > 0 y existe_archivo(so_p):
+                sea cand_so: lista = leer_archivo_bytes_od(so_p)
+                si longitud(cand_so) > 0:
+                    so_bytes = cand_so
+                    modo_so = "enlazada"
+        si longitud(so_bytes) == 0:
+            push_u8(so_bytes, 127)
+            push_bytes_texto(so_bytes, "ELF")
+            push_bytes_texto(so_bytes, "-zen-" + abi_i + "-" + nombre_app)
+            stub_so_n = stub_so_n + 1
+        sino:
+            real_so_n = real_so_n + 1
+        agregar_elemento(zip_entradas, EntradaBinariaZip("lib/" + abi_i + "/lib" + nombre_app + ".so", so_bytes, 4096))
+        agregar_elemento(abi_resumen, abi_i + " (" + modo_so + ")")
+        ai = ai + 1
+
     agregar_elemento(zip_entradas, EntradaBinariaZip("META-INF/MANIFEST.MF", mf_bytes, 4))
 
     sea partes_zip: PartesZipApk = construir_partes_zip_apk(zip_entradas)
@@ -68,15 +121,18 @@ funcion construir_artefactos_apk_desde_fuente(ruta_zen: texto, nombre_app: texto
     sea ok_apk: booleano = escribir_archivo_bytes_b64(ruta_apk, apk_bytes)
 
     sea dex_meta: CabeceraDex = generar_cabecera_dex(paquete, 26)
-    sea plan: PlanPaqueteApk = construir_plan_apk(nombre_app, paquete, abi)
+    sea plan: PlanPaqueteApk = construir_plan_apk(nombre_app, paquete, abis_norm)
     sea ks: ConfigKeystore = resolver_config_keystore(keystore_explicito, "", nombre_app)
     sea ruta_plan: texto = unir_ruta(dir_salida, "APK_BUILD_PLAN.txt")
     sea v2_estado: texto = "RSA-2048 APK Sig Block 42"
-    sea rep: texto = formatear_plan_apk(plan) + "DEX: " + formatear_resumen_dex(dex_meta) + "\nKeystore: " + ks.ruta + " (" + ks.dn + ", v2=" + v2_estado + ")\n"
+    sea rep: texto = formatear_plan_apk(plan) + "ABIs: " + abis_norm + " (real=" + entero_a_cadena(real_so_n) + ", stub=" + entero_a_cadena(stub_so_n) + ")\nDEX: " + formatear_resumen_dex(dex_meta) + "\nKeystore: " + ks.ruta + " (" + ks.dn + ", v2=" + v2_estado + ")\n"
     escribir_archivo(ruta_plan, rep)
 
-    mostrar "[ZenAPKBuilder] Paquete APK firmado generado en: " + dir_salida
-    mostrar "  - APK: " + ruta_apk + " (" + entero_a_cadena(longitud(apk_bytes)) + " bytes, " + v2_estado + ")"
+    mostrar "[ZenAPKBuilder] APK único multi-ABI firmado en: " + dir_salida
+    mostrar "  - APK:  " + ruta_apk + " (" + entero_a_cadena(longitud(apk_bytes)) + " bytes, " + v2_estado + ")"
+    mostrar "  - ABIs: " + unir_lista_coma_apk(abi_resumen)
+    si stub_so_n > 0:
+        mostrar "  - Aviso: " + entero_a_cadena(stub_so_n) + " ABI(s) usan stub ELF (no había .so enlazado disponible)."
     mostrar "  - AXML: " + ruta_axml + " (" + entero_a_cadena(longitud(axml_bin)) + " bytes)"
     mostrar "  - ARSC: " + ruta_arsc + " (" + entero_a_cadena(longitud(arsc_bin)) + " bytes)"
     mostrar "  - DEX:  " + ruta_dex + " (" + entero_a_cadena(longitud(dex_bin)) + " bytes, " + dex_modo + ")"
@@ -84,8 +140,11 @@ funcion construir_artefactos_apk_desde_fuente(ruta_zen: texto, nombre_app: texto
         retornar 1
     retornar 0
 
+funcion construir_artefactos_apk_desde_fuente(ruta_zen: texto, nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto, pass_explicito: texto) -> entero:
+    retornar construir_artefactos_apk_multi_desde_fuente(ruta_zen, nombre_app, paquete, abi, "", dir_salida, dir_proyecto, keystore_explicito, pass_explicito)
+
 funcion construir_artefactos_apk_con_clave(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto, pass_explicito: texto) -> entero:
-    retornar construir_artefactos_apk_desde_fuente("", nombre_app, paquete, abi, dir_salida, dir_proyecto, keystore_explicito, pass_explicito)
+    retornar construir_artefactos_apk_multi_desde_fuente("", nombre_app, paquete, abi, "", dir_salida, dir_proyecto, keystore_explicito, pass_explicito)
 
 funcion construir_artefactos_apk_con_keystore(nombre_app: texto, paquete: texto, abi: texto, dir_salida: texto, dir_proyecto: texto, keystore_explicito: texto) -> entero:
     retornar construir_artefactos_apk_con_clave(nombre_app, paquete, abi, dir_salida, dir_proyecto, keystore_explicito, "")
