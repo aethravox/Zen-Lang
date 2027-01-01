@@ -6,7 +6,7 @@ version = "0.1.0"
 nombre = "zen_core"
 origen = "ruta"
 fuente = "../core"
-hash = "353665671"
+hash = "319150282"
 
 [[dependencia]]
 nombre = "zen_vmz"
@@ -30,5 +30,5 @@ hash = "684084175"
 nombre = "zen_tools"
 origen = "ruta"
 fuente = "../tools"
-hash = "332961219"
+hash = "883033507"
 

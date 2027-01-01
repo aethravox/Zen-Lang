@@ -110,16 +110,41 @@ funcion buscar_indice_entero_llvm(items: lista, objetivo: entero) -> entero:
             retornar i
     retornar -1
 
+funcion colapsar_prefijo_cwd_llvm(ruta: texto) -> texto:
+    sea n: entero = longitud_cadena(ruta)
+    si n < 4 o subcadena(ruta, 0, 3) != "../":
+        retornar ruta
+    sea pwd: texto = obtener_env("PWD")
+    sea np: entero = longitud_cadena(pwd)
+    si np == 0:
+        retornar ruta
+    mientras np > 1 y (caracter_en(pwd, np - 1) == 47 o caracter_en(pwd, np - 1) == 92):
+        np = np - 1
+    sea ini_b: entero = np - 1
+    mientras ini_b >= 0 y caracter_en(pwd, ini_b) != 47 y caracter_en(pwd, ini_b) != 92:
+        ini_b = ini_b - 1
+    sea base_pwd: texto = subcadena(pwd, ini_b + 1, np)
+    si longitud_cadena(base_pwd) == 0:
+        retornar ruta
+    sea pref: texto = "../" + base_pwd + "/"
+    sea lpref: entero = longitud_cadena(pref)
+    si n > lpref y subcadena(ruta, 0, lpref) == pref:
+        retornar normalizar_ruta_llvm(subcadena(ruta, lpref, n))
+    retornar ruta
+
 funcion buscar_modulo_por_ruta_llvm(rutas_modulos: lista, dir_actual: texto, spec: texto) -> entero:
     sea c1: texto = unir_ruta_llvm(dir_actual, spec)
     sea c2: texto = unir_ruta_llvm(dir_actual, spec + ".zen")
     sea c3: texto = unir_ruta_llvm(dir_actual, spec + "/mod.zen")
     sea c4: texto = normalizar_ruta_llvm(spec)
     sea c5: texto = normalizar_ruta_llvm(spec + ".zen")
+    sea c6: texto = colapsar_prefijo_cwd_llvm(c1)
+    sea c7: texto = colapsar_prefijo_cwd_llvm(c2)
+    sea c8: texto = colapsar_prefijo_cwd_llvm(c4)
     para i en 0..longitud(rutas_modulos):
         sea r: texto = rutas_modulos[i]
         si r != "":
-            si r == c1 o r == c2 o r == c3 o r == c4 o r == c5:
+            si r == c1 o r == c2 o r == c3 o r == c4 o r == c5 o r == c6 o r == c7 o r == c8:
                 retornar i
     retornar -1
 

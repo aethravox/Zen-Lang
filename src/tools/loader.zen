@@ -127,6 +127,29 @@ funcion encontrar_dir_src_de_archivo_ldr(archivo: texto) -> texto:
         paso = paso + 1
     retornar ""
 
+funcion colapsar_prefijo_cwd_ldr(ruta: texto) -> texto:
+    sea r: texto = normalizar_ruta_fs(ruta)
+    si no empieza_con(r, "../"):
+        retornar r
+    sea pwd: texto = obtener_env("PWD")
+    sea np: entero = longitud_cadena(pwd)
+    si np == 0:
+        retornar r
+    mientras np > 1 y (caracter_en(pwd, np - 1) == 47 o caracter_en(pwd, np - 1) == 92):
+        np = np - 1
+    sea ini_b: entero = np - 1
+    mientras ini_b >= 0 y caracter_en(pwd, ini_b) != 47 y caracter_en(pwd, ini_b) != 92:
+        ini_b = ini_b - 1
+    sea base_pwd: texto = subcadena(pwd, ini_b + 1, np)
+    si longitud_cadena(base_pwd) == 0:
+        retornar r
+    sea pref: texto = "../" + base_pwd + "/"
+    si empieza_con(r, pref):
+        sea cand: texto = normalizar_ruta_fs(subcadena(r, longitud_cadena(pref), longitud_cadena(r)))
+        si existe_archivo(cand) y no es_directorio(cand):
+            retornar cand
+    retornar r
+
 funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
     sea modulos: lista = []
     sea entrada_limpia: texto = normalizar_ruta_fs(entrada)
@@ -193,7 +216,7 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
             sea spec: texto = imps[ii]
             sea resuelto: texto = resolver_import_con_deps_ext(spec, dir_act, raices, alias_reg, rutas_reg, dep_nombres, dep_rutas, todos_zen, raiz_proy_lim)
             si longitud_cadena(resuelto) > 0:
-                sea resuelto_n: texto = normalizar_ruta_fs(resuelto)
+                sea resuelto_n: texto = colapsar_prefijo_cwd_ldr(resuelto)
                 si indice_texto_en_lista(visitados, resuelto_n) < 0:
                     agregar_elemento(cola, resuelto_n)
             sino:
@@ -257,5 +280,10 @@ funcion cargar_programa_combinado_zen(entrada: texto) -> lista:
         sea errores: lista = []
         agregar_elemento(errores, NodoAST(0, entrada, -1, -1, 0, "no existe el archivo de entrada", -1))
         retornar errores
+    sea err_dep: texto = verificar_deps_permitidas_loader(entrada)
+    si longitud_cadena(err_dep) > 0:
+        sea errores_dep: lista = []
+        agregar_elemento(errores_dep, NodoAST(0, entrada, -1, -1, 0, err_dep, -1))
+        retornar errores_dep
     sea modulos: lista = descubrir_modulos_proyecto(entrada)
     retornar cargar_programa_desde_modulos(entrada, modulos)
