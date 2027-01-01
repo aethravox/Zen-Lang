@@ -315,7 +315,10 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         sea raiz_inicio: entero = base_fin - 1
         sea raiz_fin: entero = longitud(linea_para) - 1
         sea variable_rango: Token = tokens[1]
-        sea nodo_para: NodoAST = NodoAST(18, variable_rango.lexema, raiz_inicio, raiz_fin, primero.linea, "", -1)
+        sea detalle_para: texto = ""
+        si tokens[separador_rango].lexema == "..=":
+            detalle_para = "..="
+        sea nodo_para: NodoAST = NodoAST(18, variable_rango.lexema, raiz_inicio, raiz_fin, primero.linea, detalle_para, -1)
         agregar_elemento(linea_para, nodo_para)
         retornar linea_para
 

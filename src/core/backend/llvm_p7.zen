@@ -28,7 +28,10 @@ funcion emitir_para_buf_llvm(programa: lista, indice: entero, funcion_actual: en
     sea recargado: texto = "%for_current_" + id_p
     sea siguiente: texto = "%for_next_" + id_p
     agregar_elemento(out, "  store i64 " + inicio.valor + ", ptr %slot_" + id_p + "\n  br label %" + etiqueta_condicion + "\n")
-    agregar_elemento(out, etiqueta_condicion + ":\n  " + actual + " = load i64, ptr %slot_" + id_p + "\n  " + comparacion + " = icmp slt i64 " + actual + ", " + limite_superior.valor + "\n")
+    sea op_cmp_para: texto = "slt"
+    si nodo.detalle == "..=":
+        op_cmp_para = "sle"
+    agregar_elemento(out, etiqueta_condicion + ":\n  " + actual + " = load i64, ptr %slot_" + id_p + "\n  " + comparacion + " = icmp " + op_cmp_para + " i64 " + actual + ", " + limite_superior.valor + "\n")
     agregar_elemento(out, "  br i1 " + comparacion + ", label %" + etiqueta_cuerpo + ", label %" + etiqueta_fin + "\n" + etiqueta_cuerpo + ":\n")
     sea cuerpo: ResultadoBloqueLLVM = emitir_bloque_buf_llvm(programa, funcion_actual, indice, es_vacia, out)
     si no cuerpo.correcto:

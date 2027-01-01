@@ -387,6 +387,12 @@ funcion inferir_tipo_binaria(op: texto, izq: texto, der: texto) -> texto:
             si li != ld:
                 retornar "error"
             retornar li
+        si (li == "flotante" y es_tipo_entero_exacto(ld)) o (ld == "flotante" y es_tipo_entero_exacto(li)):
+            retornar "flotante"
+        si es_tipo_flotante_exacto(li) y ld == "entero":
+            retornar li
+        si li == "entero" y es_tipo_flotante_exacto(ld):
+            retornar ld
         si es_tipo_entero_exacto(li) y es_tipo_entero_exacto(ld):
             si li == "entero":
                 retornar ld

@@ -391,7 +391,8 @@ funcion vm_ejecutar_bloque(ast: lista, padre_idx: entero, ctrl: lista, pool_txt:
             sea lim_v: entero = vm_a_entero(fin_f, pool_txt, pool_dec)
             sea base_para: entero = longitud(var_nom)
             sea iter_slot: entero = vm_guardar_var(var_nom, var_marco, var_act, var_tipo, var_num, nodo.valor, ctrl[7], ValorVM(0, iter_v), verdadero)
-            mientras iter_v < lim_v:
+            sea para_incl: booleano = nodo.detalle == "..="
+            mientras (para_incl y iter_v <= lim_v) o (no para_incl y iter_v < lim_v):
                 si ctrl[0] != 0 o ctrl[6] != 0:
                     romper
                 var_tipo[iter_slot] = 0
