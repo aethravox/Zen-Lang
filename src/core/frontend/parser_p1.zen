@@ -226,6 +226,14 @@ funcion parsear_expresion(tokens: lista) -> lista:
             i = i + 1
             continuar
 
+        si token.lexema == "?":
+            si esperando_valor:
+                retornar crear_error_en(token, "falta una expresión antes de '?'")
+            agregar_elemento(salida, Token(12, "?", token.linea, token.columna, 0))
+            esperando_valor = falso
+            i = i + 1
+            continuar
+
         si es_operador(token):
             sea operador: texto = token.lexema
             si esperando_valor:
@@ -352,6 +360,14 @@ funcion parsear_expresion(tokens: lista) -> lista:
             sea indice_cast: entero = longitud(nodos)
             agregar_elemento(nodos, NodoAST(43, actual.lexema, raiz_cast, -1, actual.linea, "", -1))
             agregar_elemento(pila, indice_cast)
+        sino si actual.tipo == 12:
+            si longitud(pila) < 1:
+                retornar crear_error_en(actual, "falta la expresión antes de '?'")
+            sea raiz_try: entero = pila[longitud(pila) - 1]
+            sea quitar_try: entero = sacar_elemento(pila)
+            sea indice_try: entero = longitud(nodos)
+            agregar_elemento(nodos, NodoAST(5, "?", raiz_try, -1, actual.linea, "", -1))
+            agregar_elemento(pila, indice_try)
         sino si actual.tipo == 4:
             si actual.lexema == "u-" o actual.lexema == "u+" o actual.lexema == "u&" o actual.lexema == "u*" o actual.lexema == "no" o actual.lexema == "not" o actual.lexema == "~" o actual.lexema == "!":
                 si longitud(pila) < 1:

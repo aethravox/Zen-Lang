@@ -70,6 +70,26 @@ funcion tokenizar(codigo: texto) -> lista:
             i = i + 1
             continuar
 
+        si actual == 35 y i + 1 < largo y caracter_en(codigo, i + 1) == 91:
+            sea j_attr: entero = i + 2
+            mientras j_attr < largo y caracter_en(codigo, j_attr) != 93 y caracter_en(codigo, j_attr) != 10:
+                j_attr = j_attr + 1
+            si j_attr < largo y caracter_en(codigo, j_attr) == 93:
+                sea attr_raw: texto = subcadena(codigo, i + 2, j_attr)
+                sea attr_ini: entero = 0
+                sea attr_fin: entero = longitud_cadena(attr_raw)
+                mientras attr_ini < attr_fin y (caracter_en(attr_raw, attr_ini) == 32 o caracter_en(attr_raw, attr_ini) == 9):
+                    attr_ini = attr_ini + 1
+                mientras attr_fin > attr_ini y (caracter_en(attr_raw, attr_fin - 1) == 32 o caracter_en(attr_raw, attr_fin - 1) == 9):
+                    attr_fin = attr_fin - 1
+                sea attr_nom: texto = subcadena(attr_raw, attr_ini, attr_fin)
+                si attr_nom == "no_panic" o attr_nom == "sin_panico":
+                    sea col_attr: entero = i - inicio_linea + 1
+                    inicio_contenido = falso
+                    agregar_elemento(tokens, Token(12, attr_nom, linea, col_attr, indentacion))
+                    i = j_attr + 1
+                    continuar
+
         si actual == 35 o (actual == 47 y caracter_en(codigo, i + 1) == 47):
             inicio_contenido = falso
             mientras i < largo y caracter_en(codigo, i) != 10:

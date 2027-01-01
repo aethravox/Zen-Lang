@@ -74,6 +74,10 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
             tokens = tokens_sin_vis
 
     sea primero: Token = tokens[0]
+    si primero.tipo == 12 y longitud(tokens) == 1:
+        sea linea_attr: lista = []
+        agregar_elemento(linea_attr, NodoAST(46, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_attr
     si (primero.lexema == "bucle" o primero.lexema == "loop") y longitud(tokens) == 2 y (tokens[1].lexema == ":" o tokens[1].lexema == "{"):
         sea linea_bucle: lista = []
         agregar_elemento(linea_bucle, NodoAST(2, "verdadero", -1, -1, primero.linea, "", -1))
@@ -103,10 +107,12 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         sea linea_estructura: lista = []
         agregar_elemento(linea_estructura, NodoAST(27, tokens[1].lexema, -1, -1, primero.linea, "", -1))
         retornar linea_estructura
-    si primero.tipo == 2 y longitud(tokens) == 3 y tokens[1].lexema == ":" y tokens[2].tipo == 2:
-        sea linea_campo: lista = []
-        agregar_elemento(linea_campo, NodoAST(28, primero.lexema, -1, -1, primero.linea, tokens[2].lexema, -1))
-        retornar linea_campo
+    si primero.tipo == 2 y longitud(tokens) >= 3 y tokens[1].lexema == ":":
+        sea rt_campo: ResultadoTipoTokensP2 = recolectar_tipo_tokens_p2(tokens, 2, longitud(tokens))
+        si rt_campo.siguiente == longitud(tokens) y longitud_cadena(rt_campo.tipo_txt) > 0:
+            sea linea_campo: lista = []
+            agregar_elemento(linea_campo, NodoAST(28, primero.lexema, -1, -1, primero.linea, rt_campo.tipo_txt, -1))
+            retornar linea_campo
 
     si primero.tipo == 2 y longitud(tokens) >= 4 y (tokens[1].lexema == "." o tokens[1].lexema == "["):
         sea pos_eq: entero = -1

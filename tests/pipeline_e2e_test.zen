@@ -210,5 +210,39 @@ funcion principal() -> entero:
         retornar 1
     ok = ok + 1
 
-    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/12)"
+    # 13. AST -> HIR nativo para #[no_panic], #[sin_panico], operador '?', cadena con '?' y campo generico
+    sea src_np_try: texto = "Lenguaje \"español\"" + nl + "estructura Caja:" + nl + "    valor: Opcion<entero>" + nl + "#[no_panic]" + nl + "funcion pura() -> entero:" + nl + "    sea pregunta: texto = \"listo?\"" + nl + "    retornar 1" + nl + "#[sin_panico]" + nl + "funcion falible() -> Opcion<entero>:" + nl + "    sea v: entero = abrir()?" + nl + "    retornar v" + nl
+    si fuente_requiere_fallback_hir(src_np_try):
+        mostrar "FAIL ast_np_try_fallback_triggered"
+        retornar 1
+    sea ast_np: lista = parsear_ast_directo_hir(src_np_try)
+    sea h_np: ProgramaHIR = bajar_ast_a_hir("np_try.zen", ast_np, 0)
+    si longitud(h_np.errores) > 0 o longitud(h_np.structs) != 1 o longitud(h_np.funciones) != 2:
+        mostrar "FAIL ast_np_try_counts: err=" + entero_a_cadena(longitud(h_np.errores)) + " st=" + entero_a_cadena(longitud(h_np.structs)) + " fns=" + entero_a_cadena(longitud(h_np.funciones))
+        retornar 1
+    sea st_caja: StructHIR = h_np.structs[0]
+    sea fn_pura: FuncionHIR = h_np.funciones[0]
+    sea fn_fal: FuncionHIR = h_np.funciones[1]
+    si longitud(st_caja.campos_tipos) != 1 o st_caja.campos_tipos[0] != "Opcion<entero>":
+        mostrar "FAIL ast_generic_struct_field"
+        retornar 1
+    si no fn_pura.es_no_panic o no fn_fal.es_no_panic:
+        mostrar "FAIL ast_no_panic_flags: pura=" + bool_a_texto_mir(fn_pura.es_no_panic) + " fal=" + bool_a_texto_mir(fn_fal.es_no_panic)
+        retornar 1
+    sea vio_falso_try: booleano = falso
+    sea vio_real_try: booleano = falso
+    sea ti_h: entero = 0
+    mientras ti_h < longitud(h_np.nodos):
+        sea nd_t: NodoHIR = h_np.nodos[ti_h]
+        si nd_t.nombre == "pregunta" y buscar_cadena(nd_t.aux, "try", 0) >= 0:
+            vio_falso_try = verdadero
+        si nd_t.nombre == "v" y buscar_cadena(nd_t.aux, "try", 0) >= 0 y nd_t.expr == "abrir()":
+            vio_real_try = verdadero
+        ti_h = ti_h + 1
+    si vio_falso_try o no vio_real_try:
+        mostrar "FAIL ast_try_flag: falso=" + bool_a_texto_mir(vio_falso_try) + " real=" + bool_a_texto_mir(vio_real_try)
+        retornar 1
+    ok = ok + 1
+
+    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/13)"
     retornar 0
