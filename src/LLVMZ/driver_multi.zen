@@ -52,6 +52,27 @@ funcion dividir_targets_csv_zen(csv: texto) -> lista:
         i = i + 1
     retornar out
 
+funcion dibujar_progreso_target_dm(actual_idx: entero, total_t: entero, etiqueta: texto, completado: booleano) -> entero:
+    si no color_habilitado():
+        retornar 0
+    sea safe_t: entero = total_t
+    si safe_t < 1:
+        safe_t = 1
+    sea bar: texto = barra_progreso_texto(actual_idx, safe_t, 28)
+    sea pct: entero = (actual_idx * 100) / safe_t
+    sea pct_txt: texto = entero_a_cadena(pct)
+    si pct < 10:
+        pct_txt = "  " + pct_txt
+    sino si pct < 100:
+        pct_txt = " " + pct_txt
+    si completado:
+        mostrar "  " + tenue("Target:") + " " + negrita(etiqueta)
+        mostrar "  [" + verde_negrita(bar) + "] " + pct_txt + "% (" + entero_a_cadena(actual_idx) + "/" + entero_a_cadena(safe_t) + ")"
+    sino:
+        mostrar "  " + tenue("Target:") + " " + entero_a_cadena(actual_idx + 1) + "/" + entero_a_cadena(safe_t) + " · " + negrita(etiqueta)
+        mostrar "  [" + cian_negrita(bar) + "] " + pct_txt + "% (" + entero_a_cadena(actual_idx) + "/" + entero_a_cadena(safe_t) + ")"
+    retornar 0
+
 funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: entero, es_release: booleano, bootstrap: booleano) -> entero:
     sea lista_t: lista = dividir_targets_csv_zen(targets_csv)
     si longitud(lista_t) == 0:
@@ -73,90 +94,49 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
 
     sea ok_n: entero = 0
     sea fail_n: entero = 0
-    sea i_par: entero = 0
     sea usar_subproc: booleano = (total_t > 1 y cantidad_args() > 0 y longitud_cadena(obtener_arg(0)) > 0)
+    sea self_exe: texto = ""
+    sea flags_t: texto = ""
     si usar_subproc:
-        sea self_exe: texto = obtener_arg(0)
+        self_exe = obtener_arg(0)
         sea base_ll: texto = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
         sea cmd_pre: texto = "ZEN_EN_EMIT_IR=1 " + escapar_sh_simple(self_exe) + " __emit_ir " + escapar_sh_simple(entrada) + " " + escapar_sh_simple(base_ll)
         sea rc_pre: entero = ejecutar_comando(cmd_pre)
         si rc_pre != 0:
             retornar rc_pre
-
-        sea stamp_t: texto = entero_a_cadena(tiempo_ms())
-        sea flags_t: texto = ""
         si es_release:
             flags_t = flags_t + " --release"
         si bootstrap:
             flags_t = flags_t + " --bootstrap"
-        mientras i_par < total_t:
-            sea ola_fin: entero = i_par + j_eff
-            si ola_fin > total_t:
-                ola_fin = total_t
-            sea ola_n: entero = ola_fin - i_par
-            sea cmd_ola: texto = ""
-            sea logs_t: lista = []
-            sea rcs_t: lista = []
-            sea wi: entero = 0
-            mientras wi < ola_n:
-                sea idx_t: entero = i_par + wi
-                sea tgt_w: texto = lista_t[idx_t]
-                sea info_w: InfoTarget = resolver_target_zen(tgt_w)
-                sea log_w: texto = "/tmp/zen_tgt_" + stamp_t + "_" + entero_a_cadena(idx_t) + ".log"
-                sea rc_w: texto = "/tmp/zen_tgt_" + stamp_t + "_" + entero_a_cadena(idx_t) + ".rc"
-                agregar_elemento(logs_t, log_w)
-                agregar_elemento(rcs_t, rc_w)
-                si es_mz:
-                    dibujar_progreso_workspace(idx_t, total_t, info_w.nombre + " (" + info_w.triple + ")")
-                sino:
-                    mostrar "zen: target " + entero_a_cadena(idx_t + 1) + "/" + entero_a_cadena(total_t) + " " + info_w.nombre
-                sea cmd_w: texto = "ZEN_VERIF_HECHA=1 ZEN_JOBS=1 " + escapar_sh_simple(self_exe) + " build " + escapar_sh_simple(entrada) + " --target " + escapar_sh_simple(tgt_w) + flags_t
-                cmd_ola = cmd_ola + "( " + cmd_w + " > " + escapar_sh_simple(log_w) + " 2>&1; echo $? > " + escapar_sh_simple(rc_w) + " ) & "
-                wi = wi + 1
-            cmd_ola = cmd_ola + "wait"
-            sea rc_ola: entero = ejecutar_comando(cmd_ola)
-            si rc_ola == 127 o rc_ola < 0:
-                usar_subproc = falso
-                romper
-            wi = 0
-            mientras wi < ola_n:
-                sea log_r: texto = logs_t[wi]
-                sea rc_path_r: texto = rcs_t[wi]
-                si existe_archivo(log_r):
-                    sea out_r: texto = leer_archivo(log_r)
-                    borrar_archivo(log_r)
-                    si longitud_cadena(recortar_espacios(out_r)) > 0:
-                        mostrar out_r
-                sea rc_val: entero = 1
-                si existe_archivo(rc_path_r):
-                    rc_val = convertir_entero(recortar_espacios(leer_archivo(rc_path_r)))
-                    borrar_archivo(rc_path_r)
-                si rc_val == 0:
-                    ok_n = ok_n + 1
-                sino:
-                    fail_n = fail_n + 1
-                wi = wi + 1
-            i_par = ola_fin
 
-    si no usar_subproc:
-        sea i_seq: entero = i_par
-        mientras i_seq < total_t:
-            sea tgt: texto = lista_t[i_seq]
-            sea info: InfoTarget = resolver_target_zen(tgt)
-            si es_mz:
-                dibujar_progreso_workspace(i_seq, total_t, info.nombre + " (" + info.triple + ")")
-            sino:
-                mostrar "zen: target " + entero_a_cadena(i_seq + 1) + "/" + entero_a_cadena(total_t) + " " + info.nombre
+    sea i_seq: entero = 0
+    mientras i_seq < total_t:
+        sea tgt: texto = lista_t[i_seq]
+        sea info: InfoTarget = resolver_target_zen(tgt)
+        si es_mz:
+            dibujar_progreso_target_dm(i_seq, total_t, info.nombre + " (" + info.triple + ")", falso)
+        sino:
+            mostrar "zen: target " + entero_a_cadena(i_seq + 1) + "/" + entero_a_cadena(total_t) + " " + info.nombre
+        sea rc_tgt: entero = 1
+        si usar_subproc:
+            sea cmd_t: texto = "ZEN_VERIF_HECHA=1 ZEN_JOBS=" + entero_a_cadena(j_eff) + " " + escapar_sh_simple(self_exe) + " build " + escapar_sh_simple(entrada) + " --target " + escapar_sh_simple(tgt) + flags_t
+            rc_tgt = ejecutar_comando(cmd_t)
+            si rc_tgt == 127 o rc_tgt < 0:
+                usar_subproc = falso
+        si no usar_subproc:
             sea pc: PlanCompilacion = construir_plan_compilacion(entrada, tgt, j_eff, es_release, bootstrap)
             sea dest: texto = unir_ruta("zentarget", info.nombre)
             si es_release y es_mz:
                 dest = unir_ruta("zentarget/release", info.nombre)
-            sea rc: entero = ejecutar_plan_compilacion_llvmz(pc, dest, falso, "")
-            si rc == 0:
-                ok_n = ok_n + 1
-            sino:
-                fail_n = fail_n + 1
-            i_seq = i_seq + 1
+            rc_tgt = ejecutar_plan_compilacion_llvmz(pc, dest, falso, "")
+        si rc_tgt == 0:
+            ok_n = ok_n + 1
+        sino:
+            fail_n = fail_n + 1
+        i_seq = i_seq + 1
+
+    si es_mz y total_t > 1:
+        dibujar_progreso_target_dm(total_t, total_t, entero_a_cadena(ok_n) + "/" + entero_a_cadena(total_t) + " completado(s)", verdadero)
 
     sea dt_all: entero = tiempo_ms() - t_ini
     si es_mz:
