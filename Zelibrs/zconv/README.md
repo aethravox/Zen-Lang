@@ -29,6 +29,6 @@ zconv mi_crate/ -o salida_zen/
 ```
 
 ## Uso como librería
-`zconv/Main.zen` registra el módulo `"ZConv"` y expone:
+`Zelibrs/zconv/Main.zen` registra el módulo `"ZConv"` y expone:
 - `convertir_rust_a_zen(codigo_rs: texto, modo_es: booleano) -> ResultadoZConv`
 - `convertir_archivo_rust(ruta_rs: texto, ruta_zen: texto, modo_es: booleano) -> ResultadoZConv`

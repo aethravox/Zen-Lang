@@ -149,7 +149,7 @@ jobs:
           S3="bootstrap/stage3/zen${{ matrix.stage_ext }}"
           S4="bootstrap/stage4/zen${{ matrix.stage_ext }}"
           "./$S4" check src/cli/Main.zen
-          for tool in czl/Main.zen zconv/Main.zen mazen/Main.zen; do
+          for tool in Zelibrs/czl/Main.zen Zelibrs/zconv/Main.zen Zelibrs/mazen/Main.zen; do
             "./$S4" check "$tool"
           done
           for lib in Zelibrs/*/mod.zen; do

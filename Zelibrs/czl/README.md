@@ -16,7 +16,7 @@ Herramienta independiente **CZL — Contador de Líneas Multilenguaje** escrita 
 mazen install czl
 
 # O compilar localmente desde esta carpeta
-cd czl
+cd Zelibrs/czl
 mazen build --release
 mazen run --release -- .
 ```

@@ -8,9 +8,9 @@ Versión modular de **MaZen** escrita en Zen como herramienta **externa** (fuera
 ## Compilar / ejecutar
 
 ```bash
-cd mazen
+cd Zelibrs/mazen
 mazen build --release --target linux-x86_64
 zen vm Main.zen -- version
 ```
 
-Nota: `czl` no está integrado en MaZen porque es una Zelibrs independiente (`czl/`).
+Nota: `czl` no está integrado en MaZen porque es una Zelibrs independiente (`Zelibrs/czl/`).

@@ -28,7 +28,7 @@ fi
 
 echo "=== [Fase 1] 1/5 Check del compilador, herramientas y 13 Zelibrs ==="
 "$ZEN_BIN" check src/cli/Main.zen
-for tool in czl/Main.zen zconv/Main.zen mazen/Main.zen; do
+for tool in Zelibrs/czl/Main.zen Zelibrs/zconv/Main.zen Zelibrs/mazen/Main.zen; do
   "$ZEN_BIN" check "$tool"
 done
 for lib in Zelibrs/*/mod.zen; do

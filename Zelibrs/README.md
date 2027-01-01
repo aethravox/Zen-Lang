@@ -1,8 +1,8 @@
 # Zelibrs — Librerías oficiales de Zen Lang
 
-Cada carpeta aquí es una librería **independiente y publicable** por separado (con su propio `Make.mz` y `mod.zen`). No forman parte del núcleo del compilador (`src/`).
+Cada carpeta aquí es una librería o herramienta **independiente y publicable** por separado (con su propio `Make.mz`).
 
-## Librerías incluidas (13)
+## Paquetes incluidos (16)
 
 ### Gráficos, Físicas, 3D, Shaders y Red
 - **`VGZ/`** (`zen_vgz`): ventana gráfica, framebuffer RGB y exportación PPM/canvas.
@@ -20,6 +20,11 @@ Cada carpeta aquí es una librería **independiente y publicable** por separado 
 - **`pruebas/`** (`pruebas`): `SuitePruebas`, `afirmar`, `afirmar_igual_ent`, `afirmar_igual_txt` y `resumen_suite`.
 - **`red_http/`** (`red_http`): construcción de peticiones/respuestas HTTP/1.1 y parseo de URLs (`parsear_host_url`, `parsear_ruta_url`).
 - **`cripto/`** (`cripto`): hashes `fnv1a_32_texto`, `djb2_hash_texto`, conversión hexadecimal y codificación Base64.
+
+### Herramientas (`tipo "bin"`)
+- **`zconv/`** (`zconv`): conversor y librería Rust → Zen en Zen puro.
+- **`czl/`** (`czl`): contador de líneas multilenguaje estilo `tokei`.
+- **`mazen/`** (`mazen`): wrapper externo de MaZen en Zen.
 
 ## Cómo usarlas
 
