@@ -18,7 +18,7 @@ hash = "524194115"
 nombre = "zen_llvmz"
 origen = "ruta"
 fuente = "../LLVMZ"
-hash = "652631119"
+hash = "773850161"
 
 [[dependencia]]
 nombre = "zen_dexz"

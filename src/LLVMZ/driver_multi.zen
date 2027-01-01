@@ -201,7 +201,11 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
         sea dest_t: texto = unir_ruta("zentarget", info.nombre)
         si es_release y es_mz:
             dest_t = unir_ruta("zentarget/release", info.nombre)
-        si prog_vis:
+        sea tgt_lbl: texto = info.nombre + " · " + entero_a_cadena(i_seq + 1) + "/" + entero_a_cadena(total_t)
+        sea modo_vivo: booleano = (prog_vis y usar_subproc)
+        si modo_vivo:
+            mostrar texto_cian("[" + entero_a_cadena(i_seq + 1) + "/" + entero_a_cadena(total_t) + "]") + " " + negrita(info.nombre) + " " + tenue("(" + info.triple + ")")
+        sino si prog_vis:
             dibujar_progreso_target_dm(i_seq, total_t, info.nombre + " (" + info.triple + ")", falso, barra_dibujada)
             barra_dibujada = verdadero
         sino:
@@ -210,8 +214,15 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
         sea t_tgt_ini: entero = tiempo_ms()
         sea rc_tgt: entero = 1
         sea log_t: texto = "/tmp/zen_subtgt_" + stamp_t + "_" + entero_a_cadena(i_seq) + ".log"
-        si usar_subproc:
-            sea env_sub: texto = "ZEN_VERIF_HECHA=1 ZEN_EN_SUBTARGET=1 ZEN_SILENT_TARGET_IR=1 ZEN_NO_PROGRESS=1 ZEN_JOBS=" + entero_a_cadena(j_eff) + " ZEN_BASE_MOD_IR_DIR=" + escapar_sh_simple(base_mod_ir_dir) + " "
+        si modo_vivo:
+            sea env_live: texto = "ZEN_VERIF_HECHA=1 ZEN_EN_SUBTARGET=1 ZEN_SILENT_TARGET_IR=1 ZEN_JOBS=" + entero_a_cadena(j_eff) + " ZEN_TARGET_LABEL=" + escapar_sh_simple(tgt_lbl) + " ZEN_BASE_MOD_IR_DIR=" + escapar_sh_simple(base_mod_ir_dir) + " "
+            sea cmd_live: texto = env_live + escapar_sh_simple(self_exe) + " build " + escapar_sh_simple(entrada) + " --target " + escapar_sh_simple(tgt) + flags_t
+            rc_tgt = ejecutar_comando(cmd_live)
+            si rc_tgt == 127 o rc_tgt < 0:
+                usar_subproc = falso
+                modo_vivo = falso
+        sino si usar_subproc:
+            sea env_sub: texto = "ZEN_VERIF_HECHA=1 ZEN_EN_SUBTARGET=1 ZEN_SILENT_TARGET_IR=1 ZEN_NO_PROGRESS=1 ZEN_JOBS=" + entero_a_cadena(j_eff) + " ZEN_TARGET_LABEL=" + escapar_sh_simple(tgt_lbl) + " ZEN_BASE_MOD_IR_DIR=" + escapar_sh_simple(base_mod_ir_dir) + " "
             sea cmd_t: texto = env_sub + escapar_sh_simple(self_exe) + " build " + escapar_sh_simple(entrada) + " --target " + escapar_sh_simple(tgt) + flags_t + " > " + escapar_sh_simple(log_t) + " 2>&1"
             rc_tgt = ejecutar_comando(cmd_t)
             si rc_tgt == 127 o rc_tgt < 0:
@@ -226,9 +237,13 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
         sea dt_tgt: entero = tiempo_ms() - t_tgt_ini
         sea out_art_path: texto = ruta_artefacto_final_dm(info, dest_t, base_nom)
         sea tiene_bin: booleano = (rc_tgt == 0 y existe_archivo(out_art_path))
-        si barra_dibujada:
-            sea esc_b: texto = codigo_a_cadena(27)
-            sea cr_b: texto = codigo_a_cadena(13)
+        si modo_vivo:
+            si rc_tgt == 0 y no tiene_bin:
+                sea art_txt_v: texto = artefacto_esperado_target_dm(info, dest_t, base_nom)
+                mostrar ambar_negrita("     Parcial") + " " + negrita(info.nombre) + " -> " + art_txt_v + " " + tenue("(" + formatear_ms_dm(dt_tgt) + " · sin linker/SDK)")
+            sino si rc_tgt != 0:
+                mostrar rojo_negrita("       Fallo") + " " + negrita(info.nombre) + " " + tenue("(rc=" + entero_a_cadena(rc_tgt) + " · " + formatear_ms_dm(dt_tgt) + ")")
+        sino si barra_dibujada:
             sea art_txt: texto = artefacto_esperado_target_dm(info, dest_t, base_nom)
             borrar_barra_target_dm()
             barra_dibujada = falso

@@ -165,7 +165,7 @@ funcion ejecutar_plan_compilacion_llvmz(pc: PlanCompilacion, out_dir: texto, eje
         dest_dir = unir_ruta("zentarget", info.nombre)
     asegurar_dir_recursivo_fs(dest_dir)
 
-    sea usar_prog_t: booleano = (obtener_env("ZEN_EN_SUBTARGET") != "1")
+    sea usar_prog_t: booleano = (obtener_env("ZEN_NO_PROGRESS") != "1")
     sea prog_box_t: lista = []
     sea all_objs_t: lista = []
     sea meta_t: lista = []
