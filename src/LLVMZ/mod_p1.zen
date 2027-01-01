@@ -228,6 +228,8 @@ funcion compilar_ir_archivo_a_obj_llvmz(ir_path: texto, obj_path: texto, hash_pa
     si es_release:
         opt_tag = "O3"
         flags = 1
+    si necesita_pic:
+        flags = flags + 2
 
     si no necesita_pic:
         sea ir_txt: texto = leer_archivo(ir_path)

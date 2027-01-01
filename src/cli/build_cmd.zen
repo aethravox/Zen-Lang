@@ -369,7 +369,7 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
 
     si longitud_cadena(tgt) > 0:
         sea tgt_low: texto = a_minusculas_ascii_fs(tgt)
-        si buscar_cadena(tgt, ",", 0) >= 0 o buscar_cadena(tgt, ";", 0) >= 0 o tgt_low == "all" o tgt_low == "todos" o tgt_low == "android" o tgt_low == "android-all" o tgt_low == "android-todos":
+        si buscar_cadena(tgt, ",", 0) >= 0 o buscar_cadena(tgt, ";", 0) >= 0 o tgt_low == "all" o tgt_low == "todos" o tgt_low == "android" o tgt_low == "android-all" o tgt_low == "android-todos" o tgt_low == "linux" o tgt_low == "linux-all" o tgt_low == "linux-todos" o tgt_low == "macos" o tgt_low == "mac" o tgt_low == "darwin" o tgt_low == "macos-all" o tgt_low == "macos-todos":
             retornar compilar_targets_multi_llvmz(entrada, tgt, j_eff, es_release, es_bootstrap)
         sea pc_t: PlanCompilacion = construir_plan_compilacion(entrada, tgt, j_eff, es_release, es_bootstrap)
         sea dest_t: texto = unir_ruta("zentarget", pc_t.target)

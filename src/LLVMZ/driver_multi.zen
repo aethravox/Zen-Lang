@@ -21,6 +21,15 @@ funcion detectar_nucleos_host_zen() -> entero:
             retornar n
     retornar 1
 
+funcion agregar_target_unico_dm(out: lista, item: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(out):
+        si out[i] == item:
+            retornar 0
+        i = i + 1
+    agregar_elemento(out, item)
+    retornar 0
+
 funcion dividir_targets_csv_zen(csv: texto) -> lista:
     sea out: lista = []
     sea s: texto = recortar_espacios(csv)
@@ -40,15 +49,20 @@ funcion dividir_targets_csv_zen(csv: texto) -> lista:
                     sea todos: lista = listar_targets_soportados()
                     sea ti: entero = 0
                     mientras ti < longitud(todos):
-                        sea tn: texto = todos[ti]
-                        agregar_elemento(out, tn)
+                        agregar_target_unico_dm(out, todos[ti])
                         ti = ti + 1
                 sino si item_low == "android" o item_low == "android-all" o item_low == "android-todos":
-                    agregar_elemento(out, "android-arm64")
-                    agregar_elemento(out, "android-arm32")
-                    agregar_elemento(out, "android-x86_64")
+                    agregar_target_unico_dm(out, "android-arm64")
+                    agregar_target_unico_dm(out, "android-arm32")
+                    agregar_target_unico_dm(out, "android-x86_64")
+                sino si item_low == "linux" o item_low == "linux-all" o item_low == "linux-todos":
+                    agregar_target_unico_dm(out, "linux-x86_64")
+                    agregar_target_unico_dm(out, "linux-arm64")
+                sino si item_low == "macos" o item_low == "mac" o item_low == "darwin" o item_low == "macos-all" o item_low == "macos-todos":
+                    agregar_target_unico_dm(out, "macos-arm64")
+                    agregar_target_unico_dm(out, "macos-x86_64")
                 sino:
-                    agregar_elemento(out, item)
+                    agregar_target_unico_dm(out, item)
             ini = i + 1
         i = i + 1
     retornar out
@@ -162,9 +176,8 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
     sea usar_subproc: booleano = (total_t > 1 y cantidad_args() > 0 y longitud_cadena(obtener_arg(0)) > 0)
     sea self_exe: texto = ""
     sea flags_t: texto = ""
-    sea base_mod_ir_dir: texto = "zentarget/_multi_ir"
-    si es_release y es_mz:
-        base_mod_ir_dir = "zentarget/release/_multi_ir"
+    sea stamp_t: texto = entero_a_cadena(tiempo_ms())
+    sea base_mod_ir_dir: texto = "/tmp/zen_multi_ir_" + stamp_t
     sea rel_01_dm: texto = "0"
     si es_release:
         rel_01_dm = "1"
@@ -173,13 +186,13 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
         sea cmd_pre: texto = "ZEN_EN_EMIT_IR=1 " + escapar_sh_simple(self_exe) + " __emit_ir_modular " + escapar_sh_simple(entrada) + " " + escapar_sh_simple(base_mod_ir_dir) + " x86_64-unknown-linux-gnu " + rel_01_dm
         sea rc_pre: entero = ejecutar_comando(cmd_pre)
         si rc_pre != 0:
+            ejecutar_comando("rm -rf " + escapar_sh_simple(base_mod_ir_dir))
             retornar rc_pre
         si es_release:
             flags_t = flags_t + " --release"
         si bootstrap:
             flags_t = flags_t + " --bootstrap"
 
-    sea stamp_t: texto = entero_a_cadena(tiempo_ms())
     sea barra_dibujada: booleano = falso
     sea i_seq: entero = 0
     mientras i_seq < total_t:
@@ -217,18 +230,14 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
             sea esc_b: texto = codigo_a_cadena(27)
             sea cr_b: texto = codigo_a_cadena(13)
             sea art_txt: texto = artefacto_esperado_target_dm(info, dest_t, base_nom)
-            sea clear_prefix: texto = esc_b + "[2A" + cr_b + esc_b + "[2K"
+            borrar_barra_target_dm()
+            barra_dibujada = falso
             si rc_tgt == 0:
                 si tiene_bin:
-                    sea ok_line: texto = verde_negrita("       Listo") + " " + negrita(info.nombre) + " -> " + art_txt + " " + tenue("(" + formatear_ms_dm(dt_tgt) + ")")
-                    mostrar clear_prefix + ok_line + "\n" + cr_b + esc_b + "[2K" + esc_b + "[1A"
+                    mostrar verde_negrita("       Listo") + " " + negrita(info.nombre) + " -> " + art_txt + " " + tenue("(" + formatear_ms_dm(dt_tgt) + ")")
                 sino:
-                    sea part_line: texto = ambar_negrita("     Parcial") + " " + negrita(info.nombre) + " -> " + art_txt + " " + tenue("(" + formatear_ms_dm(dt_tgt) + " · sin linker/SDK)")
-                    mostrar clear_prefix + part_line + "\n" + cr_b + esc_b + "[2K" + esc_b + "[1A"
-                barra_dibujada = falso
+                    mostrar ambar_negrita("     Parcial") + " " + negrita(info.nombre) + " -> " + art_txt + " " + tenue("(" + formatear_ms_dm(dt_tgt) + " · sin linker/SDK)")
             sino:
-                borrar_barra_target_dm()
-                barra_dibujada = falso
                 mostrar rojo_negrita("       Fallo") + " " + negrita(info.nombre) + " " + tenue("(rc=" + entero_a_cadena(rc_tgt) + " · " + formatear_ms_dm(dt_tgt) + ")")
 
         si existe_archivo(log_t):
@@ -265,8 +274,16 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
             fail_n = fail_n + 1
         i_seq = i_seq + 1
 
+    si usar_subproc:
+        ejecutar_comando("rm -rf " + escapar_sh_simple(base_mod_ir_dir))
+
+    sea sin_bin_n: entero = partial_n + fail_n
+    sea resumen_fin: texto = entero_a_cadena(linked_n) + " enlazado(s), " + entero_a_cadena(partial_n) + " sin linker/SDK (.o + .ll), " + entero_a_cadena(fail_n) + " fallo(s)"
+    si sin_bin_n > 0:
+        resumen_fin = resumen_fin + " (" + entero_a_cadena(sin_bin_n) + " sin binario final)"
+
     si prog_vis y total_t > 1:
-        dibujar_progreso_target_dm(total_t, total_t, entero_a_cadena(linked_n) + " enlazado(s), " + entero_a_cadena(partial_n) + " solo .o/.ll, " + entero_a_cadena(fail_n) + " fallo(s)", verdadero, barra_dibujada)
+        dibujar_progreso_target_dm(total_t, total_t, resumen_fin, verdadero, barra_dibujada)
 
     si longitud(android_abis) > 0 y obtener_env("ZEN_NO_APK") != "1":
         sea abis_csv_apk: texto = unir_csv_dm(android_abis)
@@ -283,9 +300,9 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
 
     sea dt_all: entero = tiempo_ms() - t_ini
     si es_mz:
-        mostrar estado_cargo("Terminado", "`" + perfil_short + "` · " + entero_a_cadena(linked_n) + " enlazado(s), " + entero_a_cadena(partial_n) + " solo .o/.ll, " + entero_a_cadena(fail_n) + " fallo(s) en " + formatear_duracion_ms(dt_all))
+        mostrar estado_cargo("Terminado", "`" + perfil_short + "` · " + resumen_fin + " en " + formatear_duracion_ms(dt_all))
     sino:
-        mostrar "zen: multi done linked=" + entero_a_cadena(linked_n) + " obj_only=" + entero_a_cadena(partial_n) + " fail=" + entero_a_cadena(fail_n) + " (" + entero_a_cadena(dt_all) + "ms)"
+        mostrar "zen: multi done linked=" + entero_a_cadena(linked_n) + " obj_only=" + entero_a_cadena(partial_n) + " fail=" + entero_a_cadena(fail_n) + " no_bin=" + entero_a_cadena(sin_bin_n) + " (" + entero_a_cadena(dt_all) + "ms)"
     si fail_n > 0:
         retornar 1
     retornar 0

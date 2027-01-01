@@ -712,7 +712,7 @@ funcion preparar_y_compilar_objetos_modulares_llvmz(entrada: texto, out_dir: tex
         rt_ir = emitir_runtime_target_llvmz(info.nombre)
         si buscar_cadena(rt_flags_str, "+arith+", 0) >= 0 y buscar_cadena(rt_ir, "define i64 @zen_uadd_checked_i64", 0) < 0:
             rt_ir = rt_ir + "\n" + emitir_checked_arith_helpers_ir()
-        rt_tag = "target-" + info.nombre
+        rt_tag = "target-pic2-" + info.nombre
     sea rt_ll: texto = unir_ruta(ir_dir, "0_zen_nostd_rt.ll")
     escribir_si_cambia_llvmz(rt_ll, rt_ir)
     agregar_elemento(it_ir, rt_ll)
@@ -746,7 +746,7 @@ funcion preparar_y_compilar_objetos_modulares_llvmz(entrada: texto, out_dir: tex
         sea m_ll: texto = unir_ruta(ir_dir, rm + ".ll")
         sea m_obj: texto = unir_ruta(obj_dir, rm + ".o")
         sea m_hash: texto = unir_ruta(obj_dir, rm + ".hash")
-        sea m_clv: texto = "mod-" + opt_tag + "-" + pic_01 + ":" + info.triple + ":" + mod_hashes[ui]
+        sea m_clv: texto = "mod-pic2-" + opt_tag + "-" + pic_01 + ":" + info.triple + ":" + mod_hashes[ui]
         agregar_elemento(it_ir, m_ll)
         agregar_elemento(it_obj, m_obj)
         agregar_elemento(it_hash, m_hash)

@@ -86,6 +86,8 @@ funcion compilar_ir_a_objeto_target(ir_code: texto, ir_path: texto, obj_path: te
         retornar 1
 
     sea necesita_pic: booleano = buscar_cadena(triple, "android", 0) >= 0
+    si necesita_pic:
+        flags = flags + 2
     si no necesita_pic:
         sea rc_nat: entero = llvm_compilar_ir_objeto(ir_code, obj_path, triple, flags)
         si rc_nat == 0 y existe_archivo(obj_path):
