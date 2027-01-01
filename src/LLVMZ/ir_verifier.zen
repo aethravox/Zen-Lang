@@ -33,34 +33,44 @@ funcion contar_ocurrencias_ir(ir: texto, aguja: texto) -> entero:
 funcion contar_simbolos_duplicados_ir(ir: texto, prefijo: texto) -> entero:
     sea vistas: lista = []
     sea dup: entero = 0
-    sea len_p: entero = longitud_cadena(prefijo)
-    sea c0_p: entero = caracter_en(prefijo, 0)
     sea n: entero = longitud_cadena(ir)
-    sea ini: entero = 0
-    sea i: entero = 0
-    mientras i <= n:
-        si i == n o caracter_en(ir, i) == 10:
-            si i - ini > len_p y caracter_en(ir, ini) == c0_p:
-                sea ln: texto = subcadena(ir, ini, i)
-                si empieza_con(ln, prefijo):
-                    sea arr: entero = buscar_cadena(ln, "@", 0)
-                    sea par: entero = buscar_cadena(ln, "(", arr)
-                    si arr >= 0 y par > arr + 1:
-                        sea sym: texto = subcadena(ln, arr + 1, par)
-                        sea ya: booleano = falso
-                        sea k: entero = 0
-                        mientras k < longitud(vistas):
-                            sea vk: texto = vistas[k]
-                            si vk == sym:
-                                ya = verdadero
-                                romper
-                            k = k + 1
-                        si ya:
-                            dup = dup + 1
-                        sino:
-                            agregar_elemento(vistas, sym)
-            ini = i + 1
-        i = i + 1
+    si n == 0:
+        retornar 0
+    sea aguja: texto = "\n" + prefijo
+    sea len_p: entero = longitud_cadena(prefijo)
+    sea pos: entero = -1
+    si empieza_con(ir, prefijo):
+        pos = 0
+    sino:
+        pos = buscar_cadena(ir, aguja, 0)
+        si pos >= 0:
+            pos = pos + 1
+    mientras pos >= 0:
+        sea arr: entero = buscar_cadena(ir, "@", pos + len_p)
+        sea eol: entero = buscar_cadena(ir, "\n", pos + len_p)
+        si eol < 0:
+            eol = n
+        si arr >= 0 y arr < eol:
+            sea par: entero = buscar_cadena(ir, "(", arr + 1)
+            si par > arr + 1 y par <= eol:
+                sea sym: texto = subcadena(ir, arr + 1, par)
+                sea ya: booleano = falso
+                sea k: entero = 0
+                sea nv: entero = longitud(vistas)
+                mientras k < nv:
+                    si vistas[k] == sym:
+                        ya = verdadero
+                        romper
+                    k = k + 1
+                si ya:
+                    dup = dup + 1
+                sino:
+                    agregar_elemento(vistas, sym)
+        sea nxt: entero = buscar_cadena(ir, aguja, eol)
+        si nxt >= 0:
+            pos = nxt + 1
+        sino:
+            pos = -1
     retornar dup
 
 funcion contar_decls_duplicadas_ir(ir: texto) -> entero:
@@ -78,21 +88,12 @@ funcion verificar_modulo_ir(ir: texto) -> ReporteIR:
     sea triple_en_tope: booleano = primer_triple >= 0 y (primer_def < 0 o primer_triple < primer_def)
     sea tiene_t: booleano = triple_en_tope y segundo_triple < 0
     sea tiene_m: booleano = buscar_cadena(ir, "@main(", 0) >= 0
-    sea balance: entero = 0
-    sea defs: entero = 0
-    sea n: entero = longitud_cadena(ir)
-    sea i: entero = 0
-    mientras i < n:
-        sea c: entero = caracter_en(ir, i)
-        si c == 123:
-            balance = balance + 1
-        si c == 125:
-            balance = balance - 1
-        si c == 100 y i + 7 <= n:
-            si caracter_en(ir, i + 6) == 32 y caracter_en(ir, i + 1) == 101 y (i == 0 o caracter_en(ir, i - 1) == 10):
-                si caracter_en(ir, i + 2) == 102 y caracter_en(ir, i + 3) == 105 y caracter_en(ir, i + 4) == 110 y caracter_en(ir, i + 5) == 101:
-                    defs = defs + 1
-        i = i + 1
+    sea defs: entero = contar_ocurrencias_ir(ir, "\ndefine ")
+    si empieza_con(ir, "define "):
+        defs = defs + 1
+    sea n_open: entero = contar_ocurrencias_ir(ir, "{")
+    sea n_close: entero = contar_ocurrencias_ir(ir, "}")
+    sea ok_b: booleano = (n_open == n_close)
     sea n_df: entero = contar_ocurrencias_ir(ir, "%__drop_flag_")
     sea n_bc: entero = contar_ocurrencias_ir(ir, "@zen_rt_panic_oob(")
     sea n_ovf: entero = contar_ocurrencias_ir(ir, "@zen_rt_panic_overflow(")
@@ -100,7 +101,6 @@ funcion verificar_modulo_ir(ir: texto) -> ReporteIR:
     sea n_dbg: entero = contar_ocurrencias_ir(ir, "!DILocation(") + contar_ocurrencias_ir(ir, "!DISubprogram(")
     sea n_dup: entero = contar_decls_duplicadas_ir(ir)
     sea n_defs_dup: entero = contar_defs_duplicadas_ir(ir)
-    sea ok_b: booleano = (balance == 0)
     sea todo_ok: booleano = tiene_t y ok_b y (defs > 0) y (n_dup == 0) y (n_defs_dup == 0)
     retornar ReporteIR(tiene_t, tiene_m, ok_b, defs, todo_ok, n_df, n_bc, n_dbg, n_dup, n_defs_dup, n_ovf, n_null)
 

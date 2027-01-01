@@ -363,22 +363,25 @@ funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_linea
                                 agregar_elemento(out, pref + " !dbg !" + entero_a_cadena(cur_sp_id) + " {\n")
                                 run_ini = i + 1
                 sino si cur_sp_id > 0 y len_ln >= 3 y c0 == 32:
-                    sea ln_c: texto = subcadena(ir_code, ini, i)
-                    sea cm_ln: entero = extraer_linea_comentario_ir_sp(ln_c)
-                    si cm_ln > 0:
-                        cur_ln = cm_ln
-                        vio_comentario_linea = verdadero
-                    sino si buscar_cadena(ln_c, "!dbg !", 0) < 0 y es_inst_dwarf_lineable_sp(ln_c):
-                        sea es_call_d: booleano = buscar_cadena(ln_c, "call ", 0) >= 0
-                        sea loc_ln: entero = cur_ln
-                        si no vio_comentario_linea y (es_call_d o empieza_con(recortar_espacios(ln_c), "store ") o empieza_con(recortar_espacios(ln_c), "ret ")):
-                            loc_ln = next_line_auto
-                            next_line_auto = next_line_auto + 1
-                        sea lid: entero = obtener_o_crear_loc_id_fn_sp(fn_loc_lines, fn_loc_ids, locs_meta, next_id_box, cur_sp_id, loc_ln)
-                        si ini > run_ini:
-                            agregar_elemento(out, subcadena(ir_code, run_ini, ini))
-                        agregar_elemento(out, ln_c + ", !dbg !" + entero_a_cadena(lid) + "\n")
-                        run_ini = i + 1
+                    sea c1_d: entero = caracter_en(ir_code, ini + 1)
+                    sea c2_d: entero = caracter_en(ir_code, ini + 2)
+                    si c1_d != 32 o c2_d == 59 o c2_d == 115 o c2_d == 114 o c2_d == 99 o c2_d == 37:
+                        sea ln_c: texto = subcadena(ir_code, ini, i)
+                        sea cm_ln: entero = extraer_linea_comentario_ir_sp(ln_c)
+                        si cm_ln > 0:
+                            cur_ln = cm_ln
+                            vio_comentario_linea = verdadero
+                        sino si buscar_cadena(ln_c, "!dbg !", 0) < 0 y es_inst_dwarf_lineable_sp(ln_c):
+                            sea es_call_d: booleano = buscar_cadena(ln_c, "call ", 0) >= 0
+                            sea loc_ln: entero = cur_ln
+                            si no vio_comentario_linea y (es_call_d o empieza_con(recortar_espacios(ln_c), "store ") o empieza_con(recortar_espacios(ln_c), "ret ")):
+                                loc_ln = next_line_auto
+                                next_line_auto = next_line_auto + 1
+                            sea lid: entero = obtener_o_crear_loc_id_fn_sp(fn_loc_lines, fn_loc_ids, locs_meta, next_id_box, cur_sp_id, loc_ln)
+                            si ini > run_ini:
+                                agregar_elemento(out, subcadena(ir_code, run_ini, ini))
+                            agregar_elemento(out, ln_c + ", !dbg !" + entero_a_cadena(lid) + "\n")
+                            run_ini = i + 1
             ini = i + 1
         i = i + 1
     si n > run_ini:

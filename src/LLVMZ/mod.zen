@@ -191,7 +191,7 @@ funcion preparar_ir_modulo_llvmz(mod_ruta: texto, mod_ir: texto, fns_nom_m: list
             sea libs_m: lista = extraer_libs_link_ffi(src_m)
             unir_libs_unicas_llvmz(libs_ffi_acum, libs_m)
 
-        si buscar_cadena(src_m, "no_panic", 0) >= 0 o buscar_cadena(src_m, "sin_panico", 0) >= 0:
+        si buscar_cadena(src_m, "#" + "[no_panic", 0) >= 0 o buscar_cadena(src_m, "#" + "[sin_panico", 0) >= 0:
             sea hir_m: ProgramaHIR = bajar_fuente_a_hir(mod_ruta, src_m)
             sea fns_np_m: lista = []
             sea hi_m: entero = 0
