@@ -172,6 +172,7 @@ funcion ejecutar_plan_compilacion_llvmz(pc: PlanCompilacion, out_dir: texto, eje
         retornar rc_ir
     sea ir_code: texto = leer_archivo(ir_path)
     sea obj_path: texto = unir_ruta(obj_dir, base_nom + ".o")
+    mostrar "  Compilando objeto " + obj_path + " (" + info.triple + ", " + pc.perfil + ")..."
     sea rc_obj: entero = compilar_ir_a_objeto_target(ir_code, ir_path, obj_path, info.triple, es_rel)
     si rc_obj != 0:
         retornar rc_obj

@@ -33,14 +33,19 @@ funcion dividir_targets_csv_zen(csv: texto) -> lista:
             fin_seg = (ch == 44 o ch == 59)
         si fin_seg:
             sea item: texto = recortar_espacios(subcadena(s, ini, i))
+            sea item_low: texto = a_minusculas_ascii_fs(item)
             si longitud_cadena(item) > 0:
-                si item == "all" o item == "todos":
+                si item_low == "all" o item_low == "todos":
                     sea todos: lista = listar_targets_soportados()
                     sea ti: entero = 0
                     mientras ti < longitud(todos):
                         sea tn: texto = todos[ti]
                         agregar_elemento(out, tn)
                         ti = ti + 1
+                sino si item_low == "android" o item_low == "android-all" o item_low == "android-todos":
+                    agregar_elemento(out, "android-arm64")
+                    agregar_elemento(out, "android-arm32")
+                    agregar_elemento(out, "android-x86_64")
                 sino:
                     agregar_elemento(out, item)
             ini = i + 1
@@ -69,9 +74,15 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
     sea ok_n: entero = 0
     sea fail_n: entero = 0
     sea i_par: entero = 0
-    sea usar_par: booleano = (total_t > 1 y j_eff > 1 y cantidad_args() > 0 y longitud_cadena(obtener_arg(0)) > 0)
-    si usar_par:
+    sea usar_subproc: booleano = (total_t > 1 y cantidad_args() > 0 y longitud_cadena(obtener_arg(0)) > 0)
+    si usar_subproc:
         sea self_exe: texto = obtener_arg(0)
+        sea base_ll: texto = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
+        sea cmd_pre: texto = "ZEN_EN_EMIT_IR=1 " + escapar_sh_simple(self_exe) + " __emit_ir " + escapar_sh_simple(entrada) + " " + escapar_sh_simple(base_ll)
+        sea rc_pre: entero = ejecutar_comando(cmd_pre)
+        si rc_pre != 0:
+            retornar rc_pre
+
         sea stamp_t: texto = entero_a_cadena(tiempo_ms())
         sea flags_t: texto = ""
         si es_release:
@@ -105,7 +116,7 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
             cmd_ola = cmd_ola + "wait"
             sea rc_ola: entero = ejecutar_comando(cmd_ola)
             si rc_ola == 127 o rc_ola < 0:
-                usar_par = falso
+                usar_subproc = falso
                 romper
             wi = 0
             mientras wi < ola_n:
@@ -127,7 +138,7 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
                 wi = wi + 1
             i_par = ola_fin
 
-    si no usar_par:
+    si no usar_subproc:
         sea i_seq: entero = i_par
         mientras i_seq < total_t:
             sea tgt: texto = lista_t[i_seq]
