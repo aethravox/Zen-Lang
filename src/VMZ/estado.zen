@@ -33,8 +33,18 @@ funcion vm_crear_ctrl(max_pasos: entero) -> lista:
 funcion vm_internar_texto(pool_txt: lista, s: texto) -> entero:
     si longitud_cadena(s) == 0:
         retornar 0
+    sea n: entero = longitud(pool_txt)
+    sea lim: entero = 0
+    si n > 128:
+        lim = n - 128
+    sea i: entero = n - 1
+    mientras i >= lim:
+        sea cur_t: texto = pool_txt[i]
+        si cur_t == s:
+            retornar i
+        i = i - 1
     agregar_elemento(pool_txt, s)
-    retornar longitud(pool_txt) - 1
+    retornar n
 
 funcion vm_obtener_texto(pool_txt: lista, id: entero) -> texto:
     si id < 0 o id >= longitud(pool_txt):
@@ -43,8 +53,18 @@ funcion vm_obtener_texto(pool_txt: lista, id: entero) -> texto:
     retornar res_txt
 
 funcion vm_internar_decimal(pool_dec: lista, d: decimal) -> entero:
+    sea n: entero = longitud(pool_dec)
+    sea lim: entero = 0
+    si n > 128:
+        lim = n - 128
+    sea i: entero = n - 1
+    mientras i >= lim:
+        sea cur_d: decimal = pool_dec[i]
+        si cur_d == d:
+            retornar i
+        i = i - 1
     agregar_elemento(pool_dec, d)
-    retornar longitud(pool_dec) - 1
+    retornar n
 
 funcion vm_obtener_decimal(pool_dec: lista, id: entero) -> decimal:
     si id < 0 o id >= longitud(pool_dec):

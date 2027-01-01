@@ -370,6 +370,314 @@ funcion sanitizar_extern_para_ast_hir(src: texto) -> texto:
         i = i + 1
     retornar unir_textos(out)
 
+funcion ast_precedencia_hir(op: texto) -> entero:
+    si op == "o" o op == "or" o op == "||":
+        retornar 1
+    si op == "y" o op == "and" o op == "&&":
+        retornar 2
+    si op == "==" o op == "!=" o op == "<" o op == "<=" o op == ">" o op == ">=":
+        retornar 3
+    si op == "|":
+        retornar 4
+    si op == "&":
+        retornar 5
+    si op == "<<" o op == ">>":
+        retornar 6
+    si op == "+" o op == "-":
+        retornar 7
+    si op == "*" o op == "/" o op == "%":
+        retornar 8
+    si op == "u-" o op == "u+" o op == "u&" o op == "u*" o op == "no" o op == "not" o op == "~" o op == "!":
+        retornar 9
+    si op == "^":
+        retornar 10
+    retornar 0
+
+funcion ast_expr_a_texto_hir(ast: lista, idx: entero, prec_padre: entero) -> texto:
+    si idx < 0 o idx >= longitud(ast):
+        retornar ""
+    sea n: NodoAST = ast[idx]
+    si n.tipo == 1 o n.tipo == 2:
+        retornar n.valor
+    si n.tipo == 3:
+        retornar "\"" + n.valor + "\""
+    si n.tipo == 5:
+        sea op_u: texto = n.valor
+        sea hijo_u: texto = ast_expr_a_texto_hir(ast, n.izquierda, 9)
+        si op_u == "u-":
+            retornar "-" + hijo_u
+        si op_u == "u+":
+            retornar "+" + hijo_u
+        si op_u == "u&":
+            retornar "&" + hijo_u
+        si op_u == "u*":
+            retornar "*" + hijo_u
+        si op_u == "no" o op_u == "not":
+            retornar op_u + " " + hijo_u
+        retornar op_u + hijo_u
+    si n.tipo == 4:
+        sea pr: entero = ast_precedencia_hir(n.valor)
+        sea izq_t: texto = ast_expr_a_texto_hir(ast, n.izquierda, pr)
+        sea der_t: texto = ast_expr_a_texto_hir(ast, n.derecha, pr + 1)
+        sea comb: texto = izq_t + " " + n.valor + " " + der_t
+        si pr > 0 y pr < prec_padre:
+            retornar "(" + comb + ")"
+        retornar comb
+    si n.tipo == 6:
+        sea args_l: lista = []
+        sea cur_a: entero = n.derecha
+        sea pasos_a: entero = 0
+        mientras cur_a >= 0 y cur_a < longitud(ast) y pasos_a < 128:
+            sea na: NodoAST = ast[cur_a]
+            si na.tipo != 7:
+                romper
+            agregar_elemento(args_l, ast_expr_a_texto_hir(ast, na.izquierda, 0))
+            cur_a = na.derecha
+            pasos_a = pasos_a + 1
+        sea args_s: texto = ""
+        sea ai: entero = 0
+        mientras ai < longitud(args_l):
+            si ai > 0:
+                args_s = args_s + ", "
+            sea a_item: texto = args_l[ai]
+            args_s = args_s + a_item
+            ai = ai + 1
+        retornar n.valor + "(" + args_s + ")"
+    si n.tipo == 24:
+        sea elems_l: lista = []
+        sea cur_e: entero = n.izquierda
+        sea pasos_e: entero = 0
+        mientras cur_e >= 0 y cur_e < longitud(ast) y pasos_e < 256:
+            sea ne: NodoAST = ast[cur_e]
+            si ne.tipo != 7:
+                romper
+            agregar_elemento(elems_l, ast_expr_a_texto_hir(ast, ne.izquierda, 0))
+            cur_e = ne.derecha
+            pasos_e = pasos_e + 1
+        sea elems_s: texto = ""
+        sea ei: entero = 0
+        mientras ei < longitud(elems_l):
+            si ei > 0:
+                elems_s = elems_s + ", "
+            sea e_item: texto = elems_l[ei]
+            elems_s = elems_s + e_item
+            ei = ei + 1
+        retornar "[" + elems_s + "]"
+    si n.tipo == 25:
+        retornar ast_expr_a_texto_hir(ast, n.izquierda, 11) + "[" + ast_expr_a_texto_hir(ast, n.derecha, 0) + "]"
+    si n.tipo == 29:
+        retornar ast_expr_a_texto_hir(ast, n.izquierda, 11) + "." + n.valor
+    si n.tipo == 43:
+        retornar ast_expr_a_texto_hir(ast, n.izquierda, 11) + " como " + n.valor
+    retornar n.valor
+
+funcion ast_contiene_indice_hir(ast: lista, idx: entero, prof: entero) -> booleano:
+    si idx < 0 o idx >= longitud(ast) o prof > 64:
+        retornar falso
+    sea n: NodoAST = ast[idx]
+    si n.tipo == 25:
+        retornar verdadero
+    si ast_contiene_indice_hir(ast, n.izquierda, prof + 1):
+        retornar verdadero
+    si ast_contiene_indice_hir(ast, n.derecha, prof + 1):
+        retornar verdadero
+    retornar falso
+
+funcion ast_profundidad_bloque_hir(ast: lista, idx: entero, fn_idx: entero) -> entero:
+    sea prof: entero = 0
+    sea cur: entero = ast[idx].padre
+    sea pasos: entero = 0
+    mientras cur >= 0 y cur < longitud(ast) y cur != fn_idx y pasos < 64:
+        sea np: NodoAST = ast[cur]
+        # No duplicar nivel para el 'si' interno de un 'sino si' (padre == 17 con detalle 'sino_si')
+        si np.tipo == 14 y np.padre >= 0 y np.padre < longitud(ast):
+            sea gp: NodoAST = ast[np.padre]
+            si gp.tipo == 17 y gp.detalle == "sino_si":
+                cur = np.padre
+                pasos = pasos + 1
+                continuar
+        si np.tipo == 14 o np.tipo == 15 o np.tipo == 17 o np.tipo == 18:
+            prof = prof + 1
+        cur = np.padre
+        pasos = pasos + 1
+    retornar (prof + 1) * 4
+
+funcion ast_funcion_ancestro_hir(ast: lista, idx: entero) -> entero:
+    sea cur: entero = ast[idx].padre
+    sea pasos: entero = 0
+    mientras cur >= 0 y cur < longitud(ast) y pasos < 64:
+        si ast[cur].tipo == 16:
+            retornar cur
+        cur = ast[cur].padre
+        pasos = pasos + 1
+    retornar -1
+
+funcion ast_es_sino_interno_hir(ast: lista, idx: entero) -> booleano:
+    sea n: NodoAST = ast[idx]
+    si n.tipo != 14 o n.padre < 0 o n.padre >= longitud(ast):
+        retornar falso
+    sea p: NodoAST = ast[n.padre]
+    retornar p.tipo == 17 y p.detalle == "sino_si" y p.izquierda == idx
+
+funcion ast_es_sentencia_hir(ast: lista, idx: entero) -> booleano:
+    sea n: NodoAST = ast[idx]
+    si n.tipo == 14 y ast_es_sino_interno_hir(ast, idx):
+        retornar falso
+    retornar n.tipo == 10 o n.tipo == 11 o n.tipo == 12 o n.tipo == 13 o n.tipo == 14 o n.tipo == 15 o n.tipo == 17 o n.tipo == 18 o n.tipo == 26 o n.tipo == 30 o n.tipo == 31 o n.tipo == 36 o n.tipo == 37 o n.tipo == 38
+
+funcion fuente_requiere_fallback_hir(src: texto) -> booleano:
+    # Syntax extensions handled by Zen's extended lexer/frontend but not yet by parser_p2.zen
+    si buscar_cadena(src, "unsafe", 0) >= 0 o buscar_cadena(src, "inseguro", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "async ", 0) >= 0 o buscar_cadena(src, "asincrono ", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "#[no_panic]", 0) >= 0 o buscar_cadena(src, "#[sin_panico]", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "tipo ", 0) >= 0 o buscar_cadena(src, "type ", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "const ", 0) >= 0 o buscar_cadena(src, "constante ", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "extern ", 0) >= 0 o buscar_cadena(src, "?", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "+=", 0) >= 0 o buscar_cadena(src, "-=", 0) >= 0 o buscar_cadena(src, "*=", 0) >= 0 o buscar_cadena(src, "/=", 0) >= 0 o buscar_cadena(src, "%=", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "&=", 0) >= 0 o buscar_cadena(src, "|=", 0) >= 0 o buscar_cadena(src, "^=", 0) >= 0 o buscar_cadena(src, "<<=", 0) >= 0 o buscar_cadena(src, ">>=", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "{", 0) >= 0 o buscar_cadena(src, "}", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "&&", 0) >= 0 o buscar_cadena(src, "||", 0) >= 0:
+        retornar verdadero
+    si buscar_cadena(src, "mut ", 0) >= 0 o buscar_cadena(src, "inmut ", 0) >= 0:
+        retornar verdadero
+    retornar falso
+
+funcion bajar_ast_a_hir(ruta: texto, ast: lista, num_tokens: entero) -> ProgramaHIR:
+    sea structs: lista = []
+    sea funcs: lista = []
+    sea nodos: lista = []
+    sea errs: lista = []
+    sea fn_ast_ids: lista = []
+    sea n_ast: entero = longitud(ast)
+    si n_ast > 0 y ast[0].tipo == 0:
+        agregar_elemento(errs, "[" + ruta + ":" + entero_a_cadena(ast[0].linea) + "] " + ast[0].detalle)
+        retornar ProgramaHIR(ruta, structs, funcs, nodos, errs, num_tokens, n_ast)
+
+    # 1. Recolectar structs y sus campos directamente desde NodoAST (27 / 28)
+    sea i: entero = 0
+    mientras i < n_ast:
+        sea ns: NodoAST = ast[i]
+        si ns.tipo == 27:
+            sea c_noms: lista = []
+            sea c_tips: lista = []
+            sea j: entero = 0
+            mientras j < n_ast:
+                sea nc: NodoAST = ast[j]
+                si nc.tipo == 28 y nc.padre == i:
+                    agregar_elemento(c_noms, nc.valor)
+                    agregar_elemento(c_tips, normalizar_tipo_hir(nc.detalle))
+                j = j + 1
+            agregar_elemento(structs, StructHIR(ns.valor, c_noms, c_tips, ns.linea))
+        i = i + 1
+
+    # 2. Recolectar funciones (16), parámetros (20) y sus sentencias del cuerpo via vínculos padre
+    sea next_nid: entero = 0
+    i = 0
+    mientras i < n_ast:
+        sea nf: NodoAST = ast[i]
+        si nf.tipo == 16:
+            sea f_params: lista = []
+            sea p: entero = 0
+            mientras p < n_ast:
+                sea np: NodoAST = ast[p]
+                si np.tipo == 20 y np.padre == i:
+                    sea pt: texto = normalizar_tipo_hir(np.detalle)
+                    si longitud_cadena(pt) == 0:
+                        pt = "entero"
+                    agregar_elemento(f_params, ParamHIR(np.valor, pt, falso))
+                p = p + 1
+            sea f_ret: texto = normalizar_tipo_hir(nf.detalle)
+            si longitud_cadena(f_ret) == 0:
+                f_ret = "entero"
+            sea fid: entero = longitud(funcs)
+            sea ini_nid: entero = next_nid
+            sea s_idx: entero = 0
+            mientras s_idx < n_ast:
+                si ast_es_sentencia_hir(ast, s_idx) y ast_funcion_ancestro_hir(ast, s_idx) == i:
+                    sea sn: NodoAST = ast[s_idx]
+                    sea ind_s: entero = ast_profundidad_bloque_hir(ast, s_idx, i)
+                    sea clase: texto = "expr"
+                    sea n_nom: texto = ""
+                    sea n_tip: texto = ""
+                    sea n_expr: texto = ""
+                    sea n_aux: texto = ""
+                    si sn.tipo == 10:
+                        si longitud_cadena(sn.detalle) > 0:
+                            clase = "let"
+                            si sn.detalle != "inferir":
+                                n_tip = normalizar_tipo_hir(sn.detalle)
+                        sino:
+                            clase = "assign"
+                        n_nom = sn.valor
+                        n_expr = ast_expr_a_texto_hir(ast, sn.izquierda, 0)
+                        si ast_contiene_indice_hir(ast, sn.izquierda, 0):
+                            n_aux = "index"
+                    sino si sn.tipo == 26 o sn.tipo == 30:
+                        clase = "assign"
+                        n_nom = ast_expr_a_texto_hir(ast, sn.izquierda, 0)
+                        n_expr = ast_expr_a_texto_hir(ast, sn.derecha, 0)
+                        si ast_contiene_indice_hir(ast, sn.derecha, 0):
+                            n_aux = "index"
+                    sino si sn.tipo == 11:
+                        clase = "call"
+                        n_nom = sn.valor
+                        n_expr = sn.valor + "(" + ast_expr_a_texto_hir(ast, sn.izquierda, 0) + ")"
+                    sino si sn.tipo == 12:
+                        clase = "return"
+                        si sn.izquierda >= 0:
+                            n_expr = ast_expr_a_texto_hir(ast, sn.izquierda, 0)
+                            si ast_contiene_indice_hir(ast, sn.izquierda, 0):
+                                n_aux = "index"
+                    sino si sn.tipo == 13:
+                        sea e_root: NodoAST = ast[sn.izquierda]
+                        n_expr = ast_expr_a_texto_hir(ast, sn.izquierda, 0)
+                        si e_root.tipo == 6:
+                            clase = "call"
+                            n_nom = e_root.valor
+                    sino si sn.tipo == 14:
+                        clase = "if"
+                        n_expr = ast_expr_a_texto_hir(ast, sn.izquierda, 0)
+                    sino si sn.tipo == 17:
+                        si sn.detalle == "sino_si" y sn.izquierda >= 0 y sn.izquierda < n_ast:
+                            clase = "else_if"
+                            sea if_int: NodoAST = ast[sn.izquierda]
+                            n_expr = ast_expr_a_texto_hir(ast, if_int.izquierda, 0)
+                        sino:
+                            clase = "else"
+                    sino si sn.tipo == 15:
+                        si sn.valor == "bucle" o sn.valor == "loop":
+                            clase = "loop"
+                        sino:
+                            clase = "while"
+                            n_expr = ast_expr_a_texto_hir(ast, sn.izquierda, 0)
+                    sino si sn.tipo == 18:
+                        clase = "for"
+                        sea op_rg: texto = ".."
+                        si sn.detalle == "..=":
+                            op_rg = "..="
+                        n_expr = sn.valor + " en " + ast_expr_a_texto_hir(ast, sn.izquierda, 0) + op_rg + ast_expr_a_texto_hir(ast, sn.derecha, 0)
+                    sino si sn.tipo == 31 o sn.tipo == 38:
+                        clase = "continue"
+                    sino si sn.tipo == 36 o sn.tipo == 37:
+                        clase = "break"
+                    agregar_elemento(nodos, NodoHIR(next_nid, clase, n_nom, n_tip, n_expr, n_aux, sn.linea, ind_s, fid))
+                    next_nid = next_nid + 1
+                s_idx = s_idx + 1
+            agregar_elemento(funcs, FuncionHIR(fid, nf.valor, f_params, f_ret, falso, falso, falso, falso, nf.linea, ini_nid, next_nid))
+            agregar_elemento(fn_ast_ids, i)
+        i = i + 1
+
+    retornar ProgramaHIR(ruta, structs, funcs, nodos, errs, num_tokens, n_ast)
+
 funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
     sea toks: lista = tokenizar(src)
     sea src_ast: texto = sanitizar_extern_para_ast_hir(src)
@@ -379,6 +687,8 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
         sea a0: NodoAST = ast[0]
         si a0.tipo == 0:
             agregar_elemento(errs, "[" + ruta + ":" + entero_a_cadena(a0.linea) + "] " + a0.detalle)
+        sino si no fuente_requiere_fallback_hir(src):
+            retornar bajar_ast_a_hir(ruta, ast, longitud(toks))
 
     sea structs: lista = []
     sea funcs: lista = []

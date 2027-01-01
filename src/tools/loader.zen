@@ -13,7 +13,41 @@ importar "../core/frontend/desugar.zen"
 
 importar "loader_p1.zen"
 
+funcion comparar_rutas_mayor_loader(a: texto, b: texto) -> booleano:
+    sea na: entero = longitud_cadena(a)
+    sea nb: entero = longitud_cadena(b)
+    sea lim: entero = na
+    si nb < lim:
+        lim = nb
+    sea k: entero = 0
+    mientras k < lim:
+        sea ca: entero = caracter_en(a, k)
+        sea cb: entero = caracter_en(b, k)
+        si ca != cb:
+            retornar ca > cb
+        k = k + 1
+    retornar na > nb
+
+funcion ordenar_rutas_loader(items: lista) -> entero:
+    sea n: entero = longitud(items)
+    sea i: entero = 1
+    mientras i < n:
+        sea clave: texto = items[i]
+        sea j: entero = i - 1
+        mientras j >= 0:
+            sea cur: texto = items[j]
+            si comparar_rutas_mayor_loader(cur, clave):
+                items[j + 1] = cur
+                j = j - 1
+            sino:
+                romper
+        items[j + 1] = clave
+        i = i + 1
+    retornar n
+
 funcion registrar_alias_desde_archivos(archivos: lista, alias_reg: lista, rutas_reg: lista, conflictos: lista, avisar: booleano) -> entero:
+    ordenar_rutas_loader(archivos)
+    sea estricto: booleano = obtener_env("ZEN_STRICT_REGISTRAR") == "1"
     sea nt: entero = longitud(archivos)
     sea ti: entero = 0
     mientras ti < nt:
@@ -31,7 +65,10 @@ funcion registrar_alias_desde_archivos(archivos: lista, alias_reg: lista, rutas_
                     sea msg_c: texto = "módulo '" + reg + "' registrado múltiples veces ('" + prev_ruta + "' prevalece sobre '" + f_ruta + "')"
                     agregar_elemento(conflictos, msg_c)
                     si avisar:
-                        mostrar texto_amarillo("advertencia:") + " " + msg_c
+                        si estricto:
+                            mostrar texto_rojo("error:") + " " + msg_c
+                        sino:
+                            mostrar texto_amarillo("advertencia:") + " " + msg_c
         ti = ti + 1
     retornar longitud(conflictos)
 

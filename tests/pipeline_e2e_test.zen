@@ -159,5 +159,23 @@ funcion principal() -> entero:
         retornar 1
     ok = ok + 1
 
-    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/10)"
+    # 11. AST -> HIR directo: brackets dentro de cadena NO disparan 'index'; acceso real nums[0] SI
+    sea src_ast_hir: texto = "Lenguaje \"español\"" + nl + "funcion probar_idx(nums: lista) -> entero:" + nl + "    sea etiqueta: texto = \"[no_es_indice]\"" + nl + "    sea primero: entero = nums[0]" + nl + "    retornar primero" + nl
+    sea h_ast: ProgramaHIR = bajar_fuente_a_hir("ast_hir_test.zen", src_ast_hir)
+    sea vio_falso_idx: booleano = falso
+    sea vio_real_idx: booleano = falso
+    sea ai_h: entero = 0
+    mientras ai_h < longitud(h_ast.nodos):
+        sea nd_h: NodoHIR = h_ast.nodos[ai_h]
+        si nd_h.nombre == "etiqueta" y buscar_cadena(nd_h.aux, "index", 0) >= 0:
+            vio_falso_idx = verdadero
+        si nd_h.nombre == "primero" y buscar_cadena(nd_h.aux, "index", 0) >= 0:
+            vio_real_idx = verdadero
+        ai_h = ai_h + 1
+    si vio_falso_idx o no vio_real_idx:
+        mostrar "FAIL ast_hir_index_flag: falso=" + bool_a_texto_mir(vio_falso_idx) + " real=" + bool_a_texto_mir(vio_real_idx)
+        retornar 1
+    ok = ok + 1
+
+    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/11)"
     retornar 0
