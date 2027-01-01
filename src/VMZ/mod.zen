@@ -23,7 +23,10 @@ funcion ejecutar_archivo_vm(ruta: texto, args_prog: lista) -> entero:
     sea ast: lista = cargar_programa_combinado_zen(ruta)
     si longitud(ast) > 0 y ast[0].tipo == 0:
         sea err_sin: NodoAST = ast[0]
-        mostrar texto_rojo("[VMZ] Error de sintaxis en línea " + entero_a_cadena(err_sin.linea) + ":") + " " + err_sin.detalle
+        si err_sin.linea == 0:
+            mostrar texto_rojo("[VMZ] Error:") + " " + err_sin.detalle
+        sino:
+            mostrar texto_rojo("[VMZ] Error de sintaxis en línea " + entero_a_cadena(err_sin.linea) + ":") + " " + err_sin.detalle
         retornar 2
 
     sea errores: lista = analizar_semantica(ast)
