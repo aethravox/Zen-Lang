@@ -177,5 +177,38 @@ funcion principal() -> entero:
         retornar 1
     ok = ok + 1
 
-    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/11)"
+    # 12. AST -> HIR nativo para unsafe/async/tipo/const/mut/+=/*= sin fallback de texto
+    sea src_mod_ast: texto = "Lenguaje \"español\"" + nl + "tipo Entero = entero" + nl + "inseguro funcion cruda() -> Entero:" + nl + "    retornar 7" + nl + "asincrono funcion tarea() -> Entero:" + nl + "    constante LIMITE: Entero = 3" + nl + "    sea mut total: Entero = 1" + nl + "    inseguro:" + nl + "        total += cruda()" + nl + "    total *= 1 + 2" + nl + "    total += LIMITE" + nl + "    retornar total" + nl
+    sea ast_mod: lista = parsear_ast_directo_hir(src_mod_ast)
+    sea h_mod: ProgramaHIR = bajar_ast_a_hir("mod_ast.zen", ast_mod, 0)
+    si longitud(h_mod.errores) > 0 o longitud(h_mod.funciones) != 2:
+        mostrar "FAIL ast_mod_count: err=" + entero_a_cadena(longitud(h_mod.errores)) + " fns=" + entero_a_cadena(longitud(h_mod.funciones))
+        retornar 1
+    sea fn_cruda: FuncionHIR = h_mod.funciones[0]
+    sea fn_tarea: FuncionHIR = h_mod.funciones[1]
+    si no fn_cruda.es_insegura o fn_cruda.retorno_raw != "entero" o no fn_tarea.es_asincrona:
+        mostrar "FAIL ast_mod_fn_flags"
+        retornar 1
+    sea vio_uns_nd: booleano = falso
+    sea vio_const_nd: booleano = falso
+    sea vio_mut_nd: booleano = falso
+    sea vio_prec_cmp: booleano = falso
+    sea mi_h: entero = fn_tarea.nodo_inicio
+    mientras mi_h < fn_tarea.nodo_fin:
+        sea nh_m: NodoHIR = h_mod.nodos[mi_h]
+        si nh_m.clase == "unsafe":
+            vio_uns_nd = verdadero
+        si nh_m.nombre == "LIMITE" y nh_m.aux == "const" y nh_m.tipo_raw == "entero":
+            vio_const_nd = verdadero
+        si nh_m.nombre == "total" y nh_m.aux == "mut":
+            vio_mut_nd = verdadero
+        si nh_m.clase == "assign" y nh_m.nombre == "total" y nh_m.expr == "total * (1 + 2)":
+            vio_prec_cmp = verdadero
+        mi_h = mi_h + 1
+    si no vio_uns_nd o no vio_const_nd o no vio_mut_nd o no vio_prec_cmp:
+        mostrar "FAIL ast_mod_nodes: uns=" + bool_a_texto_mir(vio_uns_nd) + " const=" + bool_a_texto_mir(vio_const_nd) + " mut=" + bool_a_texto_mir(vio_mut_nd) + " prec=" + bool_a_texto_mir(vio_prec_cmp)
+        retornar 1
+    ok = ok + 1
+
+    mostrar "PASS pipeline_e2e_test (" + entero_a_cadena(ok) + "/12)"
     retornar 0

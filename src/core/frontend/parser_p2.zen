@@ -83,6 +83,16 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         sea linea_continuar: lista = []
         agregar_elemento(linea_continuar, NodoAST(31, primero.lexema, -1, -1, primero.linea, "", -1))
         retornar linea_continuar
+    si (primero.lexema == "inseguro" o primero.lexema == "unsafe") y longitud(tokens) == 2 y (tokens[1].lexema == ":" o tokens[1].lexema == "{"):
+        sea linea_unsafe: lista = []
+        agregar_elemento(linea_unsafe, NodoAST(44, primero.lexema, -1, -1, primero.linea, "", -1))
+        retornar linea_unsafe
+    si (primero.lexema == "tipo" o primero.lexema == "type") y longitud(tokens) >= 4 y tokens[1].tipo == 2 y tokens[2].lexema == "=":
+        sea rt_alias: ResultadoTipoTokensP2 = recolectar_tipo_tokens_p2(tokens, 3, longitud(tokens))
+        si rt_alias.siguiente == longitud(tokens) y longitud_cadena(rt_alias.tipo_txt) > 0:
+            sea linea_alias: lista = []
+            agregar_elemento(linea_alias, NodoAST(45, tokens[1].lexema, -1, -1, primero.linea, rt_alias.tipo_txt, -1))
+            retornar linea_alias
     si (primero.lexema == "romper" o primero.lexema == "break") y longitud(tokens) == 1:
         sea linea_romper: lista = []
         agregar_elemento(linea_romper, NodoAST(36, primero.lexema, -1, -1, primero.linea, "", -1))
@@ -155,6 +165,7 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
             retornar crear_error_en(tokens[pos_eq], "destino de asignación no válido")
 
     sea tipo_sentencia: entero = 13
+    sea decl_mod_ast: entero = -1
     sea nombre: texto = ""
     sea detalle: texto = ""
     sea inicio_expresion: entero = 0
@@ -213,6 +224,29 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         agregar_elemento(linea_else, nodo_else)
         retornar linea_else
 
+    sea mod_fn_ast: entero = -1
+    si (primero.lexema == "inseguro" o primero.lexema == "unsafe" o primero.lexema == "asincrono" o primero.lexema == "async") y longitud(tokens) > 1:
+        sea sig_fn_lex: texto = tokens[1].lexema
+        si sig_fn_lex == "funcion" o sig_fn_lex == "fn" o sig_fn_lex == "function":
+            si primero.lexema == "inseguro" o primero.lexema == "unsafe":
+                mod_fn_ast = -2
+            sino:
+                mod_fn_ast = -3
+            sea tokens_sin_mod: lista = []
+            para km en 1..longitud(tokens):
+                agregar_elemento(tokens_sin_mod, tokens[km])
+            tokens = tokens_sin_mod
+            primero = tokens[0]
+        sino si (sig_fn_lex == "inseguro" o sig_fn_lex == "unsafe" o sig_fn_lex == "asincrono" o sig_fn_lex == "async") y longitud(tokens) > 2:
+            sea sig2_fn_lex: texto = tokens[2].lexema
+            si sig2_fn_lex == "funcion" o sig2_fn_lex == "fn" o sig2_fn_lex == "function":
+                mod_fn_ast = -4
+                sea tokens_sin_mods: lista = []
+                para km2 en 2..longitud(tokens):
+                    agregar_elemento(tokens_sin_mods, tokens[km2])
+                tokens = tokens_sin_mods
+                primero = tokens[0]
+
     si primero.lexema == "funcion" o primero.lexema == "fn" o primero.lexema == "function":
         si longitud(tokens) < 5:
             retornar crear_error_en(primero, "firma de función incompleta")
@@ -261,7 +295,7 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
             detalle = rt_ret.tipo_txt
 
         sea indice_funcion: entero = longitud(linea_ast)
-        sea nodo_funcion: NodoAST = NodoAST(16, tokens[1].lexema, -1, -1, primero.linea, detalle, -1)
+        sea nodo_funcion: NodoAST = NodoAST(16, tokens[1].lexema, mod_fn_ast, -1, primero.linea, detalle, -1)
         agregar_elemento(linea_ast, nodo_funcion)
         para i en 0..indice_funcion:
             sea parametro_ast: NodoAST = linea_ast[i]
@@ -362,8 +396,14 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         si longitud(tokens) < 4:
             retornar crear_error_en(primero, "declaración incompleta: se esperaba un valor")
         tipo_sentencia = 10
+        si primero.lexema == "constante" o primero.lexema == "const":
+            decl_mod_ast = -2
         sea idx_var_s: entero = 1
-        si tokens[1].lexema == "mut" o tokens[1].lexema == "inmut":
+        si tokens[1].lexema == "mut":
+            decl_mod_ast = -3
+            idx_var_s = 2
+        sino si tokens[1].lexema == "inmut":
+            decl_mod_ast = -2
             idx_var_s = 2
         si idx_var_s >= longitud(tokens):
             retornar crear_error_en(primero, "declaración incompleta: falta nombre de variable")
@@ -388,6 +428,46 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         tipo_sentencia = 10
         nombre = primero.lexema
         inicio_expresion = 2
+    sino si primero.tipo == 2 y longitud(tokens) >= 3:
+        sea op_cmp_tok: texto = tokens[1].lexema
+        sea op_bin_cmp: texto = ""
+        si op_cmp_tok == "+=":
+            op_bin_cmp = "+"
+        sino si op_cmp_tok == "-=":
+            op_bin_cmp = "-"
+        sino si op_cmp_tok == "*=":
+            op_bin_cmp = "*"
+        sino si op_cmp_tok == "/=":
+            op_bin_cmp = "/"
+        sino si op_cmp_tok == "%=":
+            op_bin_cmp = "%"
+        sino si op_cmp_tok == "&=":
+            op_bin_cmp = "&"
+        sino si op_cmp_tok == "|=":
+            op_bin_cmp = "|"
+        sino si op_cmp_tok == "^=":
+            op_bin_cmp = "^"
+        sino si op_cmp_tok == "<<=":
+            op_bin_cmp = "<<"
+        sino si op_cmp_tok == ">>=":
+            op_bin_cmp = ">>"
+        si longitud_cadena(op_bin_cmp) > 0:
+            sea toks_rhs_cmp: lista = []
+            para ic in 2..longitud(tokens):
+                agregar_elemento(toks_rhs_cmp, tokens[ic])
+            sea expr_rhs_cmp: lista = parsear_expresion(toks_rhs_cmp)
+            si longitud(expr_rhs_cmp) == 0 o expr_rhs_cmp[0].tipo == 0:
+                retornar expr_rhs_cmp
+            sea lin_cmp: lista = []
+            para ic2 in 0..longitud(expr_rhs_cmp):
+                agregar_elemento(lin_cmp, expr_rhs_cmp[ic2])
+            sea idx_rhs_cmp: entero = longitud(lin_cmp) - 1
+            sea idx_lhs_cmp: entero = longitud(lin_cmp)
+            agregar_elemento(lin_cmp, NodoAST(2, primero.lexema, -1, -1, primero.linea, "", -1))
+            sea idx_bin_cmp: entero = longitud(lin_cmp)
+            agregar_elemento(lin_cmp, NodoAST(4, op_bin_cmp, idx_lhs_cmp, idx_rhs_cmp, tokens[1].linea, "", -1))
+            agregar_elemento(lin_cmp, NodoAST(10, primero.lexema, idx_bin_cmp, -1, primero.linea, "", -1))
+            retornar lin_cmp
 
     sea fin_expresion: entero = longitud(tokens)
     si tipo_sentencia == 14 o tipo_sentencia == 15:
@@ -412,7 +492,7 @@ funcion parsear_sentencia_linea(tokens: lista) -> lista:
         agregar_elemento(linea_ast, expresion[i])
 
     sea raiz: entero = longitud(linea_ast) - 1
-    sea sentencia: NodoAST = NodoAST(tipo_sentencia, nombre, raiz, -1, primero.linea, detalle, -1)
+    sea sentencia: NodoAST = NodoAST(tipo_sentencia, nombre, raiz, decl_mod_ast, primero.linea, detalle, -1)
     agregar_elemento(linea_ast, sentencia)
     retornar linea_ast
 
@@ -478,7 +558,7 @@ funcion anexar_linea_ast(programa: lista, linea_ast: lista, bloques: lista, nive
         nodo_if.derecha = base + indice_local_raiz
         programa[indice_if] = nodo_if
 
-    si raiz.tipo == 14 o raiz.tipo == 15 o raiz.tipo == 16 o raiz.tipo == 17 o raiz.tipo == 18 o raiz.tipo == 27:
+    si raiz.tipo == 14 o raiz.tipo == 15 o raiz.tipo == 16 o raiz.tipo == 17 o raiz.tipo == 18 o raiz.tipo == 27 o raiz.tipo == 44:
         agregar_elemento(bloques, base + indice_local_raiz)
         agregar_elemento(niveles, indentacion)
     si raiz.tipo == 17 y raiz.izquierda >= 0:
