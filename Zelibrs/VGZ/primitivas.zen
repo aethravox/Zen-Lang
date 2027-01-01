@@ -85,24 +85,24 @@ funcion dibujar_rect_borde_fb(fb: Framebuffer, x: entero, y: entero, w: entero, 
 funcion dibujar_circulo_fb(fb: Framebuffer, cx: entero, cy: entero, radio: entero, r: entero, g: entero, b: entero) -> Framebuffer:
     si radio <= 0:
         retornar poner_pixel_fb(fb, cx, cy, r, g, b)
-    sea x: entero = radio
-    sea y: entero = 0
+    sea px: entero = radio
+    sea py: entero = 0
     sea d: entero = 1 - radio
-    mientras x >= y:
-        fb = poner_pixel_fb(fb, cx + x, cy + y, r, g, b)
-        fb = poner_pixel_fb(fb, cx + y, cy + x, r, g, b)
-        fb = poner_pixel_fb(fb, cx - y, cy + x, r, g, b)
-        fb = poner_pixel_fb(fb, cx - x, cy + y, r, g, b)
-        fb = poner_pixel_fb(fb, cx - x, cy - y, r, g, b)
-        fb = poner_pixel_fb(fb, cx - y, cy - x, r, g, b)
-        fb = poner_pixel_fb(fb, cx + y, cy - x, r, g, b)
-        fb = poner_pixel_fb(fb, cx + x, cy - y, r, g, b)
-        y = y + 1
+    mientras px >= py:
+        fb = poner_pixel_fb(fb, cx + px, cy + py, r, g, b)
+        fb = poner_pixel_fb(fb, cx + py, cy + px, r, g, b)
+        fb = poner_pixel_fb(fb, cx - py, cy + px, r, g, b)
+        fb = poner_pixel_fb(fb, cx - px, cy + py, r, g, b)
+        fb = poner_pixel_fb(fb, cx - px, cy - py, r, g, b)
+        fb = poner_pixel_fb(fb, cx - py, cy - px, r, g, b)
+        fb = poner_pixel_fb(fb, cx + py, cy - px, r, g, b)
+        fb = poner_pixel_fb(fb, cx + px, cy - py, r, g, b)
+        py = py + 1
         si d <= 0:
-            d = d + 2 * y + 1
+            d = d + 2 * py + 1
         sino:
-            x = x - 1
-            d = d + 2 * (y - x) + 1
+            px = px - 1
+            d = d + 2 * (py - px) + 1
     retornar fb
 
 funcion rellenar_circulo_fb(fb: Framebuffer, cx: entero, cy: entero, radio: entero, r: entero, g: entero, b: entero) -> Framebuffer:
