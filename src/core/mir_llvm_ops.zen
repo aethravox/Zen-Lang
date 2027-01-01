@@ -1,5 +1,6 @@
 Lenguaje "español"
 Registrar "ZenMIRLLVMOps"
+
 importar "../tools/fs.zen"
 importar "frontend/lexer.zen"
 importar "frontend/parser.zen"
@@ -11,7 +12,8 @@ importar "backend/safety_pass.zen"
 funcion buscar_idx_local_mir(locals: lista, nombre: texto) -> entero:
     sea i: entero = 0
     mientras i < longitud(locals):
-        si locals[i] == nombre:
+        sea cur_l: texto = locals[i]
+        si cur_l == nombre:
             retornar i
         i = i + 1
     retornar -1
@@ -26,18 +28,371 @@ funcion etiqueta_bloque_por_id_mir(fn_mir: FuncionMIR, id_obj: entero) -> texto:
         retornar sanitizar_ssa_mir(blk.etiqueta)
     retornar "bb_exit"
 
-funcion cargar_operando_mir_llvm(expr: texto, t_ll: texto, es_unsigned: booleano, sid: texto, locals: lista, local_types: lista, local_zen_types: lista, out: lista) -> texto:
+funcion es_literal_cadena_mir(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n < 2 o caracter_en(t, 0) != 34 o caracter_en(t, n - 1) != 34:
+        retornar falso
+    sea i: entero = 1
+    mientras i < n - 1:
+        sea c: entero = caracter_en(t, i)
+        si c == 92:
+            i = i + 2
+            continuar
+        si c == 34:
+            retornar falso
+        i = i + 1
+    retornar verdadero
+
+funcion envuelta_en_parens_mir(s: texto) -> booleano:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n < 2 o caracter_en(t, 0) != 40 o caracter_en(t, n - 1) != 41:
+        retornar falso
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40:
+                prof = prof + 1
+            sino si c == 41:
+                prof = prof - 1
+                si prof == 0:
+                    retornar i == n - 1
+        i = i + 1
+    retornar falso
+
+funcion quitar_parens_mir(s: texto) -> texto:
+    sea t: texto = recortar_espacios(s)
+    mientras envuelta_en_parens_mir(t):
+        t = recortar_espacios(subcadena(t, 1, longitud_cadena(t) - 1))
+    retornar t
+
+funcion buscar_op_top_mir(expr: texto, sep: texto, desde_derecha: booleano) -> entero:
+    sea n: entero = longitud_cadena(expr)
+    sea m: entero = longitud_cadena(sep)
+    si m == 0 o n < m:
+        retornar -1
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    sea encontrado: entero = -1
+    sea i: entero = 0
+    mientras i <= n - m:
+        sea c: entero = caracter_en(expr, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40 o c == 91 o c == 123:
+                prof = prof + 1
+            sino si (c == 41 o c == 93 o c == 125) y prof > 0:
+                prof = prof - 1
+            sino si prof == 0 y subcadena(expr, i, i + m) == sep:
+                si no desde_derecha:
+                    retornar i
+                encontrado = i
+        i = i + 1
+    retornar encontrado
+
+funcion buscar_corchete_top_mir(expr: texto) -> entero:
+    sea n: entero = longitud_cadena(expr)
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(expr, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 91 y prof == 0:
+                retornar i
+            sino si c == 40 o c == 91 o c == 123:
+                prof = prof + 1
+            sino si (c == 41 o c == 93 o c == 125) y prof > 0:
+                prof = prof - 1
+        i = i + 1
+    retornar -1
+
+funcion extraer_llamada_top_mir(expr: texto) -> texto:
     sea t: texto = recortar_espacios(expr)
+    sea n: entero = longitud_cadena(t)
+    si n < 3:
+        retornar ""
+    sea c0: entero = caracter_en(t, 0)
+    si no ((c0 >= 65 y c0 <= 90) o (c0 >= 97 y c0 <= 122) o c0 == 95):
+        retornar ""
+    sea i: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si es_ident_mir_char(c) o c == 46:
+            i = i + 1
+        sino:
+            romper
+    sea nom: texto = subcadena(t, 0, i)
+    si longitud_cadena(nom) == 0:
+        retornar ""
+    mientras i < n y (caracter_en(t, i) == 32 o caracter_en(t, i) == 9):
+        i = i + 1
+    si i >= n o caracter_en(t, i) != 40:
+        retornar ""
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    sea j: entero = i
+    mientras j < n:
+        sea ch: entero = caracter_en(t, j)
+        si en_str:
+            si ch == 92 y j + 1 < n:
+                j = j + 2
+                continuar
+            si ch == 34:
+                en_str = falso
+        sino:
+            si ch == 34:
+                en_str = verdadero
+            sino si ch == 40:
+                prof = prof + 1
+            sino si ch == 41:
+                prof = prof - 1
+                si prof == 0:
+                    si j == n - 1:
+                        retornar nom
+                    retornar ""
+        j = j + 1
+    retornar ""
+
+funcion extraer_args_expr_mir(expr: texto) -> texto:
+    sea t: texto = recortar_espacios(expr)
+    sea p1: entero = buscar_cadena(t, "(", 0)
+    sea n: entero = longitud_cadena(t)
+    si p1 >= 0 y n > p1 + 1 y caracter_en(t, n - 1) == 41:
+        retornar subcadena(t, p1 + 1, n - 1)
+    retornar ""
+
+funcion buscar_struct_mir(structs: lista, nom: texto) -> entero:
+    sea base: texto = recortar_espacios(nom)
+    si empieza_con(base, "&mut "):
+        base = recortar_espacios(subcadena(base, 5, longitud_cadena(base)))
+    sino si empieza_con(base, "&"):
+        base = recortar_espacios(subcadena(base, 1, longitud_cadena(base)))
+    sea p_lt: entero = buscar_cadena(base, "<", 0)
+    si p_lt > 0:
+        base = recortar_espacios(subcadena(base, 0, p_lt))
+    sea i: entero = 0
+    mientras i < longitud(structs):
+        sea st: StructMIR = structs[i]
+        sea sn: texto = st.nombre
+        sea p_s: entero = buscar_cadena(sn, "<", 0)
+        si p_s > 0:
+            sn = recortar_espacios(subcadena(sn, 0, p_s))
+        si sn == base:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion buscar_campo_en_struct_mir(st: StructMIR, campo: texto) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(st.campos_nombres):
+        sea cn: texto = st.campos_nombres[i]
+        si cn == campo:
+            retornar i
+        i = i + 1
+    retornar -1
+
+funcion tipo_mir_con_structs_a_llvm(t: texto, structs: lista) -> texto:
+    si buscar_struct_mir(structs, t) >= 0:
+        retornar "ptr"
+    retornar tipo_mir_a_llvm(t)
+
+funcion hex_dig_mir(v: entero) -> texto:
+    si v < 10:
+        retornar entero_a_cadena(v)
+    si v == 10:
+        retornar "A"
+    si v == 11:
+        retornar "B"
+    si v == 12:
+        retornar "C"
+    si v == 13:
+        retornar "D"
+    si v == 14:
+        retornar "E"
+    retornar "F"
+
+funcion registrar_str_lit_mir(str_lits: lista, raw_lit: texto) -> texto:
+    sea t: texto = recortar_espacios(raw_lit)
+    sea i: entero = 0
+    mientras i < longitud(str_lits):
+        sea cur: texto = str_lits[i]
+        si cur == t:
+            retornar "@.str_mir_" + entero_a_cadena(i)
+        i = i + 1
+    sea idx: entero = longitud(str_lits)
+    agregar_elemento(str_lits, t)
+    retornar "@.str_mir_" + entero_a_cadena(idx)
+
+funcion formatear_const_str_llvm_mir(idx: entero, raw_lit: texto) -> texto:
+    sea t: texto = recortar_espacios(raw_lit)
+    sea n: entero = longitud_cadena(t)
+    sea cuerpo: texto = ""
+    si n >= 2 y caracter_en(t, 0) == 34 y caracter_en(t, n - 1) == 34:
+        cuerpo = subcadena(t, 1, n - 1)
+    sea nb: entero = longitud_cadena(cuerpo)
+    sea out: lista = []
+    sea byte_cnt: entero = 0
+    sea i: entero = 0
+    mientras i < nb:
+        sea ch: entero = caracter_en(cuerpo, i)
+        sea b: entero = ch
+        si ch == 92 y i + 1 < nb:
+            sea nxt: entero = caracter_en(cuerpo, i + 1)
+            si nxt == 110:
+                b = 10
+            sino si nxt == 114:
+                b = 13
+            sino si nxt == 116:
+                b = 9
+            sino si nxt == 34:
+                b = 34
+            sino si nxt == 92:
+                b = 92
+            sino si nxt == 48:
+                b = 0
+            sino:
+                b = nxt
+            i = i + 2
+        sino:
+            i = i + 1
+        si b >= 32 y b <= 126 y b != 34 y b != 92:
+            agregar_elemento(out, codigo_a_cadena(b))
+        sino:
+            sea hi: entero = b / 16
+            sea lo: entero = b % 16
+            agregar_elemento(out, "\\" + hex_dig_mir(hi) + hex_dig_mir(lo))
+        byte_cnt = byte_cnt + 1
+    agregar_elemento(out, "\\00")
+    byte_cnt = byte_cnt + 1
+    retornar "@.str_mir_" + entero_a_cadena(idx) + " = private unnamed_addr constant [" + entero_a_cadena(byte_cnt) + " x i8] c\"" + unir_textos(out) + "\", align 1\n"
+
+funcion resolver_tipo_zen_expr_mir(expr: texto, prog: ProgramaMIR, structs: lista, locals: lista, local_zen_types: lista) -> texto:
+    sea t: texto = quitar_parens_mir(expr)
+    si longitud_cadena(t) == 0:
+        retornar ""
+    sea s_nm: texto = sanitizar_ssa_mir(t)
+    sea lidx: entero = buscar_idx_local_mir(locals, s_nm)
+    si lidx >= 0:
+        retornar local_zen_types[lidx]
+    sea c_nom: texto = extraer_llamada_top_mir(t)
+    si longitud_cadena(c_nom) > 0:
+        si c_nom == "entero_a_cadena" o c_nom == "int_to_str" o c_nom == "bool_a_cadena" o c_nom == "subcadena" o c_nom == "recortar_espacios" o c_nom == "unir_textos" o c_nom == "codigo_a_cadena":
+            retornar "texto"
+        sea st_c: entero = buscar_struct_mir(structs, c_nom)
+        si st_c >= 0:
+            retornar structs[st_c].nombre
+        sea fi_c: entero = buscar_fn_en_programa_mir(prog, c_nom)
+        si fi_c >= 0:
+            retornar prog.funciones[fi_c].retorno
+    sea p_dot: entero = buscar_op_top_mir(t, ".", verdadero)
+    si p_dot > 0:
+        sea base_d: texto = recortar_espacios(subcadena(t, 0, p_dot))
+        sea campo_d: texto = recortar_espacios(subcadena(t, p_dot + 1, longitud_cadena(t)))
+        sea bz: texto = resolver_tipo_zen_expr_mir(base_d, prog, structs, locals, local_zen_types)
+        si longitud_cadena(bz) > 0:
+            sea st_idx: entero = buscar_struct_mir(structs, bz)
+            si st_idx >= 0:
+                sea st_d: StructMIR = structs[st_idx]
+                sea ci_d: entero = buscar_campo_en_struct_mir(st_d, campo_d)
+                si ci_d >= 0:
+                    retornar st_d.campos_tipos[ci_d]
+    retornar ""
+
+funcion expr_es_texto_mir(expr: texto, prog: ProgramaMIR, structs: lista, locals: lista, local_types: lista, local_zen_types: lista) -> booleano:
+    sea t: texto = quitar_parens_mir(expr)
+    si longitud_cadena(t) == 0:
+        retornar falso
+    si es_literal_cadena_mir(t):
+        retornar verdadero
+    sea p_plus: entero = buscar_op_top_mir(t, " + ", verdadero)
+    si p_plus > 0:
+        sea izq_p: texto = subcadena(t, 0, p_plus)
+        sea der_p: texto = subcadena(t, p_plus + 3, longitud_cadena(t))
+        retornar expr_es_texto_mir(izq_p, prog, structs, locals, local_types, local_zen_types) o expr_es_texto_mir(der_p, prog, structs, locals, local_types, local_zen_types)
+    sea rz: texto = resolver_tipo_zen_expr_mir(t, prog, structs, locals, local_zen_types)
+    retornar rz == "texto" o rz == "str" o rz == "string"
+
+funcion expr_es_booleano_mir(expr: texto, prog: ProgramaMIR, structs: lista, locals: lista, local_types: lista, local_zen_types: lista) -> booleano:
+    sea t: texto = quitar_parens_mir(expr)
+    si t == "verdadero" o t == "falso" o t == "true" o t == "false":
+        retornar verdadero
+    si empieza_con(t, "no ") o (empieza_con(t, "!") y no empieza_con(t, "!=")):
+        retornar verdadero
+    si buscar_op_top_mir(t, " || ", falso) > 0 o buscar_op_top_mir(t, " o ", falso) > 0 o buscar_op_top_mir(t, " && ", falso) > 0 o buscar_op_top_mir(t, " y ", falso) > 0:
+        retornar verdadero
+    si buscar_op_top_mir(t, " == ", falso) > 0 o buscar_op_top_mir(t, " != ", falso) > 0 o buscar_op_top_mir(t, " <= ", falso) > 0 o buscar_op_top_mir(t, " >= ", falso) > 0 o buscar_op_top_mir(t, " < ", falso) > 0 o buscar_op_top_mir(t, " > ", falso) > 0:
+        retornar verdadero
+    sea lidx: entero = buscar_idx_local_mir(locals, sanitizar_ssa_mir(t))
+    si lidx >= 0:
+        sea lt: texto = local_types[lidx]
+        retornar lt == "i1"
+    sea c_nom: texto = extraer_llamada_top_mir(t)
+    si longitud_cadena(c_nom) > 0:
+        sea fi_c: entero = buscar_fn_en_programa_mir(prog, c_nom)
+        si fi_c >= 0:
+            sea fm_c: FuncionMIR = prog.funciones[fi_c]
+            retornar tipo_mir_a_llvm(fm_c.retorno) == "i1"
+    retornar falso
+
+funcion expr_es_flotante_mir(expr: texto, prog: ProgramaMIR, structs: lista, locals: lista, local_types: lista, local_zen_types: lista) -> booleano:
+    sea t: texto = quitar_parens_mir(expr)
+    si es_literal_flotante_mir(t):
+        retornar verdadero
+    sea lidx: entero = buscar_idx_local_mir(locals, sanitizar_ssa_mir(t))
+    si lidx >= 0:
+        sea lt: texto = local_types[lidx]
+        retornar es_flotante_llvm_exacto(lt)
+    sea c_nom: texto = extraer_llamada_top_mir(t)
+    si longitud_cadena(c_nom) > 0:
+        sea fi_c: entero = buscar_fn_en_programa_mir(prog, c_nom)
+        si fi_c >= 0:
+            sea fm_c: FuncionMIR = prog.funciones[fi_c]
+            retornar es_flotante_llvm_exacto(tipo_mir_a_llvm(fm_c.retorno))
+    retornar falso
+
+funcion cargar_operando_mir_llvm_ext(expr: texto, t_ll: texto, es_unsigned: booleano, sid: texto, prog: ProgramaMIR, structs: lista, locals: lista, local_types: lista, local_zen_types: lista, str_lits: lista, dbg_tag: texto, out: lista) -> texto:
+    sea t: texto = quitar_parens_mir(expr)
+    si longitud_cadena(t) == 0:
+        retornar valor_cero_llvm_mir(t_ll)
     si es_literal_entero_mir(t):
+        sea dec_t: texto = entero_lit_a_decimal_mir(t)
         si t_ll == "double" o t_ll == "float":
-            retornar t + ".0"
+            retornar dec_t + ".0"
         si t_ll == "ptr":
             retornar "null"
         si t_ll == "i1":
-            si t == "0":
+            si dec_t == "0":
                 retornar "false"
             retornar "true"
-        retornar t
+        retornar dec_t
     si es_literal_flotante_mir(t):
         si t_ll == "double" o t_ll == "float":
             retornar t
@@ -50,6 +405,15 @@ funcion cargar_operando_mir_llvm(expr: texto, t_ll: texto, es_unsigned: booleano
         si t_ll == "i1":
             retornar "false"
         retornar "0"
+    si t == "nulo" o t == "null" o t == "ninguno":
+        retornar valor_cero_llvm_mir(t_ll)
+    si es_literal_cadena_mir(t):
+        sea g_sym: texto = registrar_str_lit_mir(str_lits, t)
+        si t_ll == "ptr":
+            retornar g_sym
+        retornar valor_cero_llvm_mir(t_ll)
+
+    # Local variable lookup first
     sea s_nm: texto = sanitizar_ssa_mir(t)
     sea lidx: entero = buscar_idx_local_mir(locals, s_nm)
     si longitud_cadena(t) > 0 y lidx >= 0:
@@ -57,12 +421,218 @@ funcion cargar_operando_mir_llvm(expr: texto, t_ll: texto, es_unsigned: booleano
         sea src_zen: texto = local_zen_types[lidx]
         sea src_al: entero = alineacion_llvm_de_tipo_ir(src_ll)
         sea reg: texto = "%op_" + sid
-        agregar_elemento(out, "  " + reg + " = load " + src_ll + ", ptr %" + s_nm + "_slot, align " + entero_a_cadena(src_al) + "\n")
+        agregar_elemento(out, "  " + reg + " = load " + src_ll + ", ptr %" + s_nm + "_slot, align " + entero_a_cadena(src_al) + dbg_tag + "\n")
         si src_ll != t_ll:
             sea cast_u: booleano = es_unsigned o es_tipo_sin_signo_backend(src_zen)
             retornar emitir_cast_llvm_exacto(reg, src_ll, t_ll, cast_u, "%cast_" + sid, out)
         retornar reg
+
+    # Binary expression (arithmetic, comparisons, logical, string concat)
+    sea bin_r: texto = emitir_binaria_mir_si_aplica_ext(t, t_ll, es_unsigned, sid + "_e", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+    si longitud_cadena(bin_r) > 0:
+        retornar bin_r
+
+    # Unary operators (-x, no x, !x)
+    si empieza_con(t, "no ") o (empieza_con(t, "!") y no empieza_con(t, "!=")):
+        sea off_u: entero = 3
+        si empieza_con(t, "!"):
+            off_u = 1
+        sea inner_u: texto = recortar_espacios(subcadena(t, off_u, longitud_cadena(t)))
+        sea sub_b: texto = cargar_operando_mir_llvm_ext(inner_u, "i1", verdadero, sid + "_un", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+        sea r_not: texto = "%not_" + sid
+        agregar_elemento(out, "  " + r_not + " = xor i1 " + sub_b + ", true" + dbg_tag + "\n")
+        si t_ll != "i1":
+            retornar emitir_cast_llvm_exacto(r_not, "i1", t_ll, verdadero, "%notx_" + sid, out)
+        retornar r_not
+    si empieza_con(t, "-") y longitud_cadena(t) > 1:
+        sea inner_m: texto = recortar_espacios(subcadena(t, 1, longitud_cadena(t)))
+        sea sub_m: texto = cargar_operando_mir_llvm_ext(inner_m, t_ll, es_unsigned, sid + "_ng", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+        sea r_neg: texto = "%neg_" + sid
+        si es_flotante_llvm_exacto(t_ll):
+            agregar_elemento(out, "  " + r_neg + " = fneg " + t_ll + " " + sub_m + dbg_tag + "\n")
+            retornar r_neg
+        si t_ll != "ptr" y t_ll != "void":
+            agregar_elemento(out, "  " + r_neg + " = sub " + t_ll + " 0, " + sub_m + dbg_tag + "\n")
+            retornar r_neg
+
+    si t == "[]" o (empieza_con(t, "[") y termina_en(t, "]")):
+        sea lst_inner: texto = ""
+        si longitud_cadena(t) > 2:
+            lst_inner = recortar_espacios(subcadena(t, 1, longitud_cadena(t) - 1))
+        sea lst_elems: lista = dividir_args_csv_mir(lst_inner)
+        sea init_cap: entero = longitud(lst_elems)
+        si init_cap < 8:
+            init_cap = 8
+        sea lst_reg: texto = "%lst_" + sid
+        agregar_elemento(out, "  " + lst_reg + " = call ptr @zen_rt_list_new(i64 " + entero_a_cadena(init_cap) + ")" + dbg_tag + "\n")
+        sea l_i: entero = 0
+        mientras l_i < longitud(lst_elems):
+            sea el_raw: texto = lst_elems[l_i]
+            sea el_i64: texto = ""
+            si expr_es_texto_mir(el_raw, prog, structs, locals, local_types, local_zen_types):
+                sea el_ptr: texto = cargar_operando_mir_llvm_ext(el_raw, "ptr", verdadero, sid + "_le" + entero_a_cadena(l_i), prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                el_i64 = "%lpi_" + sid + "_" + entero_a_cadena(l_i)
+                agregar_elemento(out, "  " + el_i64 + " = ptrtoint ptr " + el_ptr + " to i64\n")
+            sino:
+                el_i64 = cargar_operando_mir_llvm_ext(el_raw, "i64", falso, sid + "_le" + entero_a_cadena(l_i), prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            agregar_elemento(out, "  %lpush_" + sid + "_" + entero_a_cadena(l_i) + " = call i64 @zen_rt_list_push(ptr " + lst_reg + ", i64 " + el_i64 + ")" + dbg_tag + "\n")
+            l_i = l_i + 1
+        si t_ll == "ptr":
+            retornar lst_reg
+        retornar emitir_cast_llvm_exacto(lst_reg, "ptr", t_ll, verdadero, "%lst_c_" + sid, out)
+
+    # Function call or Struct constructor
+    sea c_nom: texto = extraer_llamada_top_mir(t)
+    si longitud_cadena(c_nom) > 0:
+        sea raw_args: texto = extraer_args_expr_mir(t)
+        sea arg_raws: lista = dividir_args_csv_mir(raw_args)
+        sea fi_c: entero = buscar_fn_en_programa_mir(prog, c_nom)
+        si fi_c >= 0:
+            sea callee: FuncionMIR = prog.funciones[fi_c]
+            sea c_ret: texto = tipo_mir_con_structs_a_llvm(callee.retorno, structs)
+            sea arg_parts: lista = []
+            sea ai: entero = 0
+            mientras ai < longitud(callee.parametros):
+                sea ap_ll: texto = "i64"
+                sea ap_z: texto = "entero"
+                si ai < longitud(callee.tipos_params):
+                    ap_z = callee.tipos_params[ai]
+                    sea ap_c: texto = tipo_mir_con_structs_a_llvm(ap_z, structs)
+                    si ap_c != "void":
+                        ap_ll = ap_c
+                sea av_expr: texto = "0"
+                si ai < longitud(arg_raws):
+                    sea arg_item: texto = arg_raws[ai]
+                    av_expr = arg_item
+                sea av_reg: texto = cargar_operando_mir_llvm_ext(av_expr, ap_ll, es_tipo_sin_signo_backend(ap_z), sid + "_ca" + entero_a_cadena(ai), prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                si ai > 0:
+                    agregar_elemento(arg_parts, ", ")
+                agregar_elemento(arg_parts, ap_ll + " " + av_reg)
+                ai = ai + 1
+            sea c_ll_nom: texto = sanitizar_ssa_mir(callee.nombre)
+            si c_ret == "void":
+                agregar_elemento(out, "  call void @zen_mir_" + c_ll_nom + "(" + unir_textos(arg_parts) + ")" + dbg_tag + "\n")
+                retornar valor_cero_llvm_mir(t_ll)
+            sea cret_r: texto = "%ecall_" + sid
+            agregar_elemento(out, "  " + cret_r + " = call " + c_ret + " @zen_mir_" + c_ll_nom + "(" + unir_textos(arg_parts) + ")" + dbg_tag + "\n")
+            si c_ret != t_ll:
+                retornar emitir_cast_llvm_exacto(cret_r, c_ret, t_ll, es_tipo_sin_signo_backend(callee.retorno), "%ecast_" + sid, out)
+            retornar cret_r
+
+        # Struct constructor NombreStruct(a0, a1, ...)
+        sea st_idx: entero = buscar_struct_mir(structs, c_nom)
+        si st_idx >= 0:
+            sea st: StructMIR = structs[st_idx]
+            sea n_campos: entero = longitud(st.campos_nombres)
+            sea sz_bytes: entero = n_campos * 8
+            si sz_bytes < 8:
+                sz_bytes = 8
+            sea obj_r: texto = "%st_new_" + sid
+            agregar_elemento(out, "  " + obj_r + " = call ptr @zen_rt_alloc(i64 " + entero_a_cadena(sz_bytes) + ")" + dbg_tag + "\n")
+            sea ci_s: entero = 0
+            mientras ci_s < n_campos:
+                sea ft_z: texto = st.campos_tipos[ci_s]
+                sea ft_ll: texto = tipo_mir_con_structs_a_llvm(ft_z, structs)
+                si ft_ll == "void":
+                    ft_ll = "i64"
+                sea fv_expr: texto = "0"
+                si ci_s < longitud(arg_raws):
+                    sea fv_item: texto = arg_raws[ci_s]
+                    fv_expr = fv_item
+                sea fv_reg: texto = cargar_operando_mir_llvm_ext(fv_expr, ft_ll, es_tipo_sin_signo_backend(ft_z), sid + "_sf" + entero_a_cadena(ci_s), prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                sea fp_r: texto = "%st_fp_" + sid + "_" + entero_a_cadena(ci_s)
+                sea f_al: texto = entero_a_cadena(alineacion_llvm_de_tipo_ir(ft_ll))
+                agregar_elemento(out, "  " + fp_r + " = getelementptr inbounds i64, ptr " + obj_r + ", i64 " + entero_a_cadena(ci_s) + "\n")
+                agregar_elemento(out, "  store " + ft_ll + " " + fv_reg + ", ptr " + fp_r + ", align " + f_al + "\n")
+                ci_s = ci_s + 1
+            si t_ll == "ptr":
+                retornar obj_r
+            retornar emitir_cast_llvm_exacto(obj_r, "ptr", t_ll, verdadero, "%st_cast_" + sid, out)
+
+        # Builtins útiles en expresiones
+        si (c_nom == "entero_a_cadena" o c_nom == "int_to_str") y longitud(arg_raws) >= 1:
+            sea ia_e: texto = arg_raws[0]
+            sea ia_r: texto = cargar_operando_mir_llvm_ext(ia_e, "i64", falso, sid + "_ias", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea s_r: texto = "%ias_" + sid
+            agregar_elemento(out, "  " + s_r + " = call ptr @zen_rt_int_to_str(i64 " + ia_r + ")" + dbg_tag + "\n")
+            retornar s_r
+        si (c_nom == "longitud_cadena" o c_nom == "string_len") y longitud(arg_raws) >= 1:
+            sea ls_e: texto = arg_raws[0]
+            sea ls_r: texto = cargar_operando_mir_llvm_ext(ls_e, "ptr", verdadero, sid + "_sln", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea l_out: texto = "%slen_" + sid
+            agregar_elemento(out, "  " + l_out + " = call i64 @zen_rt_strlen(ptr " + ls_r + ")" + dbg_tag + "\n")
+            si t_ll != "i64":
+                retornar emitir_cast_llvm_exacto(l_out, "i64", t_ll, es_unsigned, "%slenc_" + sid, out)
+            retornar l_out
+
+        si (c_nom == "longitud" o c_nom == "len") y longitud(arg_raws) >= 1:
+            sea ll_e: texto = arg_raws[0]
+            sea ll_r: texto = cargar_operando_mir_llvm_ext(ll_e, "ptr", verdadero, sid + "_llen", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea ll_out: texto = "%llen_" + sid
+            agregar_elemento(out, "  " + ll_out + " = call i64 @zen_rt_list_len(ptr " + ll_r + ")" + dbg_tag + "\n")
+            si t_ll != "i64":
+                retornar emitir_cast_llvm_exacto(ll_out, "i64", t_ll, es_unsigned, "%llenc_" + sid, out)
+            retornar ll_out
+        si (c_nom == "sacar_elemento" o c_nom == "pop") y longitud(arg_raws) >= 1:
+            sea lp_e: texto = arg_raws[0]
+            sea lp_r: texto = cargar_operando_mir_llvm_ext(lp_e, "ptr", verdadero, sid + "_lpop", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea lp_out: texto = "%lpop_" + sid
+            agregar_elemento(out, "  " + lp_out + " = call i64 @zen_rt_list_pop(ptr " + lp_r + ")" + dbg_tag + "\n")
+            si t_ll != "i64":
+                retornar emitir_cast_llvm_exacto(lp_out, "i64", t_ll, es_unsigned, "%lpopc_" + sid, out)
+            retornar lp_out
+
+    # List / index read: xs[i]
+    sea p_lb: entero = buscar_corchete_top_mir(t)
+    si p_lb > 0 y termina_en(t, "]"):
+        sea base_l: texto = recortar_espacios(subcadena(t, 0, p_lb))
+        sea idx_l: texto = recortar_espacios(subcadena(t, p_lb + 1, longitud_cadena(t) - 1))
+        sea lb_reg: texto = cargar_operando_mir_llvm_ext(base_l, "ptr", verdadero, sid + "_lb", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+        sea li_reg: texto = cargar_operando_mir_llvm_ext(idx_l, "i64", falso, sid + "_li", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+        sea lv_reg: texto = "%lget_" + sid
+        agregar_elemento(out, "  " + lv_reg + " = call i64 @zen_rt_list_get(ptr " + lb_reg + ", i64 " + li_reg + ")" + dbg_tag + "\n")
+        si t_ll != "i64":
+            retornar emitir_cast_llvm_exacto(lv_reg, "i64", t_ll, es_unsigned, "%lgetc_" + sid, out)
+        retornar lv_reg
+
+    # Struct field read (p.campo o c.origen.x)
+    sea p_dot: entero = buscar_op_top_mir(t, ".", verdadero)
+    si p_dot > 0:
+        sea base_d: texto = recortar_espacios(subcadena(t, 0, p_dot))
+        sea campo_d: texto = recortar_espacios(subcadena(t, p_dot + 1, longitud_cadena(t)))
+        sea bz: texto = resolver_tipo_zen_expr_mir(base_d, prog, structs, locals, local_zen_types)
+        si longitud_cadena(bz) > 0:
+            sea st_idx_r: entero = buscar_struct_mir(structs, bz)
+            si st_idx_r >= 0:
+                sea st_r: StructMIR = structs[st_idx_r]
+                sea ci_r: entero = buscar_campo_en_struct_mir(st_r, campo_d)
+                si ci_r >= 0:
+                    sea ft_r_z: texto = st_r.campos_tipos[ci_r]
+                    sea ft_r_ll: texto = tipo_mir_con_structs_a_llvm(ft_r_z, structs)
+                    si ft_r_ll == "void":
+                        ft_r_ll = "i64"
+                    sea ptr_r: texto = cargar_operando_mir_llvm_ext(base_d, "ptr", verdadero, sid + "_fobj", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                    agregar_elemento(out, "  %fld_n_" + sid + " = icmp eq ptr " + ptr_r + ", null" + dbg_tag + "\n")
+                    agregar_elemento(out, "  br i1 %fld_n_" + sid + ", label %fld_trap_" + sid + ", label %fld_ok_" + sid + dbg_tag + "\n")
+                    agregar_elemento(out, "fld_trap_" + sid + ":\n")
+                    agregar_elemento(out, "  call void @zen_rt_panic_null()" + dbg_tag + "\n")
+                    agregar_elemento(out, "  unreachable\n")
+                    agregar_elemento(out, "fld_ok_" + sid + ":\n")
+                    sea fp_rd: texto = "%fld_ptr_" + sid
+                    sea fv_rd: texto = "%fld_val_" + sid
+                    sea fal_rd: texto = entero_a_cadena(alineacion_llvm_de_tipo_ir(ft_r_ll))
+                    agregar_elemento(out, "  " + fp_rd + " = getelementptr inbounds i64, ptr " + ptr_r + ", i64 " + entero_a_cadena(ci_r) + "\n")
+                    agregar_elemento(out, "  " + fv_rd + " = load " + ft_r_ll + ", ptr " + fp_rd + ", align " + fal_rd + "\n")
+                    si ft_r_ll != t_ll:
+                        retornar emitir_cast_llvm_exacto(fv_rd, ft_r_ll, t_ll, es_unsigned o es_tipo_sin_signo_backend(ft_r_z), "%fld_c_" + sid, out)
+                    retornar fv_rd
+
     retornar valor_cero_llvm_mir(t_ll)
+
+funcion cargar_operando_mir_llvm(expr: texto, t_ll: texto, es_unsigned: booleano, sid: texto, locals: lista, local_types: lista, local_zen_types: lista, out: lista) -> texto:
+    sea dummy_prog: ProgramaMIR = ProgramaMIR([], [], [])
+    sea dummy_str: lista = []
+    retornar cargar_operando_mir_llvm_ext(expr, t_ll, es_unsigned, sid, dummy_prog, [], locals, local_types, local_zen_types, dummy_str, "", out)
 
 funcion not_es_const_no_cero_mir(op_s: texto) -> booleano:
     sea t: texto = recortar_espacios(op_s)
@@ -70,28 +640,31 @@ funcion not_es_const_no_cero_mir(op_s: texto) -> booleano:
         retornar t == "0"
     retornar verdadero
 
-funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, es_unsigned: booleano, sid: texto, locals: lista, local_types: lista, local_zen_types: lista, out: lista) -> texto:
+funcion emitir_binaria_mir_si_aplica_ext(izq: texto, t_ll: texto, es_unsigned: booleano, sid: texto, prog: ProgramaMIR, structs: lista, locals: lista, local_types: lista, local_zen_types: lista, str_lits: lista, dbg_tag: texto, out: lista) -> texto:
+    sea t_expr: texto = quitar_parens_mir(izq)
     sea log_ops: lista = [" || ", " o ", " && ", " y "]
     sea log_insts: lista = ["or", "or", "and", "and"]
     sea lgi: entero = 0
     mientras lgi < longitud(log_ops):
         sea lsep: texto = log_ops[lgi]
-        sea lp: entero = buscar_cadena(izq, lsep, 0)
+        sea l_ins: texto = log_insts[lgi]
+        sea lp: entero = buscar_op_top_mir(t_expr, lsep, verdadero)
         si lp > 0:
-            sea ll_s: texto = recortar_espacios(subcadena(izq, 0, lp))
-            sea lr_s: texto = recortar_espacios(subcadena(izq, lp + longitud_cadena(lsep), longitud_cadena(izq)))
-            sea l_reg: texto = emitir_binaria_mir_si_aplica(ll_s, "i1", falso, sid + "_la", locals, local_types, local_zen_types, out)
+            sea ll_s: texto = recortar_espacios(subcadena(t_expr, 0, lp))
+            sea lr_s: texto = recortar_espacios(subcadena(t_expr, lp + longitud_cadena(lsep), longitud_cadena(t_expr)))
+            sea l_reg: texto = emitir_binaria_mir_si_aplica_ext(ll_s, "i1", falso, sid + "_la", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
             si longitud_cadena(l_reg) == 0:
-                l_reg = cargar_operando_mir_llvm(ll_s, "i1", falso, sid + "_la", locals, local_types, local_zen_types, out)
-            sea r_reg: texto = emitir_binaria_mir_si_aplica(lr_s, "i1", falso, sid + "_lb", locals, local_types, local_zen_types, out)
+                l_reg = cargar_operando_mir_llvm_ext(ll_s, "i1", falso, sid + "_la", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea r_reg: texto = emitir_binaria_mir_si_aplica_ext(lr_s, "i1", falso, sid + "_lb", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
             si longitud_cadena(r_reg) == 0:
-                r_reg = cargar_operando_mir_llvm(lr_s, "i1", falso, sid + "_lb", locals, local_types, local_zen_types, out)
+                r_reg = cargar_operando_mir_llvm_ext(lr_s, "i1", falso, sid + "_lb", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
             sea l_res: texto = "%log_" + sid
-            agregar_elemento(out, "  " + l_res + " = " + log_insts[lgi] + " i1 " + l_reg + ", " + r_reg + "\n")
+            agregar_elemento(out, "  " + l_res + " = " + l_ins + " i1 " + l_reg + ", " + r_reg + dbg_tag + "\n")
             si t_ll != "i1":
                 retornar emitir_cast_llvm_exacto(l_res, "i1", t_ll, verdadero, "%logx_" + sid, out)
             retornar l_res
         lgi = lgi + 1
+
     sea cmp_ops: lista = [" == ", " != ", " <= ", " >= ", " < ", " > "]
     sea cmp_s: lista = ["eq", "ne", "sle", "sge", "slt", "sgt"]
     sea cmp_u: lista = ["eq", "ne", "ule", "uge", "ult", "ugt"]
@@ -99,47 +672,78 @@ funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, es_unsigned: boole
     sea ci: entero = 0
     mientras ci < longitud(cmp_ops):
         sea csep: texto = cmp_ops[ci]
-        sea cp: entero = buscar_cadena(izq, csep, 0)
+        sea cp: entero = buscar_op_top_mir(t_expr, csep, falso)
         si cp > 0:
-            sea cl_s: texto = recortar_espacios(subcadena(izq, 0, cp))
-            sea cr_s: texto = recortar_espacios(subcadena(izq, cp + longitud_cadena(csep), longitud_cadena(izq)))
+            sea cl_s: texto = recortar_espacios(subcadena(t_expr, 0, cp))
+            sea cr_s: texto = recortar_espacios(subcadena(t_expr, cp + longitud_cadena(csep), longitud_cadena(t_expr)))
+            si (ci == 0 o ci == 1) y (expr_es_texto_mir(cl_s, prog, structs, locals, local_types, local_zen_types) o expr_es_texto_mir(cr_s, prog, structs, locals, local_types, local_zen_types)):
+                sea sa: texto = cargar_operando_mir_llvm_ext(cl_s, "ptr", verdadero, sid + "_sa", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                sea sb: texto = cargar_operando_mir_llvm_ext(cr_s, "ptr", verdadero, sid + "_sb", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                sea eq_raw: texto = "%seq_" + sid
+                sea creg_s: texto = "%cmp_" + sid
+                agregar_elemento(out, "  " + eq_raw + " = call i64 @zen_rt_streq(ptr " + sa + ", ptr " + sb + ")" + dbg_tag + "\n")
+                sea pred_s: texto = "ne"
+                si ci == 1:
+                    pred_s = "eq"
+                agregar_elemento(out, "  " + creg_s + " = icmp " + pred_s + " i64 " + eq_raw + ", 0" + dbg_tag + "\n")
+                si t_ll != "i1":
+                    retornar emitir_cast_llvm_exacto(creg_s, "i1", t_ll, verdadero, "%cmpx_" + sid, out)
+                retornar creg_s
             sea op_t: texto = "i64"
             sea op_u: booleano = es_unsigned
             sea li_idx: entero = buscar_idx_local_mir(locals, sanitizar_ssa_mir(cl_s))
             si li_idx >= 0:
-                op_t = local_types[li_idx]
-                op_u = es_tipo_sin_signo_backend(local_zen_types[li_idx])
-            sino si es_literal_flotante_mir(cl_s) o es_literal_flotante_mir(cr_s):
+                sea l_tp_c: texto = local_types[li_idx]
+                sea l_zp_c: texto = local_zen_types[li_idx]
+                op_t = l_tp_c
+                op_u = es_tipo_sin_signo_backend(l_zp_c)
+            sino si expr_es_flotante_mir(cl_s, prog, structs, locals, local_types, local_zen_types) o expr_es_flotante_mir(cr_s, prog, structs, locals, local_types, local_zen_types):
                 op_t = "double"
-            sea ca: texto = cargar_operando_mir_llvm(cl_s, op_t, op_u, sid + "_ca", locals, local_types, local_zen_types, out)
-            sea cb: texto = cargar_operando_mir_llvm(cr_s, op_t, op_u, sid + "_cb", locals, local_types, local_zen_types, out)
+            sea ca: texto = cargar_operando_mir_llvm_ext(cl_s, op_t, op_u, sid + "_ca", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea cb: texto = cargar_operando_mir_llvm_ext(cr_s, op_t, op_u, sid + "_cb", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
             sea creg: texto = "%cmp_" + sid
             si es_flotante_llvm_exacto(op_t):
-                agregar_elemento(out, "  " + creg + " = fcmp " + cmp_f[ci] + " " + op_t + " " + ca + ", " + cb + "\n")
+                sea cf_pred: texto = cmp_f[ci]
+                agregar_elemento(out, "  " + creg + " = fcmp " + cf_pred + " " + op_t + " " + ca + ", " + cb + dbg_tag + "\n")
             sino:
                 sea pred: texto = cmp_s[ci]
                 si op_u:
                     pred = cmp_u[ci]
-                agregar_elemento(out, "  " + creg + " = icmp " + pred + " " + op_t + " " + ca + ", " + cb + "\n")
+                agregar_elemento(out, "  " + creg + " = icmp " + pred + " " + op_t + " " + ca + ", " + cb + dbg_tag + "\n")
             si t_ll != "i1":
                 retornar emitir_cast_llvm_exacto(creg, "i1", t_ll, verdadero, "%cmpx_" + sid, out)
             retornar creg
         ci = ci + 1
+
+    # String concatenation (+)
+    sea p_str_cat: entero = buscar_op_top_mir(t_expr, " + ", verdadero)
+    si p_str_cat > 0:
+        sea cat_l: texto = subcadena(t_expr, 0, p_str_cat)
+        sea cat_r: texto = subcadena(t_expr, p_str_cat + 3, longitud_cadena(t_expr))
+        si t_ll == "ptr" o expr_es_texto_mir(cat_l, prog, structs, locals, local_types, local_zen_types) o expr_es_texto_mir(cat_r, prog, structs, locals, local_types, local_zen_types):
+            sea sa_c: texto = cargar_operando_mir_llvm_ext(cat_l, "ptr", verdadero, sid + "_ca", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea sb_c: texto = cargar_operando_mir_llvm_ext(cat_r, "ptr", verdadero, sid + "_cb", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea cat_reg: texto = "%strcat_" + sid
+            agregar_elemento(out, "  " + cat_reg + " = call ptr @zen_rt_strcat(ptr " + sa_c + ", ptr " + sb_c + ")" + dbg_tag + "\n")
+            retornar cat_reg
+
     si t_ll == "ptr" o t_ll == "void":
         retornar ""
-    sea ops: lista = [" << ", " >> ", " + ", " - ", " * ", " / ", " % ", " & ", " | ", " ^ "]
-    sea ll_s: lista = ["shl", "ashr", "add", "sub", "mul", "sdiv", "srem", "and", "or", "xor"]
-    sea ll_u: lista = ["shl", "lshr", "add", "sub", "mul", "udiv", "urem", "and", "or", "xor"]
-    sea ll_f: lista = ["", "", "fadd", "fsub", "fmul", "fdiv", "frem", "", "", ""]
+
+    # Ordered lowest-to-highest precedence levels (scanned right-to-left for left associativity)
+    sea ops: lista = [" | ", " ^ ", " & ", " << ", " >> ", " + ", " - ", " * ", " / ", " % "]
+    sea ll_s: lista = ["or", "xor", "and", "shl", "ashr", "add", "sub", "mul", "sdiv", "srem"]
+    sea ll_u: lista = ["or", "xor", "and", "shl", "lshr", "add", "sub", "mul", "udiv", "urem"]
+    sea ll_f: lista = ["", "", "", "", "", "fadd", "fsub", "fmul", "fdiv", "frem"]
     sea oi: entero = 0
     mientras oi < longitud(ops):
         sea sep: texto = ops[oi]
-        sea p: entero = buscar_cadena(izq, sep, 0)
+        sea p: entero = buscar_op_top_mir(t_expr, sep, verdadero)
         si p > 0:
-            sea lhs_s: texto = subcadena(izq, 0, p)
-            sea rhs_s: texto = subcadena(izq, p + longitud_cadena(sep), longitud_cadena(izq))
-            sea op_a: texto = cargar_operando_mir_llvm(lhs_s, t_ll, es_unsigned, sid + "_a", locals, local_types, local_zen_types, out)
-            sea op_b: texto = cargar_operando_mir_llvm(rhs_s, t_ll, es_unsigned, sid + "_b", locals, local_types, local_zen_types, out)
+            sea lhs_s: texto = subcadena(t_expr, 0, p)
+            sea rhs_s: texto = subcadena(t_expr, p + longitud_cadena(sep), longitud_cadena(t_expr))
+            sea op_a: texto = cargar_operando_mir_llvm_ext(lhs_s, t_ll, es_unsigned, sid + "_a", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea op_b: texto = cargar_operando_mir_llvm_ext(rhs_s, t_ll, es_unsigned, sid + "_b", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
             sea inst: texto = ll_s[oi]
             si es_flotante_llvm_exacto(t_ll):
                 inst = ll_f[oi]
@@ -148,10 +752,10 @@ funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, es_unsigned: boole
             sino si es_unsigned:
                 inst = ll_u[oi]
             si (inst == "sdiv" o inst == "udiv" o inst == "srem" o inst == "urem") y (not_es_const_no_cero_mir(op_b)):
-                agregar_elemento(out, "  %dz_chk_" + sid + " = icmp eq " + t_ll + " " + op_b + ", " + valor_cero_llvm_mir(t_ll) + "\n")
-                agregar_elemento(out, "  br i1 %dz_chk_" + sid + ", label %dz_trap_" + sid + ", label %dz_ok_" + sid + "\n")
+                agregar_elemento(out, "  %dz_chk_" + sid + " = icmp eq " + t_ll + " " + op_b + ", " + valor_cero_llvm_mir(t_ll) + dbg_tag + "\n")
+                agregar_elemento(out, "  br i1 %dz_chk_" + sid + ", label %dz_trap_" + sid + ", label %dz_ok_" + sid + dbg_tag + "\n")
                 agregar_elemento(out, "dz_trap_" + sid + ":\n")
-                agregar_elemento(out, "  call void @zen_rt_panic_div_zero()\n")
+                agregar_elemento(out, "  call void @zen_rt_panic_div_zero()" + dbg_tag + "\n")
                 agregar_elemento(out, "  unreachable\n")
                 agregar_elemento(out, "dz_ok_" + sid + ":\n")
             sea res_reg: texto = "%bin_" + sid
@@ -159,6 +763,11 @@ funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, es_unsigned: boole
             retornar res_reg
         oi = oi + 1
     retornar ""
+
+funcion emitir_binaria_mir_si_aplica(izq: texto, t_ll: texto, es_unsigned: booleano, sid: texto, locals: lista, local_types: lista, local_zen_types: lista, out: lista) -> texto:
+    sea dummy_prog: ProgramaMIR = ProgramaMIR([], [], [])
+    sea dummy_str: lista = []
+    retornar emitir_binaria_mir_si_aplica_ext(izq, t_ll, es_unsigned, sid, dummy_prog, [], locals, local_types, local_zen_types, dummy_str, "", out)
 
 funcion emitir_chequeo_limites_slice_ir(idx_reg: texto, len_reg: texto, sid: texto, out: lista) -> entero:
     agregar_elemento(out, emitir_bounds_check_oob_ir(idx_reg, len_reg, sid))
@@ -172,7 +781,9 @@ funcion registrar_dbg_linea_mir(dbg_lines: lista, dbg_scopes: lista, scope_id: e
     sea key_s: texto = entero_a_cadena(scope_id)
     sea i: entero = 0
     mientras i < longitud(dbg_lines):
-        si dbg_lines[i] == key_l y dbg_scopes[i] == key_s:
+        sea dli: texto = dbg_lines[i]
+        sea dsi: texto = dbg_scopes[i]
+        si dli == key_l y dsi == key_s:
             retornar ", !dbg !" + entero_a_cadena(base_loc_id + i)
         i = i + 1
     agregar_elemento(dbg_lines, key_l)
@@ -187,10 +798,27 @@ funcion dividir_args_csv_mir(raw: texto) -> lista:
         retornar res
     sea ini: entero = 0
     sea i: entero = 0
+    sea prof: entero = 0
+    sea en_str: booleano = falso
     mientras i <= n:
         sea es_fin_arg: booleano = (i == n)
-        si no es_fin_arg y caracter_en(t, i) == 44:
-            es_fin_arg = verdadero
+        si no es_fin_arg:
+            sea ch: entero = caracter_en(t, i)
+            si en_str:
+                si ch == 92 y i + 1 < n:
+                    i = i + 2
+                    continuar
+                si ch == 34:
+                    en_str = falso
+            sino:
+                si ch == 34:
+                    en_str = verdadero
+                sino si ch == 40 o ch == 91 o ch == 123:
+                    prof = prof + 1
+                sino si (ch == 41 o ch == 93 o ch == 125) y prof > 0:
+                    prof = prof - 1
+                sino si ch == 44 y prof == 0:
+                    es_fin_arg = verdadero
         si es_fin_arg:
             sea seg: texto = recortar_espacios(subcadena(t, ini, i))
             si longitud_cadena(seg) > 0:
@@ -208,7 +836,7 @@ funcion buscar_fn_en_programa_mir(prog: ProgramaMIR, nombre: texto) -> entero:
         i = i + 1
     retornar -1
 
-funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: ProgramaMIR, scope_id: entero, base_loc_id: entero, locals: lista, local_types: lista, local_zen_types: lista, drop_flags: lista, ret_ll: texto, ret_unsigned: booleano, dbg_lines: lista, dbg_scopes: lista, out: lista) -> entero:
+funcion emitir_ins_mir_a_llvm_ext(ins: InstruccionMIR, idx_ins: entero, prog: ProgramaMIR, structs: lista, scope_id: entero, base_loc_id: entero, locals: lista, local_types: lista, local_zen_types: lista, drop_flags: lista, ret_ll: texto, ret_unsigned: booleano, dbg_lines: lista, dbg_scopes: lista, str_lits: lista, out: lista) -> entero:
     sea op: texto = ins.op
     sea dst_raw: texto = recortar_espacios(ins.destino)
     sea dst: texto = sanitizar_ssa_mir(dst_raw)
@@ -218,8 +846,10 @@ funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: Progra
     sea t_zen: texto = ins.tipo_dest
     sea d_idx: entero = buscar_idx_local_mir(locals, dst)
     si d_idx >= 0:
-        t_ll = local_types[d_idx]
-        t_zen = local_zen_types[d_idx]
+        sea lt_d: texto = local_types[d_idx]
+        sea lz_d: texto = local_zen_types[d_idx]
+        t_ll = lt_d
+        t_zen = lz_d
     si t_ll == "void":
         t_ll = "i64"
     sea t_unsigned: booleano = es_tipo_sin_signo_backend(t_zen)
@@ -229,33 +859,35 @@ funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: Progra
     sea dbg_tag: texto = registrar_dbg_linea_mir(dbg_lines, dbg_scopes, scope_id, ins.linea, base_loc_id)
     agregar_elemento(out, "  ; MIR L" + entero_a_cadena(ins.linea) + " [" + op + "] " + dst_raw + " <- " + izq + "\n")
     si op == "bounds_check":
-        sea idx_v: texto = cargar_operando_mir_llvm(izq, "i64", falso, sid + "_bci", locals, local_types, local_zen_types, out)
+        sea idx_v: texto = cargar_operando_mir_llvm_ext(izq, "i64", falso, sid + "_bci", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
         sea len_expr: texto = recortar_espacios(der)
         si longitud_cadena(len_expr) == 0 o len_expr == "0":
-            agregar_elemento(out, "  %bc_neg_" + sid + " = icmp slt i64 " + idx_v + ", 0\n")
-            agregar_elemento(out, "  br i1 %bc_neg_" + sid + ", label %bc_trap_" + sid + ", label %bc_ok_" + sid + "\n")
+            agregar_elemento(out, "  %bc_neg_" + sid + " = icmp slt i64 " + idx_v + ", 0" + dbg_tag + "\n")
+            agregar_elemento(out, "  br i1 %bc_neg_" + sid + ", label %bc_trap_" + sid + ", label %bc_ok_" + sid + dbg_tag + "\n")
             agregar_elemento(out, "bc_trap_" + sid + ":\n")
             agregar_elemento(out, "  call void @zen_rt_panic_oob(i64 " + idx_v + ", i64 0)" + dbg_tag + "\n")
             agregar_elemento(out, "  unreachable\n")
             agregar_elemento(out, "bc_ok_" + sid + ":\n")
             retornar 0
         sea c_idx: entero = buscar_idx_local_mir(locals, sanitizar_ssa_mir(len_expr))
-        si c_idx >= 0 y local_types[c_idx] == "ptr":
-            sea c_nm: texto = sanitizar_ssa_mir(len_expr)
-            agregar_elemento(out, "  %bc_lp_" + sid + " = load ptr, ptr %" + c_nm + "_slot, align 8\n")
-            agregar_elemento(out, emitir_null_check_ir("%bc_lp_" + sid, sid + "_l"))
-            agregar_elemento(out, "  %bc_ll_" + sid + " = load i64, ptr %bc_lp_" + sid + ", align 8\n")
-            emitir_chequeo_limites_slice_ir(idx_v, "%bc_ll_" + sid, sid, out)
-            retornar 0
-        sea len_v: texto = cargar_operando_mir_llvm(len_expr, "i64", falso, sid + "_bcl", locals, local_types, local_zen_types, out)
+        si c_idx >= 0:
+            sea c_ll_b: texto = local_types[c_idx]
+            si c_ll_b == "ptr":
+                sea c_nm: texto = sanitizar_ssa_mir(len_expr)
+                agregar_elemento(out, "  %bc_lp_" + sid + " = load ptr, ptr %" + c_nm + "_slot, align 8" + dbg_tag + "\n")
+                agregar_elemento(out, emitir_null_check_ir("%bc_lp_" + sid, sid + "_l"))
+                agregar_elemento(out, "  %bc_ll_" + sid + " = load i64, ptr %bc_lp_" + sid + ", align 8" + dbg_tag + "\n")
+                emitir_chequeo_limites_slice_ir(idx_v, "%bc_ll_" + sid, sid, out)
+                retornar 0
+        sea len_v: texto = cargar_operando_mir_llvm_ext(len_expr, "i64", falso, sid + "_bcl", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
         emitir_chequeo_limites_slice_ir(idx_v, len_v, sid, out)
         retornar 0
     si op == "null_check":
-        sea np_v: texto = cargar_operando_mir_llvm(izq, "ptr", verdadero, sid + "_nc", locals, local_types, local_zen_types, out)
+        sea np_v: texto = cargar_operando_mir_llvm_ext(izq, "ptr", verdadero, sid + "_nc", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
         agregar_elemento(out, emitir_null_check_ir(np_v, sid))
         retornar 0
     si op == "try_unwrap":
-        sea tv_r: texto = cargar_operando_mir_llvm(izq, t_ll, t_unsigned, sid + "_tu", locals, local_types, local_zen_types, out)
+        sea tv_r: texto = cargar_operando_mir_llvm_ext(izq, t_ll, t_unsigned, sid + "_tu", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
         si t_ll == "ptr":
             agregar_elemento(out, "  %tu_bad_" + sid + " = icmp eq ptr " + tv_r + ", null" + dbg_tag + "\n")
         sino si t_ll == "i1":
@@ -309,10 +941,52 @@ funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: Progra
             agregar_elemento(out, "  store " + t_ll + " %dr_v_" + sid + ", ptr %" + dst + "_slot, align " + al_s + dbg_tag + "\n")
         retornar 0
     si op == "call":
+        si izq == "mostrar" o izq == "print":
+            sea pr_args: lista = dividir_args_csv_mir(der)
+            si longitud(pr_args) >= 1:
+                sea pr_e: texto = pr_args[0]
+                si expr_es_texto_mir(pr_e, prog, structs, locals, local_types, local_zen_types):
+                    sea ps_r: texto = cargar_operando_mir_llvm_ext(pr_e, "ptr", verdadero, sid + "_prs", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                    agregar_elemento(out, "  call void @zen_rt_print_str(ptr " + ps_r + ")" + dbg_tag + "\n")
+                sino si expr_es_flotante_mir(pr_e, prog, structs, locals, local_types, local_zen_types):
+                    sea pf_r: texto = cargar_operando_mir_llvm_ext(pr_e, "double", falso, sid + "_prf", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                    agregar_elemento(out, "  call void @zen_rt_print_f64(double " + pf_r + ")" + dbg_tag + "\n")
+                sino si expr_es_booleano_mir(pr_e, prog, structs, locals, local_types, local_zen_types):
+                    sea pb_r: texto = cargar_operando_mir_llvm_ext(pr_e, "i1", verdadero, sid + "_prb", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                    sea pb_s: texto = "%prb_s_" + sid
+                    agregar_elemento(out, "  " + pb_s + " = select i1 " + pb_r + ", ptr @.str_mir_true, ptr @.str_mir_false" + dbg_tag + "\n")
+                    agregar_elemento(out, "  call void @zen_rt_print_str(ptr " + pb_s + ")" + dbg_tag + "\n")
+                sino:
+                    sea pi_r: texto = cargar_operando_mir_llvm_ext(pr_e, "i64", falso, sid + "_pri", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                    agregar_elemento(out, "  call void @zen_rt_print_i64(i64 " + pi_r + ")" + dbg_tag + "\n")
+            retornar 0
+
+        si izq == "agregar_elemento" o izq == "push":
+            sea push_args: lista = dividir_args_csv_mir(der)
+            si longitud(push_args) >= 2:
+                sea pl_e: texto = push_args[0]
+                sea pv_e: texto = push_args[1]
+                sea pl_r: texto = cargar_operando_mir_llvm_ext(pl_e, "ptr", verdadero, sid + "_pl", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                sea pv_i64: texto = ""
+                sea pv_idx: entero = buscar_idx_local_mir(locals, sanitizar_ssa_mir(pv_e))
+                sea pv_es_ptr: booleano = expr_es_texto_mir(pv_e, prog, structs, locals, local_types, local_zen_types)
+                si no pv_es_ptr y pv_idx >= 0:
+                    sea pv_ll_t: texto = local_types[pv_idx]
+                    si pv_ll_t == "ptr":
+                        pv_es_ptr = verdadero
+                si pv_es_ptr:
+                    sea pv_p: texto = cargar_operando_mir_llvm_ext(pv_e, "ptr", verdadero, sid + "_pvp", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                    pv_i64 = "%pusht_" + sid
+                    agregar_elemento(out, "  " + pv_i64 + " = ptrtoint ptr " + pv_p + " to i64\n")
+                sino:
+                    pv_i64 = cargar_operando_mir_llvm_ext(pv_e, "i64", falso, sid + "_pvi", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                agregar_elemento(out, "  %push_" + sid + " = call i64 @zen_rt_list_push(ptr " + pl_r + ", i64 " + pv_i64 + ")" + dbg_tag + "\n")
+            retornar 0
+
         sea callee_idx: entero = buscar_fn_en_programa_mir(prog, izq)
         si callee_idx >= 0:
             sea callee: FuncionMIR = prog.funciones[callee_idx]
-            sea c_ret: texto = tipo_mir_a_llvm(callee.retorno)
+            sea c_ret: texto = tipo_mir_con_structs_a_llvm(callee.retorno, structs)
             sea arg_raws: lista = dividir_args_csv_mir(der)
             sea arg_parts: lista = []
             sea ai: entero = 0
@@ -321,13 +995,14 @@ funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: Progra
                 sea ap_z: texto = "entero"
                 si ai < longitud(callee.tipos_params):
                     ap_z = callee.tipos_params[ai]
-                    sea ap_c: texto = tipo_mir_a_llvm(ap_z)
+                    sea ap_c: texto = tipo_mir_con_structs_a_llvm(ap_z, structs)
                     si ap_c != "void":
                         ap_ll = ap_c
                 sea av_expr: texto = "0"
                 si ai < longitud(arg_raws):
-                    av_expr = arg_raws[ai]
-                sea av_reg: texto = cargar_operando_mir_llvm(av_expr, ap_ll, es_tipo_sin_signo_backend(ap_z), sid + "_p" + entero_a_cadena(ai), locals, local_types, local_zen_types, out)
+                    sea arg_i_s: texto = arg_raws[ai]
+                    av_expr = arg_i_s
+                sea av_reg: texto = cargar_operando_mir_llvm_ext(av_expr, ap_ll, es_tipo_sin_signo_backend(ap_z), sid + "_p" + entero_a_cadena(ai), prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
                 si ai > 0:
                     agregar_elemento(arg_parts, ", ")
                 agregar_elemento(arg_parts, ap_ll + " " + av_reg)
@@ -344,17 +1019,27 @@ funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: Progra
                         c_final = emitir_cast_llvm_exacto(cret_r, c_ret, t_ll, es_tipo_sin_signo_backend(callee.retorno), "%ccast_" + sid, out)
                     agregar_elemento(out, "  store " + t_ll + " " + c_final + ", ptr %" + dst + "_slot, align " + al_s + dbg_tag + "\n")
             retornar 0
+
+        # Struct constructor assigned via op == "call"
+        sea st_call_idx: entero = buscar_struct_mir(structs, izq)
+        si st_call_idx >= 0 y longitud_cadena(dst_raw) > 0 y es_local_en_lista_mir(locals, dst):
+            sea st_val: texto = cargar_operando_mir_llvm_ext(izq + "(" + der + ")", t_ll, t_unsigned, sid + "_stc", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            agregar_elemento(out, "  store " + t_ll + " " + st_val + ", ptr %" + dst + "_slot, align " + al_s + dbg_tag + "\n")
+            retornar 0
+
+        # Builtins called as expressions
         si longitud_cadena(dst_raw) > 0 y es_local_en_lista_mir(locals, dst):
-            agregar_elemento(out, "  store " + t_ll + " " + valor_cero_llvm_mir(t_ll) + ", ptr %" + dst + "_slot, align " + al_s + dbg_tag + "\n")
+            sea b_val: texto = cargar_operando_mir_llvm_ext(izq + "(" + der + ")", t_ll, t_unsigned, sid + "_bi", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            agregar_elemento(out, "  store " + t_ll + " " + b_val + ", ptr %" + dst + "_slot, align " + al_s + dbg_tag + "\n")
         retornar 0
     si op == "return_val":
         si ret_ll != "void" y longitud_cadena(izq) > 0:
             sea r_al: texto = entero_a_cadena(alineacion_llvm_de_tipo_ir(ret_ll))
-            sea rv_bin: texto = emitir_binaria_mir_si_aplica(izq, ret_ll, ret_unsigned, sid + "_r", locals, local_types, local_zen_types, out)
+            sea rv_bin: texto = emitir_binaria_mir_si_aplica_ext(izq, ret_ll, ret_unsigned, sid + "_r", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
             si longitud_cadena(rv_bin) > 0:
                 agregar_elemento(out, "  store " + ret_ll + " " + rv_bin + ", ptr %__zen_ret_slot, align " + r_al + dbg_tag + "\n")
             sino:
-                sea rv_val: texto = cargar_operando_mir_llvm(izq, ret_ll, ret_unsigned, sid + "_rv", locals, local_types, local_zen_types, out)
+                sea rv_val: texto = cargar_operando_mir_llvm_ext(izq, ret_ll, ret_unsigned, sid + "_rv", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
                 agregar_elemento(out, "  store " + ret_ll + " " + rv_val + ", ptr %__zen_ret_slot, align " + r_al + dbg_tag + "\n")
         retornar 0
     si op == "assign" o op == "move" o op == "clone":
@@ -362,14 +1047,70 @@ funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: Progra
             sea izq_s: texto = sanitizar_ssa_mir(izq)
             si contiene_texto_lista_mir(drop_flags, izq_s):
                 agregar_elemento(out, "  store i1 false, ptr %__drop_flag_" + izq_s + ", align 1" + dbg_tag + "\n")
+        # List index write: xs[i] = izq
+        sea p_lb_w: entero = buscar_corchete_top_mir(dst_raw)
+        si p_lb_w > 0 y termina_en(dst_raw, "]"):
+            sea base_lw: texto = recortar_espacios(subcadena(dst_raw, 0, p_lb_w))
+            sea idx_lw: texto = recortar_espacios(subcadena(dst_raw, p_lb_w + 1, longitud_cadena(dst_raw) - 1))
+            sea lbw_reg: texto = cargar_operando_mir_llvm_ext(base_lw, "ptr", verdadero, sid + "_lbw", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea liw_reg: texto = cargar_operando_mir_llvm_ext(idx_lw, "i64", falso, sid + "_liw", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            sea val_lw_i64: texto = ""
+            sea lw_idx: entero = buscar_idx_local_mir(locals, sanitizar_ssa_mir(izq))
+            sea lw_es_ptr: booleano = expr_es_texto_mir(izq, prog, structs, locals, local_types, local_zen_types)
+            si no lw_es_ptr y lw_idx >= 0:
+                sea lw_ll_t: texto = local_types[lw_idx]
+                si lw_ll_t == "ptr":
+                    lw_es_ptr = verdadero
+            si lw_es_ptr:
+                sea lw_p: texto = cargar_operando_mir_llvm_ext(izq, "ptr", verdadero, sid + "_lwp", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                val_lw_i64 = "%lwt_" + sid
+                agregar_elemento(out, "  " + val_lw_i64 + " = ptrtoint ptr " + lw_p + " to i64\n")
+            sino:
+                val_lw_i64 = cargar_operando_mir_llvm_ext(izq, "i64", falso, sid + "_lwi", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+            agregar_elemento(out, "  %lset_" + sid + " = call i64 @zen_rt_list_set(ptr " + lbw_reg + ", i64 " + liw_reg + ", i64 " + val_lw_i64 + ")" + dbg_tag + "\n")
+            retornar 0
+        # Field write: base.campo = izq (incluye encadenados c.origen.x = val)
+        sea p_dot_w: entero = buscar_op_top_mir(dst_raw, ".", verdadero)
+        si p_dot_w > 0:
+            sea base_w: texto = recortar_espacios(subcadena(dst_raw, 0, p_dot_w))
+            sea campo_w: texto = recortar_espacios(subcadena(dst_raw, p_dot_w + 1, longitud_cadena(dst_raw)))
+            sea bw_z: texto = resolver_tipo_zen_expr_mir(base_w, prog, structs, locals, local_zen_types)
+            si longitud_cadena(bw_z) > 0:
+                sea st_w_idx: entero = buscar_struct_mir(structs, bw_z)
+                si st_w_idx >= 0:
+                    sea st_w: StructMIR = structs[st_w_idx]
+                    sea ci_w: entero = buscar_campo_en_struct_mir(st_w, campo_w)
+                    si ci_w >= 0:
+                        sea fw_z: texto = st_w.campos_tipos[ci_w]
+                        sea fw_ll: texto = tipo_mir_con_structs_a_llvm(fw_z, structs)
+                        si fw_ll == "void":
+                            fw_ll = "i64"
+                        sea fw_al: texto = entero_a_cadena(alineacion_llvm_de_tipo_ir(fw_ll))
+                        sea w_val: texto = cargar_operando_mir_llvm_ext(izq, fw_ll, es_tipo_sin_signo_backend(fw_z), sid + "_fw", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                        sea ptr_w: texto = cargar_operando_mir_llvm_ext(base_w, "ptr", verdadero, sid + "_fwobj", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
+                        agregar_elemento(out, "  %fw_n_" + sid + " = icmp eq ptr " + ptr_w + ", null" + dbg_tag + "\n")
+                        agregar_elemento(out, "  br i1 %fw_n_" + sid + ", label %fw_trap_" + sid + ", label %fw_ok_" + sid + dbg_tag + "\n")
+                        agregar_elemento(out, "fw_trap_" + sid + ":\n")
+                        agregar_elemento(out, "  call void @zen_rt_panic_null()" + dbg_tag + "\n")
+                        agregar_elemento(out, "  unreachable\n")
+                        agregar_elemento(out, "fw_ok_" + sid + ":\n")
+                        sea fp_w: texto = "%fw_ptr_" + sid
+                        agregar_elemento(out, "  " + fp_w + " = getelementptr inbounds i64, ptr " + ptr_w + ", i64 " + entero_a_cadena(ci_w) + dbg_tag + "\n")
+                        agregar_elemento(out, "  store " + fw_ll + " " + w_val + ", ptr " + fp_w + ", align " + fw_al + dbg_tag + "\n")
+            retornar 0
+
         si longitud_cadena(dst_raw) == 0 o no es_local_en_lista_mir(locals, dst):
             retornar 0
         si contiene_texto_lista_mir(drop_flags, dst):
             agregar_elemento(out, "  store i1 true, ptr %__drop_flag_" + dst + ", align 1" + dbg_tag + "\n")
-        sea bin_reg: texto = emitir_binaria_mir_si_aplica(izq, t_ll, t_unsigned, sid, locals, local_types, local_zen_types, out)
+        sea bin_reg: texto = emitir_binaria_mir_si_aplica_ext(izq, t_ll, t_unsigned, sid, prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
         si longitud_cadena(bin_reg) > 0:
             agregar_elemento(out, "  store " + t_ll + " " + bin_reg + ", ptr %" + dst + "_slot, align " + al_s + dbg_tag + "\n")
             retornar 0
-        sea op_val: texto = cargar_operando_mir_llvm(izq, t_ll, t_unsigned, sid + "_mv", locals, local_types, local_zen_types, out)
+        sea op_val: texto = cargar_operando_mir_llvm_ext(izq, t_ll, t_unsigned, sid + "_mv", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag, out)
         agregar_elemento(out, "  store " + t_ll + " " + op_val + ", ptr %" + dst + "_slot, align " + al_s + dbg_tag + "\n")
     retornar 0
+
+funcion emitir_ins_mir_a_llvm(ins: InstruccionMIR, idx_ins: entero, prog: ProgramaMIR, scope_id: entero, base_loc_id: entero, locals: lista, local_types: lista, local_zen_types: lista, drop_flags: lista, ret_ll: texto, ret_unsigned: booleano, dbg_lines: lista, dbg_scopes: lista, out: lista) -> entero:
+    sea dummy_str: lista = []
+    retornar emitir_ins_mir_a_llvm_ext(ins, idx_ins, prog, [], scope_id, base_loc_id, locals, local_types, local_zen_types, drop_flags, ret_ll, ret_unsigned, dbg_lines, dbg_scopes, dummy_str, out)

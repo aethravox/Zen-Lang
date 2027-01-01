@@ -173,12 +173,87 @@ funcion es_literal_entero_mir(s: texto) -> booleano:
         si n == 1:
             retornar falso
         i = 1
+    si i + 2 <= n y caracter_en(t, i) == 48 y (caracter_en(t, i + 1) == 120 o caracter_en(t, i + 1) == 88):
+        i = i + 2
+        sea dh: booleano = falso
+        mientras i < n:
+            sea c: entero = caracter_en(t, i)
+            si (c >= 48 y c <= 57) o (c >= 65 y c <= 70) o (c >= 97 y c <= 102):
+                dh = verdadero
+            sino si c != 95:
+                retornar falso
+            i = i + 1
+        retornar dh
+    si i + 2 <= n y caracter_en(t, i) == 48 y (caracter_en(t, i + 1) == 98 o caracter_en(t, i + 1) == 66):
+        i = i + 2
+        sea db: booleano = falso
+        mientras i < n:
+            sea c: entero = caracter_en(t, i)
+            si c == 48 o c == 49:
+                db = verdadero
+            sino si c != 95:
+                retornar falso
+            i = i + 1
+        retornar db
+    si i + 2 <= n y caracter_en(t, i) == 48 y (caracter_en(t, i + 1) == 111 o caracter_en(t, i + 1) == 79):
+        i = i + 2
+        sea do_f: booleano = falso
+        mientras i < n:
+            sea c: entero = caracter_en(t, i)
+            si c >= 48 y c <= 55:
+                do_f = verdadero
+            sino si c != 95:
+                retornar falso
+            i = i + 1
+        retornar do_f
+    sea d_ok: booleano = falso
     mientras i < n:
         sea c: entero = caracter_en(t, i)
-        si c < 48 o c > 57:
+        si c >= 48 y c <= 57:
+            d_ok = verdadero
+        sino si c != 95:
             retornar falso
         i = i + 1
-    retornar verdadero
+    retornar d_ok
+
+funcion entero_lit_a_decimal_mir(s: texto) -> texto:
+    sea t: texto = recortar_espacios(s)
+    sea n: entero = longitud_cadena(t)
+    si n == 0:
+        retornar "0"
+    sea i: entero = 0
+    sea neg: booleano = falso
+    si caracter_en(t, 0) == 45:
+        neg = verdadero
+        i = 1
+    sea base: entero = 10
+    si i + 2 <= n y caracter_en(t, i) == 48:
+        sea p: entero = caracter_en(t, i + 1)
+        si p == 120 o p == 88:
+            base = 16
+            i = i + 2
+        sino si p == 98 o p == 66:
+            base = 2
+            i = i + 2
+        sino si p == 111 o p == 79:
+            base = 8
+            i = i + 2
+    sea acc: entero = 0
+    mientras i < n:
+        sea c: entero = caracter_en(t, i)
+        si c != 95:
+            sea d: entero = 0
+            si c >= 48 y c <= 57:
+                d = c - 48
+            sino si c >= 65 y c <= 70:
+                d = 10 + (c - 65)
+            sino si c >= 97 y c <= 102:
+                d = 10 + (c - 97)
+            acc = acc * base + d
+        i = i + 1
+    si neg:
+        retornar "-" + entero_a_cadena(acc)
+    retornar entero_a_cadena(acc)
 
 funcion es_literal_flotante_mir(s: texto) -> booleano:
     sea t: texto = recortar_espacios(s)

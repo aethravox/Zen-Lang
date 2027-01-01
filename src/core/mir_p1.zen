@@ -43,6 +43,11 @@ estructura ProgramaMIR:
     errores: lista
     avisos: lista
 
+estructura StructMIR:
+    nombre: texto
+    campos_nombres: lista
+    campos_tipos: lista
+
 estructura MarcoIfMIR:
     indent: entero
     hdr_idx: entero
@@ -140,7 +145,8 @@ funcion contiene_ident_mir(expr: texto, ident: texto) -> booleano:
             continuar
         sea izq_ok: booleano = (i == 0)
         si no izq_ok:
-            izq_ok = no es_ident_mir_char(caracter_en(expr, i - 1))
+            sea ch_izq: entero = caracter_en(expr, i - 1)
+            izq_ok = (ch_izq != 46) y (no es_ident_mir_char(ch_izq))
         sea der_ok: booleano = ((i + ni) == ne)
         si no der_ok:
             der_ok = no es_ident_mir_char(caracter_en(expr, i + ni))

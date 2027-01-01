@@ -288,14 +288,20 @@ funcion es_hermano_proyecto_permitido_ldr(local: texto, limite_raiz: texto) -> b
     sea z_dir: texto = ruta_zelibrs_cercana_ldr(limite_raiz)
     si longitud_cadena(z_dir) > 0 y esta_dentro_de_raiz_ldr(r_loc, z_dir):
         retornar verdadero
-    sea up1: texto = subir_directorio(normalizar_ruta_fs(limite_raiz))
-    sea src_sib: texto = unir_ruta(up1, "src")
-    si es_directorio(src_sib) y esta_dentro_de_raiz_ldr(r_loc, normalizar_ruta_fs(src_sib)):
-        retornar verdadero
-    sea up2: texto = subir_directorio(up1)
-    sea src_sib2: texto = unir_ruta(up2, "src")
-    si es_directorio(src_sib2) y esta_dentro_de_raiz_ldr(r_loc, normalizar_ruta_fs(src_sib2)):
-        retornar verdadero
+    sea cur: texto = normalizar_ruta_fs(limite_raiz)
+    sea paso: entero = 0
+    mientras paso < 6:
+        si cur == "src" o termina_en(cur, "/src"):
+            si esta_dentro_de_raiz_ldr(r_loc, cur):
+                retornar verdadero
+        sea up: texto = subir_directorio(cur)
+        sea src_sib: texto = unir_ruta(up, "src")
+        si es_directorio(src_sib) y esta_dentro_de_raiz_ldr(r_loc, normalizar_ruta_fs(src_sib)):
+            retornar verdadero
+        si up == cur o up == "/":
+            romper
+        cur = up
+        paso = paso + 1
     retornar falso
 
 funcion recolectar_raices_busqueda(entrada: texto) -> lista:

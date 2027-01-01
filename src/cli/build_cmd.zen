@@ -253,8 +253,13 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
         sea pc_b: PlanCompilacion = construir_plan_compilacion(entrada, host_tgt, j_eff, es_release, verdadero)
         retornar ejecutar_plan_compilacion_llvmz(pc_b, unir_ruta("zentarget", host_tgt), ejecutar_despues, extra_args)
 
-    si obtener_env("ZEN_PIPELINE") == "1":
+    sea modo_pipe: texto = obtener_env("ZEN_PIPELINE")
+    si modo_pipe == "1":
         retornar compilar_binario_pipeline_mir(entrada, es_release, ejecutar_despues, extra_args)
+    si modo_pipe != "0":
+        sea mod_pipe: lista = recolectar_modulos_unicos_cli(entrada)
+        si es_programa_elegible_proyecto_pipeline_mir(entrada, mod_pipe):
+            retornar compilar_binario_pipeline_mir(entrada, es_release, ejecutar_despues, extra_args)
 
     retornar compilar_binario_llvmz(entrada, es_release, ejecutar_despues, extra_args)
 

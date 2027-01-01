@@ -73,7 +73,8 @@ funcion emitir_drops_lifo_desde_pipe(blk: BloqueBasicoMIR, vivos: lista, base_id
         lim = 0
     sea i: entero = longitud(vivos) - 1
     mientras i >= lim:
-        agregar_elemento(blk.instrucciones, InstruccionMIR("drop", "", "puntero", vivos[i], "", linea))
+        sea v_dr: texto = vivos[i]
+        agregar_elemento(blk.instrucciones, InstruccionMIR("drop", "", "puntero", v_dr, "", linea))
         emitidos = emitidos + 1
         i = i - 1
     retornar emitidos
@@ -373,9 +374,16 @@ funcion verificar_pipeline_mir_zen(ruta: texto, src: texto) -> ResultadoPipeline
         di = di + 1
     retornar ResultadoPipelineZen(ruta, hir, thir, mir_opt, mir_diags, "", t1 - t0, t2 - t1, t3 - t2, 0, n_err, 0, 0, 0)
 
-funcion ejecutar_pipeline_unificado_modo_zen(ruta: texto, src: texto, es_release: booleano) -> ResultadoPipelineZen:
-    sea t0: entero = tiempo_ms()
-    sea hir: ProgramaHIR = bajar_fuente_a_hir(ruta, src)
+funcion convertir_structs_hir_a_mir(hir: ProgramaHIR) -> lista:
+    sea out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(hir.structs):
+        sea sh: StructHIR = hir.structs[i]
+        agregar_elemento(out, StructMIR(sh.nombre, sh.campos_nombres, sh.campos_tipos))
+        i = i + 1
+    retornar out
+
+funcion ejecutar_pipeline_hir_modo_zen(hir: ProgramaHIR, t_hir_ms: entero, es_release: booleano) -> ResultadoPipelineZen:
     sea t1: entero = tiempo_ms()
     sea thir: ProgramaTHIR = bajar_hir_a_thir(hir)
     sea t2: entero = tiempo_ms()
@@ -385,7 +393,8 @@ funcion ejecutar_pipeline_unificado_modo_zen(ruta: texto, src: texto, es_release
         mir_opt = optimizar_mir_release_programa(mir_raw)
     sea mir_diags: lista = verificar_mir_programa(mir_opt)
     sea t3: entero = tiempo_ms()
-    sea ir_raw: texto = bajar_mir_a_llvm_ir(mir_opt)
+    sea structs_mir: lista = convertir_structs_hir_a_mir(hir)
+    sea ir_raw: texto = bajar_mir_a_llvm_ir_con_structs(mir_opt, structs_mir)
     sea ir_txt: texto = instrumentar_seguridad_completa_ir(ir_raw, verdadero)
     sea t4: entero = tiempo_ms()
 
@@ -431,7 +440,19 @@ funcion ejecutar_pipeline_unificado_modo_zen(ruta: texto, src: texto, es_release
         si dm.es_error:
             n_err = n_err + 1
         di = di + 1
-    retornar ResultadoPipelineZen(ruta, hir, thir, mir_opt, mir_diags, ir_txt, t1 - t0, t2 - t1, t3 - t2, t4 - t3, n_err, n_drops, n_bounds, n_tries)
+    retornar ResultadoPipelineZen(hir.ruta, hir, thir, mir_opt, mir_diags, ir_txt, t_hir_ms, t2 - t1, t3 - t2, t4 - t3, n_err, n_drops, n_bounds, n_tries)
+
+funcion ejecutar_pipeline_unificado_modo_zen(ruta: texto, src: texto, es_release: booleano) -> ResultadoPipelineZen:
+    sea t0: entero = tiempo_ms()
+    sea hir: ProgramaHIR = bajar_fuente_a_hir(ruta, src)
+    sea t1: entero = tiempo_ms()
+    retornar ejecutar_pipeline_hir_modo_zen(hir, t1 - t0, es_release)
+
+funcion ejecutar_pipeline_proyecto_zen(entrada: texto, modulos_deps: lista, es_release: booleano) -> ResultadoPipelineZen:
+    sea t0: entero = tiempo_ms()
+    sea hir: ProgramaHIR = bajar_proyecto_a_hir(entrada, modulos_deps)
+    sea t1: entero = tiempo_ms()
+    retornar ejecutar_pipeline_hir_modo_zen(hir, t1 - t0, es_release)
 
 funcion ejecutar_pipeline_unificado_zen(ruta: texto, src: texto) -> ResultadoPipelineZen:
     retornar ejecutar_pipeline_unificado_modo_zen(ruta, src, falso)

@@ -1,0 +1,94 @@
+Lenguaje "español"
+Registrar "TestPipelineFase9E2E"
+
+estructura Acumulador:
+    valor: entero
+    etiqueta: texto
+
+funcion crear_acumulador(inicial: entero, nombre: texto) -> Acumulador:
+    retornar Acumulador(inicial, nombre)
+
+funcion sumar_lista_f9(xs: lista) -> entero:
+    sea total: entero = 0
+    sea i: entero = 0
+    sea n: entero = longitud(xs)
+    mientras i < n:
+        sea elem: entero = xs[i]
+        total = total + elem
+        i = i + 1
+    retornar total
+
+funcion fib_rec_f9(n: entero) -> entero:
+    si n <= 1:
+        retornar n
+    retornar fib_rec_f9(n - 1) + fib_rec_f9(n - 2)
+
+funcion clasificar_f9(n: entero) -> texto:
+    si n < 0:
+        retornar "neg"
+    sino si n == 0:
+        retornar "cero"
+    sino:
+        retornar "pos"
+
+funcion principal() -> entero:
+    # 1. Struct creation, field read, field mutation, pass & return by function
+    sea ac: Acumulador = crear_acumulador(10, "base")
+    si ac.valor != 10 o ac.etiqueta != "base":
+        mostrar "FAIL struct init"
+        retornar 1
+    ac.valor = ac.valor + 32
+    ac.etiqueta = ac.etiqueta + "-ok"
+    si ac.valor != 42 o ac.etiqueta != "base-ok":
+        mostrar "FAIL struct write"
+        retornar 2
+
+    # 2. Strings: +, ==, !=, entero_a_cadena, longitud_cadena
+    sea msg: texto = "val=" + entero_a_cadena(ac.valor)
+    si msg != "val=42" o msg == "val=0":
+        mostrar "FAIL string eq/concat"
+        retornar 3
+    si longitud_cadena(msg) != 6:
+        mostrar "FAIL strlen"
+        retornar 4
+
+    # 3. Basic lista: literal, agregar_elemento, xs[i], xs[i]=v, longitud, sacar_elemento
+    sea xs: lista = [3, 5, 7]
+    agregar_elemento(xs, 10)
+    xs[1] = 20
+    si longitud(xs) != 4:
+        mostrar "FAIL list len"
+        retornar 5
+    sea ultimo: entero = sacar_elemento(xs)
+    si ultimo != 10 o longitud(xs) != 3:
+        mostrar "FAIL list pop"
+        retornar 6
+    sea s_xs: entero = sumar_lista_f9(xs)
+    si s_xs != 30:
+        mostrar "FAIL list sum"
+        retornar 7
+
+    # 4. Control flow: while, continuar, romper, recursion, else-if, unary -, no, !
+    sea acc_bucle: entero = 0
+    sea k: entero = 0
+    mientras k < 10:
+        k = k + 1
+        si k == 2:
+            continuar
+        si k > 5:
+            romper
+        acc_bucle = acc_bucle + k
+    si acc_bucle != 13:
+        mostrar "FAIL loop break/continue"
+        retornar 8
+
+    sea neg_val: entero = -5
+    sea falso_ok: booleano = (clasificar_f9(neg_val) == "neg")
+    si no falso_ok o !(fib_rec_f9(7) == 13):
+        mostrar "FAIL unary/rec/elseif"
+        retornar 9
+
+    mostrar "PASS pipeline_fase9_e2e_test (" + msg + ", sum=" + entero_a_cadena(s_xs) + ")"
+    mostrar ac.valor
+    mostrar falso_ok
+    retornar 0

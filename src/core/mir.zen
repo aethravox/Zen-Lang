@@ -7,7 +7,7 @@ importar "backend/mir_bridge.zen"
 
 # ZenMIR — Representación Intermedia de Nivel Medio (Mid-level IR) basada en Bloques Básicos y CFG.
 # Construye aristas CFG completas, optimiza constantes/copias, verifica invariantes en mir_verify.zen
-# y emite LLVM 23 IR con tipos/alineamientos exactos, drop flags, llamadas tipadas y DWARF por función.
+# y emite LLVM 23 IR con tipos/alineamientos exactos, drop flags, llamadas tipadas, structs, listas y DWARF.
 
 importar "mir_p1.zen"
 importar "mir_p2.zen"
@@ -35,10 +35,10 @@ funcion extraer_expr_condicion_mir(raw: texto) -> texto:
         c = recortar_espacios(subcadena(c, 1, longitud_cadena(c) - 1))
     retornar c
 
-funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: ProgramaMIR, scope_id: entero, base_loc_id: entero, dbg_lines: lista, dbg_scopes: lista) -> texto:
+funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: ProgramaMIR, structs: lista, scope_id: entero, base_loc_id: entero, dbg_lines: lista, dbg_scopes: lista, str_lits: lista) -> texto:
     sea out: lista = []
     sea fn_ll: texto = sanitizar_ssa_mir(fn_sym)
-    sea ret_ll: texto = tipo_mir_a_llvm(fn_mir.retorno)
+    sea ret_ll: texto = tipo_mir_con_structs_a_llvm(fn_mir.retorno, structs)
     sea ret_u: booleano = es_tipo_sin_signo_backend(fn_mir.retorno)
     sea ret_al: texto = entero_a_cadena(alineacion_llvm_de_tipo_ir(ret_ll))
     sea params_sig: lista = []
@@ -49,7 +49,8 @@ funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: Progra
     sea drop_flags: lista = []
     sea dfi: entero = 0
     mientras dfi < longitud(drop_flags_raw):
-        sea df_nm: texto = sanitizar_ssa_mir(drop_flags_raw[dfi])
+        sea df_s: texto = drop_flags_raw[dfi]
+        sea df_nm: texto = sanitizar_ssa_mir(df_s)
         si longitud_cadena(df_nm) > 0 y no contiene_texto_lista_mir(drop_flags, df_nm):
             agregar_elemento(drop_flags, df_nm)
         dfi = dfi + 1
@@ -61,7 +62,7 @@ funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: Progra
         sea p_t: texto = "i64"
         si pi < longitud(fn_mir.tipos_params):
             p_z = fn_mir.tipos_params[pi]
-            sea pt_cand: texto = tipo_mir_a_llvm(p_z)
+            sea pt_cand: texto = tipo_mir_con_structs_a_llvm(p_z, structs)
             si pt_cand != "void":
                 p_t = pt_cand
         si pi > 0:
@@ -80,11 +81,11 @@ funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: Progra
             mientras ii_s < longitud(blk_s.instrucciones):
                 sea ins_s: InstruccionMIR = blk_s.instrucciones[ii_s]
                 sea d_raw_s: texto = recortar_espacios(ins_s.destino)
-                si longitud_cadena(d_raw_s) > 0 y d_raw_s != "_" y ins_s.op != "drop" y ins_s.op != "return_val":
+                si longitud_cadena(d_raw_s) > 0 y d_raw_s != "_" y ins_s.op != "drop" y ins_s.op != "return_val" y buscar_cadena(d_raw_s, ".", 0) < 0 y buscar_cadena(d_raw_s, "[", 0) < 0 y no empieza_con(d_raw_s, "*"):
                     sea d_nm_s: texto = sanitizar_ssa_mir(d_raw_s)
                     si no contiene_texto_lista_mir(locals, d_nm_s):
                         sea dz_s: texto = ins_s.tipo_dest
-                        sea dt_s: texto = tipo_mir_a_llvm(dz_s)
+                        sea dt_s: texto = tipo_mir_con_structs_a_llvm(dz_s, structs)
                         si dt_s == "void":
                             dt_s = "i64"
                             dz_s = "entero"
@@ -113,10 +114,12 @@ funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: Progra
         df_init = df_init + 1
     sea ps: entero = 0
     mientras ps < longitud(fn_mir.parametros):
-        sea ps_nm: texto = sanitizar_ssa_mir(fn_mir.parametros[ps])
+        sea p_ps: texto = fn_mir.parametros[ps]
+        sea ps_nm: texto = sanitizar_ssa_mir(p_ps)
         sea ps_tp: texto = "i64"
         si ps < longitud(fn_mir.tipos_params):
-            sea pst_c: texto = tipo_mir_a_llvm(fn_mir.tipos_params[ps])
+            sea pt_ps: texto = fn_mir.tipos_params[ps]
+            sea pst_c: texto = tipo_mir_con_structs_a_llvm(pt_ps, structs)
             si pst_c != "void":
                 ps_tp = pst_c
         sea ps_al: texto = entero_a_cadena(alineacion_llvm_de_tipo_ir(ps_tp))
@@ -138,6 +141,7 @@ funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: Progra
         retornar unir_textos(out)
     agregar_elemento(out, "  br label %" + primer_lbl + "\n")
     sea seq_ins: entero = 0
+    sea last_ln: entero = 1
     sea bi: entero = 0
     mientras bi < longitud(fn_mir.bloques):
         sea blk: BloqueBasicoMIR = fn_mir.bloques[bi]
@@ -147,7 +151,9 @@ funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: Progra
             sea ii: entero = 0
             mientras ii < longitud(blk.instrucciones):
                 sea ins: InstruccionMIR = blk.instrucciones[ii]
-                emitir_ins_mir_a_llvm(ins, seq_ins, prog, scope_id, base_loc_id, locals, local_types, local_zen_types, drop_flags, ret_ll, ret_u, dbg_lines, dbg_scopes, out)
+                si ins.linea > 0:
+                    last_ln = ins.linea
+                emitir_ins_mir_a_llvm_ext(ins, seq_ins, prog, structs, scope_id, base_loc_id, locals, local_types, local_zen_types, drop_flags, ret_ll, ret_u, dbg_lines, dbg_scopes, str_lits, out)
                 seq_ins = seq_ins + 1
                 ii = ii + 1
             sea term: texto = blk.terminador
@@ -167,16 +173,17 @@ funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: Progra
                 si empieza_con(cond_raw, "no "):
                     cond_neg = verdadero
                     cond_raw = recortar_espacios(subcadena(cond_raw, 3, longitud_cadena(cond_raw)))
-                sino si empieza_con(cond_raw, "!"):
+                sino si empieza_con(cond_raw, "!") y no empieza_con(cond_raw, "!="):
                     cond_neg = verdadero
                     cond_raw = recortar_espacios(subcadena(cond_raw, 1, longitud_cadena(cond_raw)))
                 sea sw_sid: texto = "sw_" + entero_a_cadena(seq_ins)
+                sea dbg_tag_sw: texto = registrar_dbg_linea_mir(dbg_lines, dbg_scopes, scope_id, last_ln, base_loc_id)
                 si cond_raw == "verdadero" o cond_raw == "true":
                     cond_v = "true"
                 sino si cond_raw == "falso" o cond_raw == "false":
                     cond_v = "false"
                 sino:
-                    sea c_bin: texto = emitir_binaria_mir_si_aplica(cond_raw, "i1", falso, sw_sid, locals, local_types, local_zen_types, out)
+                    sea c_bin: texto = emitir_binaria_mir_si_aplica_ext(cond_raw, "i1", falso, sw_sid, prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag_sw, out)
                     si longitud_cadena(c_bin) > 0:
                         cond_v = c_bin
                         seq_ins = seq_ins + 1
@@ -195,6 +202,9 @@ funcion bajar_funcion_mir_a_llvm(fn_mir: FuncionMIR, fn_sym: texto, prog: Progra
                             sino:
                                 agregar_elemento(out, "  %sw_c_" + entero_a_cadena(seq_ins) + " = icmp ne " + c_ll + " %sw_raw_" + entero_a_cadena(seq_ins) + ", " + valor_cero_llvm_mir(c_ll) + "\n")
                                 cond_v = "%sw_c_" + entero_a_cadena(seq_ins)
+                            seq_ins = seq_ins + 1
+                        sino:
+                            cond_v = cargar_operando_mir_llvm_ext(cond_raw, "i1", falso, sw_sid + "_c", prog, structs, locals, local_types, local_zen_types, str_lits, dbg_tag_sw, out)
                             seq_ins = seq_ins + 1
                 si cond_neg:
                     si cond_v == "true":
@@ -232,7 +242,7 @@ funcion emitir_cabecera_dwarf_mir(archivo: texto) -> texto:
     agregar_elemento(out, "!4 = !DISubroutineType(types: !{})\n")
     retornar unir_textos(out)
 
-funcion emitir_wrapper_main_mir_ir(prog: ProgramaMIR, sym_vistos: lista) -> texto:
+funcion emitir_wrapper_main_mir_ir(prog: ProgramaMIR, structs: lista, sym_vistos: lista) -> texto:
     sea target_idx: entero = -1
     sea i: entero = 0
     mientras i < longitud(prog.funciones):
@@ -247,7 +257,7 @@ funcion emitir_wrapper_main_mir_ir(prog: ProgramaMIR, sym_vistos: lista) -> text
     si longitud(fn_m.parametros) != 0:
         retornar ""
     sea sym_m: texto = sym_vistos[target_idx]
-    sea ret_ll: texto = tipo_mir_a_llvm(fn_m.retorno)
+    sea ret_ll: texto = tipo_mir_con_structs_a_llvm(fn_m.retorno, structs)
     sea out: lista = []
     agregar_elemento(out, "define i32 @main() {\nentry:\n")
     si ret_ll == "void":
@@ -273,13 +283,14 @@ funcion emitir_wrapper_main_mir_ir(prog: ProgramaMIR, sym_vistos: lista) -> text
         agregar_elemento(out, "  ret i32 0\n}\n\n")
     retornar unir_textos(out)
 
-funcion bajar_mir_a_llvm_ir(prog: ProgramaMIR) -> texto:
+funcion bajar_mir_a_llvm_ir_con_structs(prog: ProgramaMIR, structs: lista) -> texto:
     sea out: lista = []
     sea dbg_lines: lista = []
     sea dbg_scopes: lista = []
+    sea str_lits: lista = []
     sea n_fns: entero = longitud(prog.funciones)
     sea base_loc_id: entero = 5 + n_fns
-    agregar_elemento(out, "; Zen Lang MIR -> LLVM 23 IR (tipos/align exactos, calls tipados, deref seguro, drop flags, DWARF por función)\n")
+    agregar_elemento(out, "; Zen Lang MIR -> LLVM 23 IR (tipos/align exactos, calls tipados, structs/listas, strings, drop flags, DWARF)\n")
     agregar_elemento(out, "target triple = \"x86_64-unknown-linux-gnu\"\n")
     agregar_elemento(out, "declare ptr @zen_rt_alloc(i64)\n")
     agregar_elemento(out, "declare void @zen_rt_free(ptr)\n")
@@ -287,7 +298,23 @@ funcion bajar_mir_a_llvm_ir(prog: ProgramaMIR) -> texto:
     agregar_elemento(out, "declare void @zen_rt_panic_oob(i64, i64)\n")
     agregar_elemento(out, "declare void @zen_rt_panic_null()\n")
     agregar_elemento(out, "declare void @zen_rt_panic_div_zero()\n")
-    agregar_elemento(out, "declare void @zen_rt_panic_overflow()\n\n")
+    agregar_elemento(out, "declare void @zen_rt_panic_overflow()\n")
+    agregar_elemento(out, "declare void @zen_rt_print_str(ptr)\n")
+    agregar_elemento(out, "declare void @zen_rt_print_i64(i64)\n")
+    agregar_elemento(out, "declare void @zen_rt_print_f64(double)\n")
+    agregar_elemento(out, "declare ptr @zen_rt_strcat(ptr, ptr)\n")
+    agregar_elemento(out, "declare i64 @zen_rt_streq(ptr, ptr)\n")
+    agregar_elemento(out, "declare ptr @zen_rt_int_to_str(i64)\n")
+    agregar_elemento(out, "declare i64 @zen_rt_strlen(ptr)\n")
+    agregar_elemento(out, "declare ptr @zen_rt_list_new(i64)\n")
+    agregar_elemento(out, "declare i64 @zen_rt_list_len(ptr)\n")
+    agregar_elemento(out, "declare i64 @zen_rt_list_get(ptr, i64)\n")
+    agregar_elemento(out, "declare i64 @zen_rt_list_set(ptr, i64, i64)\n")
+    agregar_elemento(out, "declare i64 @zen_rt_list_push(ptr, i64)\n")
+    agregar_elemento(out, "declare i64 @zen_rt_list_pop(ptr)\n")
+    agregar_elemento(out, "@.str_mir_true = private unnamed_addr constant [5 x i8] c\"true\\00\", align 1\n")
+    agregar_elemento(out, "@.str_mir_false = private unnamed_addr constant [6 x i8] c\"false\\00\", align 1\n\n")
+    sea fns_ir: lista = []
     sea sym_vistos: lista = []
     sea fi: entero = 0
     mientras fi < n_fns:
@@ -300,25 +327,44 @@ funcion bajar_mir_a_llvm_ir(prog: ProgramaMIR) -> texto:
             dup_n = dup_n + 1
         agregar_elemento(sym_vistos, sym_ll)
         sea scope_id: entero = 5 + fi
-        agregar_elemento(out, bajar_funcion_mir_a_llvm(fn_m, sym_ll, prog, scope_id, base_loc_id, dbg_lines, dbg_scopes))
+        agregar_elemento(fns_ir, bajar_funcion_mir_a_llvm(fn_m, sym_ll, prog, structs, scope_id, base_loc_id, dbg_lines, dbg_scopes, str_lits))
         fi = fi + 1
-    agregar_elemento(out, emitir_wrapper_main_mir_ir(prog, sym_vistos))
+    sea si_lit: entero = 0
+    mientras si_lit < longitud(str_lits):
+        sea raw_lit_s: texto = str_lits[si_lit]
+        agregar_elemento(out, formatear_const_str_llvm_mir(si_lit, raw_lit_s))
+        si_lit = si_lit + 1
+    si longitud(str_lits) > 0:
+        agregar_elemento(out, "\n")
+    sea fi_out: entero = 0
+    mientras fi_out < longitud(fns_ir):
+        sea f_ir_s: texto = fns_ir[fi_out]
+        agregar_elemento(out, f_ir_s)
+        fi_out = fi_out + 1
+    agregar_elemento(out, emitir_wrapper_main_mir_ir(prog, structs, sym_vistos))
     si n_fns > 0:
         agregar_elemento(out, emitir_cabecera_dwarf_mir("module.zen"))
         sea si_d: entero = 0
         mientras si_d < n_fns:
             sea fm_d: FuncionMIR = prog.funciones[si_d]
+            sea sv_d: texto = sym_vistos[si_d]
             sea ln_d: entero = 1
             si longitud(fm_d.bloques) > 0:
                 sea b0: BloqueBasicoMIR = fm_d.bloques[0]
                 si longitud(b0.instrucciones) > 0:
-                    ln_d = b0.instrucciones[0].linea
+                    sea ins0: InstruccionMIR = b0.instrucciones[0]
+                    ln_d = ins0.linea
                     si ln_d < 1:
                         ln_d = 1
-            agregar_elemento(out, "!" + entero_a_cadena(5 + si_d) + " = distinct !DISubprogram(name: \"" + sym_vistos[si_d] + "\", scope: !1, file: !1, line: " + entero_a_cadena(ln_d) + ", type: !4, scopeLine: " + entero_a_cadena(ln_d) + ", spFlags: DISPFlagDefinition, unit: !0)\n")
+            agregar_elemento(out, "!" + entero_a_cadena(5 + si_d) + " = distinct !DISubprogram(name: \"" + sv_d + "\", scope: !1, file: !1, line: " + entero_a_cadena(ln_d) + ", type: !4, scopeLine: " + entero_a_cadena(ln_d) + ", spFlags: DISPFlagDefinition, unit: !0)\n")
             si_d = si_d + 1
         sea di: entero = 0
         mientras di < longitud(dbg_lines):
-            agregar_elemento(out, "!" + entero_a_cadena(base_loc_id + di) + " = !DILocation(line: " + dbg_lines[di] + ", column: 1, scope: !" + dbg_scopes[di] + ")\n")
+            sea dl_s: texto = dbg_lines[di]
+            sea ds_s: texto = dbg_scopes[di]
+            agregar_elemento(out, "!" + entero_a_cadena(base_loc_id + di) + " = !DILocation(line: " + dl_s + ", column: 1, scope: !" + ds_s + ")\n")
             di = di + 1
     retornar unir_textos(out)
+
+funcion bajar_mir_a_llvm_ir(prog: ProgramaMIR) -> texto:
+    retornar bajar_mir_a_llvm_ir_con_structs(prog, [])

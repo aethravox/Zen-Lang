@@ -68,8 +68,10 @@ funcion contar_indent_hir(raw: texto) -> entero:
     retornar col
 
 funcion normalizar_kw_hir(tr: texto) -> texto:
-    si empieza_con(tr, "publica "):
+    si empieza_con(tr, "publica ") o empieza_con(tr, "publico ") o empieza_con(tr, "privada ") o empieza_con(tr, "privado "):
         retornar normalizar_kw_hir(recortar_espacios(subcadena(tr, 8, longitud_cadena(tr))))
+    si empieza_con(tr, "priv "):
+        retornar normalizar_kw_hir(recortar_espacios(subcadena(tr, 5, longitud_cadena(tr))))
     si empieza_con(tr, "pub "):
         retornar normalizar_kw_hir(recortar_espacios(subcadena(tr, 4, longitud_cadena(tr))))
     si empieza_con(tr, "inseguro funcion ") o empieza_con(tr, "unsafe fn "):
@@ -206,6 +208,24 @@ funcion normalizar_tipo_hir(t: texto) -> texto:
     si s == "void" o s == "nada" o s == "vacio":
         retornar "nada"
     retornar s
+
+funcion resolver_alias_hir(t: texto, alias_noms: lista, alias_dests: lista) -> texto:
+    sea cur: texto = recortar_espacios(t)
+    sea paso: entero = 0
+    mientras paso < 8:
+        sea changed: booleano = falso
+        sea i: entero = longitud(alias_noms) - 1
+        mientras i >= 0:
+            sea an: texto = alias_noms[i]
+            si an == cur:
+                cur = alias_dests[i]
+                changed = verdadero
+                romper
+            i = i - 1
+        si no changed:
+            romper
+        paso = paso + 1
+    retornar cur
 
 funcion recortar_comentario_inline_hir(s: texto) -> texto:
     sea n: entero = longitud_cadena(s)
@@ -373,6 +393,8 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
     sea en_struct: booleano = falso
     sea struct_ind: entero = 0
     sea cur_st: StructHIR = StructHIR("", [], [], 0)
+    sea alias_noms: lista = []
+    sea alias_dests: lista = []
     sea next_nid: entero = 0
 
     mientras pos < n_src:
@@ -387,7 +409,7 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
         sea tr_orig: texto = recortar_espacios(raw)
         si longitud_cadena(tr_orig) > 0 y no empieza_con(tr_orig, "#") y no empieza_con(tr_orig, "//"):
             sea tr_limpio: texto = recortar_comentario_inline_hir(tr_orig)
-            sea es_pub: booleano = empieza_con(tr_limpio, "publica ") o empieza_con(tr_limpio, "pub ")
+            sea es_pub: booleano = empieza_con(tr_limpio, "publica ") o empieza_con(tr_limpio, "publico ") o empieza_con(tr_limpio, "pub ")
             sea tr: texto = normalizar_kw_hir(tr_limpio)
 
             si en_struct y ind <= struct_ind:
@@ -404,9 +426,17 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                 sea p_sc: entero = buscar_cadena(tr, ":", 0)
                 si p_sc > 0:
                     sea c_nom: texto = recortar_espacios(subcadena(tr, 0, p_sc))
-                    sea c_tip: texto = normalizar_tipo_hir(subcadena(tr, p_sc + 1, longitud_cadena(tr)))
+                    sea c_tip: texto = normalizar_tipo_hir(resolver_alias_hir(subcadena(tr, p_sc + 1, longitud_cadena(tr)), alias_noms, alias_dests))
                     agregar_elemento(cur_st.campos_nombres, c_nom)
                     agregar_elemento(cur_st.campos_tipos, c_tip)
+            sino si cur_fn_id < 0 y (empieza_con(tr, "tipo ") o empieza_con(tr, "type ")):
+                sea p_ta_eq: entero = buscar_eq_top_hir(tr)
+                si p_ta_eq > 5:
+                    sea ta_lhs: texto = recortar_espacios(subcadena(tr, 5, p_ta_eq))
+                    sea ta_rhs: texto = normalizar_tipo_hir(resolver_alias_hir(subcadena(tr, p_ta_eq + 1, longitud_cadena(tr)), alias_noms, alias_dests))
+                    si longitud_cadena(ta_lhs) > 0 y longitud_cadena(ta_rhs) > 0:
+                        agregar_elemento(alias_noms, ta_lhs)
+                        agregar_elemento(alias_dests, ta_rhs)
             sino si empieza_con(tr, "struct "):
                 sea s_nom: texto = quitar_dos_puntos_final_hir(subcadena(tr, 7, longitud_cadena(tr)))
                 cur_st = StructHIR(s_nom, [], [], linea)
@@ -414,8 +444,15 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                 struct_ind = ind
             sino si empieza_con(tr, "fn ") o empieza_con(tr, "unsafe fn ") o empieza_con(tr, "async fn "):
                 sea f_nom: texto = extraer_nombre_fn_hir(tr)
-                sea f_params: lista = parsear_params_hir(tr)
-                sea f_ret: texto = normalizar_tipo_hir(extraer_retorno_hir(tr))
+                sea f_params_raw: lista = parsear_params_hir(tr)
+                sea f_params: lista = []
+                sea fpi: entero = 0
+                mientras fpi < longitud(f_params_raw):
+                    sea fp0: ParamHIR = f_params_raw[fpi]
+                    fp0.tipo_raw = normalizar_tipo_hir(resolver_alias_hir(fp0.tipo_raw, alias_noms, alias_dests))
+                    agregar_elemento(f_params, fp0)
+                    fpi = fpi + 1
+                sea f_ret: texto = normalizar_tipo_hir(resolver_alias_hir(extraer_retorno_hir(tr), alias_noms, alias_dests))
                 sea f_uns: booleano = empieza_con(tr, "unsafe fn ")
                 sea f_asy: booleano = empieza_con(tr, "async fn ")
                 sea fid: entero = longitud(funcs)
@@ -453,7 +490,7 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
                     sea p_cl: entero = buscar_cadena(lhs_l, ":", 0)
                     si p_cl > 0:
                         n_nom = recortar_espacios(subcadena(lhs_l, 0, p_cl))
-                        n_tip = normalizar_tipo_hir(subcadena(lhs_l, p_cl + 1, longitud_cadena(lhs_l)))
+                        n_tip = normalizar_tipo_hir(resolver_alias_hir(subcadena(lhs_l, p_cl + 1, longitud_cadena(lhs_l)), alias_noms, alias_dests))
                     sino:
                         n_nom = lhs_l
                 sino si empieza_con(tr, "if "):
@@ -557,6 +594,70 @@ funcion bajar_fuente_a_hir(ruta: texto, src: texto) -> ProgramaHIR:
         funcs[cur_fn_id] = fn_end
 
     retornar ProgramaHIR(ruta, structs, funcs, nodos, errs, longitud(toks), longitud(ast))
+
+funcion bajar_proyecto_a_hir(entrada: texto, modulos_deps: lista) -> ProgramaHIR:
+    sea base_src: texto = ""
+    si existe_archivo(entrada) y no es_directorio(entrada):
+        base_src = leer_archivo(entrada)
+    sea h_base: ProgramaHIR = bajar_fuente_a_hir(entrada, base_src)
+    sea structs: lista = h_base.structs
+    sea funcs: lista = h_base.funciones
+    sea nodos: lista = h_base.nodos
+    sea errs: lista = h_base.errores
+    sea tot_toks: entero = h_base.num_tokens
+    sea tot_ast: entero = h_base.num_ast
+
+    sea seen_structs: lista = []
+    sea s0_i: entero = 0
+    mientras s0_i < longitud(structs):
+        sea st0: StructHIR = structs[s0_i]
+        agregar_elemento(seen_structs, st0.nombre)
+        s0_i = s0_i + 1
+
+    sea mi: entero = 0
+    mientras mi < longitud(modulos_deps):
+        sea m_ruta: texto = modulos_deps[mi]
+        si m_ruta != entrada y existe_archivo(m_ruta) y no es_directorio(m_ruta):
+            sea hm: ProgramaHIR = bajar_fuente_a_hir(m_ruta, leer_archivo(m_ruta))
+            tot_toks = tot_toks + hm.num_tokens
+            tot_ast = tot_ast + hm.num_ast
+            sea ei: entero = 0
+            mientras ei < longitud(hm.errores):
+                sea err_m: texto = hm.errores[ei]
+                agregar_elemento(errs, err_m)
+                ei = ei + 1
+            sea si_m: entero = 0
+            mientras si_m < longitud(hm.structs):
+                sea st_m: StructHIR = hm.structs[si_m]
+                sea ya_st: booleano = falso
+                sea sk: entero = 0
+                mientras sk < longitud(seen_structs):
+                    sea sk_n: texto = seen_structs[sk]
+                    si sk_n == st_m.nombre:
+                        ya_st = verdadero
+                        romper
+                    sk = sk + 1
+                si no ya_st:
+                    agregar_elemento(seen_structs, st_m.nombre)
+                    agregar_elemento(structs, st_m)
+                si_m = si_m + 1
+            sea fi_m: entero = 0
+            mientras fi_m < longitud(hm.funciones):
+                sea fm: FuncionHIR = hm.funciones[fi_m]
+                sea new_fid: entero = longitud(funcs)
+                sea new_ini: entero = longitud(nodos)
+                sea ni_m: entero = fm.nodo_inicio
+                mientras ni_m < fm.nodo_fin y ni_m < longitud(hm.nodos):
+                    sea nd_m: NodoHIR = hm.nodos[ni_m]
+                    sea new_nid: entero = longitud(nodos)
+                    agregar_elemento(nodos, NodoHIR(new_nid, nd_m.clase, nd_m.nombre, nd_m.tipo_raw, nd_m.expr, nd_m.aux, nd_m.linea, nd_m.indent, new_fid))
+                    ni_m = ni_m + 1
+                sea new_fin: entero = longitud(nodos)
+                agregar_elemento(funcs, FuncionHIR(new_fid, fm.nombre, fm.params, fm.retorno_raw, fm.es_insegura, fm.es_asincrona, fm.es_publica, fm.es_no_panic, fm.linea, new_ini, new_fin))
+                fi_m = fi_m + 1
+        mi = mi + 1
+
+    retornar ProgramaHIR(entrada, structs, funcs, nodos, errs, tot_toks, tot_ast)
 
 funcion formatear_hir_programa(h: ProgramaHIR) -> texto:
     sea nl: texto = codigo_a_cadena(10)

@@ -134,10 +134,15 @@ funcion instrumentar_bin_mir_ir(ir_code: texto) -> texto:
                             sea ty_tok: texto = subcadena(desp, 0, sp2)
                             si es_tipo_entero_seg_ir(ty_tok) y (op_tok == "add" o op_tok == "sub" o op_tok == "mul"):
                                 sea args_s: texto = subcadena(desp, sp2 + 1, longitud_cadena(desp))
+                                sea dbg_suf_m: texto = ""
+                                sea p_dbg_m: entero = buscar_cadena(args_s, ", !dbg !", 0)
+                                si p_dbg_m > 0:
+                                    dbg_suf_m = subcadena(args_s, p_dbg_m, longitud_cadena(args_s))
+                                    args_s = subcadena(args_s, 0, p_dbg_m)
                                 sea coma: entero = buscar_cadena(args_s, ", ", 0)
                                 si coma > 0:
-                                    sea lhs: texto = subcadena(args_s, 0, coma)
-                                    sea rhs: texto = subcadena(args_s, coma + 2, longitud_cadena(args_s))
+                                    sea lhs: texto = recortar_espacios(subcadena(args_s, 0, coma))
+                                    sea rhs: texto = recortar_espacios(subcadena(args_s, coma + 2, longitud_cadena(args_s)))
                                     sea intrin: texto = "@llvm.s" + op_tok + ".with.overflow." + ty_tok
                                     sea ret_ovf: texto = "{ " + ty_tok + ", i1 }"
                                     registrar_decl_unica_ir(extra_decls, ir_code, "declare " + ret_ovf + " " + intrin + "(" + ty_tok + ", " + ty_tok + ")\n")
@@ -146,12 +151,12 @@ funcion instrumentar_bin_mir_ir(ir_code: texto) -> texto:
                                         agregar_elemento(out, subcadena(ir_code, run_ini, ini))
                                     sea sid: texto = "m" + entero_a_cadena(seq)
                                     seq = seq + 1
-                                    agregar_elemento(out, "  " + reg_dest + "_ovf = call " + ret_ovf + " " + intrin + "(" + ty_tok + " " + lhs + ", " + ty_tok + " " + rhs + ")\n")
+                                    agregar_elemento(out, "  " + reg_dest + "_ovf = call " + ret_ovf + " " + intrin + "(" + ty_tok + " " + lhs + ", " + ty_tok + " " + rhs + ")" + dbg_suf_m + "\n")
                                     agregar_elemento(out, "  " + reg_dest + " = extractvalue " + ret_ovf + " " + reg_dest + "_ovf, 0\n")
                                     agregar_elemento(out, "  " + reg_dest + "_err = extractvalue " + ret_ovf + " " + reg_dest + "_ovf, 1\n")
                                     agregar_elemento(out, "  br i1 " + reg_dest + "_err, label %movf_trap_" + sid + ", label %movf_ok_" + sid + "\n")
                                     agregar_elemento(out, "movf_trap_" + sid + ":\n")
-                                    agregar_elemento(out, "  call void @zen_rt_panic_overflow()\n")
+                                    agregar_elemento(out, "  call void @zen_rt_panic_overflow()" + dbg_suf_m + "\n")
                                     agregar_elemento(out, "  unreachable\n")
                                     agregar_elemento(out, "movf_ok_" + sid + ":\n")
                                     run_ini = i + 1

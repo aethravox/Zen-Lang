@@ -214,12 +214,6 @@ funcion expresion_contiene_texto_llvm(programa: lista, indice: entero, funcion_a
             retornar falso
         retornar expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite) o expresion_contiene_texto_llvm(programa, nodo.derecha, funcion_actual, ambito_actual, limite)
     si nodo.tipo == 24:
-        sea elemento: entero = nodo.izquierda
-        mientras elemento >= 0:
-            sea nodo_elemento: NodoAST = programa[elemento]
-            si expresion_contiene_texto_llvm(programa, nodo_elemento.izquierda, funcion_actual, ambito_actual, limite):
-                retornar verdadero
-            elemento = nodo_elemento.derecha
         retornar falso
     si nodo.tipo == 5:
         retornar expresion_contiene_texto_llvm(programa, nodo.izquierda, funcion_actual, ambito_actual, limite)

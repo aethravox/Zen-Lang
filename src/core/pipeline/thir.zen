@@ -185,12 +185,48 @@ funcion es_numero_entero_thir(s: texto) -> booleano:
         si n == 1:
             retornar falso
         i = 1
+    si i + 2 <= n y caracter_en(t, i) == 48 y (caracter_en(t, i + 1) == 120 o caracter_en(t, i + 1) == 88):
+        i = i + 2
+        sea d_h: booleano = falso
+        mientras i < n:
+            sea c: entero = caracter_en(t, i)
+            si (c >= 48 y c <= 57) o (c >= 65 y c <= 70) o (c >= 97 y c <= 102):
+                d_h = verdadero
+            sino si c != 95:
+                retornar falso
+            i = i + 1
+        retornar d_h
+    si i + 2 <= n y caracter_en(t, i) == 48 y (caracter_en(t, i + 1) == 98 o caracter_en(t, i + 1) == 66):
+        i = i + 2
+        sea d_b: booleano = falso
+        mientras i < n:
+            sea c: entero = caracter_en(t, i)
+            si c == 48 o c == 49:
+                d_b = verdadero
+            sino si c != 95:
+                retornar falso
+            i = i + 1
+        retornar d_b
+    si i + 2 <= n y caracter_en(t, i) == 48 y (caracter_en(t, i + 1) == 111 o caracter_en(t, i + 1) == 79):
+        i = i + 2
+        sea d_o: booleano = falso
+        mientras i < n:
+            sea c: entero = caracter_en(t, i)
+            si c >= 48 y c <= 55:
+                d_o = verdadero
+            sino si c != 95:
+                retornar falso
+            i = i + 1
+        retornar d_o
+    sea d_dec: booleano = falso
     mientras i < n:
         sea c: entero = caracter_en(t, i)
-        si c < 48 o c > 57:
+        si c >= 48 y c <= 57:
+            d_dec = verdadero
+        sino si c != 95:
             retornar falso
         i = i + 1
-    retornar verdadero
+    retornar d_dec
 
 funcion es_numero_float_thir(s: texto) -> booleano:
     sea t: texto = recortar_espacios(s)
@@ -234,6 +270,35 @@ funcion buscar_op_top_thir(expr: texto, op: texto) -> entero:
                 retornar i
         i = i + 1
     retornar -1
+
+funcion buscar_op_top_der_thir(expr: texto, op: texto) -> entero:
+    sea n: entero = longitud_cadena(expr)
+    sea m: entero = longitud_cadena(op)
+    si m == 0 o n < m:
+        retornar -1
+    sea i: entero = 0
+    sea prof: entero = 0
+    sea en_str: booleano = falso
+    sea res: entero = -1
+    mientras i <= n - m:
+        sea c: entero = caracter_en(expr, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40 o c == 91 o c == 123:
+                prof = prof + 1
+            sino si (c == 41 o c == 93 o c == 125) y prof > 0:
+                prof = prof - 1
+            sino si prof == 0 y subcadena(expr, i, i + m) == op:
+                res = i
+        i = i + 1
+    retornar res
 
 funcion es_envuelta_en_parens_thir(expr: texto) -> booleano:
     sea n: entero = longitud_cadena(expr)
@@ -456,14 +521,14 @@ funcion inferir_tipo_expr_thir(expr: texto, locales: lista, h: ProgramaHIR) -> t
             retornar "booleano"
         retornar "desconocido"
 
-    # Acceso a campo de struct (p.x)
-    sea p_dot: entero = buscar_op_top_thir(t, ".")
+    # Acceso a campo de struct (p.x o c.origen.x)
+    sea p_dot: entero = buscar_op_top_der_thir(t, ".")
     si p_dot > 0:
         sea base_d: texto = recortar_espacios(subcadena(t, 0, p_dot))
         sea campo_d: texto = recortar_espacios(subcadena(t, p_dot + 1, longitud_cadena(t)))
-        si es_ident_simple_thir(base_d) y es_ident_simple_thir(campo_d):
-            sea bt_d: texto = buscar_tipo_local_thir(locales, base_d)
-            si longitud_cadena(bt_d) > 0:
+        si es_ident_simple_thir(campo_d):
+            sea bt_d: texto = inferir_tipo_expr_thir(base_d, locales, h)
+            si longitud_cadena(bt_d) > 0 y bt_d != "desconocido":
                 sea ft_d: texto = buscar_tipo_campo_struct_thir(h, bt_d, campo_d)
                 si longitud_cadena(ft_d) > 0:
                     retornar ft_d
@@ -626,7 +691,7 @@ funcion bajar_hir_a_thir(h: ProgramaHIR) -> ProgramaTHIR:
                     tp = callee.retorno_raw
                     sz = tamano_tipo_con_nicho_thir(tp)
                     al = alineacion_tipo_bytes_ir(tp)
-                sino si nh.nombre == "mostrar" o nh.nombre == "print" o nh.nombre == "drop":
+                sino si nh.nombre == "mostrar" o nh.nombre == "print" o nh.nombre == "drop" o nh.nombre == "agregar_elemento" o nh.nombre == "push":
                     tp = "nada"
                     sz = 0
                     al = 1
