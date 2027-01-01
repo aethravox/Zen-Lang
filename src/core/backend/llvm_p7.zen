@@ -188,11 +188,8 @@ funcion preparar_codegen_llvm(programa: lista) -> lista:
         retornar errores_val
     retornar programa
 
-funcion emitir_cabecera_ir_llvm(programa: lista) -> texto:
+funcion emitir_decls_base_ir_llvm() -> texto:
     sea partes_ir: lista = []
-    agregar_elemento(partes_ir, "; LLVM IR emitido por el backend experimental de Zen\n")
-    agregar_elemento(partes_ir, "target triple = \"x86_64-unknown-linux-gnu\"\n\n")
-    agregar_elemento(partes_ir, emitir_tipos_estructuras_llvm(programa))
     agregar_elemento(partes_ir, "\ndeclare void @zen_rt_print_i64(i64)\n")
     agregar_elemento(partes_ir, "declare void @zen_rt_print_f64(double)\n")
     agregar_elemento(partes_ir, "declare void @zen_rt_print_str(ptr)\n\n")
@@ -249,6 +246,10 @@ funcion emitir_cabecera_ir_llvm(programa: lista) -> texto:
     agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)\n")
     agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.usub.with.overflow.i64(i64, i64)\n")
     agregar_elemento(partes_ir, "declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)\n\n")
+    retornar unir_textos(partes_ir)
+
+funcion emitir_zen_strcmp_ir_llvm() -> texto:
+    sea partes_ir: lista = []
     agregar_elemento(partes_ir, "define internal i64 @zen_strcmp(ptr %left, ptr %right) {\nentry:\n")
     agregar_elemento(partes_ir, "  %left_null = icmp eq ptr %left, null\n")
     agregar_elemento(partes_ir, "  %right_null = icmp eq ptr %right, null\n")
@@ -271,9 +272,137 @@ funcion emitir_cabecera_ir_llvm(programa: lista) -> texto:
     agregar_elemento(partes_ir, "  br i1 %at_end, label %equal, label %advance\nadvance:\n")
     agregar_elemento(partes_ir, "  %next_index = add i64 %index, 1\n")
     agregar_elemento(partes_ir, "  br label %loop\nequal:\n  ret i64 0\n}\n\n")
+    retornar unir_textos(partes_ir)
+
+funcion emitir_constantes_str_basicas_ir_llvm() -> texto:
+    sea partes_ir: lista = []
     agregar_elemento(partes_ir, "@.zen_empty_str = private unnamed_addr constant [1 x i8] c\"\\00\", align 1\n")
     agregar_elemento(partes_ir, "@.zen_true = private unnamed_addr constant [5 x i8] c\"true\\00\", align 1\n")
     agregar_elemento(partes_ir, "@.zen_false = private unnamed_addr constant [6 x i8] c\"false\\00\", align 1\n")
+    retornar unir_textos(partes_ir)
+
+funcion emitir_decl_funcion_llvm(programa: lista, indice_funcion: entero) -> texto:
+    sea funcion_actual: NodoAST = programa[indice_funcion]
+    sea ret_can: texto = tipo_canonico(funcion_actual.detalle)
+    sea retorno: texto = "i64"
+    si ret_can == "vacio":
+        retorno = "void"
+    sino si ret_can == "texto" o ret_can == "lista" o ret_can == "puntero":
+        retorno = "ptr"
+    sino si ret_can == "flotante":
+        retorno = "double"
+    sino:
+        sea idx_est_ret: entero = buscar_estructura_llvm(programa, funcion_actual.detalle)
+        si idx_est_ret >= 0:
+            retorno = tipo_llvm_estructura(programa, idx_est_ret)
+    sea inicio_funcion: entero = indice_funcion
+    sea buscando_parametros: booleano = verdadero
+    mientras inicio_funcion > 0 y buscando_parametros:
+        sea parametro_anterior: NodoAST = programa[inicio_funcion - 1]
+        si parametro_anterior.tipo == 20 y parametro_anterior.padre == indice_funcion:
+            inicio_funcion = inicio_funcion - 1
+        sino:
+            buscando_parametros = falso
+    sea partes_params: lista = []
+    sea tiene_params: booleano = falso
+    para i en inicio_funcion..indice_funcion:
+        sea nodo: NodoAST = programa[i]
+        si nodo.tipo == 20 y nodo.padre == indice_funcion:
+            sea tipo_param_can: texto = tipo_canonico(nodo.detalle)
+            sea tipo_parametro: texto = "i64"
+            si tipo_param_can == "texto" o tipo_param_can == "lista" o tipo_param_can == "puntero":
+                tipo_parametro = "ptr"
+            sino si tipo_param_can == "flotante":
+                tipo_parametro = "double"
+            sino si buscar_estructura_llvm(programa, nodo.detalle) >= 0:
+                tipo_parametro = "ptr"
+            si tiene_params:
+                agregar_elemento(partes_params, ", ")
+            tiene_params = verdadero
+            agregar_elemento(partes_params, tipo_parametro)
+    retornar "declare " + retorno + " @zen_fn_" + entero_a_cadena(indice_funcion) + "(" + unir_textos(partes_params) + ")\n"
+
+funcion emitir_decls_fns_usadas_ir_llvm(programa: lista, cuerpo_ir: texto, span_ini: entero, span_fin: entero) -> texto:
+    sea vistas_fn: lista = []
+    sea partes: lista = []
+    sea n_ir: entero = longitud_cadena(cuerpo_ir)
+    sea n_prog: entero = longitud(programa)
+    sea pos: entero = buscar_cadena(cuerpo_ir, "@zen_fn_", 0)
+    mientras pos >= 0:
+        sea p_num: entero = pos + 8
+        sea p_fin: entero = p_num
+        mientras p_fin < n_ir:
+            sea ch: entero = caracter_en(cuerpo_ir, p_fin)
+            si ch < 48 o ch > 57:
+                romper
+            p_fin = p_fin + 1
+        si p_fin > p_num:
+            sea fid: entero = convertir_entero(subcadena(cuerpo_ir, p_num, p_fin))
+            si fid >= 0 y fid < n_prog y (fid < span_ini o fid >= span_fin):
+                sea ya: booleano = falso
+                sea k: entero = 0
+                mientras k < longitud(vistas_fn):
+                    si vistas_fn[k] == fid:
+                        ya = verdadero
+                        romper
+                    k = k + 1
+                si no ya:
+                    agregar_elemento(vistas_fn, fid)
+                    si programa[fid].tipo == 16:
+                        agregar_elemento(partes, emitir_decl_funcion_llvm(programa, fid))
+        pos = buscar_cadena(cuerpo_ir, "@zen_fn_", p_fin)
+    retornar unir_textos(partes)
+
+funcion emitir_cadenas_usadas_ir_llvm(programa: lista, cuerpo_ir: texto) -> texto:
+    sea limite: entero = longitud(programa)
+    sea ultimo: entero = limite - 1
+    si ultimo >= 0 y programa[ultimo].tipo == 34 y programa[ultimo].valor == "zen_lookup_index":
+        limite = programa[ultimo].izquierda
+    sea vistas_str: lista = []
+    sea partes: lista = []
+    sea n_ir: entero = longitud_cadena(cuerpo_ir)
+    sea pos: entero = buscar_cadena(cuerpo_ir, "@.zen_str_", 0)
+    mientras pos >= 0:
+        sea p_num: entero = pos + 10
+        sea p_fin: entero = p_num
+        mientras p_fin < n_ir:
+            sea ch: entero = caracter_en(cuerpo_ir, p_fin)
+            si ch < 48 o ch > 57:
+                romper
+            p_fin = p_fin + 1
+        si p_fin > p_num:
+            sea sid: entero = convertir_entero(subcadena(cuerpo_ir, p_num, p_fin))
+            si sid >= 0 y sid < limite:
+                sea ya: booleano = falso
+                sea k: entero = 0
+                mientras k < longitud(vistas_str):
+                    si vistas_str[k] == sid:
+                        ya = verdadero
+                        romper
+                    k = k + 1
+                si no ya:
+                    agregar_elemento(vistas_str, sid)
+                    sea nodo_s: NodoAST = programa[sid]
+                    si nodo_s.tipo == 3 y nodo_s.valor != "":
+                        sea lb: entero = longitud_texto_llvm(nodo_s.valor) + 1
+                        agregar_elemento(partes, "@.zen_str_")
+                        agregar_elemento(partes, entero_a_cadena(sid))
+                        agregar_elemento(partes, " = private unnamed_addr constant [")
+                        agregar_elemento(partes, entero_a_cadena(lb))
+                        agregar_elemento(partes, " x i8] c\"")
+                        agregar_elemento(partes, codificar_texto_llvm(nodo_s.valor))
+                        agregar_elemento(partes, "\", align 1\n")
+        pos = buscar_cadena(cuerpo_ir, "@.zen_str_", p_fin)
+    retornar unir_textos(partes)
+
+funcion emitir_cabecera_ir_llvm(programa: lista) -> texto:
+    sea partes_ir: lista = []
+    agregar_elemento(partes_ir, "; LLVM IR emitido por el backend experimental de Zen\n")
+    agregar_elemento(partes_ir, "target triple = \"x86_64-unknown-linux-gnu\"\n\n")
+    agregar_elemento(partes_ir, emitir_tipos_estructuras_llvm(programa))
+    agregar_elemento(partes_ir, emitir_decls_base_ir_llvm())
+    agregar_elemento(partes_ir, emitir_zen_strcmp_ir_llvm())
+    agregar_elemento(partes_ir, emitir_constantes_str_basicas_ir_llvm())
     agregar_elemento(partes_ir, emitir_cadenas_llvm(programa))
     agregar_elemento(partes_ir, "\n")
     retornar unir_textos(partes_ir)
