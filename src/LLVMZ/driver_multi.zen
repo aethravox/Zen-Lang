@@ -52,8 +52,8 @@ funcion dividir_targets_csv_zen(csv: texto) -> lista:
         i = i + 1
     retornar out
 
-funcion dibujar_progreso_target_dm(actual_idx: entero, total_t: entero, etiqueta: texto, completado: booleano) -> entero:
-    si no color_habilitado():
+funcion dibujar_progreso_target_dm(actual_idx: entero, total_t: entero, etiqueta: texto, completado: booleano, reescribir: booleano) -> entero:
+    si no progreso_visual_activo():
         retornar 0
     sea safe_t: entero = total_t
     si safe_t < 1:
@@ -65,13 +65,45 @@ funcion dibujar_progreso_target_dm(actual_idx: entero, total_t: entero, etiqueta
         pct_txt = "  " + pct_txt
     sino si pct < 100:
         pct_txt = " " + pct_txt
+    sea esc: texto = codigo_a_cadena(27)
+    sea cr: texto = codigo_a_cadena(13)
+    sea pref: texto = ""
+    si reescribir:
+        pref = esc + "[2A"
     si completado:
-        mostrar "  " + tenue("Target:") + " " + negrita(etiqueta)
-        mostrar "  [" + verde_negrita(bar) + "] " + pct_txt + "% (" + entero_a_cadena(actual_idx) + "/" + entero_a_cadena(safe_t) + ")"
+        mostrar pref + cr + esc + "[2K  " + tenue("Target:") + " " + negrita(etiqueta) + "\n" + cr + esc + "[2K  [" + verde_negrita(bar) + "] " + pct_txt + "% (" + entero_a_cadena(actual_idx) + "/" + entero_a_cadena(safe_t) + ")"
     sino:
-        mostrar "  " + tenue("Target:") + " " + entero_a_cadena(actual_idx + 1) + "/" + entero_a_cadena(safe_t) + " · " + negrita(etiqueta)
-        mostrar "  [" + cian_negrita(bar) + "] " + pct_txt + "% (" + entero_a_cadena(actual_idx) + "/" + entero_a_cadena(safe_t) + ")"
+        mostrar pref + cr + esc + "[2K  " + tenue("Target:") + " " + entero_a_cadena(actual_idx + 1) + "/" + entero_a_cadena(safe_t) + " · " + negrita(etiqueta) + "\n" + cr + esc + "[2K  [" + cian_negrita(bar) + "] " + pct_txt + "% (" + entero_a_cadena(actual_idx) + "/" + entero_a_cadena(safe_t) + ")"
     retornar 0
+
+funcion borrar_barra_target_dm() -> entero:
+    si no progreso_visual_activo():
+        retornar 0
+    sea esc: texto = codigo_a_cadena(27)
+    sea cr: texto = codigo_a_cadena(13)
+    mostrar esc + "[2A" + cr + esc + "[2K\n" + cr + esc + "[2K" + esc + "[2A"
+    retornar 0
+
+funcion formatear_ms_dm(ms: entero) -> texto:
+    si ms < 1000:
+        retornar entero_a_cadena(ms) + " ms"
+    sea segs: entero = ms / 1000
+    sea cent: entero = (ms % 1000) / 10
+    sea c_txt: texto = entero_a_cadena(cent)
+    si cent < 10:
+        c_txt = "0" + c_txt
+    retornar entero_a_cadena(segs) + "." + c_txt + "s"
+
+funcion artefacto_esperado_target_dm(info: InfoTarget, dest_dir: texto, base_nom: texto) -> texto:
+    sea out_art: texto = unir_ruta(dest_dir, nombre_salida_target(base_nom, info.nombre))
+    si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
+        out_art = unir_ruta(dest_dir, "lib" + base_nom + "_" + info.nombre + ".dylib")
+    si existe_archivo(out_art):
+        retornar out_art
+    sea obj_fallback: texto = unir_ruta(unir_ruta(dest_dir, "obj"), base_nom + ".o")
+    si existe_archivo(obj_fallback):
+        retornar obj_fallback + " (objeto .o)"
+    retornar dest_dir
 
 funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: entero, es_release: booleano, bootstrap: booleano) -> entero:
     sea lista_t: lista = dividir_targets_csv_zen(targets_csv)
@@ -83,23 +115,25 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
         j_eff = detectar_nucleos_host_zen()
 
     sea es_mz: booleano = obtener_env("ZEN_MAZEN") == "1"
+    sea prog_vis: booleano = progreso_visual_activo()
     sea t_ini: entero = tiempo_ms()
     sea total_t: entero = longitud(lista_t)
     sea perfil_short: texto = "dev (sin optimizar)"
     si es_release:
         perfil_short = "release (optimizado -O3)"
 
-    si es_mz y total_t > 1:
+    si prog_vis y total_t > 1:
         mostrar texto_cian("[HZ · Multi-Target]") + " " + entero_a_cadena(total_t) + " plataforma(s) · " + perfil_short + " · -j" + entero_a_cadena(j_eff)
 
     sea ok_n: entero = 0
     sea fail_n: entero = 0
+    sea base_nom: texto = nombre_base_sin_ext(entrada)
     sea usar_subproc: booleano = (total_t > 1 y cantidad_args() > 0 y longitud_cadena(obtener_arg(0)) > 0)
     sea self_exe: texto = ""
     sea flags_t: texto = ""
     si usar_subproc:
         self_exe = obtener_arg(0)
-        sea base_ll: texto = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
+        sea base_ll: texto = unir_ruta("zentarget", base_nom + ".ll")
         sea cmd_pre: texto = "ZEN_EN_EMIT_IR=1 " + escapar_sh_simple(self_exe) + " __emit_ir " + escapar_sh_simple(entrada) + " " + escapar_sh_simple(base_ll)
         sea rc_pre: entero = ejecutar_comando(cmd_pre)
         si rc_pre != 0:
@@ -109,34 +143,66 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
         si bootstrap:
             flags_t = flags_t + " --bootstrap"
 
+    sea stamp_t: texto = entero_a_cadena(tiempo_ms())
+    sea barra_dibujada: booleano = falso
     sea i_seq: entero = 0
     mientras i_seq < total_t:
         sea tgt: texto = lista_t[i_seq]
         sea info: InfoTarget = resolver_target_zen(tgt)
-        si es_mz:
-            dibujar_progreso_target_dm(i_seq, total_t, info.nombre + " (" + info.triple + ")", falso)
+        sea dest_t: texto = unir_ruta("zentarget", info.nombre)
+        si es_release y es_mz:
+            dest_t = unir_ruta("zentarget/release", info.nombre)
+        si prog_vis:
+            dibujar_progreso_target_dm(i_seq, total_t, info.nombre + " (" + info.triple + ")", falso, barra_dibujada)
+            barra_dibujada = verdadero
         sino:
             mostrar "zen: target " + entero_a_cadena(i_seq + 1) + "/" + entero_a_cadena(total_t) + " " + info.nombre
+
+        sea t_tgt_ini: entero = tiempo_ms()
         sea rc_tgt: entero = 1
+        sea log_t: texto = "/tmp/zen_subtgt_" + stamp_t + "_" + entero_a_cadena(i_seq) + ".log"
         si usar_subproc:
-            sea cmd_t: texto = "ZEN_VERIF_HECHA=1 ZEN_JOBS=" + entero_a_cadena(j_eff) + " " + escapar_sh_simple(self_exe) + " build " + escapar_sh_simple(entrada) + " --target " + escapar_sh_simple(tgt) + flags_t
+            sea env_sub: texto = "ZEN_VERIF_HECHA=1 ZEN_EN_SUBTARGET=1 ZEN_SILENT_TARGET_IR=1 ZEN_NO_PROGRESS=1 ZEN_JOBS=" + entero_a_cadena(j_eff) + " "
+            sea cmd_t: texto = env_sub + escapar_sh_simple(self_exe) + " build " + escapar_sh_simple(entrada) + " --target " + escapar_sh_simple(tgt) + flags_t + " > " + escapar_sh_simple(log_t) + " 2>&1"
             rc_tgt = ejecutar_comando(cmd_t)
             si rc_tgt == 127 o rc_tgt < 0:
                 usar_subproc = falso
+                borrar_archivo(log_t)
         si no usar_subproc:
+            borrar_barra_target_dm()
+            barra_dibujada = falso
             sea pc: PlanCompilacion = construir_plan_compilacion(entrada, tgt, j_eff, es_release, bootstrap)
-            sea dest: texto = unir_ruta("zentarget", info.nombre)
-            si es_release y es_mz:
-                dest = unir_ruta("zentarget/release", info.nombre)
-            rc_tgt = ejecutar_plan_compilacion_llvmz(pc, dest, falso, "")
+            rc_tgt = ejecutar_plan_compilacion_llvmz(pc, dest_t, falso, "")
+
+        sea dt_tgt: entero = tiempo_ms() - t_tgt_ini
+        si barra_dibujada:
+            sea esc_b: texto = codigo_a_cadena(27)
+            sea cr_b: texto = codigo_a_cadena(13)
+            sea art_txt: texto = artefacto_esperado_target_dm(info, dest_t, base_nom)
+            sea clear_prefix: texto = esc_b + "[2A" + cr_b + esc_b + "[2K"
+            si rc_tgt == 0:
+                sea ok_line: texto = verde_negrita("       Listo") + " " + negrita(info.nombre) + " -> " + art_txt + " " + tenue("(" + formatear_ms_dm(dt_tgt) + ")")
+                mostrar clear_prefix + ok_line + "\n" + cr_b + esc_b + "[2K" + esc_b + "[1A"
+                barra_dibujada = falso
+            sino:
+                borrar_barra_target_dm()
+                barra_dibujada = falso
+                mostrar rojo_negrita("       Fallo") + " " + negrita(info.nombre) + " " + tenue("(rc=" + entero_a_cadena(rc_tgt) + " · " + formatear_ms_dm(dt_tgt) + ")")
+
+        si existe_archivo(log_t):
+            sea txt_log: texto = leer_archivo(log_t)
+            borrar_archivo(log_t)
+            si rc_tgt != 0 y longitud_cadena(recortar_espacios(txt_log)) > 0:
+                mostrar txt_log
+
         si rc_tgt == 0:
             ok_n = ok_n + 1
         sino:
             fail_n = fail_n + 1
         i_seq = i_seq + 1
 
-    si es_mz y total_t > 1:
-        dibujar_progreso_target_dm(total_t, total_t, entero_a_cadena(ok_n) + "/" + entero_a_cadena(total_t) + " completado(s)", verdadero)
+    si prog_vis y total_t > 1:
+        dibujar_progreso_target_dm(total_t, total_t, entero_a_cadena(ok_n) + "/" + entero_a_cadena(total_t) + " completado(s)", verdadero, barra_dibujada)
 
     sea dt_all: entero = tiempo_ms() - t_ini
     si es_mz:

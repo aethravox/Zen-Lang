@@ -167,17 +167,56 @@ funcion ejecutar_plan_compilacion_llvmz(pc: PlanCompilacion, out_dir: texto, eje
     crear_dir(obj_dir)
 
     sea ir_path: texto = unir_ruta(ir_dir, base_nom + ".ll")
+    sea usar_prog_t: booleano = (obtener_env("ZEN_EN_SUBTARGET") != "1")
+    sea prog_t: ProgresoBuild = ProgresoBuild("", "", "", 1, 0, 0, [], 0, 0, verdadero)
+    si usar_prog_t:
+        prog_t = iniciar_progreso_build(base_nom + " (" + info.nombre + " · " + pc.perfil + ")", "", 3, 1)
+        prog_t = asignar_hilo_progreso(prog_t, 0, ir_path)
+        prog_t = establecer_estado_progreso(prog_t, "Emitiendo LLVM IR (" + info.triple + ")...")
+        prog_t = dibujar_progreso_build(prog_t)
+
     sea rc_ir: entero = compilar_proyecto_target_ir(pc.entrada, info.nombre, ir_path)
     si rc_ir != 0:
+        si usar_prog_t:
+            prog_t = abortar_progreso_build(prog_t, "fallo emitiendo IR para " + info.nombre)
         retornar rc_ir
+
     sea ir_code: texto = leer_archivo(ir_path)
     sea obj_path: texto = unir_ruta(obj_dir, base_nom + ".o")
-    mostrar "  Compilando objeto " + obj_path + " (" + info.triple + ", " + pc.perfil + ")..."
+    si usar_prog_t:
+        prog_t = completar_archivo_progreso(prog_t, 0, falso)
+        prog_t = asignar_hilo_progreso(prog_t, 0, obj_path)
+        prog_t = establecer_estado_progreso(prog_t, "Compilando objeto " + info.triple + "...")
+        prog_t = dibujar_progreso_build(prog_t)
+    sino si obtener_env("ZEN_EN_SUBTARGET") != "1":
+        mostrar "  Compilando objeto " + obj_path + " (" + info.triple + ", " + pc.perfil + ")..."
+
     sea rc_obj: entero = compilar_ir_a_objeto_target(ir_code, ir_path, obj_path, info.triple, es_rel)
     si rc_obj != 0:
+        si usar_prog_t:
+            prog_t = abortar_progreso_build(prog_t, "fallo compilando objeto " + info.nombre)
         retornar rc_obj
+
+    si usar_prog_t:
+        prog_t = completar_archivo_progreso(prog_t, 0, falso)
+        prog_t = establecer_estado_progreso(prog_t, "Enlazando " + info.nombre + "...")
+        prog_t = dibujar_progreso_build(prog_t)
+
     sea libs_v: lista = []
     sea rc_lk: entero = ejecutar_enlace_target(info.nombre, obj_path, dest_dir, base_nom, libs_v)
+    sea out_art: texto = unir_ruta(dest_dir, nombre_salida_target(base_nom, info.nombre))
+    si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
+        out_art = unir_ruta(dest_dir, "lib" + base_nom + "_" + info.nombre + ".dylib")
     si rc_lk == 2:
+        si usar_prog_t:
+            prog_t = completar_archivo_progreso(prog_t, 0, falso)
+            prog_t = finalizar_progreso_build(prog_t, obj_path)
         retornar 0
+    si rc_lk == 0:
+        si usar_prog_t:
+            prog_t = completar_archivo_progreso(prog_t, 0, falso)
+            prog_t = finalizar_progreso_build(prog_t, out_art)
+        retornar 0
+    si usar_prog_t:
+        prog_t = abortar_progreso_build(prog_t, "fallo enlazando " + info.nombre)
     retornar rc_lk

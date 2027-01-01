@@ -520,9 +520,10 @@ funcion compilar_proyecto_target_ir(entrada: texto, target_spec: texto, salida_l
     sea pl: PlanEnlace = construir_plan_enlace(info.nombre, "app.o", nombre_base_sin_ext(entrada), libs_v)
     si longitud_cadena(salida_ll) > 0:
         escribir_archivo(salida_ll, combinado)
-        mostrar "[LLVMZ] Target: " + info.nombre + " (" + info.triple + ") -> " + salida_ll + " (" + entero_a_cadena(longitud_cadena(combinado)) + " bytes)"
-        mostrar "  " + formatear_reporte_ir(rep)
-        mostrar "  Linker: " + pl.comando
+        si obtener_env("ZEN_SILENT_TARGET_IR") != "1":
+            mostrar "[LLVMZ] Target: " + info.nombre + " (" + info.triple + ") -> " + salida_ll + " (" + entero_a_cadena(longitud_cadena(combinado)) + " bytes)"
+            mostrar "  " + formatear_reporte_ir(rep)
+            mostrar "  Linker: " + pl.comando
     sino:
         mostrar combinado
     retornar 0

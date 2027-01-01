@@ -249,7 +249,7 @@ funcion compilar_proyecto_ir(entrada: texto, salida_ll: texto, modulos: lista) -
             prog = finalizar_progreso_build(prog, dest_ll)
             retornar 0
 
-    sea tty_activo: booleano = color_habilitado()
+    sea tty_activo: booleano = progreso_visual_activo()
     sea parse_pct_max: entero = (total_arch * 35) / 100
     si parse_pct_max < 1:
         parse_pct_max = 1

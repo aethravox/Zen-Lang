@@ -276,6 +276,8 @@ funcion byte_a_hex_llvm(valor: entero) -> texto:
 funcion traducir_escape_llvm(caracter: entero) -> entero:
     si caracter == 110:
         retornar 10
+    si caracter == 114:
+        retornar 13
     si caracter == 116:
         retornar 9
     si caracter == 92 o caracter == 34 o caracter == 39:
