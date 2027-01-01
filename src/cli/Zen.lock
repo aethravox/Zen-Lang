@@ -12,13 +12,13 @@ hash = "319150282"
 nombre = "zen_vmz"
 origen = "ruta"
 fuente = "../VMZ"
-hash = "876356000"
+hash = "524194115"
 
 [[dependencia]]
 nombre = "zen_llvmz"
 origen = "ruta"
 fuente = "../LLVMZ"
-hash = "1437996662"
+hash = "316807221"
 
 [[dependencia]]
 nombre = "zen_dexz"

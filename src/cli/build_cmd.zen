@@ -123,12 +123,48 @@ funcion recolectar_modulos_unicos_cli(entrada: texto) -> lista:
         i = i + 1
     retornar unicos
 
+funcion resolver_jobs_cli(jobs: entero) -> entero:
+    si jobs >= 1:
+        retornar jobs
+    sea env_j: texto = recortar_espacios(obtener_env("ZEN_JOBS"))
+    si longitud_cadena(env_j) > 0:
+        sea j_env: entero = convertir_entero(env_j)
+        si j_env >= 1:
+            retornar j_env
+    retornar detectar_nucleos_host_zen()
+
+funcion leer_modulos_cache_cli() -> lista:
+    sea out: lista = []
+    sea ruta_cache: texto = obtener_env("ZEN_MODS_LIST")
+    si longitud_cadena(ruta_cache) == 0:
+        retornar out
+    si no existe_archivo(ruta_cache) o es_directorio(ruta_cache):
+        retornar out
+    sea lineas: lista = dividir_lineas_fs(leer_archivo(ruta_cache))
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = recortar_espacios(lineas[i])
+        si longitud_cadena(ln) > 0:
+            agregar_elemento(out, ln)
+        i = i + 1
+    retornar out
+
+funcion escribir_modulos_cache_cli(ruta_cache: texto, unicos: lista) -> booleano:
+    sea partes: lista = []
+    sea i: entero = 0
+    mientras i < longitud(unicos):
+        agregar_elemento(partes, unicos[i] + "\n")
+        i = i + 1
+    retornar escribir_archivo(ruta_cache, unir_textos(partes)) == 1
+
 funcion verificar_seguridad_proyecto_rango_cli(entrada: texto, estricto_raii: booleano, ini_m: entero, fin_m: entero) -> entero:
     si ini_m <= 0:
         sea rc_ent: entero = verificar_seguridad_archivo_ext_cli(entrada, estricto_raii, falso)
         si rc_ent != 0:
             retornar rc_ent
-    sea unicos: lista = recolectar_modulos_unicos_cli(entrada)
+    sea unicos: lista = leer_modulos_cache_cli()
+    si longitud(unicos) == 0:
+        unicos = recolectar_modulos_unicos_cli(entrada)
     sea lim: entero = fin_m
     si lim < 0 o lim > longitud(unicos):
         lim = longitud(unicos)
@@ -142,26 +178,121 @@ funcion verificar_seguridad_proyecto_rango_cli(entrada: texto, estricto_raii: bo
         i = i + 1
     retornar 0
 
-funcion verificar_seguridad_proyecto_cli(entrada: texto, estricto_raii: booleano) -> entero:
-    sea unicos: lista = recolectar_modulos_unicos_cli(entrada)
+funcion verificar_seguridad_proyecto_jobs_cli(entrada: texto, estricto_raii: booleano, jobs: entero, unicos_pre: lista) -> entero:
+    sea unicos: lista = unicos_pre
+    si longitud(unicos) == 0:
+        unicos = recolectar_modulos_unicos_cli(entrada)
     sea n_un: entero = longitud(unicos)
-    si n_un > 56 y obtener_env("ZEN_VERIF_LOTE") != "1" y cantidad_args() > 0:
+    sea j_eff: entero = resolver_jobs_cli(jobs)
+    sea usar_lotes: booleano = (n_un > 56 o (j_eff > 1 y n_un >= 16))
+    si usar_lotes y obtener_env("ZEN_VERIF_LOTE") != "1" y cantidad_args() > 0:
         sea self_exe: texto = obtener_arg(0)
         si longitud_cadena(self_exe) > 0:
-            sea ini_l: entero = 0
-            mientras ini_l < n_un:
-                sea fin_l: entero = ini_l + 56
-                si fin_l > n_un:
-                    fin_l = n_un
-                sea cmd_l: texto = "ZEN_VERIF_LOTE=1 ZEN_EN_VERIF_SEG=1 " + escapar_sh_simple(self_exe) + " __verify_project_sec " + escapar_sh_simple(entrada) + " " + entero_a_cadena(ini_l) + " " + entero_a_cadena(fin_l)
-                sea rc_l: entero = ejecutar_comando(cmd_l)
-                si rc_l == 127 o rc_l < 0:
-                    retornar verificar_seguridad_proyecto_rango_cli(entrada, estricto_raii, ini_l, n_un)
-                si rc_l != 0:
-                    retornar rc_l
-                ini_l = fin_l
+            sea tam_lote: entero = (n_un + j_eff - 1) / j_eff
+            si tam_lote > 56:
+                tam_lote = 56
+            si tam_lote < 8:
+                tam_lote = 8
+            sea nom_paq_v: texto = nombre_base_sin_ext(entrada)
+            sea prog_v: ProgresoBuild = iniciar_progreso_build(nom_paq_v, "", n_un + 1, j_eff)
+            prog_v = establecer_estado_progreso(prog_v, "Verificando seguridad (" + entero_a_cadena(n_un + 1) + " archivos, -j" + entero_a_cadena(j_eff) + ")...")
+            prog_v = dibujar_progreso_build(prog_v)
+
+            sea stamp_v: texto = entero_a_cadena(tiempo_ms())
+            sea cache_mods_path: texto = "/tmp/zen_mods_" + stamp_v + ".txt"
+            sea con_cache: booleano = escribir_modulos_cache_cli(cache_mods_path, unicos)
+
+            sea inis: lista = []
+            sea fins: lista = []
+            sea cur_l: entero = 0
+            mientras cur_l < n_un:
+                sea fin_c: entero = cur_l + tam_lote
+                si fin_c > n_un:
+                    fin_c = n_un
+                agregar_elemento(inis, cur_l)
+                agregar_elemento(fins, fin_c)
+                cur_l = fin_c
+
+            sea n_lotes: entero = longitud(inis)
+            sea lote_idx: entero = 0
+            sea completados_v: entero = 0
+            sea rc_fallo_v: entero = 0
+            mientras lote_idx < n_lotes y rc_fallo_v == 0:
+                sea ola_fin: entero = lote_idx + j_eff
+                si ola_fin > n_lotes:
+                    ola_fin = n_lotes
+                sea ola_n: entero = ola_fin - lote_idx
+                sea cmd_ola: texto = ""
+                sea logs_ola: lista = []
+                sea rcs_ola: lista = []
+                sea wi: entero = 0
+                mientras wi < ola_n:
+                    sea b_idx: entero = lote_idx + wi
+                    sea b_ini: entero = inis[b_idx]
+                    sea b_fin: entero = fins[b_idx]
+                    sea log_b: texto = "/tmp/zen_sec_" + stamp_v + "_" + entero_a_cadena(b_idx) + ".log"
+                    sea rc_b: texto = "/tmp/zen_sec_" + stamp_v + "_" + entero_a_cadena(b_idx) + ".rc"
+                    agregar_elemento(logs_ola, log_b)
+                    agregar_elemento(rcs_ola, rc_b)
+                    sea env_cache: texto = ""
+                    si con_cache:
+                        env_cache = "ZEN_MODS_LIST=" + escapar_sh_simple(cache_mods_path) + " "
+                    sea cmd_b: texto = "ZEN_VERIF_LOTE=1 ZEN_EN_VERIF_SEG=1 " + env_cache + escapar_sh_simple(self_exe) + " __verify_project_sec " + escapar_sh_simple(entrada) + " " + entero_a_cadena(b_ini) + " " + entero_a_cadena(b_fin)
+                    cmd_ola = cmd_ola + "( " + cmd_b + " > " + escapar_sh_simple(log_b) + " 2>&1; echo $? > " + escapar_sh_simple(rc_b) + " ) & "
+                    prog_v = asignar_hilo_progreso(prog_v, wi, "módulos " + entero_a_cadena(b_ini + 1) + "-" + entero_a_cadena(b_fin))
+                    wi = wi + 1
+                mientras wi < j_eff:
+                    prog_v.hilos[wi] = ""
+                    wi = wi + 1
+                prog_v = establecer_estado_progreso(prog_v, "Verificando seguridad (-j" + entero_a_cadena(j_eff) + ")...")
+                prog_v = dibujar_progreso_build(prog_v)
+
+                cmd_ola = cmd_ola + "wait"
+                sea rc_ola: entero = ejecutar_comando(cmd_ola)
+                si rc_ola == 127 o rc_ola < 0:
+                    si con_cache:
+                        borrar_archivo(cache_mods_path)
+                    retornar verificar_seguridad_proyecto_rango_cli(entrada, estricto_raii, inis[lote_idx], n_un)
+
+                wi = 0
+                mientras wi < ola_n:
+                    sea b_idx_r: entero = lote_idx + wi
+                    sea log_r: texto = logs_ola[wi]
+                    sea rc_path_r: texto = rcs_ola[wi]
+                    si existe_archivo(log_r):
+                        sea out_r: texto = leer_archivo(log_r)
+                        borrar_archivo(log_r)
+                        si longitud_cadena(recortar_espacios(out_r)) > 0:
+                            mostrar out_r
+                    sea rc_val: entero = 0
+                    si existe_archivo(rc_path_r):
+                        rc_val = convertir_entero(recortar_espacios(leer_archivo(rc_path_r)))
+                        borrar_archivo(rc_path_r)
+                    sino:
+                        rc_val = 1
+                    si rc_val != 0 y rc_fallo_v == 0:
+                        rc_fallo_v = rc_val
+                    sea b_cnt: entero = fins[b_idx_r] - inis[b_idx_r]
+                    si inis[b_idx_r] <= 0:
+                        b_cnt = b_cnt + 1
+                    completados_v = completados_v + b_cnt
+                    wi = wi + 1
+                prog_v.completados = completados_v
+                si prog_v.completados > prog_v.total:
+                    prog_v.completados = prog_v.total
+                lote_idx = ola_fin
+
+            si con_cache:
+                borrar_archivo(cache_mods_path)
+            si rc_fallo_v != 0:
+                prog_v = abortar_progreso_build(prog_v, "error de seguridad / verificación")
+                retornar rc_fallo_v
+            prog_v = finalizar_progreso_build(prog_v, "")
             retornar 0
     retornar verificar_seguridad_proyecto_rango_cli(entrada, estricto_raii, 0, n_un)
+
+funcion verificar_seguridad_proyecto_cli(entrada: texto, estricto_raii: booleano) -> entero:
+    retornar verificar_seguridad_proyecto_jobs_cli(entrada, estricto_raii, 0, [])
 
 funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
     sea es_mz: booleano = color_habilitado()
@@ -212,24 +343,14 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
         mostrar err_dep_b
         retornar 1
 
-    sea rc_seg: entero = 0
-    si obtener_env("ZEN_EN_VERIF_SEG") != "1" y cantidad_args() > 0:
-        sea self_exe: texto = obtener_arg(0)
-        si longitud_cadena(self_exe) > 0:
-            sea cmd_sec: texto = "ZEN_EN_VERIF_SEG=1 " + escapar_sh_simple(self_exe) + " __verify_project_sec " + escapar_sh_simple(entrada)
-            rc_seg = ejecutar_comando(cmd_sec)
-            si rc_seg == 127 o rc_seg < 0:
-                rc_seg = verificar_seguridad_proyecto_cli(entrada, falso)
-        sino:
-            rc_seg = verificar_seguridad_proyecto_cli(entrada, falso)
-    sino:
-        rc_seg = verificar_seguridad_proyecto_cli(entrada, falso)
-    si rc_seg != 0:
-        retornar rc_seg
-
-    sea j_eff: entero = jobs
-    si j_eff < 1:
-        j_eff = detectar_nucleos_host_zen()
+    sea j_eff: entero = resolver_jobs_cli(jobs)
+    sea unicos_build: lista = []
+    sea verif_ya_hecha: booleano = (obtener_env("ZEN_VERIF_HECHA") == "1")
+    si no verif_ya_hecha:
+        unicos_build = recolectar_modulos_unicos_cli(entrada)
+        sea rc_seg: entero = verificar_seguridad_proyecto_jobs_cli(entrada, falso, j_eff, unicos_build)
+        si rc_seg != 0:
+            retornar rc_seg
 
     sea tgt: texto = recortar_espacios(target_spec)
     sea host_tgt: texto = detectar_target_host_fs()
@@ -261,7 +382,9 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
     si modo_pipe == "1":
         retornar compilar_binario_pipeline_mir(entrada, es_release, ejecutar_despues, extra_args)
     si modo_pipe != "0":
-        sea mod_pipe: lista = recolectar_modulos_unicos_cli(entrada)
+        sea mod_pipe: lista = unicos_build
+        si longitud(mod_pipe) == 0:
+            mod_pipe = recolectar_modulos_unicos_cli(entrada)
         si es_programa_elegible_proyecto_pipeline_mir(entrada, mod_pipe):
             retornar compilar_binario_pipeline_mir(entrada, es_release, ejecutar_despues, extra_args)
 

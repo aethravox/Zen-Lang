@@ -391,11 +391,13 @@ funcion despachar_comando_ir_cli(cmd: texto, args: lista) -> entero:
             ent_bp = fl_bp.posicionales[0]
         si longitud_cadena(tgt_bp) == 0 y longitud(fl_bp.posicionales) > 1:
             tgt_bp = fl_bp.posicionales[1]
-        si jobs_bp == 1 y longitud(fl_bp.posicionales) > 2:
+        si jobs_bp <= 0 y longitud(fl_bp.posicionales) > 2:
             sea j_arg_bp: texto = fl_bp.posicionales[2]
             sea j_try: entero = convertir_entero(j_arg_bp)
             si j_try >= 1:
                 jobs_bp = j_try
+        si jobs_bp <= 0:
+            jobs_bp = detectar_nucleos_host_zen()
         sea pi_bp: entero = 0
         mientras pi_bp < longitud(fl_bp.posicionales):
             sea pt_bp: texto = fl_bp.posicionales[pi_bp]

@@ -24,7 +24,7 @@ estructura FlagsCLI:
 
 funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
     sea target: texto = ""
-    sea jobs: entero = 1
+    sea jobs: entero = 0
     sea release: booleano = falso
     sea bootstrap: booleano = falso
     sea rebuild: booleano = falso
@@ -67,6 +67,14 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
         sino si (a == "-j" o a == "--jobs") y (i + 1) < n:
             i = i + 1
             jobs = convertir_entero(args[i])
+            si jobs < 1:
+                jobs = 1
+        sino si empieza_con(a, "--jobs="):
+            jobs = convertir_entero(subcadena(a, 7, longitud_cadena(a)))
+            si jobs < 1:
+                jobs = 1
+        sino si empieza_con(a, "-j") y longitud_cadena(a) > 2:
+            jobs = convertir_entero(subcadena(a, 2, longitud_cadena(a)))
             si jobs < 1:
                 jobs = 1
         sino si a == "--registry" y (i + 1) < n:
