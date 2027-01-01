@@ -457,6 +457,8 @@ funcion es_builtin_runtime_llvm(nombre: texto) -> booleano:
     sea listas: booleano = nombre == "longitud" o nombre == "len" o nombre == "agregar_elemento" o nombre == "list_push"
     listas = listas o nombre == "sacar_elemento" o nombre == "list_pop"
     sea vgz: booleano = nombre == "abrir_ventana" o nombre == "open_window" o nombre == "limpiar_ventana" o nombre == "clear_window" o nombre == "dibujar_rect" o nombre == "draw_rect" o nombre == "dibujar_texto" o nombre == "draw_text" o nombre == "renderizar_ventana" o nombre == "render_window"
+    vgz = vgz o nombre == "dibujar_linea" o nombre == "draw_line" o nombre == "dibujar_circulo" o nombre == "draw_circle" o nombre == "ancho_ventana" o nombre == "window_width" o nombre == "alto_ventana" o nombre == "window_height" o nombre == "ventana_activa" o nombre == "window_active"
+    vgz = vgz o nombre == "puntero_x" o nombre == "pointer_x" o nombre == "puntero_y" o nombre == "pointer_y" o nombre == "puntero_activo" o nombre == "pointer_down" o nombre == "tecla_actual" o nombre == "current_key" o nombre == "sondear_eventos" o nombre == "poll_events"
     sea mem: booleano = nombre == "reservar" o nombre == "alloc" o nombre == "liberar" o nombre == "free"
     retornar cadena o archivos o cli o listas o vgz o mem
 

@@ -71,6 +71,28 @@ funcion simbolo_runtime_builtin(nombre: texto) -> texto:
         retornar "@vgz_dibujar_rect"
     si nombre == "dibujar_texto" o nombre == "draw_text":
         retornar "@vgz_dibujar_texto"
+    si nombre == "renderizar_ventana" o nombre == "render_window":
+        retornar "@vgz_renderizar_ventana"
+    si nombre == "dibujar_linea" o nombre == "draw_line":
+        retornar "@vgz_dibujar_linea"
+    si nombre == "dibujar_circulo" o nombre == "draw_circle":
+        retornar "@vgz_dibujar_circulo"
+    si nombre == "ancho_ventana" o nombre == "window_width":
+        retornar "@vgz_ancho_ventana"
+    si nombre == "alto_ventana" o nombre == "window_height":
+        retornar "@vgz_alto_ventana"
+    si nombre == "ventana_activa" o nombre == "window_active":
+        retornar "@vgz_ventana_activa"
+    si nombre == "puntero_x" o nombre == "pointer_x":
+        retornar "@vgz_puntero_x"
+    si nombre == "puntero_y" o nombre == "pointer_y":
+        retornar "@vgz_puntero_y"
+    si nombre == "puntero_activo" o nombre == "pointer_down":
+        retornar "@vgz_puntero_activo"
+    si nombre == "tecla_actual" o nombre == "current_key":
+        retornar "@vgz_tecla_actual"
+    si nombre == "sondear_eventos" o nombre == "poll_events":
+        retornar "@vgz_sondear_eventos"
     retornar "@" + sanitizar_simbolo_ir(nombre)
 
 funcion tipo_retorno_builtin_ir(nombre: texto) -> texto:

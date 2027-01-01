@@ -1,0 +1,145 @@
+Lenguaje "español"
+Registrar "ZenVGZAndroid"
+
+# ZenVGZAndroid — Utilidades Android (NativeActivity / ANativeWindow / AInputQueue) para VGZ.
+
+estructura ConfigAndroidVGZ:
+    paquete: texto
+    app_nombre: texto
+    lib_nombre: texto
+    min_sdk: entero
+    target_sdk: entero
+    pantalla_completa: booleano
+
+estructura RectEncajeVGZ:
+    x0: entero
+    y0: entero
+    ancho: entero
+    alto: entero
+
+estructura EventoToqueAndroid:
+    fb_x: entero
+    fb_y: entero
+    dentro: booleano
+    presionado: booleano
+
+funcion crear_config_android_vgz(paquete: texto, app_nombre: texto, lib_nombre: texto) -> ConfigAndroidVGZ:
+    sea pkg: texto = paquete
+    sea app: texto = app_nombre
+    sea lib: texto = lib_nombre
+    si pkg == "":
+        pkg = "org.zenlang.vgzapp"
+    si app == "":
+        app = "ZenVGZApp"
+    si lib == "":
+        lib = "zen_app"
+    retornar ConfigAndroidVGZ(pkg, app, lib, 24, 34, verdadero)
+
+funcion dp_a_px_android(dp: entero, densidad_dpi: entero) -> entero:
+    sea dpi: entero = densidad_dpi
+    si dpi <= 0:
+        dpi = 160
+    si dpi < 120:
+        dpi = 120
+    retornar (dp * dpi) / 160
+
+funcion calcular_encaje_pantalla_vgz(pan_w: entero, pan_h: entero, fb_w: entero, fb_h: entero) -> RectEncajeVGZ:
+    sea sw: entero = pan_w
+    sea sh: entero = pan_h
+    sea fw: entero = fb_w
+    sea fh: entero = fb_h
+    si sw < 1:
+        sw = 1
+    si sh < 1:
+        sh = 1
+    si fw < 1:
+        fw = 1
+    si fh < 1:
+        fh = 1
+    sea dw: entero = sw
+    sea dh: entero = sh
+    sea x0: entero = 0
+    sea y0: entero = 0
+    si sw * fh > sh * fw:
+        dh = sh
+        dw = (sh * fw) / fh
+        si dw < 1:
+            dw = 1
+        x0 = (sw - dw) / 2
+    sino:
+        dw = sw
+        dh = (sw * fh) / fw
+        si dh < 1:
+            dh = 1
+        y0 = (sh - dh) / 2
+    retornar RectEncajeVGZ(x0, y0, dw, dh)
+
+funcion mapear_toque_android_vgz(encaje: RectEncajeVGZ, fb_w: entero, fb_h: entero, toque_x: entero, toque_y: entero, presionado: booleano) -> EventoToqueAndroid:
+    sea w_fb: entero = fb_w
+    sea h_fb: entero = fb_h
+    si w_fb < 1:
+        w_fb = 1
+    si h_fb < 1:
+        h_fb = 1
+    si encaje.ancho <= 0 o encaje.alto <= 0:
+        retornar EventoToqueAndroid(0, 0, falso, presionado)
+    sea dentro: booleano = toque_x >= encaje.x0 y toque_x < encaje.x0 + encaje.ancho y toque_y >= encaje.y0 y toque_y < encaje.y0 + encaje.alto
+    sea fx: entero = ((toque_x - encaje.x0) * w_fb) / encaje.ancho
+    sea fy: entero = ((toque_y - encaje.y0) * h_fb) / encaje.alto
+    si fx < 0:
+        fx = 0
+    si fx >= w_fb:
+        fx = w_fb - 1
+    si fy < 0:
+        fy = 0
+    si fy >= h_fb:
+        fy = h_fb - 1
+    retornar EventoToqueAndroid(fx, fy, dentro, presionado)
+
+funcion fb_a_rgba8888_le_u32(fb: Framebuffer) -> lista:
+    sea out: lista = []
+    sea total: entero = fb.ancho * fb.alto
+    sea i: entero = 0
+    mientras i < total:
+        sea r: entero = limitar_byte_vgz(fb.pixeles_r[i])
+        sea g: entero = limitar_byte_vgz(fb.pixeles_g[i])
+        sea b: entero = limitar_byte_vgz(fb.pixeles_b[i])
+        sea rgba: entero = r + g * 256 + b * 65536 + 255 * 16777216
+        agregar_elemento(out, rgba)
+        i = i + 1
+    retornar out
+
+funcion fb_a_rgb565_bytes(fb: Framebuffer) -> lista:
+    sea out: lista = []
+    sea total: entero = fb.ancho * fb.alto
+    sea i: entero = 0
+    mientras i < total:
+        sea r5: entero = limitar_byte_vgz(fb.pixeles_r[i]) / 8
+        sea g6: entero = limitar_byte_vgz(fb.pixeles_g[i]) / 4
+        sea b5: entero = limitar_byte_vgz(fb.pixeles_b[i]) / 8
+        sea val: entero = r5 * 2048 + g6 * 32 + b5
+        agregar_elemento(out, val % 256)
+        agregar_elemento(out, (val / 256) % 256)
+        i = i + 1
+    retornar out
+
+funcion generar_manifest_android_vgz(cfg: ConfigAndroidVGZ) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea tema: texto = "@android:style/Theme.NoTitleBar"
+    si cfg.pantalla_completa:
+        tema = "@android:style/Theme.NoTitleBar.Fullscreen"
+    sea p: lista = []
+    agregar_elemento(p, "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + nl)
+    agregar_elemento(p, "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"" + cfg.paquete + "\" android:versionCode=\"1\" android:versionName=\"0.3.0\">" + nl)
+    agregar_elemento(p, "  <uses-sdk android:minSdkVersion=\"" + entero_a_cadena(cfg.min_sdk) + "\" android:targetSdkVersion=\"" + entero_a_cadena(cfg.target_sdk) + "\" />" + nl)
+    agregar_elemento(p, "  <application android:label=\"" + cfg.app_nombre + "\" android:hasCode=\"false\">" + nl)
+    agregar_elemento(p, "    <activity android:name=\"android.app.NativeActivity\" android:exported=\"true\" android:theme=\"" + tema + "\" android:configChanges=\"orientation|screenSize|keyboardHidden\">" + nl)
+    agregar_elemento(p, "      <meta-data android:name=\"android.app.lib_name\" android:value=\"" + cfg.lib_nombre + "\" />" + nl)
+    agregar_elemento(p, "      <intent-filter>" + nl)
+    agregar_elemento(p, "        <action android:name=\"android.intent.action.MAIN\" />" + nl)
+    agregar_elemento(p, "        <category android:name=\"android.intent.category.LAUNCHER\" />" + nl)
+    agregar_elemento(p, "      </intent-filter>" + nl)
+    agregar_elemento(p, "    </activity>" + nl)
+    agregar_elemento(p, "  </application>" + nl)
+    agregar_elemento(p, "</manifest>" + nl)
+    retornar unir_textos(p)

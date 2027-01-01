@@ -245,6 +245,7 @@ funcion emitir_android_manifest_xml(cfg: ConfigManifestZm, permisos: lista) -> t
     sea nl: texto = codigo_a_cadena(10)
     sea out: texto = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + nl
     out = out + "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"" + escapar_xml_mf(cfg.paquete) + "\" android:versionCode=\"" + entero_a_cadena(cfg.codigo_version) + "\" android:versionName=\"" + escapar_xml_mf(cfg.version) + "\">" + nl
+    out = out + "  <uses-sdk android:minSdkVersion=\"24\" android:targetSdkVersion=\"34\" />" + nl
     sea i: entero = 0
     sea np: entero = longitud(permisos)
     mientras i < np:
@@ -252,6 +253,7 @@ funcion emitir_android_manifest_xml(cfg: ConfigManifestZm, permisos: lista) -> t
         i = i + 1
     out = out + "  <application android:label=\"" + escapar_xml_mf(cfg.nombre) + "\" android:hasCode=\"false\">" + nl
     out = out + "    <activity android:name=\"android.app.NativeActivity\" android:exported=\"true\" android:screenOrientation=\"" + escapar_xml_mf(cfg.orientacion) + "\">" + nl
+    out = out + "      <meta-data android:name=\"android.app.lib_name\" android:value=\"" + escapar_xml_mf(cfg.nombre) + "\" />" + nl
     out = out + "      <intent-filter><action android:name=\"android.intent.action.MAIN\" /><category android:name=\"android.intent.category.LAUNCHER\" /></intent-filter>" + nl
     out = out + "    </activity>" + nl
     out = out + "  </application>" + nl

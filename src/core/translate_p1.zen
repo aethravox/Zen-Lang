@@ -108,6 +108,26 @@ funcion traducir_palabra_a_en(p: texto) -> texto:
         retornar "clear_window"
     si p == "renderizar_ventana":
         retornar "render_window"
+    si p == "dibujar_linea":
+        retornar "draw_line"
+    si p == "dibujar_circulo":
+        retornar "draw_circle"
+    si p == "ancho_ventana":
+        retornar "window_width"
+    si p == "alto_ventana":
+        retornar "window_height"
+    si p == "ventana_activa":
+        retornar "window_active"
+    si p == "puntero_x":
+        retornar "pointer_x"
+    si p == "puntero_y":
+        retornar "pointer_y"
+    si p == "puntero_activo":
+        retornar "pointer_down"
+    si p == "tecla_actual":
+        retornar "current_key"
+    si p == "sondear_eventos":
+        retornar "poll_events"
     si p == "longitud":
         retornar "len"
     si p == "agregar_elemento":
@@ -301,6 +321,26 @@ funcion traducir_palabra_a_es(p: texto) -> texto:
         retornar "limpiar_ventana"
     si p == "render_window":
         retornar "renderizar_ventana"
+    si p == "draw_line":
+        retornar "dibujar_linea"
+    si p == "draw_circle":
+        retornar "dibujar_circulo"
+    si p == "window_width":
+        retornar "ancho_ventana"
+    si p == "window_height":
+        retornar "alto_ventana"
+    si p == "window_active":
+        retornar "ventana_activa"
+    si p == "pointer_x":
+        retornar "puntero_x"
+    si p == "pointer_y":
+        retornar "puntero_y"
+    si p == "pointer_down":
+        retornar "puntero_activo"
+    si p == "current_key":
+        retornar "tecla_actual"
+    si p == "poll_events":
+        retornar "sondear_eventos"
     si p == "len":
         retornar "longitud"
     si p == "list_push":

@@ -61,6 +61,14 @@ funcion vm_vgz_renderizar(pool_txt: lista, l_id: lista, l_num: lista, l_act: lis
                 sea msg: texto = vm_obtener_texto(pool_txt, ops[k + 3])
                 fb = dibujar_texto_fb(fb, ops[k + 1], ops[k + 2], msg, ops[k + 4], ops[k + 5], ops[k + 6], ops[k + 7])
             k = k + 8
+        sino si op == 5 y k + 7 < m:
+            si tiene_fb:
+                fb = dibujar_linea_fb(fb, ops[k + 1], ops[k + 2], ops[k + 3], ops[k + 4], ops[k + 5], ops[k + 6], ops[k + 7])
+            k = k + 8
+        sino si op == 6 y k + 6 < m:
+            si tiene_fb:
+                fb = rellenar_circulo_fb(fb, ops[k + 1], ops[k + 2], ops[k + 3], ops[k + 4], ops[k + 5], ops[k + 6])
+            k = k + 7
         sino:
             k = k + 1
     si no tiene_fb:
@@ -68,6 +76,48 @@ funcion vm_vgz_renderizar(pool_txt: lista, l_id: lista, l_num: lista, l_act: lis
     sea bytes: entero = guardar_ppm_fb(fb, "vgz_frame.ppm")
     mostrar "[ZenVM/VGZ] Frame renderizado '" + titulo + "' (" + entero_a_cadena(fw) + "x" + entero_a_cadena(fh) + ", " + entero_a_cadena(bytes) + " bytes P3 -> vgz_frame.ppm)"
     retornar 1
+
+funcion vm_vgz_dim(l_id: lista, l_num: lista, l_act: lista, es_alto: booleano) -> entero:
+    sea ops: lista = []
+    sea n: entero = longitud(l_id)
+    sea i: entero = 0
+    mientras i < n:
+        si l_id[i] == -900 y l_act[i] == 1:
+            agregar_elemento(ops, l_num[i])
+        i = i + 1
+    sea w_res: entero = 320
+    sea h_res: entero = 200
+    sea k: entero = 0
+    sea m: entero = longitud(ops)
+    mientras k < m:
+        sea op: entero = ops[k]
+        si op == 1 y k + 3 < m:
+            w_res = ops[k + 1]
+            h_res = ops[k + 2]
+            si w_res < 1:
+                w_res = 1
+            si w_res > 1024:
+                w_res = 1024
+            si h_res < 1:
+                h_res = 1
+            si h_res > 1024:
+                h_res = 1024
+            k = k + 4
+        sino si op == 2 y k + 3 < m:
+            k = k + 4
+        sino si op == 3 y k + 7 < m:
+            k = k + 8
+        sino si op == 4 y k + 7 < m:
+            k = k + 8
+        sino si op == 5 y k + 7 < m:
+            k = k + 8
+        sino si op == 6 y k + 6 < m:
+            k = k + 7
+        sino:
+            k = k + 1
+    si es_alto:
+        retornar h_res
+    retornar w_res
 
 funcion vm_llamar_builtin(nombre: texto, arg_tipos: lista, arg_nums: lista, ctrl: lista, pool_txt: lista, pool_dec: lista, l_id: lista, l_tipo: lista, l_num: lista, l_act: lista, cli_args: lista) -> ValorVM:
     sea argc: entero = longitud(arg_tipos)
@@ -400,6 +450,78 @@ funcion vm_llamar_builtin(nombre: texto, arg_tipos: lista, arg_nums: lista, ctrl
 
     si nombre == "renderizar_ventana" o nombre == "render_window":
         retornar ValorVM(0, vm_vgz_renderizar(pool_txt, l_id, l_num, l_act))
+
+    si nombre == "dibujar_linea" o nombre == "draw_line":
+        sea lx0: entero = 0
+        sea ly0: entero = 0
+        sea lx1: entero = 0
+        sea ly1: entero = 0
+        sea lr: entero = 255
+        sea lg: entero = 255
+        sea lb: entero = 255
+        si argc > 0:
+            lx0 = vm_a_entero(ValorVM(arg_tipos[0], arg_nums[0]), pool_txt, pool_dec)
+        si argc > 1:
+            ly0 = vm_a_entero(ValorVM(arg_tipos[1], arg_nums[1]), pool_txt, pool_dec)
+        si argc > 2:
+            lx1 = vm_a_entero(ValorVM(arg_tipos[2], arg_nums[2]), pool_txt, pool_dec)
+        si argc > 3:
+            ly1 = vm_a_entero(ValorVM(arg_tipos[3], arg_nums[3]), pool_txt, pool_dec)
+        si argc > 4:
+            lr = vm_a_entero(ValorVM(arg_tipos[4], arg_nums[4]), pool_txt, pool_dec)
+        si argc > 5:
+            lg = vm_a_entero(ValorVM(arg_tipos[5], arg_nums[5]), pool_txt, pool_dec)
+        si argc > 6:
+            lb = vm_a_entero(ValorVM(arg_tipos[6], arg_nums[6]), pool_txt, pool_dec)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, 5)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, lx0)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, ly0)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, lx1)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, ly1)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, lr)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, lg)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, lb)
+        retornar ValorVM(0, 1)
+
+    si nombre == "dibujar_circulo" o nombre == "draw_circle":
+        sea ccx: entero = 0
+        sea ccy: entero = 0
+        sea crad: entero = 4
+        sea cr2: entero = 255
+        sea cg2: entero = 255
+        sea cb2: entero = 255
+        si argc > 0:
+            ccx = vm_a_entero(ValorVM(arg_tipos[0], arg_nums[0]), pool_txt, pool_dec)
+        si argc > 1:
+            ccy = vm_a_entero(ValorVM(arg_tipos[1], arg_nums[1]), pool_txt, pool_dec)
+        si argc > 2:
+            crad = vm_a_entero(ValorVM(arg_tipos[2], arg_nums[2]), pool_txt, pool_dec)
+        si argc > 3:
+            cr2 = vm_a_entero(ValorVM(arg_tipos[3], arg_nums[3]), pool_txt, pool_dec)
+        si argc > 4:
+            cg2 = vm_a_entero(ValorVM(arg_tipos[4], arg_nums[4]), pool_txt, pool_dec)
+        si argc > 5:
+            cb2 = vm_a_entero(ValorVM(arg_tipos[5], arg_nums[5]), pool_txt, pool_dec)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, 6)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, ccx)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, ccy)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, crad)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, cr2)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, cg2)
+        vm_vgz_push_cmd(l_id, l_tipo, l_num, l_act, cb2)
+        retornar ValorVM(0, 1)
+
+    si nombre == "ancho_ventana" o nombre == "window_width":
+        retornar ValorVM(0, vm_vgz_dim(l_id, l_num, l_act, falso))
+
+    si nombre == "alto_ventana" o nombre == "window_height":
+        retornar ValorVM(0, vm_vgz_dim(l_id, l_num, l_act, verdadero))
+
+    si nombre == "ventana_activa" o nombre == "window_active" o nombre == "sondear_eventos" o nombre == "poll_events":
+        retornar ValorVM(0, 1)
+
+    si nombre == "puntero_x" o nombre == "pointer_x" o nombre == "puntero_y" o nombre == "pointer_y" o nombre == "puntero_activo" o nombre == "pointer_down" o nombre == "tecla_actual" o nombre == "current_key":
+        retornar ValorVM(0, 0)
 
     si nombre == "crear_escena" o nombre == "spawn_cube" o nombre == "paso_fisica":
         retornar ValorVM(0, 0)

@@ -1,0 +1,207 @@
+Lenguaje "español"
+Registrar "ZenVGZWeb"
+
+# ZenVGZWeb — Utilidades Web (Canvas 2D / WASM32 / SVG / BMP) para framebuffers VGZ.
+
+estructura ViewportWeb:
+    ancho_css: entero
+    alto_css: entero
+    dpr_x100: entero
+    ancho_canvas: entero
+    alto_canvas: entero
+
+estructura EstadoEntradaWeb:
+    x: entero
+    y: entero
+    boton: entero
+    tecla: entero
+    activo: booleano
+
+funcion crear_viewport_web(ancho_css: entero, alto_css: entero, dpr_x100: entero) -> ViewportWeb:
+    sea w: entero = ancho_css
+    sea h: entero = alto_css
+    sea d: entero = dpr_x100
+    si w < 1:
+        w = 1
+    si h < 1:
+        h = 1
+    si d <= 0:
+        d = 100
+    si d < 50:
+        d = 50
+    sea cw: entero = (w * d) / 100
+    sea ch: entero = (h * d) / 100
+    si cw < 1:
+        cw = 1
+    si ch < 1:
+        ch = 1
+    retornar ViewportWeb(w, h, d, cw, ch)
+
+funcion mapear_puntero_web_vgz(vp: ViewportWeb, fb_w: entero, fb_h: entero, css_x: entero, css_y: entero) -> EstadoEntradaWeb:
+    sea w_fb: entero = fb_w
+    sea h_fb: entero = fb_h
+    si w_fb < 1:
+        w_fb = 1
+    si h_fb < 1:
+        h_fb = 1
+    sea w_css: entero = vp.ancho_css
+    sea h_css: entero = vp.alto_css
+    si w_css < 1:
+        w_css = 1
+    si h_css < 1:
+        h_css = 1
+    sea mx: entero = (css_x * w_fb) / w_css
+    sea my: entero = (css_y * h_fb) / h_css
+    si mx < 0:
+        mx = 0
+    si mx >= w_fb:
+        mx = w_fb - 1
+    si my < 0:
+        my = 0
+    si my >= h_fb:
+        my = h_fb - 1
+    retornar EstadoEntradaWeb(mx, my, 0, 0, verdadero)
+
+funcion fb_a_rgba8888_bytes(fb: Framebuffer) -> lista:
+    sea out: lista = []
+    sea total: entero = fb.ancho * fb.alto
+    sea i: entero = 0
+    mientras i < total:
+        agregar_elemento(out, limitar_byte_vgz(fb.pixeles_r[i]))
+        agregar_elemento(out, limitar_byte_vgz(fb.pixeles_g[i]))
+        agregar_elemento(out, limitar_byte_vgz(fb.pixeles_b[i]))
+        agregar_elemento(out, 255)
+        i = i + 1
+    retornar out
+
+funcion push_u16_le_web(out: lista, v: entero) -> entero:
+    sea b0: entero = v % 256
+    sea b1: entero = (v / 256) % 256
+    si b0 < 0:
+        b0 = b0 + 256
+    si b1 < 0:
+        b1 = b1 + 256
+    agregar_elemento(out, b0)
+    agregar_elemento(out, b1)
+    retornar 2
+
+funcion push_u32_le_web(out: lista, v: entero) -> entero:
+    sea b0: entero = v % 256
+    sea b1: entero = (v / 256) % 256
+    sea b2: entero = (v / 65536) % 256
+    sea b3: entero = (v / 16777216) % 256
+    agregar_elemento(out, b0)
+    agregar_elemento(out, b1)
+    agregar_elemento(out, b2)
+    agregar_elemento(out, b3)
+    retornar 4
+
+funcion fb_a_bmp_bytes(fb: Framebuffer) -> lista:
+    sea w: entero = fb.ancho
+    sea h: entero = fb.alto
+    sea row_bytes: entero = w * 3
+    sea pad: entero = (4 - (row_bytes % 4)) % 4
+    sea stride: entero = row_bytes + pad
+    sea pix_bytes: entero = stride * h
+    sea file_bytes: entero = 54 + pix_bytes
+    sea out: lista = []
+    agregar_elemento(out, 66)
+    agregar_elemento(out, 77)
+    push_u32_le_web(out, file_bytes)
+    push_u16_le_web(out, 0)
+    push_u16_le_web(out, 0)
+    push_u32_le_web(out, 54)
+    push_u32_le_web(out, 40)
+    push_u32_le_web(out, w)
+    push_u32_le_web(out, h)
+    push_u16_le_web(out, 1)
+    push_u16_le_web(out, 24)
+    push_u32_le_web(out, 0)
+    push_u32_le_web(out, pix_bytes)
+    push_u32_le_web(out, 2835)
+    push_u32_le_web(out, 2835)
+    push_u32_le_web(out, 0)
+    push_u32_le_web(out, 0)
+    sea py: entero = h - 1
+    mientras py >= 0:
+        sea base: entero = py * w
+        sea px: entero = 0
+        mientras px < w:
+            sea idx: entero = base + px
+            agregar_elemento(out, limitar_byte_vgz(fb.pixeles_b[idx]))
+            agregar_elemento(out, limitar_byte_vgz(fb.pixeles_g[idx]))
+            agregar_elemento(out, limitar_byte_vgz(fb.pixeles_r[idx]))
+            px = px + 1
+        sea k: entero = 0
+        mientras k < pad:
+            agregar_elemento(out, 0)
+            k = k + 1
+        py = py - 1
+    retornar out
+
+funcion exportar_svg_fb(fb: Framebuffer, escala: entero) -> texto:
+    sea sc: entero = escala
+    si sc < 1:
+        sc = 1
+    sea sw: entero = fb.ancho * sc
+    sea sh: entero = fb.alto * sc
+    sea nl: texto = codigo_a_cadena(10)
+    sea p: lista = []
+    agregar_elemento(p, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + entero_a_cadena(sw) + "\" height=\"" + entero_a_cadena(sh) + "\" viewBox=\"0 0 " + entero_a_cadena(sw) + " " + entero_a_cadena(sh) + "\" shape-rendering=\"crispEdges\">" + nl)
+    sea py: entero = 0
+    mientras py < fb.alto:
+        sea base: entero = py * fb.ancho
+        sea px: entero = 0
+        mientras px < fb.ancho:
+            sea idx: entero = base + px
+            sea cr: entero = limitar_byte_vgz(fb.pixeles_r[idx])
+            sea cg: entero = limitar_byte_vgz(fb.pixeles_g[idx])
+            sea cb: entero = limitar_byte_vgz(fb.pixeles_b[idx])
+            agregar_elemento(p, "<rect x=\"" + entero_a_cadena(px * sc) + "\" y=\"" + entero_a_cadena(py * sc) + "\" width=\"" + entero_a_cadena(sc) + "\" height=\"" + entero_a_cadena(sc) + "\" fill=\"rgb(" + entero_a_cadena(cr) + "," + entero_a_cadena(cg) + "," + entero_a_cadena(cb) + ")\"/>" + nl)
+            px = px + 1
+        py = py + 1
+    agregar_elemento(p, "</svg>" + nl)
+    retornar unir_textos(p)
+
+funcion guardar_svg_fb(fb: Framebuffer, ruta: texto, escala: entero) -> entero:
+    sea svg: texto = exportar_svg_fb(fb, escala)
+    escribir_archivo(ruta, svg)
+    retornar longitud_cadena(svg)
+
+funcion exportar_html_canvas_fb(fb: Framebuffer, titulo: texto, escala: entero) -> texto:
+    sea sc: entero = escala
+    si sc < 1:
+        sc = 1
+    sea nl: texto = codigo_a_cadena(10)
+    sea p: lista = []
+    agregar_elemento(p, "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\">" + nl)
+    agregar_elemento(p, "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + nl)
+    agregar_elemento(p, "<title>" + titulo + "</title>" + nl)
+    agregar_elemento(p, "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e2e8f0;font-family:system-ui,sans-serif;}canvas{image-rendering:pixelated;border:1px solid #334155;border-radius:8px;width:" + entero_a_cadena(fb.ancho * sc) + "px;height:" + entero_a_cadena(fb.alto * sc) + "px;}</style></head><body>" + nl)
+    agregar_elemento(p, "<canvas id=\"vgz\" width=\"" + entero_a_cadena(fb.ancho) + "\" height=\"" + entero_a_cadena(fb.alto) + "\"></canvas>" + nl)
+    agregar_elemento(p, "<script>const rgb=[")
+    sea total: entero = fb.ancho * fb.alto
+    sea i: entero = 0
+    mientras i < total:
+        si i > 0:
+            agregar_elemento(p, ",")
+        agregar_elemento(p, entero_a_cadena(limitar_byte_vgz(fb.pixeles_r[i])) + "," + entero_a_cadena(limitar_byte_vgz(fb.pixeles_g[i])) + "," + entero_a_cadena(limitar_byte_vgz(fb.pixeles_b[i])))
+        i = i + 1
+    agregar_elemento(p, "];const c=document.getElementById('vgz');const ctx=c.getContext('2d');const img=ctx.createImageData(" + entero_a_cadena(fb.ancho) + "," + entero_a_cadena(fb.alto) + ");for(let p=0,q=0;q<rgb.length;p+=4,q+=3){img.data[p]=rgb[q];img.data[p+1]=rgb[q+1];img.data[p+2]=rgb[q+2];img.data[p+3]=255;}ctx.putImageData(img,0,0);</script></body></html>" + nl)
+    retornar unir_textos(p)
+
+funcion guardar_html_canvas_fb(fb: Framebuffer, ruta: texto, titulo: texto, escala: entero) -> entero:
+    sea html: texto = exportar_html_canvas_fb(fb, titulo, escala)
+    escribir_archivo(ruta, html)
+    retornar longitud_cadena(html)
+
+funcion generar_html_wasm_vgz(titulo: texto, wasm_archivo: texto, ancho: entero, alto: entero) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea p: lista = []
+    agregar_elemento(p, "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\">" + nl)
+    agregar_elemento(p, "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" + nl)
+    agregar_elemento(p, "<title>" + titulo + "</title>" + nl)
+    agregar_elemento(p, "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0f17;color:#e2e8f0;font-family:system-ui,sans-serif;}canvas{image-rendering:pixelated;border:1px solid #1e293b;border-radius:10px;max-width:96vw;max-height:88vh;}</style></head><body>" + nl)
+    agregar_elemento(p, "<canvas id=\"vgz\" width=\"" + entero_a_cadena(ancho) + "\" height=\"" + entero_a_cadena(alto) + "\"></canvas>" + nl)
+    agregar_elemento(p, "<script>const WASM='" + wasm_archivo + "';</script></body></html>" + nl)
+    retornar unir_textos(p)

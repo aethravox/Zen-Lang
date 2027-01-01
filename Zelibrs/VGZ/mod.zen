@@ -2,8 +2,10 @@ Lenguaje "español"
 Registrar "ZenVGZ"
 importar "primitivas.zen"
 importar "ui_basico.zen"
+importar "web.zen"
+importar "android.zen"
 
-# ZenVGZ v0.2.0 — Ventana Gráfica de Zen, framebuffer RGB, primitivas 2D y widgets UI en Zen puro.
+# ZenVGZ v0.3.0 — Ventana Gráfica de Zen, framebuffer RGB, primitivas 2D, UI y soporte Web/Android en Zen puro.
 
 estructura WindowSpec:
     ancho: entero

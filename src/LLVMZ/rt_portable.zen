@@ -158,7 +158,7 @@ funcion emitir_portable_core_ir(triple: texto, ptr_align: texto, es_android: boo
     agregar_elemento(p, emitir_vgz_helpers_ir())
     agregar_elemento(p, "\n")
     si es_android:
-        agregar_elemento(p, emitir_android_extras_ir(ptr_align))
+        agregar_elemento(p, emitir_android_extras_ir(ptr_align, es_32bit))
     agregar_elemento(p, "\n")
     si es_android:
         agregar_elemento(p, emitir_print_android_ir())
@@ -233,6 +233,10 @@ funcion emitir_portable_core_ir(triple: texto, ptr_align: texto, es_android: boo
         agregar_elemento(p, "\n")
         agregar_elemento(p, "define ptr @zen_rt_read_line() {\n")
         agregar_elemento(p, "  ret ptr @zen_rt_empty_str\n")
+        agregar_elemento(p, "}\n\n")
+        agregar_elemento(p, "define i64 @vgz_sondear_eventos() {\n")
+        agregar_elemento(p, "  %act = load i64, ptr @vgz_win_active, align 8\n")
+        agregar_elemento(p, "  ret i64 %act\n")
         agregar_elemento(p, "}\n")
     agregar_elemento(p, "\n")
     agregar_elemento(p, "define void @zen_rt_eprint_str(ptr %s) {\n")

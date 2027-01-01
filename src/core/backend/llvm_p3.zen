@@ -16,11 +16,13 @@ funcion cantidad_argumentos_builtin_cadena_llvm(nombre: texto) -> entero:
         retornar 3
     si nombre == "abrir_ventana" o nombre == "open_window" o nombre == "limpiar_ventana" o nombre == "clear_window":
         retornar 3
-    si nombre == "dibujar_rect" o nombre == "draw_rect" o nombre == "dibujar_texto" o nombre == "draw_text":
+    si nombre == "dibujar_rect" o nombre == "draw_rect" o nombre == "dibujar_texto" o nombre == "draw_text" o nombre == "dibujar_linea" o nombre == "draw_line":
         retornar 7
+    si nombre == "dibujar_circulo" o nombre == "draw_circle":
+        retornar 6
     si nombre == "llvm_compilar_ir_objeto":
         retornar 4
-    si nombre == "cantidad_args" o nombre == "argc" o nombre == "tiempo_ms" o nombre == "now_ms" o nombre == "leer_linea" o nombre == "read_line" o nombre == "llvm_version_nativa" o nombre == "renderizar_ventana" o nombre == "render_window":
+    si nombre == "cantidad_args" o nombre == "argc" o nombre == "tiempo_ms" o nombre == "now_ms" o nombre == "leer_linea" o nombre == "read_line" o nombre == "llvm_version_nativa" o nombre == "renderizar_ventana" o nombre == "render_window" o nombre == "ancho_ventana" o nombre == "window_width" o nombre == "alto_ventana" o nombre == "window_height" o nombre == "ventana_activa" o nombre == "window_active" o nombre == "puntero_x" o nombre == "pointer_x" o nombre == "puntero_y" o nombre == "pointer_y" o nombre == "puntero_activo" o nombre == "pointer_down" o nombre == "tecla_actual" o nombre == "current_key" o nombre == "sondear_eventos" o nombre == "poll_events":
         retornar 0
     si nombre == "longitud" o nombre == "len" o nombre == "sacar_elemento" o nombre == "list_pop":
         retornar 1

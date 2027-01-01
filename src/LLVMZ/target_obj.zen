@@ -3,6 +3,7 @@ Registrar "ZenTargetObj"
 
 importar "platform.zen"
 importar "linker.zen"
+importar "web_bundle.zen"
 importar "../tools/fs.zen"
 importar "../core/color.zen"
 
@@ -138,9 +139,12 @@ funcion ejecutar_enlace_target_objs(spec: texto, objs_lista: lista, out_dir: tex
     si longitud(objs_lista) > 1:
         obj_disp = unir_ruta(out_dir, "obj") + " (" + entero_a_cadena(longitud(objs_lista)) + " .o + .ll)"
     sea linker_bin: texto = buscar_linker_target_host(info.nombre)
-    sea out_bin: texto = unir_ruta(out_dir, nombre_salida_target(base_nom, info.nombre))
+    sea out_art_nom: texto = nombre_salida_target(base_nom, info.nombre)
+    sea out_bin: texto = unir_ruta(out_dir, out_art_nom)
     si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
         out_bin = unir_ruta(out_dir, "lib" + base_nom + "_" + info.nombre + ".dylib")
+    si info.nombre == "wasm32":
+        emitir_web_bundle_wasm(out_dir, base_nom, out_art_nom)
     sea plan: PlanEnlace = construir_plan_enlace(info.nombre, objs_esc, base_nom, libs_externas)
     si longitud_cadena(linker_bin) == 0:
         mostrar texto_amarillo("[ZenLinker] Aviso:") + " falta enlazador '" + plan.linker + "' en el sistema para " + info.nombre + " (no se generó binario final)"

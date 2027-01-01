@@ -353,6 +353,26 @@ funcion emitir_expr_llamada_buf_llvm(programa: lista, indice: entero, funcion_ac
             retornar ValorLLVM("", "0", verdadero, "")
         sino si nombre.valor == "renderizar_ventana" o nombre.valor == "render_window":
             simbolo_builtin = "@vgz_renderizar_ventana"
+        sino si nombre.valor == "dibujar_linea" o nombre.valor == "draw_line":
+            simbolo_builtin = "@vgz_dibujar_linea"
+        sino si nombre.valor == "dibujar_circulo" o nombre.valor == "draw_circle":
+            simbolo_builtin = "@vgz_dibujar_circulo"
+        sino si nombre.valor == "ancho_ventana" o nombre.valor == "window_width":
+            simbolo_builtin = "@vgz_ancho_ventana"
+        sino si nombre.valor == "alto_ventana" o nombre.valor == "window_height":
+            simbolo_builtin = "@vgz_alto_ventana"
+        sino si nombre.valor == "ventana_activa" o nombre.valor == "window_active":
+            simbolo_builtin = "@vgz_ventana_activa"
+        sino si nombre.valor == "puntero_x" o nombre.valor == "pointer_x":
+            simbolo_builtin = "@vgz_puntero_x"
+        sino si nombre.valor == "puntero_y" o nombre.valor == "pointer_y":
+            simbolo_builtin = "@vgz_puntero_y"
+        sino si nombre.valor == "puntero_activo" o nombre.valor == "pointer_down":
+            simbolo_builtin = "@vgz_puntero_activo"
+        sino si nombre.valor == "tecla_actual" o nombre.valor == "current_key":
+            simbolo_builtin = "@vgz_tecla_actual"
+        sino si nombre.valor == "sondear_eventos" o nombre.valor == "poll_events":
+            simbolo_builtin = "@vgz_sondear_eventos"
         agregar_elemento(out, "  " + registro_llamada + " = call " + tipo_retorno_builtin + " " + simbolo_builtin + "(" + argumentos.valor + ")\n")
         si (nombre.valor == "sacar_elemento" o nombre.valor == "list_pop") y nodo.derecha >= 0 y nodo.derecha < longitud(programa):
             sea tipo_elem_pop: texto = tipo_elemento_lista_llvm(programa, programa[nodo.derecha].izquierda, funcion_actual, ambito_actual, indice)

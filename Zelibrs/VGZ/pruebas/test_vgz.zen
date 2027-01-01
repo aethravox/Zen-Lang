@@ -30,10 +30,54 @@ funcion principal() -> entero:
     sea pal: PaletaUI = paleta_oscura_vgz()
     fb = ui_panel_fb(fb, 2, 2, 40, 20, pal)
     fb = ui_boton_fb(fb, 6, 6, 30, 12, "OK", verdadero, pal)
-    fb = ui_barra_progreso_fb(fb, 2, 26, 40, 6, 50, pal)
-    fb = degradado_vertical_fb(fb, 0, 36, 10, 10, ColorRGB(0, 0, 0), ColorRGB(255, 255, 255))
+    fb = ui_boton_interactivo_fb(fb, 6, 20, 30, 10, "GO", 12, 24, verdadero, pal)
+    fb = ui_barra_progreso_fb(fb, 2, 31, 40, 4, 50, pal)
+    fb = ui_slider_fb(fb, 2, 37, 40, 4, 3, 10, pal)
+    fb = ui_interruptor_fb(fb, 46, 4, 14, 8, verdadero, pal)
+    si no punto_en_rect_vgz(10, 10, 6, 6, 30, 12):
+        retornar fallo("punto_en_rect_vgz")
+    fb = degradado_vertical_fb(fb, 0, 42, 10, 6, ColorRGB(0, 0, 0), ColorRGB(255, 255, 255))
     sea ppm: texto = exportar_ppm_p3(fb)
     si subcadena(ppm, 0, 3) != "P3\n":
         retornar fallo("exportar_ppm_p3 cabecera")
-    mostrar "[OK] VGZ (9 pruebas)"
+
+    sea vp: ViewportWeb = crear_viewport_web(640, 480, 200)
+    si vp.ancho_canvas != 1280 o vp.alto_canvas != 960:
+        retornar fallo("crear_viewport_web")
+    sea ent_w: EstadoEntradaWeb = mapear_puntero_web_vgz(vp, 64, 48, 320, 240)
+    si ent_w.x != 32 o ent_w.y != 24:
+        retornar fallo("mapear_puntero_web_vgz")
+    sea rgba_web: lista = fb_a_rgba8888_bytes(fb)
+    si longitud(rgba_web) != 64 * 48 * 4:
+        retornar fallo("fb_a_rgba8888_bytes")
+    sea bmp_web: lista = fb_a_bmp_bytes(fb)
+    si bmp_web[0] != 66 o bmp_web[1] != 77:
+        retornar fallo("fb_a_bmp_bytes")
+    sea svg_web: texto = exportar_svg_fb(fb, 1)
+    si buscar_cadena(svg_web, "<svg", 0) < 0:
+        retornar fallo("exportar_svg_fb")
+    sea html_web: texto = exportar_html_canvas_fb(fb, "VGZ", 2)
+    si buscar_cadena(html_web, "<canvas", 0) < 0:
+        retornar fallo("exportar_html_canvas_fb")
+
+    sea cfg_a: ConfigAndroidVGZ = crear_config_android_vgz("org.zenlang.demo", "DemoVGZ", "demo_vgz")
+    si dp_a_px_android(10, 320) != 20:
+        retornar fallo("dp_a_px_android")
+    sea enc: RectEncajeVGZ = calcular_encaje_pantalla_vgz(1080, 2400, 320, 200)
+    si enc.ancho != 1080 o enc.alto != 675:
+        retornar fallo("calcular_encaje_pantalla_vgz")
+    sea toq: EventoToqueAndroid = mapear_toque_android_vgz(enc, 320, 200, enc.x0 + enc.ancho / 2, enc.y0 + enc.alto / 2, verdadero)
+    si no toq.dentro o toq.fb_x < 159 o toq.fb_x > 161:
+        retornar fallo("mapear_toque_android_vgz")
+    sea u32_and: lista = fb_a_rgba8888_le_u32(fb)
+    si longitud(u32_and) != 64 * 48:
+        retornar fallo("fb_a_rgba8888_le_u32")
+    sea rgb565_and: lista = fb_a_rgb565_bytes(fb)
+    si longitud(rgb565_and) != 64 * 48 * 2:
+        retornar fallo("fb_a_rgb565_bytes")
+    sea man_and: texto = generar_manifest_android_vgz(cfg_a)
+    si buscar_cadena(man_and, "android.app.lib_name", 0) < 0:
+        retornar fallo("generar_manifest_android_vgz")
+
+    mostrar "[OK] VGZ (21 pruebas)"
     retornar 0

@@ -3,6 +3,7 @@ Registrar "ZenDriver"
 importar "platform.zen"
 importar "linker.zen"
 importar "target_obj.zen"
+importar "web_bundle.zen"
 importar "mod.zen"
 importar "../tools/fs.zen"
 importar "../core/color.zen"
@@ -182,6 +183,8 @@ funcion ejecutar_plan_compilacion_llvmz(pc: PlanCompilacion, out_dir: texto, eje
         out_art = unir_ruta(dest_dir, "lib" + base_nom + "_" + info.nombre + ".dylib")
 
     si all_cached_t y existe_archivo(out_art):
+        si info.nombre == "wasm32" y no existe_archivo(unir_ruta(dest_dir, "index.html")):
+            emitir_web_bundle_wasm(dest_dir, base_nom, nombre_salida_target(base_nom, info.nombre))
         si usar_prog_t:
             prog_t = finalizar_progreso_build(prog_t, out_art)
         retornar 0
