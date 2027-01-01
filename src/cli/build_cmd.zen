@@ -391,7 +391,7 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
         si es_programa_elegible_proyecto_pipeline_mir(entrada, mod_pipe):
             retornar compilar_binario_pipeline_mir(entrada, es_release, ejecutar_despues, extra_args)
 
-    retornar compilar_binario_llvmz(entrada, es_release, ejecutar_despues, extra_args)
+    retornar compilar_binario_jobs_llvmz(entrada, j_eff, es_release, ejecutar_despues, extra_args)
 
 funcion ejecutar_auditoria_build(ruta_in: texto, target_spec: texto, jobs: entero, release: booleano, bootstrap: booleano) -> entero:
     sea arch_entrada: texto = ruta_in

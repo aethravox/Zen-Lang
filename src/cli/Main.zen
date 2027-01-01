@@ -422,6 +422,22 @@ funcion principal() -> entero:
             out_ei = obtener_arg(3)
         retornar compilar_proyecto_ir(ent_ei, out_ei, [])
 
+    si cmd == "__emit_ir_modular":
+        sea ent_em: texto = resolver_entrada_cli(obtener_arg(2))
+        sea ir_dir_em: texto = unir_ruta("zentarget/linux-x86_64", "ir")
+        si total >= 4 y longitud_cadena(recortar_espacios(obtener_arg(3))) > 0:
+            ir_dir_em = obtener_arg(3)
+        sea triple_em: texto = "x86_64-unknown-linux-gnu"
+        si total >= 5 y longitud_cadena(recortar_espacios(obtener_arg(4))) > 0:
+            triple_em = obtener_arg(4)
+        sea rel_em: booleano = (total >= 6 y obtener_arg(5) == "1")
+        retornar compilar_proyecto_ir_modular(ent_em, ir_dir_em, triple_em, rel_em)
+
+    si cmd == "__compile_obj_batch":
+        si total < 3:
+            retornar 1
+        retornar ejecutar_lote_obj_llvmz(obtener_arg(2))
+
     si cmd == "build" o cmd == "compilar":
         sea fl_b: FlagsCLI = parsear_flags_cli(sub_args, 0)
         sea entrada_b: texto = ""

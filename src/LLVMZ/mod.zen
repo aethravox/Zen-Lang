@@ -91,217 +91,928 @@ funcion preparar_ir_usuario_llvmz(entrada: texto, ir_code: texto, checked_arith:
         retornar ""
     retornar ir_eff
 
-funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
-    sea t_bin_ini: entero = tiempo_ms()
-    sea es_mz: booleano = obtener_env("ZEN_MAZEN") == "1"
-    sea dest_ll: texto = unir_ruta("zentarget", nombre_base_sin_ext(entrada) + ".ll")
-    sea rc_ir: entero = 0
-    si obtener_env("ZEN_EN_EMIT_IR") != "1" y cantidad_args() > 0:
-        sea self_ir_exe: texto = obtener_arg(0)
-        si longitud_cadena(self_ir_exe) > 0:
-            sea cmd_emit_ir: texto = "ZEN_EN_EMIT_IR=1 " + escapar_sh_simple(self_ir_exe) + " __emit_ir " + escapar_sh_simple(entrada) + " " + escapar_sh_simple(dest_ll)
-            rc_ir = ejecutar_comando(cmd_emit_ir)
-            si rc_ir == 127 o rc_ir < 0:
-                rc_ir = compilar_proyecto_ir(entrada, dest_ll, [])
-        sino:
-            rc_ir = compilar_proyecto_ir(entrada, dest_ll, [])
-    sino:
-        rc_ir = compilar_proyecto_ir(entrada, dest_ll, [])
-    si rc_ir != 0:
-        retornar rc_ir
+funcion hash_doble_ir_llvmz(ir: texto) -> texto:
+    sea n: entero = longitud_cadena(ir)
+    sea h1: entero = hash_fuente_llvmz(5381, ir)
+    sea h2: entero = hash_fuente_llvmz(1315423, ir)
+    retornar entero_a_cadena(n) + ":" + entero_a_cadena(h1) + ":" + entero_a_cadena(h2)
 
-    sea ir_code: texto = leer_archivo(dest_ll)
-    si longitud_cadena(ir_code) == 0:
-        mostrar texto_rojo("error:") + " IR vacío en " + dest_ll
+funcion detectar_nucleos_mod_llvmz() -> entero:
+    sea res: ResultadoComandoFS = capturar_comando_fs("nproc 2>/dev/null")
+    si res.codigo == 0:
+        sea n: entero = convertir_entero(recortar_espacios(res.salida))
+        si n >= 1:
+            retornar n
+    retornar 1
+
+funcion extraer_fns_modulo_ast_llvmz(programa: lista, span_ini: entero, span_fin: entero, nombres_out: lista, lineas_out: lista) -> entero:
+    sea ini: entero = span_ini
+    si ini < 0:
+        ini = 0
+    sea fin: entero = span_fin
+    sea n: entero = longitud(programa)
+    si fin > n:
+        fin = n
+    sea i: entero = ini
+    mientras i < fin:
+        sea nd: NodoAST = programa[i]
+        si nd.tipo == 16:
+            agregar_elemento(nombres_out, nd.valor)
+            agregar_elemento(lineas_out, nd.linea)
+        i = i + 1
+    retornar longitud(nombres_out)
+
+funcion unir_libs_unicas_llvmz(libs_acum: lista, nuevas: lista) -> entero:
+    sea i: entero = 0
+    mientras i < longitud(nuevas):
+        sea nm: texto = nuevas[i]
+        sea ya: booleano = falso
+        sea k: entero = 0
+        mientras k < longitud(libs_acum):
+            si libs_acum[k] == nm:
+                ya = verdadero
+                romper
+            k = k + 1
+        si no ya:
+            agregar_elemento(libs_acum, nm)
+        i = i + 1
+    retornar longitud(libs_acum)
+
+funcion preparar_ir_modulo_llvmz(mod_ruta: texto, mod_ir: texto, fns_nom_m: lista, fns_lin_m: lista, checked_arith: booleano, incluir_dwarf: booleano, libs_ffi_acum: lista) -> texto:
+    sea src_m: texto = ""
+    si longitud_cadena(mod_ruta) > 0 y existe_archivo(mod_ruta) y no es_directorio(mod_ruta):
+        src_m = leer_archivo(mod_ruta)
+
+    sea ir_eff: texto = instrumentar_seguridad_completa_ir(mod_ir, checked_arith)
+    si longitud_cadena(src_m) > 0:
+        si buscar_cadena(src_m, "asincrono funcion ", 0) >= 0 o buscar_cadena(src_m, "async funcion ", 0) >= 0 o buscar_cadena(src_m, "async fn ", 0) >= 0:
+            sea async_sm: texto = bajar_fuente_async_sm_cuerpo_ir(src_m, falso)
+            si longitud_cadena(async_sm) > 0:
+                ir_eff = ir_eff + "\n" + async_sm
+
+    si incluir_dwarf y buscar_cadena(ir_eff, "!llvm.dbg.cu", 0) < 0 y longitud(fns_nom_m) > 0:
+        ir_eff = anotar_dwarf_subprogramas_ir(ir_eff, fns_nom_m, fns_lin_m)
+        ir_eff = ir_eff + "\n" + emitir_cabecera_dwarf_modulo_ir(mod_ruta, fns_nom_m, fns_lin_m)
+
+    si longitud_cadena(src_m) > 0:
+        si buscar_cadena(src_m, "extern ", 0) >= 0 o buscar_cadena(src_m, "repr(C)", 0) >= 0 o buscar_cadena(src_m, "rep_c", 0) >= 0 o buscar_cadena(src_m, "repr(c)", 0) >= 0:
+            sea rep_ffi_m: ReporteFFIC = analizar_ffi_c_codigo(src_m)
+            si longitud(rep_ffi_m.errores) > 0:
+                mostrar formatear_reporte_ffi_c(rep_ffi_m)
+                retornar ""
+            si longitud(rep_ffi_m.externs) > 0 o longitud(rep_ffi_m.structs_c) > 0:
+                sea ffi_decls_raw: texto = emitir_decl_llvm_ffi_c(rep_ffi_m)
+                sea ffi_extra: lista = []
+                sea fi_n: entero = longitud_cadena(ffi_decls_raw)
+                sea fi_ini: entero = 0
+                sea fi_i: entero = 0
+                mientras fi_i <= fi_n:
+                    si fi_i == fi_n o caracter_en(ffi_decls_raw, fi_i) == 10:
+                        sea fln: texto = recortar_espacios(subcadena(ffi_decls_raw, fi_ini, fi_i))
+                        si empieza_con(fln, "declare "):
+                            sea p_at: entero = buscar_cadena(fln, "@", 0)
+                            sea p_pa: entero = buscar_cadena(fln, "(", 0)
+                            si p_at >= 0 y p_pa > p_at:
+                                sea sig_ag: texto = subcadena(fln, p_at, p_pa + 1)
+                                si buscar_cadena(ir_eff, "declare ", 0) < 0 o buscar_cadena(ir_eff, sig_ag, 0) < 0:
+                                    agregar_elemento(ffi_extra, fln + "\n")
+                        sino si empieza_con(fln, "%struct."):
+                            sea p_eq_s: entero = buscar_cadena(fln, " = ", 0)
+                            si p_eq_s > 0:
+                                sea st_ag: texto = subcadena(fln, 0, p_eq_s + 3)
+                                si buscar_cadena(ir_eff, st_ag, 0) < 0:
+                                    agregar_elemento(ffi_extra, fln + "\n")
+                        fi_ini = fi_i + 1
+                    fi_i = fi_i + 1
+                si longitud(ffi_extra) > 0:
+                    ir_eff = unir_textos(ffi_extra) + "\n" + ir_eff
+
+        si buscar_cadena(src_m, "link(", 0) >= 0:
+            sea libs_m: lista = extraer_libs_link_ffi(src_m)
+            unir_libs_unicas_llvmz(libs_ffi_acum, libs_m)
+
+        si buscar_cadena(src_m, "no_panic", 0) >= 0 o buscar_cadena(src_m, "sin_panico", 0) >= 0:
+            sea hir_m: ProgramaHIR = bajar_fuente_a_hir(mod_ruta, src_m)
+            sea fns_np_m: lista = []
+            sea hi_m: entero = 0
+            mientras hi_m < longitud(hir_m.funciones):
+                sea fh_m: FuncionHIR = hir_m.funciones[hi_m]
+                si fh_m.es_no_panic:
+                    agregar_elemento(fns_np_m, fh_m.nombre)
+                hi_m = hi_m + 1
+            sea viol_np_m: lista = verificar_no_panic_mangled_ir(ir_eff, fns_np_m, fns_nom_m)
+            si longitud(viol_np_m) > 0:
+                sea vi_m: entero = 0
+                mientras vi_m < longitud(viol_np_m):
+                    mostrar "error: " + viol_np_m[vi_m]
+                    vi_m = vi_m + 1
+                retornar ""
+
+    sea rep_m: ReporteIR = verificar_modulo_ir(ir_eff)
+    si no rep_m.llaves_balanceadas o rep_m.decls_duplicadas > 0 o rep_m.defs_duplicadas > 0:
+        mostrar "error: IR inválido en módulo " + mod_ruta + ": " + formatear_reporte_ir(rep_m)
+        retornar ""
+    retornar ir_eff
+
+funcion compilar_proyecto_ir_modular(entrada: texto, ir_dir: texto, triple: texto, es_release: booleano) -> entero:
+    si no existe_archivo(entrada):
+        mostrar texto_rojo("[LLVMZ] Error:") + " no existe el archivo de entrada: " + entrada
+        retornar 1
+    sea err_dep_ir: texto = verificar_deps_permitidas_loader(entrada)
+    si longitud_cadena(err_dep_ir) > 0:
+        mostrar err_dep_ir
         retornar 1
 
-    sea out_dir: texto = "zentarget/linux-x86_64"
-    si es_release y es_mz:
-        out_dir = "zentarget/release/linux-x86_64"
+    sea mods_final: lista = descubrir_modulos_proyecto(entrada)
+    asegurar_dir_recursivo_fs(ir_dir)
+
+    sea total_arch: entero = longitud(mods_final) + 1
+    sea nom_paq: texto = nombre_base_sin_ext(entrada)
+    sea prog: ProgresoBuild = iniciar_progreso_build(nom_paq, "0.1.0", total_arch, 1)
+    prog = asignar_hilo_progreso(prog, 0, entrada)
+    prog = dibujar_progreso_build(prog)
+
+    sea rel_tag: texto = "dev"
+    si es_release:
+        rel_tag = "rel"
+    sea manifest_path: texto = unir_ruta(ir_dir, "modules.manifest")
+    sea sig_path: texto = unir_ruta(ir_dir, "project.sig")
+    sea firma_actual: texto = "mod-v2:" + triple + ":" + rel_tag + ":" + calcular_firma_proyecto_llvmz(entrada, mods_final)
+    si existe_archivo(manifest_path) y existe_archivo(sig_path):
+        si leer_archivo(sig_path) == firma_actual:
+            prog.completados = total_arch
+            prog.en_cache = total_arch
+            prog = finalizar_progreso_build(prog, ir_dir)
+            retornar 0
+
+    sea tty_activo: booleano = progreso_visual_activo()
+    sea parse_pct_max: entero = (total_arch * 35) / 100
+    si parse_pct_max < 1:
+        parse_pct_max = 1
+
+    sea prog_box: lista = [prog]
+    sea programa: lista = preparar_programa_codegen_proyecto_llvmz(entrada, mods_final, prog_box, total_arch, parse_pct_max)
+    prog = prog_box[0]
+    si longitud(programa) == 0:
+        prog = abortar_progreso_build(prog, "error interno")
+        mostrar texto_rojo("[LLVMZ] Error:") + " el backend Zen no devolvió un resultado"
+        retornar 2
+    si programa[0].tipo == 0:
+        prog = abortar_progreso_build(prog, entero_a_cadena(longitud(programa)) + " error(es) de compilación")
+        imprimir_errores_llvmz(programa)
+        retornar 3
+
+    sea sem_pct: entero = (total_arch * 50) / 100
+    si sem_pct <= parse_pct_max:
+        sem_pct = parse_pct_max
+
+    sea indice_principal: entero = buscar_funcion_llvm(programa, "principal")
+    si indice_principal < 0:
+        indice_principal = buscar_funcion_llvm(programa, "main")
+
+    sea span_rutas_cg: lista = []
+    sea span_inis_cg: lista = []
+    sea span_fins_cg: lista = []
+    sea si_cg: entero = 0
+    sea n_prog_cg: entero = longitud(programa)
+    mientras si_cg < n_prog_cg:
+        sea nd_sp: NodoAST = programa[si_cg]
+        si nd_sp.tipo == 42 y nd_sp.detalle == "zen_file_span":
+            agregar_elemento(span_rutas_cg, nd_sp.valor)
+            agregar_elemento(span_inis_cg, nd_sp.izquierda)
+            agregar_elemento(span_fins_cg, nd_sp.derecha)
+        si_cg = si_cg + 1
+    si longitud(span_rutas_cg) == 0:
+        agregar_elemento(span_rutas_cg, normalizar_ruta_llvm(entrada))
+        agregar_elemento(span_inis_cg, 0)
+        agregar_elemento(span_fins_cg, n_prog_cg)
+
+    sea tipos_struct_ir: texto = emitir_tipos_estructuras_llvm(programa)
+    sea decls_rt_ir: texto = emitir_decls_base_ir_llvm()
+    sea const_basicas_ir: texto = emitir_constantes_str_basicas_ir_llvm()
+    sea strcmp_ir: texto = emitir_zen_strcmp_ir_llvm()
+
+    sea u_smart: booleano = falso
+    sea u_arena: booleano = falso
+    sea u_asm: booleano = falso
+    sea u_wsteal: booleano = falso
+    sea u_sfutex: booleano = falso
+    sea u_uring: booleano = falso
+    sea u_reactor: booleano = falso
+    sea u_async: booleano = falso
+    sea u_epoll: booleano = falso
+    sea u_thread: booleano = falso
+    sea u_chan: booleano = falso
+    sea u_sync: booleano = falso
+    sea u_condvar: booleano = falso
+    sea u_unpark: booleano = falso
+    sea u_arith: booleano = falso
+    sea u_drop: booleano = falso
+    sea u_streq: booleano = falso
+    sea u_llvm_so: booleano = falso
+    sea libs_ffi_acum: lista = []
+
+    sea man_lineas: lista = []
+    sea rel_vistos: lista = []
+    sea n_spans: entero = longitud(span_rutas_cg)
+    sea rest_arch: entero = total_arch - sem_pct
+    sea spi: entero = 0
+    mientras spi < n_spans:
+        sea sp_ruta: texto = span_rutas_cg[spi]
+        sea sp_ini: entero = span_inis_cg[spi]
+        sea sp_fin: entero = span_fins_cg[spi]
+        si tty_activo:
+            prog = asignar_hilo_progreso(prog, 0, sp_ruta)
+            prog = establecer_estado_progreso(prog, "Generando LLVM IR modular...")
+            prog.completados = sem_pct + (((spi + 1) * rest_arch) / n_spans)
+            prog = dibujar_progreso_build(prog)
+
+        sea rango_sp: lista = emitir_rango_funciones_llvm(programa, sp_ini, sp_fin)
+        sea n_rsp: entero = longitud(rango_sp)
+        sea body_ir: texto = ""
+        si n_rsp > 0:
+            sea nd_rs0: NodoAST = rango_sp[0]
+            si nd_rs0.tipo == 0:
+                prog = abortar_progreso_build(prog, entero_a_cadena(n_rsp) + " error(es) en LLVM IR")
+                imprimir_errores_llvmz(rango_sp)
+                retornar 3
+            body_ir = nd_rs0.valor
+
+        si indice_principal >= sp_ini y indice_principal < sp_fin:
+            body_ir = body_ir + emitir_pie_main_llvm(programa)
+
+        si buscar_cadena(body_ir, "@zen_rc_", 0) >= 0 o buscar_cadena(body_ir, "@zen_arc_", 0) >= 0 o buscar_cadena(body_ir, "@zen_mutex_", 0) >= 0 o buscar_cadena(body_ir, "@zen_refcell_", 0) >= 0:
+            u_smart = verdadero
+        si buscar_cadena(body_ir, "@zen_arena_", 0) >= 0 o buscar_cadena(body_ir, "@zen_tls_arena_", 0) >= 0 o buscar_cadena(body_ir, "@zen_rt_alloc_tracked", 0) >= 0 o buscar_cadena(body_ir, "@zen_rt_leak_check", 0) >= 0 o buscar_cadena(body_ir, "@zen_async_sm_", 0) >= 0:
+            u_arena = verdadero
+        si buscar_cadena(body_ir, "@zen_async_sm_", 0) >= 0:
+            u_asm = verdadero
+        si buscar_cadena(body_ir, "@zen_pool_", 0) >= 0:
+            u_wsteal = verdadero
+        si buscar_cadena(body_ir, "@zen_rwlock_futex_", 0) >= 0 o buscar_cadena(body_ir, "@zen_barrier_futex_", 0) >= 0:
+            u_sfutex = verdadero
+        si buscar_cadena(body_ir, "@zen_rt_io_uring_", 0) >= 0:
+            u_uring = verdadero
+        si buscar_cadena(body_ir, "@zen_bcast_", 0) >= 0 o buscar_cadena(body_ir, "@zen_thread_", 0) >= 0 o buscar_cadena(body_ir, "@zen_async_poll_with_epoll", 0) >= 0:
+            u_reactor = verdadero
+        si buscar_cadena(body_ir, "@zen_async_", 0) >= 0 o buscar_cadena(body_ir, "@zen_rt_futex_", 0) >= 0:
+            u_async = verdadero
+        si buscar_cadena(body_ir, "@zen_rt_epoll_", 0) >= 0 o buscar_cadena(body_ir, "@zen_rt_nanosleep", 0) >= 0 o buscar_cadena(body_ir, "@zen_async_poll_with_epoll", 0) >= 0:
+            u_epoll = verdadero
+        si buscar_cadena(body_ir, "@zen_rt_thread_", 0) >= 0 o buscar_cadena(body_ir, "@zen_rt_sched_yield", 0) >= 0 o buscar_cadena(body_ir, "@zen_thread_", 0) >= 0 o buscar_cadena(body_ir, "@zen_async_poll_with_epoll", 0) >= 0:
+            u_thread = verdadero
+        si buscar_cadena(body_ir, "@zen_chan_", 0) >= 0:
+            u_chan = verdadero
+        si u_sfutex o buscar_cadena(body_ir, "@zen_rwlock_", 0) >= 0 o buscar_cadena(body_ir, "@zen_oncelock_", 0) >= 0 o buscar_cadena(body_ir, "@zen_barrier_", 0) >= 0 o buscar_cadena(body_ir, "@zen_oneshot_", 0) >= 0 o buscar_cadena(body_ir, "@zen_condvar_", 0) >= 0:
+            u_sync = verdadero
+        si buscar_cadena(body_ir, "@zen_condvar_", 0) >= 0:
+            u_condvar = verdadero
+        si buscar_cadena(body_ir, "@zen_thread_unpark", 0) >= 0:
+            u_unpark = verdadero
+        si buscar_cadena(body_ir, "@zen_uadd_checked_", 0) >= 0 o buscar_cadena(body_ir, "@zen_usub_checked_", 0) >= 0 o buscar_cadena(body_ir, "@zen_umul_checked_", 0) >= 0 o buscar_cadena(body_ir, "@zen_wrapping_", 0) >= 0 o buscar_cadena(body_ir, "@zen_saturating_", 0) >= 0:
+            u_arith = verdadero
+        si buscar_cadena(body_ir, "@zen_rt_drop_value", 0) >= 0:
+            u_drop = verdadero
+        si buscar_cadena(body_ir, "@zen_rt_str_eq", 0) >= 0:
+            u_streq = verdadero
+        si buscar_cadena(body_ir, "call i64 @zen_rt_llvm_", 0) >= 0 o buscar_cadena(body_ir, "call ptr @zen_rt_llvm_", 0) >= 0:
+            u_llvm_so = verdadero
+
+        sea partes_m: lista = []
+        agregar_elemento(partes_m, "; LLVM IR modular emitido por el backend de Zen (" + sp_ruta + ")\n")
+        agregar_elemento(partes_m, "target triple = \"" + triple + "\"\n\n")
+        agregar_elemento(partes_m, tipos_struct_ir)
+        agregar_elemento(partes_m, decls_rt_ir)
+        agregar_elemento(partes_m, emitir_decls_fns_usadas_ir_llvm(programa, body_ir, sp_ini, sp_fin))
+        si buscar_cadena(body_ir, "@zen_strcmp(", 0) >= 0:
+            agregar_elemento(partes_m, strcmp_ir)
+        agregar_elemento(partes_m, const_basicas_ir)
+        agregar_elemento(partes_m, emitir_cadenas_usadas_ir_llvm(programa, body_ir))
+        agregar_elemento(partes_m, "\n")
+        agregar_elemento(partes_m, body_ir)
+
+        sea fns_nom_m: lista = []
+        sea fns_lin_m: lista = []
+        extraer_fns_modulo_ast_llvmz(programa, sp_ini, sp_fin, fns_nom_m, fns_lin_m)
+        sea mod_ir_eff: texto = preparar_ir_modulo_llvmz(sp_ruta, unir_textos(partes_m), fns_nom_m, fns_lin_m, no es_release, no es_release, libs_ffi_acum)
+        si longitud_cadena(mod_ir_eff) == 0:
+            prog = abortar_progreso_build(prog, "fallo verificando IR modular")
+            retornar 1
+
+        si buscar_cadena(mod_ir_eff, "@zen_async_sm_", 0) >= 0:
+            u_asm = verdadero
+            u_arena = verdadero
+
+        sea rel_mod: texto = ruta_relativa_modular_llvmz(sp_ruta)
+        sea ya_rel: booleano = contiene_texto_ir_llvmz(rel_vistos, rel_mod)
+        si ya_rel:
+            rel_mod = rel_mod + "_" + entero_a_cadena(spi)
+        agregar_elemento(rel_vistos, rel_mod)
+
+        sea mod_ll_path: texto = unir_ruta(ir_dir, rel_mod + ".ll")
+        si escribir_si_cambia_llvmz(mod_ll_path, mod_ir_eff) == 1:
+            prog = abortar_progreso_build(prog, "error escribiendo IR modular")
+            mostrar texto_rojo("[LLVMZ] Error:") + " no se pudo escribir " + mod_ll_path
+            retornar 4
+
+        sea mod_h: texto = hash_doble_ir_llvmz(mod_ir_eff)
+        agregar_elemento(man_lineas, "MOD|" + rel_mod + "|" + sp_ruta + "|" + mod_h + "\n")
+        spi = spi + 1
+
+    sea u_futex: booleano = u_async o u_sfutex o (u_sync y u_condvar) o u_unpark
+    sea rt_flags_str: texto = "+"
+    si u_smart:
+        rt_flags_str = rt_flags_str + "smart+"
+    si u_futex:
+        rt_flags_str = rt_flags_str + "futex+"
+    si u_async:
+        rt_flags_str = rt_flags_str + "async+"
+    si u_epoll:
+        rt_flags_str = rt_flags_str + "epoll+"
+    si u_thread:
+        rt_flags_str = rt_flags_str + "thread+"
+    si u_chan:
+        rt_flags_str = rt_flags_str + "chan+"
+    si u_sync:
+        rt_flags_str = rt_flags_str + "sync+"
+    si u_sfutex:
+        rt_flags_str = rt_flags_str + "sfutex+"
+    si u_reactor:
+        rt_flags_str = rt_flags_str + "reactor+"
+    si u_arena:
+        rt_flags_str = rt_flags_str + "arena+"
+    si u_asm:
+        rt_flags_str = rt_flags_str + "asm+"
+    si u_wsteal:
+        rt_flags_str = rt_flags_str + "wsteal+"
+    si u_uring:
+        rt_flags_str = rt_flags_str + "uring+"
+    si u_arith:
+        rt_flags_str = rt_flags_str + "arith+"
+    si u_drop:
+        rt_flags_str = rt_flags_str + "drop+"
+    si u_streq:
+        rt_flags_str = rt_flags_str + "streq+"
+
+    sea rel_01: texto = "0"
+    si es_release:
+        rel_01 = "1"
+    sea llvm_01: texto = "0"
+    si u_llvm_so:
+        llvm_01 = "1"
+    sea libs_txt: texto = ""
+    sea li_f: entero = 0
+    mientras li_f < longitud(libs_ffi_acum):
+        si li_f > 0:
+            libs_txt = libs_txt + " "
+        libs_txt = libs_txt + libs_ffi_acum[li_f]
+        li_f = li_f + 1
+
+    sea man_cab: lista = []
+    agregar_elemento(man_cab, "TRIPLE=" + triple + "\n")
+    agregar_elemento(man_cab, "RELEASE=" + rel_01 + "\n")
+    agregar_elemento(man_cab, "RT_FLAGS=" + rt_flags_str + "\n")
+    agregar_elemento(man_cab, "USA_LLVM_SO=" + llvm_01 + "\n")
+    agregar_elemento(man_cab, "LIBS_FFI=" + libs_txt + "\n")
+    sea man_completo: texto = unir_textos(man_cab) + unir_textos(man_lineas)
+    si escribir_si_cambia_llvmz(manifest_path, man_completo) == 1:
+        prog = abortar_progreso_build(prog, "error escribiendo manifiesto modular")
+        retornar 4
+    escribir_archivo(sig_path, firma_actual)
+
+    prog.completados = total_arch
+    prog = finalizar_progreso_build(prog, ir_dir)
+    retornar 0
+
+funcion reemplazar_triple_ir_llvmz(ir_src: texto, triple_dst: texto) -> texto:
+    sea pos: entero = buscar_cadena(ir_src, "target triple = \"", 0)
+    si pos < 0:
+        retornar "target triple = \"" + triple_dst + "\"\n" + ir_src
+    sea p_fin: entero = buscar_cadena(ir_src, "\"", pos + 17)
+    si p_fin < 0:
+        retornar ir_src
+    retornar subcadena(ir_src, 0, pos + 17) + triple_dst + subcadena(ir_src, p_fin, longitud_cadena(ir_src))
+
+funcion adaptar_ir_modular_desde_base_llvmz(base_ir_dir: texto, dest_ir_dir: texto, triple: texto, es_release: booleano) -> entero:
+    sea base_man: texto = unir_ruta(base_ir_dir, "modules.manifest")
+    si no existe_archivo(base_man):
+        retornar 1
+    asegurar_dir_recursivo_fs(dest_ir_dir)
+    sea raw_man: texto = leer_archivo(base_man)
+    sea lineas: lista = dividir_lineas_fs(raw_man)
+    sea base_triple: texto = ""
+    sea rt_flags: texto = "+"
+    sea usa_llvm_so: texto = "0"
+    sea libs_ffi: texto = ""
+    sea mod_out: lista = []
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = recortar_espacios(lineas[i])
+        si empieza_con(ln, "TRIPLE="):
+            base_triple = subcadena(ln, 7, longitud_cadena(ln))
+        sino si empieza_con(ln, "RT_FLAGS="):
+            rt_flags = subcadena(ln, 9, longitud_cadena(ln))
+        sino si empieza_con(ln, "USA_LLVM_SO="):
+            usa_llvm_so = subcadena(ln, 12, longitud_cadena(ln))
+        sino si empieza_con(ln, "LIBS_FFI="):
+            libs_ffi = subcadena(ln, 9, longitud_cadena(ln))
+        sino si empieza_con(ln, "MOD|"):
+            sea c: lista = dividir_campos_pipe_llvmz(ln)
+            si longitud(c) >= 4:
+                sea rel_mod: texto = c[1]
+                sea src_ll: texto = unir_ruta(base_ir_dir, rel_mod + ".ll")
+                sea dst_ll: texto = unir_ruta(dest_ir_dir, rel_mod + ".ll")
+                si no existe_archivo(src_ll):
+                    retornar 1
+                sea ir_txt: texto = leer_archivo(src_ll)
+                sea mod_h: texto = c[3]
+                si base_triple != triple:
+                    ir_txt = reemplazar_triple_ir_llvmz(ir_txt, triple)
+                    mod_h = hash_doble_ir_llvmz(ir_txt)
+                si escribir_si_cambia_llvmz(dst_ll, ir_txt) == 1:
+                    retornar 1
+                agregar_elemento(mod_out, "MOD|" + rel_mod + "|" + c[2] + "|" + mod_h + "\n")
+        i = i + 1
+
+    sea rel_01: texto = "0"
+    si es_release:
+        rel_01 = "1"
+    sea dst_man: texto = "TRIPLE=" + triple + "\nRELEASE=" + rel_01 + "\nRT_FLAGS=" + rt_flags + "\nUSA_LLVM_SO=" + usa_llvm_so + "\nLIBS_FFI=" + libs_ffi + "\n" + unir_textos(mod_out)
+    si escribir_si_cambia_llvmz(unir_ruta(dest_ir_dir, "modules.manifest"), dst_man) == 1:
+        retornar 1
+    retornar 0
+
+funcion emitir_runtime_linux_por_flags_llvmz(rt_flags_str: texto, tag_out: lista) -> texto:
+    sea partes: lista = [emitir_runtime_nostd_linux_x64_ir()]
+    sea tag: texto = "nostd-v3-mt-reactor-p3"
+    si buscar_cadena(rt_flags_str, "+smart+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_smart_ptrs_ir())
+        tag = tag + "+smart"
+    si buscar_cadena(rt_flags_str, "+futex+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_futex_linux_x64_ir())
+        tag = tag + "+futex"
+    si buscar_cadena(rt_flags_str, "+async+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_async_executor_ir())
+        tag = tag + "+async"
+    si buscar_cadena(rt_flags_str, "+epoll+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_epoll_linux_x64_ir())
+        tag = tag + "+epoll"
+    si buscar_cadena(rt_flags_str, "+thread+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_thread_linux_x64_ir())
+        tag = tag + "+thread"
+    si buscar_cadena(rt_flags_str, "+chan+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_channel_mpsc_ir())
+        tag = tag + "+chan"
+    si buscar_cadena(rt_flags_str, "+sync+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_sync_primitives_ir())
+        tag = tag + "+sync"
+    si buscar_cadena(rt_flags_str, "+sfutex+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_sync_futex_ir())
+        tag = tag + "+sfutex"
+    si buscar_cadena(rt_flags_str, "+reactor+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_thread_pool_and_reactor_ir())
+        tag = tag + "+reactor"
+    si buscar_cadena(rt_flags_str, "+arena+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_arena_y_leaks_ir())
+        tag = tag + "+arena"
+    si buscar_cadena(rt_flags_str, "+asm+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_async_sm_runtime_ir())
+        tag = tag + "+asm"
+    si buscar_cadena(rt_flags_str, "+wsteal+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_worksteal_pool_ir())
+        tag = tag + "+wsteal"
+    si buscar_cadena(rt_flags_str, "+uring+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_io_uring_linux_ir())
+        tag = tag + "+uring"
+    si buscar_cadena(rt_flags_str, "+arith+", 0) >= 0:
+        agregar_elemento(partes, "\n" + emitir_checked_arith_helpers_ir())
+        tag = tag + "+arith"
+    sea rt_ir: texto = unir_textos(partes)
+    si buscar_cadena(rt_flags_str, "+drop+", 0) >= 0 y buscar_cadena(rt_ir, "define void @zen_rt_drop_value", 0) < 0:
+        rt_ir = rt_ir + "\n" + emitir_drop_value_ir()
+        tag = tag + "+drop"
+    si buscar_cadena(rt_flags_str, "+streq+", 0) >= 0 y buscar_cadena(rt_ir, "define i1 @zen_rt_str_eq", 0) < 0:
+        rt_ir = rt_ir + "\n" + emitir_str_eq_ir()
+        tag = tag + "+streq"
+    si longitud(tag_out) > 0:
+        tag_out[0] = tag
+    sino:
+        agregar_elemento(tag_out, tag)
+    retornar rt_ir
+
+funcion unir_objs_escapados_mod_llvmz(objs: lista) -> texto:
+    sea partes: lista = []
+    sea i: entero = 0
+    mientras i < longitud(objs):
+        si i > 0:
+            agregar_elemento(partes, " ")
+        agregar_elemento(partes, escapar_sh_simple(objs[i]))
+        i = i + 1
+    retornar unir_textos(partes)
+
+funcion borrar_si_existe_mod_llvmz(ruta: texto) -> entero:
+    si existe_archivo(ruta):
+        borrar_archivo(ruta)
+    retornar 0
+
+funcion preparar_y_compilar_objetos_modulares_llvmz(entrada: texto, out_dir: texto, target_spec: texto, jobs: entero, es_release: booleano, all_objs_out: lista, meta_out: lista, prog_box: lista) -> entero:
+    sea info: InfoTarget = resolver_target_zen(target_spec)
+    si no info.valido:
+        mostrar texto_rojo("[LLVMZ] Target desconocido:") + " " + target_spec
+        retornar 1
+
     sea ir_dir: texto = unir_ruta(out_dir, "ir")
     sea obj_dir: texto = unir_ruta(out_dir, "obj")
     asegurar_dir_recursivo_fs(out_dir)
     asegurar_dir_recursivo_fs(ir_dir)
     asegurar_dir_recursivo_fs(obj_dir)
 
-    sea nom_paq_b: texto = nombre_base_sin_ext(entrada)
-    sea perfil_corto: texto = "dev (sin optimizar)"
-    sea opt_lbl: texto = "dev (-O2)"
+    sea base_nom: texto = nombre_base_sin_ext(entrada)
+    borrar_si_existe_mod_llvmz(unir_ruta(obj_dir, "zen_backend_generated.o"))
+    borrar_si_existe_mod_llvmz(unir_ruta(obj_dir, "zen_backend_generated.hash"))
+    borrar_si_existe_mod_llvmz(unir_ruta(ir_dir, "zen_backend_generated_dbg.ll"))
+    borrar_si_existe_mod_llvmz(unir_ruta(ir_dir, "zen_backend_generated_rel.ll"))
+    borrar_si_existe_mod_llvmz(unir_ruta(obj_dir, base_nom + ".o"))
+
+    sea rel_01: texto = "0"
     si es_release:
-        perfil_corto = "release (optimizado -O3)"
-        opt_lbl = "release (-O3)"
-    sea prog_b: ProgresoBuild = iniciar_progreso_build(nom_paq_b, "0.1.0", 3, 1)
-    prog_b = asignar_hilo_progreso(prog_b, 0, entrada)
-    prog_b = establecer_estado_progreso(prog_b, "Compilando IR [" + opt_lbl + "]...")
-    prog_b = dibujar_progreso_build(prog_b)
+        rel_01 = "1"
 
-    sea ir_code_eff: texto = preparar_ir_usuario_llvmz(entrada, ir_code, no es_release, no es_release)
-    si longitud_cadena(ir_code_eff) == 0:
-        prog_b = abortar_progreso_build(prog_b, "fallo en verificación de seguridad / IR")
-        retornar 1
-    sea user_tag: texto = "user-v3-rel-norm-async"
-    sea user_ir_path: texto = dest_ll
-    sea escribir_user_ir: booleano = (ir_code_eff != ir_code)
-    si no es_release:
-        user_tag = "user-v4-dbg-safety-dwarf-async"
-        user_ir_path = unir_ruta(ir_dir, "zen_backend_generated_dbg.ll")
-        escribir_user_ir = verdadero
-    sino si escribir_user_ir:
-        user_ir_path = unir_ruta(ir_dir, "zen_backend_generated_rel.ll")
-    sea ir_obj: texto = unir_ruta(obj_dir, "zen_backend_generated.o")
-    sea ir_hash: texto = unir_ruta(obj_dir, "zen_backend_generated.hash")
-    sea rc_user: entero = compilar_modulo_ir_objeto_llvmz(user_ir_path, ir_obj, ir_hash, ir_code_eff, user_tag, es_release, escribir_user_ir)
-    si rc_user == 1:
-        prog_b = abortar_progreso_build(prog_b, "fallo compilando módulo principal")
-        retornar 1
-    prog_b = completar_archivo_progreso(prog_b, 0, rc_user == 2)
-    prog_b = establecer_estado_progreso(prog_b, "Compilando runtime no_std...")
-    prog_b = dibujar_progreso_build(prog_b)
+    sea base_mod_dir: texto = recortar_espacios(obtener_env("ZEN_BASE_MOD_IR_DIR"))
+    sea base_adaptada: booleano = falso
+    si longitud_cadena(base_mod_dir) > 0 y existe_archivo(unir_ruta(base_mod_dir, "modules.manifest")):
+        si adaptar_ir_modular_desde_base_llvmz(base_mod_dir, ir_dir, info.triple, es_release) == 0:
+            base_adaptada = verdadero
 
-    sea rt_ir: texto = emitir_runtime_nostd_linux_x64_ir()
-    sea rt_tag: texto = "nostd-v3-mt-reactor-p3"
-    sea usa_smart_ptrs: booleano = buscar_cadena(ir_code_eff, "@zen_rc_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_arc_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_mutex_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_refcell_", 0) >= 0
-    si usa_smart_ptrs:
-        rt_ir = rt_ir + "\n" + emitir_smart_ptrs_ir()
-        rt_tag = rt_tag + "+smart"
-    sea usa_arena: booleano = buscar_cadena(ir_code_eff, "@zen_arena_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_tls_arena_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_alloc_tracked", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_leak_check", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_sm_", 0) >= 0
-    sea usa_async_sm: booleano = buscar_cadena(ir_code_eff, "@zen_async_sm_", 0) >= 0
-    sea usa_worksteal: booleano = buscar_cadena(ir_code_eff, "@zen_pool_", 0) >= 0
-    sea usa_sync_futex: booleano = buscar_cadena(ir_code_eff, "@zen_rwlock_futex_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_barrier_futex_", 0) >= 0
-    sea usa_io_uring: booleano = buscar_cadena(ir_code_eff, "@zen_rt_io_uring_", 0) >= 0
-    sea usa_reactor: booleano = buscar_cadena(ir_code_eff, "@zen_bcast_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_thread_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_poll_with_epoll", 0) >= 0
-    sea usa_async: booleano = buscar_cadena(ir_code_eff, "@zen_async_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_futex_", 0) >= 0
-    sea usa_epoll: booleano = buscar_cadena(ir_code_eff, "@zen_rt_epoll_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_nanosleep", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_poll_with_epoll", 0) >= 0
-    sea usa_thread: booleano = buscar_cadena(ir_code_eff, "@zen_rt_thread_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_rt_sched_yield", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_thread_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_async_poll_with_epoll", 0) >= 0
-    sea usa_chan: booleano = buscar_cadena(ir_code_eff, "@zen_chan_", 0) >= 0
-    sea usa_sync: booleano = usa_sync_futex o buscar_cadena(ir_code_eff, "@zen_rwlock_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_oncelock_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_barrier_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_oneshot_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_condvar_", 0) >= 0
-    sea necesita_futex: booleano = usa_async o usa_sync_futex o (usa_sync y buscar_cadena(ir_code_eff, "@zen_condvar_", 0) >= 0) o buscar_cadena(ir_code_eff, "@zen_thread_unpark", 0) >= 0
-    si necesita_futex:
-        rt_ir = rt_ir + "\n" + emitir_futex_linux_x64_ir()
-        rt_tag = rt_tag + "+futex"
-    si usa_async:
-        rt_ir = rt_ir + "\n" + emitir_async_executor_ir()
-        rt_tag = rt_tag + "+async"
-    si usa_epoll:
-        rt_ir = rt_ir + "\n" + emitir_epoll_linux_x64_ir()
-        rt_tag = rt_tag + "+epoll"
-    si usa_thread:
-        rt_ir = rt_ir + "\n" + emitir_thread_linux_x64_ir()
-        rt_tag = rt_tag + "+thread"
-    si usa_chan:
-        rt_ir = rt_ir + "\n" + emitir_channel_mpsc_ir()
-        rt_tag = rt_tag + "+chan"
-    si usa_sync:
-        rt_ir = rt_ir + "\n" + emitir_sync_primitives_ir()
-        rt_tag = rt_tag + "+sync"
-    si usa_sync_futex:
-        rt_ir = rt_ir + "\n" + emitir_sync_futex_ir()
-        rt_tag = rt_tag + "+sfutex"
-    si usa_reactor:
-        rt_ir = rt_ir + "\n" + emitir_thread_pool_and_reactor_ir()
-        rt_tag = rt_tag + "+reactor"
-    si usa_arena:
-        rt_ir = rt_ir + "\n" + emitir_arena_y_leaks_ir()
-        rt_tag = rt_tag + "+arena"
-    si usa_async_sm:
-        rt_ir = rt_ir + "\n" + emitir_async_sm_runtime_ir()
-        rt_tag = rt_tag + "+asm"
-    si usa_worksteal:
-        rt_ir = rt_ir + "\n" + emitir_worksteal_pool_ir()
-        rt_tag = rt_tag + "+wsteal"
-    si usa_io_uring:
-        rt_ir = rt_ir + "\n" + emitir_io_uring_linux_ir()
-        rt_tag = rt_tag + "+uring"
-    sea usa_arith: booleano = buscar_cadena(ir_code_eff, "@zen_uadd_checked_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_usub_checked_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_umul_checked_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_wrapping_", 0) >= 0 o buscar_cadena(ir_code_eff, "@zen_saturating_", 0) >= 0
-    si usa_arith:
-        rt_ir = rt_ir + "\n" + emitir_checked_arith_helpers_ir()
-        rt_tag = rt_tag + "+arith"
-    si buscar_cadena(ir_code_eff, "@zen_rt_drop_value", 0) >= 0 y buscar_cadena(rt_ir, "define void @zen_rt_drop_value", 0) < 0:
-        rt_ir = rt_ir + "\n" + emitir_drop_value_ir()
-        rt_tag = rt_tag + "+drop"
-    si buscar_cadena(ir_code_eff, "@zen_rt_str_eq", 0) >= 0 y buscar_cadena(rt_ir, "define i1 @zen_rt_str_eq", 0) < 0:
-        rt_ir = rt_ir + "\n" + emitir_str_eq_ir()
-        rt_tag = rt_tag + "+streq"
+    si no base_adaptada:
+        sea rc_ir: entero = 0
+        si obtener_env("ZEN_EN_EMIT_IR") != "1" y cantidad_args() > 0:
+            sea self_ir_exe: texto = obtener_arg(0)
+            si longitud_cadena(self_ir_exe) > 0:
+                sea cmd_emit_ir: texto = "ZEN_EN_EMIT_IR=1 " + escapar_sh_simple(self_ir_exe) + " __emit_ir_modular " + escapar_sh_simple(entrada) + " " + escapar_sh_simple(ir_dir) + " " + escapar_sh_simple(info.triple) + " " + rel_01
+                rc_ir = ejecutar_comando(cmd_emit_ir)
+                si rc_ir == 127 o rc_ir < 0:
+                    rc_ir = compilar_proyecto_ir_modular(entrada, ir_dir, info.triple, es_release)
+            sino:
+                rc_ir = compilar_proyecto_ir_modular(entrada, ir_dir, info.triple, es_release)
+        sino:
+            rc_ir = compilar_proyecto_ir_modular(entrada, ir_dir, info.triple, es_release)
+        si rc_ir != 0:
+            retornar rc_ir
+
+    sea manifest_path: texto = unir_ruta(ir_dir, "modules.manifest")
+    si no existe_archivo(manifest_path):
+        mostrar texto_rojo("[LLVMZ] Error:") + " falta manifiesto modular en " + manifest_path
+        retornar 1
+
+    sea lineas_man: lista = dividir_lineas_fs(leer_archivo(manifest_path))
+    sea rt_flags_str: texto = "+"
+    sea usa_llvm_so: booleano = falso
+    sea libs_ffi_str: texto = ""
+    sea mod_rels: lista = []
+    sea mod_srcs: lista = []
+    sea mod_hashes: lista = []
+    sea mi: entero = 0
+    mientras mi < longitud(lineas_man):
+        sea ln_m: texto = recortar_espacios(lineas_man[mi])
+        si empieza_con(ln_m, "RT_FLAGS="):
+            rt_flags_str = subcadena(ln_m, 9, longitud_cadena(ln_m))
+        sino si empieza_con(ln_m, "USA_LLVM_SO="):
+            usa_llvm_so = (subcadena(ln_m, 12, longitud_cadena(ln_m)) == "1")
+        sino si empieza_con(ln_m, "LIBS_FFI="):
+            libs_ffi_str = recortar_espacios(subcadena(ln_m, 9, longitud_cadena(ln_m)))
+        sino si empieza_con(ln_m, "MOD|"):
+            sea cs: lista = dividir_campos_pipe_llvmz(ln_m)
+            si longitud(cs) >= 4:
+                agregar_elemento(mod_rels, cs[1])
+                agregar_elemento(mod_srcs, cs[2])
+                agregar_elemento(mod_hashes, cs[3])
+        mi = mi + 1
+
+    sea opt_tag: texto = "O2"
+    si es_release:
+        opt_tag = "O3"
+    sea necesita_pic: booleano = buscar_cadena(info.triple, "android", 0) >= 0
+    sea pic_01: texto = "0"
+    si necesita_pic:
+        pic_01 = "1"
+
+    sea it_ir: lista = []
+    sea it_obj: lista = []
+    sea it_hash: lista = []
+    sea it_clave: lista = []
+    sea it_src: lista = []
+
+    sea rt_ir: texto = ""
+    sea rt_tag: texto = ""
+    si info.nombre == "linux-x86_64":
+        sea tag_box: lista = []
+        rt_ir = emitir_runtime_linux_por_flags_llvmz(rt_flags_str, tag_box)
+        rt_tag = tag_box[0]
+    sino:
+        rt_ir = emitir_runtime_target_llvmz(info.nombre)
+        si buscar_cadena(rt_flags_str, "+arith+", 0) >= 0 y buscar_cadena(rt_ir, "define i64 @zen_uadd_checked_i64", 0) < 0:
+            rt_ir = rt_ir + "\n" + emitir_checked_arith_helpers_ir()
+        rt_tag = "target-" + info.nombre
     sea rt_ll: texto = unir_ruta(ir_dir, "0_zen_nostd_rt.ll")
-    sea rt_obj: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.o")
-    sea rt_hash: texto = unir_ruta(obj_dir, "0_zen_nostd_rt.hash")
-    sea rc_rt: entero = compilar_modulo_ir_objeto_llvmz(rt_ll, rt_obj, rt_hash, rt_ir, rt_tag, es_release, verdadero)
-    si rc_rt == 1:
-        prog_b = abortar_progreso_build(prog_b, "fallo compilando runtime")
-        retornar 1
-    prog_b = completar_archivo_progreso(prog_b, 0, rc_rt == 2)
-    prog_b = establecer_estado_progreso(prog_b, "Enlazando binario...")
-    prog_b = dibujar_progreso_build(prog_b)
+    escribir_si_cambia_llvmz(rt_ll, rt_ir)
+    agregar_elemento(it_ir, rt_ll)
+    agregar_elemento(it_obj, unir_ruta(obj_dir, "0_zen_nostd_rt.o"))
+    agregar_elemento(it_hash, unir_ruta(obj_dir, "0_zen_nostd_rt.hash"))
+    agregar_elemento(it_clave, rt_tag + ":" + info.triple + ":" + opt_tag + ":" + pic_01 + ":" + hash_doble_ir_llvmz(rt_ir))
+    agregar_elemento(it_src, "0_zen_nostd_rt")
 
-    sea bin_path: texto = unir_ruta(out_dir, nom_paq_b)
-    sea usa_llvm_so: booleano = buscar_cadena(ir_code, "call i64 @zen_rt_llvm_", 0) >= 0 o buscar_cadena(ir_code, "call ptr @zen_rt_llvm_", 0) >= 0
-    sea src_link_b: texto = leer_archivo(entrada)
-    sea libs_ffi_b: lista = extraer_libs_link_ffi(src_link_b)
-    sea flags_ffi_b: texto = flags_link_ffi_para_libs(libs_ffi_b)
-    sea usa_ffi_dyn: booleano = longitud(libs_ffi_b) > 0
-
-    si usa_llvm_so:
+    si usa_llvm_so y info.nombre == "linux-x86_64":
         sea ffi_ir: texto = emitir_ffi_entry_linux_x64_ir()
         sea ffi_ll: texto = unir_ruta(ir_dir, "0b_zen_ffi_entry.ll")
-        sea ffi_obj: texto = unir_ruta(obj_dir, "0b_zen_ffi_entry.o")
-        sea ffi_hash: texto = unir_ruta(obj_dir, "0b_zen_ffi_entry.hash")
-        sea rc_ffi: entero = compilar_modulo_ir_objeto_llvmz(ffi_ll, ffi_obj, ffi_hash, ffi_ir, "ffi-entry-v1", es_release, verdadero)
-        si rc_ffi == 1:
-            prog_b = abortar_progreso_build(prog_b, "fallo en bridge FFI")
-            retornar 1
+        escribir_si_cambia_llvmz(ffi_ll, ffi_ir)
+        agregar_elemento(it_ir, ffi_ll)
+        agregar_elemento(it_obj, unir_ruta(obj_dir, "0b_zen_ffi_entry.o"))
+        agregar_elemento(it_hash, unir_ruta(obj_dir, "0b_zen_ffi_entry.hash"))
+        agregar_elemento(it_clave, "ffi-entry-v1:" + info.triple + ":" + opt_tag + ":" + pic_01 + ":" + hash_doble_ir_llvmz(ffi_ir))
+        agregar_elemento(it_src, "0b_zen_ffi_entry")
 
         sea so_ir: texto = emitir_llvm_so_bridge_linux_x64_ir()
         sea so_ll: texto = unir_ruta(ir_dir, "0c_zen_llvm_so.ll")
-        sea so_obj: texto = unir_ruta(obj_dir, "0c_zen_llvm_so.o")
-        sea so_hash: texto = unir_ruta(obj_dir, "0c_zen_llvm_so.hash")
-        sea rc_so: entero = compilar_modulo_ir_objeto_llvmz(so_ll, so_obj, so_hash, so_ir, "llvm-so-v1", es_release, verdadero)
-        si rc_so == 1:
-            prog_b = abortar_progreso_build(prog_b, "fallo en puente libLLVM")
-            retornar 1
+        escribir_si_cambia_llvmz(so_ll, so_ir)
+        agregar_elemento(it_ir, so_ll)
+        agregar_elemento(it_obj, unir_ruta(obj_dir, "0c_zen_llvm_so.o"))
+        agregar_elemento(it_hash, unir_ruta(obj_dir, "0c_zen_llvm_so.hash"))
+        agregar_elemento(it_clave, "llvm-so-v1:" + info.triple + ":" + opt_tag + ":" + pic_01 + ":" + hash_doble_ir_llvmz(so_ir))
+        agregar_elemento(it_src, "0c_zen_llvm_so")
 
-        si no (rc_user == 2 y rc_rt == 2 y rc_ffi == 2 y rc_so == 2 y existe_archivo(bin_path)):
-            sea linker_dyn: texto = buscar_enlazador_nativo_llvmz()
-            si longitud_cadena(linker_dyn) == 0:
-                prog_b = abortar_progreso_build(prog_b, "linker no encontrado")
-                mostrar texto_rojo("error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
-                retornar 1
-            sea cmd_dyn: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_dyn) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _zen_ffi_start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ffi_obj) + " " + escapar_sh_simple(so_obj) + " " + escapar_sh_simple(ir_obj) + " -lc" + flags_ffi_b + " -o " + escapar_sh_simple(bin_path)
-            sea rc_ld_dyn: entero = ejecutar_comando(cmd_dyn)
-            si rc_ld_dyn != 0:
-                prog_b = abortar_progreso_build(prog_b, "error en enlazador")
-                retornar rc_ld_dyn
-    sino si usa_ffi_dyn:
-        si no (rc_user == 2 y rc_rt == 2 y existe_archivo(bin_path)):
-            sea linker_ffi: texto = buscar_enlazador_nativo_llvmz()
-            si longitud_cadena(linker_ffi) == 0:
-                prog_b = abortar_progreso_build(prog_b, "linker no encontrado")
-                mostrar texto_rojo("error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
-                retornar 1
-            sea cmd_ffi: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_ffi) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ir_obj) + " -lc" + flags_ffi_b + " -o " + escapar_sh_simple(bin_path)
-            sea rc_ld_ffi: entero = ejecutar_comando(cmd_ffi)
-            si rc_ld_ffi != 0:
-                prog_b = abortar_progreso_build(prog_b, "error en enlazador")
-                retornar rc_ld_ffi
+    sea ui: entero = 0
+    mientras ui < longitud(mod_rels):
+        sea rm: texto = mod_rels[ui]
+        sea m_ll: texto = unir_ruta(ir_dir, rm + ".ll")
+        sea m_obj: texto = unir_ruta(obj_dir, rm + ".o")
+        sea m_hash: texto = unir_ruta(obj_dir, rm + ".hash")
+        sea m_clv: texto = "mod-" + opt_tag + "-" + pic_01 + ":" + info.triple + ":" + mod_hashes[ui]
+        agregar_elemento(it_ir, m_ll)
+        agregar_elemento(it_obj, m_obj)
+        agregar_elemento(it_hash, m_hash)
+        agregar_elemento(it_clave, m_clv)
+        agregar_elemento(it_src, mod_srcs[ui])
+        ui = ui + 1
+
+    sea n_items: entero = longitud(it_ir)
+    sea uncached_idxs: lista = []
+    sea cached_n: entero = 0
+    sea ci: entero = 0
+    mientras ci < n_items:
+        sea op_c: texto = it_obj[ci]
+        sea hp_c: texto = it_hash[ci]
+        sea cl_c: texto = it_clave[ci]
+        sea en_cache: booleano = falso
+        si existe_archivo(op_c) y existe_archivo(hp_c):
+            si leer_archivo(hp_c) == cl_c:
+                en_cache = verdadero
+        si en_cache:
+            cached_n = cached_n + 1
+        sino:
+            agregar_elemento(uncached_idxs, ci)
+        ci = ci + 1
+
+    sea j_eff: entero = jobs
+    si j_eff < 1:
+        j_eff = detectar_nucleos_mod_llvmz()
+    sea n_uncached: entero = longitud(uncached_idxs)
+    sea worker_count: entero = j_eff
+    si worker_count > n_uncached:
+        worker_count = n_uncached
+    si worker_count < 1:
+        worker_count = 1
+
+    sea titulo_p: texto = base_nom
+    sea ver_p: texto = "0.1.0"
+    si info.nombre != "linux-x86_64":
+        titulo_p = base_nom + " (" + info.nombre + ")"
+        ver_p = ""
+    sea prog_b: ProgresoBuild = iniciar_progreso_build(titulo_p, ver_p, n_items, worker_count)
+    prog_b.completados = cached_n
+    prog_b.en_cache = cached_n
+    mientras longitud(prog_b.hilos) < worker_count:
+        agregar_elemento(prog_b.hilos, "")
+    si longitud(prog_box) > 0:
+        prog_box[0] = prog_b
     sino:
-        si no (rc_user == 2 y rc_rt == 2 y existe_archivo(bin_path)):
-            sea linker_st: texto = buscar_enlazador_nativo_llvmz()
-            si longitud_cadena(linker_st) == 0:
-                prog_b = abortar_progreso_build(prog_b, "linker no encontrado")
-                mostrar texto_rojo("error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
-                retornar 1
-            sea cmd_st: texto = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_st) + " -static -e _start --gc-sections " + escapar_sh_simple(rt_obj) + " " + escapar_sh_simple(ir_obj) + " -o " + escapar_sh_simple(bin_path)
-            sea rc_ld_st: entero = ejecutar_comando(cmd_st)
-            si rc_ld_st != 0:
-                prog_b = abortar_progreso_build(prog_b, "error en enlazador")
-                retornar rc_ld_st
+        agregar_elemento(prog_box, prog_b)
 
-    prog_b = completar_archivo_progreso(prog_b, 0, rc_user == 2 y rc_rt == 2)
+    sea opt_lbl: texto = "dev (-O2)"
+    si es_release:
+        opt_lbl = "release (-O3)"
+
+    si n_uncached > 0:
+        sea self_obj_exe: texto = ""
+        si cantidad_args() > 0:
+            self_obj_exe = obtener_arg(0)
+        sea usar_paralelo: booleano = (worker_count > 1 y n_uncached > 1 y obtener_env("ZEN_EN_OBJ_BATCH") != "1" y longitud_cadena(self_obj_exe) > 0)
+        si usar_paralelo:
+            sea max_waves: entero = 10
+            sea total_batches: entero = worker_count * max_waves
+            sea batch_sz: entero = (n_uncached + total_batches - 1) / total_batches
+            si batch_sz < 1:
+                batch_sz = 1
+            sea stamp_o: texto = entero_a_cadena(tiempo_ms())
+            sea wave_idx: entero = 0
+            sea pos_u: entero = 0
+            mientras pos_u < n_uncached:
+                sea cmd_ola: texto = ""
+                sea tasks_ola: lista = []
+                sea logs_ola: lista = []
+                sea rcs_ola: lista = []
+                sea counts_ola: lista = []
+                sea w: entero = 0
+                mientras w < worker_count y pos_u < n_uncached:
+                    sea w_end: entero = pos_u + batch_sz
+                    si w_end > n_uncached:
+                        w_end = n_uncached
+                    sea first_it: entero = uncached_idxs[pos_u]
+                    sea cnt_w: entero = w_end - pos_u
+                    sea lbl_w: texto = acortar_ruta_prog(it_src[first_it], 44)
+                    si cnt_w > 1:
+                        lbl_w = lbl_w + " (+" + entero_a_cadena(cnt_w - 1) + ")"
+                    prog_b.hilos[w] = lbl_w
+
+                    sea task_p: texto = "/tmp/zen_objw_" + stamp_o + "_" + entero_a_cadena(wave_idx) + "_" + entero_a_cadena(w) + ".txt"
+                    sea log_p: texto = "/tmp/zen_objw_" + stamp_o + "_" + entero_a_cadena(wave_idx) + "_" + entero_a_cadena(w) + ".log"
+                    sea rc_p: texto = "/tmp/zen_objw_" + stamp_o + "_" + entero_a_cadena(wave_idx) + "_" + entero_a_cadena(w) + ".rc"
+                    sea t_lines: lista = []
+                    sea k_u: entero = pos_u
+                    mientras k_u < w_end:
+                        sea idx_it: entero = uncached_idxs[k_u]
+                        agregar_elemento(t_lines, it_ir[idx_it] + "|" + it_obj[idx_it] + "|" + it_hash[idx_it] + "|" + it_clave[idx_it] + "|" + info.triple + "|" + rel_01 + "|" + pic_01 + "\n")
+                        k_u = k_u + 1
+                    escribir_archivo(task_p, unir_textos(t_lines))
+                    agregar_elemento(tasks_ola, task_p)
+                    agregar_elemento(logs_ola, log_p)
+                    agregar_elemento(rcs_ola, rc_p)
+                    agregar_elemento(counts_ola, cnt_w)
+
+                    sea cmd_w: texto = "ZEN_NO_PROGRESS=1 ZEN_EN_OBJ_BATCH=1 " + escapar_sh_simple(self_obj_exe) + " __compile_obj_batch " + escapar_sh_simple(task_p)
+                    cmd_ola = cmd_ola + "( " + cmd_w + " > " + escapar_sh_simple(log_p) + " 2>&1; echo $? > " + escapar_sh_simple(rc_p) + " ) & "
+                    pos_u = w_end
+                    w = w + 1
+                sea w_clr: entero = w
+                mientras w_clr < longitud(prog_b.hilos):
+                    prog_b.hilos[w_clr] = ""
+                    w_clr = w_clr + 1
+                prog_b = establecer_estado_progreso(prog_b, "Compilando objetos [" + opt_lbl + ", -j" + entero_a_cadena(worker_count) + "]...")
+                prog_b = dibujar_progreso_build(prog_b)
+                prog_box[0] = prog_b
+
+                cmd_ola = cmd_ola + "wait"
+                ejecutar_comando(cmd_ola)
+
+                sea fallo_ola: booleano = falso
+                sea wr: entero = 0
+                mientras wr < longitud(tasks_ola):
+                    borrar_si_existe_mod_llvmz(tasks_ola[wr])
+                    sea rc_w_val: entero = 1
+                    si existe_archivo(rcs_ola[wr]):
+                        rc_w_val = convertir_entero(recortar_espacios(leer_archivo(rcs_ola[wr])))
+                        borrar_archivo(rcs_ola[wr])
+                    sea out_w: texto = ""
+                    si existe_archivo(logs_ola[wr]):
+                        out_w = leer_archivo(logs_ola[wr])
+                        borrar_archivo(logs_ola[wr])
+                    si rc_w_val != 0:
+                        fallo_ola = verdadero
+                        si longitud_cadena(recortar_espacios(out_w)) > 0:
+                            mostrar out_w
+                    sino:
+                        prog_b.completados = prog_b.completados + counts_ola[wr]
+                        si prog_b.completados > prog_b.total:
+                            prog_b.completados = prog_b.total
+                    wr = wr + 1
+                si fallo_ola:
+                    prog_box[0] = prog_b
+                    retornar 1
+                wave_idx = wave_idx + 1
+        sino:
+            sea sq: entero = 0
+            mientras sq < n_uncached:
+                sea idx_s: entero = uncached_idxs[sq]
+                prog_b = asignar_hilo_progreso(prog_b, 0, it_src[idx_s])
+                prog_b = establecer_estado_progreso(prog_b, "Compilando objetos [" + opt_lbl + "]...")
+                prog_b = dibujar_progreso_build(prog_b)
+                prog_box[0] = prog_b
+                sea rc_s: entero = compilar_ir_archivo_a_obj_llvmz(it_ir[idx_s], it_obj[idx_s], it_hash[idx_s], it_clave[idx_s], info.triple, es_release, necesita_pic)
+                si rc_s == 1:
+                    prog_box[0] = prog_b
+                    retornar 1
+                prog_b = completar_archivo_progreso(prog_b, 0, falso)
+                sq = sq + 1
+        sea hc: entero = 0
+        mientras hc < longitud(prog_b.hilos):
+            prog_b.hilos[hc] = ""
+            hc = hc + 1
+        prog_box[0] = prog_b
+
+    sea all_cached_01: texto = "0"
+    si n_uncached == 0:
+        all_cached_01 = "1"
+    sea usa_llvm_01: texto = "0"
+    si usa_llvm_so:
+        usa_llvm_01 = "1"
+    sea usa_ffi_01: texto = "0"
+    sea flags_ffi: texto = ""
+    si longitud_cadena(libs_ffi_str) > 0:
+        usa_ffi_01 = "1"
+        sea libs_sp: lista = []
+        sea ls_n: entero = longitud_cadena(libs_ffi_str)
+        sea ls_ini: entero = 0
+        sea ls_i: entero = 0
+        mientras ls_i <= ls_n:
+            si ls_i == ls_n o caracter_en(libs_ffi_str, ls_i) == 32:
+                si ls_i > ls_ini:
+                    agregar_elemento(libs_sp, subcadena(libs_ffi_str, ls_ini, ls_i))
+                ls_ini = ls_i + 1
+            ls_i = ls_i + 1
+        flags_ffi = flags_link_ffi_para_libs(libs_sp)
+
+    sea perfil_corto: texto = "dev (sin optimizar)"
+    si es_release:
+        perfil_corto = "release (optimizado -O3)"
+
+    sea oi: entero = 0
+    mientras oi < longitud(it_obj):
+        agregar_elemento(all_objs_out, it_obj[oi])
+        oi = oi + 1
+    agregar_elemento(meta_out, all_cached_01)
+    agregar_elemento(meta_out, usa_llvm_01)
+    agregar_elemento(meta_out, usa_ffi_01)
+    agregar_elemento(meta_out, flags_ffi)
+    agregar_elemento(meta_out, perfil_corto)
+    agregar_elemento(meta_out, base_nom)
+    retornar 0
+
+funcion compilar_binario_jobs_llvmz(entrada: texto, jobs: entero, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
+    sea t_bin_ini: entero = tiempo_ms()
+    sea es_mz: booleano = obtener_env("ZEN_MAZEN") == "1"
+    sea out_dir: texto = "zentarget/linux-x86_64"
+    si es_release y es_mz:
+        out_dir = "zentarget/release/linux-x86_64"
+    sea nom_paq_b: texto = nombre_base_sin_ext(entrada)
+
+    sea j_eff: entero = jobs
+    si j_eff < 1:
+        sea env_j: texto = recortar_espacios(obtener_env("ZEN_JOBS"))
+        si longitud_cadena(env_j) > 0:
+            j_eff = convertir_entero(env_j)
+    si j_eff < 1:
+        j_eff = detectar_nucleos_mod_llvmz()
+
+    sea prog_box: lista = []
+    sea all_objs: lista = []
+    sea meta_out: lista = []
+    sea rc_mods: entero = preparar_y_compilar_objetos_modulares_llvmz(entrada, out_dir, "linux-x86_64", j_eff, es_release, all_objs, meta_out, prog_box)
+    si rc_mods != 0:
+        si longitud(prog_box) > 0:
+            abortar_progreso_build(prog_box[0], "fallo compilando módulos LLVM")
+        retornar rc_mods
+    sea prog_b: ProgresoBuild = prog_box[0]
+
+    sea all_cached: booleano = (longitud(meta_out) > 0 y meta_out[0] == "1")
+    sea usa_llvm_so: booleano = (longitud(meta_out) > 1 y meta_out[1] == "1")
+    sea usa_ffi_dyn: booleano = (longitud(meta_out) > 2 y meta_out[2] == "1")
+    sea flags_ffi_b: texto = ""
+    si longitud(meta_out) > 3:
+        flags_ffi_b = meta_out[3]
+    sea perfil_corto: texto = "dev (sin optimizar)"
+    si longitud(meta_out) > 4:
+        perfil_corto = meta_out[4]
+
+    sea bin_path: texto = unir_ruta(out_dir, nom_paq_b)
+    sea objs_esc: texto = unir_objs_escapados_mod_llvmz(all_objs)
+    si no (all_cached y existe_archivo(bin_path)):
+        prog_b = establecer_estado_progreso(prog_b, "Enlazando binario...")
+        prog_b = dibujar_progreso_build(prog_b)
+        sea linker_bin: texto = buscar_enlazador_nativo_llvmz()
+        si longitud_cadena(linker_bin) == 0:
+            prog_b = abortar_progreso_build(prog_b, "linker no encontrado")
+            mostrar texto_rojo("error:") + " no se encontró ld.lld-23/ld.lld/ld para enlazar"
+            retornar 1
+        sea cmd_ld: texto = ""
+        si usa_llvm_so:
+            cmd_ld = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_bin) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _zen_ffi_start --gc-sections " + objs_esc + " -lc" + flags_ffi_b + " -o " + escapar_sh_simple(bin_path)
+        sino si usa_ffi_dyn:
+            cmd_ld = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_bin) + " -dynamic-linker /lib64/ld-linux-x86-64.so.2 -L/usr/lib/x86_64-linux-gnu -L/lib/x86_64-linux-gnu -e _start --gc-sections " + objs_esc + " -lc" + flags_ffi_b + " -o " + escapar_sh_simple(bin_path)
+        sino:
+            cmd_ld = env_llvm_lib_prefijo_llvmz() + escapar_sh_simple(linker_bin) + " -static -e _start --gc-sections " + objs_esc + " -o " + escapar_sh_simple(bin_path)
+        sea rc_ld: entero = ejecutar_comando(cmd_ld)
+        si rc_ld != 0:
+            prog_b = abortar_progreso_build(prog_b, "error en enlazador")
+            retornar rc_ld
+
     prog_b = finalizar_progreso_build(prog_b, bin_path)
     sea dt_bin: entero = tiempo_ms() - t_bin_ini
     si es_mz:
         sea modo_lnk: texto = "no_std estático x86_64, sin libc"
         si usa_llvm_so:
             modo_lnk = "ELF x86_64 + libLLVM.so"
+        sino si usa_ffi_dyn:
+            modo_lnk = "ELF x86_64 + libc FFI"
         mostrar texto_verde("  Enlazado") + " " + texto_cian(bin_path) + " (" + modo_lnk + ") en " + formatear_duracion_ms(dt_bin)
         mostrar estado_cargo("Terminado", "`" + perfil_corto + "` en " + formatear_duracion_ms(dt_bin))
     sino:
@@ -315,6 +1026,9 @@ funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_de
             cmd_run = cmd_run + " " + extra_args
         retornar ejecutar_comando(cmd_run)
     retornar 0
+
+funcion compilar_binario_llvmz(entrada: texto, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
+    retornar compilar_binario_jobs_llvmz(entrada, 0, es_release, ejecutar_despues, extra_args)
 
 funcion emitir_runtime_target_llvmz(spec: texto) -> texto:
     sea info: InfoTarget = resolver_target_zen(spec)

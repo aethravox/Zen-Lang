@@ -276,16 +276,17 @@ funcion extraer_linea_comentario_ir_sp(ln: texto) -> entero:
             retornar v
     retornar -1
 
-funcion obtener_o_crear_loc_id_sp(locs_keys: lista, locs_meta: lista, next_id_box: lista, sp_id: entero, ln_num: entero) -> entero:
-    sea key: texto = entero_a_cadena(sp_id) + ":" + entero_a_cadena(ln_num)
+funcion obtener_o_crear_loc_id_fn_sp(fn_loc_lines: lista, fn_loc_ids: lista, locs_meta: lista, next_id_box: lista, sp_id: entero, ln_num: entero) -> entero:
     sea i: entero = 0
-    mientras i < longitud(locs_keys):
-        sea lk: texto = locs_keys[i]
-        si lk == key:
-            retornar next_id_box[0] + i
+    sea n_f: entero = longitud(fn_loc_lines)
+    mientras i < n_f:
+        si fn_loc_lines[i] == ln_num:
+            retornar fn_loc_ids[i]
         i = i + 1
-    sea new_id: entero = next_id_box[0] + longitud(locs_keys)
-    agregar_elemento(locs_keys, key)
+    sea new_id: entero = next_id_box[0]
+    next_id_box[0] = new_id + 1
+    agregar_elemento(fn_loc_lines, ln_num)
+    agregar_elemento(fn_loc_ids, new_id)
     agregar_elemento(locs_meta, "!" + entero_a_cadena(new_id) + " = !DILocation(line: " + entero_a_cadena(ln_num) + ", column: 1, scope: !" + entero_a_cadena(sp_id) + ")\n")
     retornar new_id
 
@@ -305,7 +306,8 @@ funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_linea
     si longitud(fn_nombres) == 0 o longitud_cadena(ir_code) == 0:
         retornar ir_code
     sea out: lista = []
-    sea locs_keys: lista = []
+    sea fn_loc_lines: lista = []
+    sea fn_loc_ids: lista = []
     sea locs_meta: lista = []
     sea n: entero = longitud_cadena(ir_code)
     sea run_ini: entero = 0
@@ -325,6 +327,8 @@ funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_linea
                 si c0 == 125:
                     cur_sp_id = -1
                     vio_comentario_linea = falso
+                    fn_loc_lines = []
+                    fn_loc_ids = []
                 sino si len_ln >= 8 y c0 == 100:
                     sea ln: texto = subcadena(ir_code, ini, i)
                     si empieza_con(ln, "define ") y buscar_cadena(ln, "!dbg !", 0) < 0 y termina_en(ln, "{"):
@@ -346,6 +350,8 @@ funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_linea
                                 seq_zen_fn = seq_zen_fn + 1
                             si match_idx >= 0:
                                 cur_sp_id = 5 + match_idx
+                                fn_loc_lines = []
+                                fn_loc_ids = []
                                 cur_ln = 1
                                 si match_idx < longitud(fn_lineas) y fn_lineas[match_idx] > 0:
                                     cur_ln = fn_lineas[match_idx]
@@ -368,7 +374,7 @@ funcion anotar_dwarf_subprogramas_ir(ir_code: texto, fn_nombres: lista, fn_linea
                         si no vio_comentario_linea y (es_call_d o empieza_con(recortar_espacios(ln_c), "store ") o empieza_con(recortar_espacios(ln_c), "ret ")):
                             loc_ln = next_line_auto
                             next_line_auto = next_line_auto + 1
-                        sea lid: entero = obtener_o_crear_loc_id_sp(locs_keys, locs_meta, next_id_box, cur_sp_id, loc_ln)
+                        sea lid: entero = obtener_o_crear_loc_id_fn_sp(fn_loc_lines, fn_loc_ids, locs_meta, next_id_box, cur_sp_id, loc_ln)
                         si ini > run_ini:
                             agregar_elemento(out, subcadena(ir_code, run_ini, ini))
                         agregar_elemento(out, ln_c + ", !dbg !" + entero_a_cadena(lid) + "\n")

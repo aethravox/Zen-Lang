@@ -148,11 +148,14 @@ funcion ejecutar_plan_compilacion_llvmz(pc: PlanCompilacion, out_dir: texto, eje
         retornar 1
 
     si info.nombre == "linux-x86_64":
-        sea rc_lin: entero = compilar_binario_llvmz(pc.entrada, es_rel, ejecutar_despues, extra_args)
+        sea rc_lin: entero = compilar_binario_jobs_llvmz(pc.entrada, pc.jobs, es_rel, ejecutar_despues, extra_args)
         si rc_lin != 0:
             retornar rc_lin
         si pc.bootstrap:
-            sea bin_s1: texto = unir_ruta("zentarget/linux-x86_64", nombre_base_sin_ext(pc.entrada))
+            sea dest_lin: texto = out_dir
+            si longitud_cadena(dest_lin) == 0:
+                dest_lin = "zentarget/linux-x86_64"
+            sea bin_s1: texto = unir_ruta(dest_lin, nombre_base_sin_ext(pc.entrada))
             retornar ejecutar_bootstrap_stage2(pc, bin_s1)
         retornar 0
 
@@ -160,63 +163,35 @@ funcion ejecutar_plan_compilacion_llvmz(pc: PlanCompilacion, out_dir: texto, eje
     sea dest_dir: texto = out_dir
     si longitud_cadena(dest_dir) == 0:
         dest_dir = unir_ruta("zentarget", info.nombre)
-    sea ir_dir: texto = unir_ruta(dest_dir, "ir")
-    sea obj_dir: texto = unir_ruta(dest_dir, "obj")
-    crear_dir(dest_dir)
-    crear_dir(ir_dir)
-    crear_dir(obj_dir)
+    asegurar_dir_recursivo_fs(dest_dir)
 
-    sea ir_path: texto = unir_ruta(ir_dir, base_nom + ".ll")
     sea usar_prog_t: booleano = (obtener_env("ZEN_EN_SUBTARGET") != "1")
-    sea prog_t: ProgresoBuild = ProgresoBuild("", "", "", 1, 0, 0, [], 0, 0, verdadero)
-    si usar_prog_t:
-        prog_t = iniciar_progreso_build(base_nom + " (" + info.nombre + " · " + pc.perfil + ")", "", 3, 1)
-        prog_t = asignar_hilo_progreso(prog_t, 0, ir_path)
-        prog_t = establecer_estado_progreso(prog_t, "Emitiendo LLVM IR (" + info.triple + ")...")
-        prog_t = dibujar_progreso_build(prog_t)
+    sea prog_box_t: lista = []
+    sea all_objs_t: lista = []
+    sea meta_t: lista = []
+    sea rc_objs: entero = preparar_y_compilar_objetos_modulares_llvmz(pc.entrada, dest_dir, info.nombre, pc.jobs, es_rel, all_objs_t, meta_t, prog_box_t)
+    si rc_objs != 0:
+        si usar_prog_t y longitud(prog_box_t) > 0:
+            abortar_progreso_build(prog_box_t[0], "fallo compilando objetos para " + info.nombre)
+        retornar rc_objs
 
-    sea rc_ir: entero = compilar_proyecto_target_ir(pc.entrada, info.nombre, ir_path)
-    si rc_ir != 0:
-        si usar_prog_t:
-            prog_t = abortar_progreso_build(prog_t, "fallo emitiendo IR para " + info.nombre)
-        retornar rc_ir
-
-    sea ir_code: texto = leer_archivo(ir_path)
-    sea obj_path: texto = unir_ruta(obj_dir, base_nom + ".o")
-    si usar_prog_t:
-        prog_t = completar_archivo_progreso(prog_t, 0, falso)
-        prog_t = asignar_hilo_progreso(prog_t, 0, obj_path)
-        prog_t = establecer_estado_progreso(prog_t, "Compilando objeto " + info.triple + "...")
-        prog_t = dibujar_progreso_build(prog_t)
-    sino si obtener_env("ZEN_EN_SUBTARGET") != "1":
-        mostrar "  Compilando objeto " + obj_path + " (" + info.triple + ", " + pc.perfil + ")..."
-
-    sea rc_obj: entero = compilar_ir_a_objeto_target(ir_code, ir_path, obj_path, info.triple, es_rel)
-    si rc_obj != 0:
-        si usar_prog_t:
-            prog_t = abortar_progreso_build(prog_t, "fallo compilando objeto " + info.nombre)
-        retornar rc_obj
-
-    si usar_prog_t:
-        prog_t = completar_archivo_progreso(prog_t, 0, falso)
-        prog_t = establecer_estado_progreso(prog_t, "Enlazando " + info.nombre + "...")
-        prog_t = dibujar_progreso_build(prog_t)
-
-    sea libs_v: lista = []
-    sea rc_lk: entero = ejecutar_enlace_target(info.nombre, obj_path, dest_dir, base_nom, libs_v)
+    sea prog_t: ProgresoBuild = prog_box_t[0]
+    sea all_cached_t: booleano = (longitud(meta_t) > 0 y meta_t[0] == "1")
     sea out_art: texto = unir_ruta(dest_dir, nombre_salida_target(base_nom, info.nombre))
     si info.nombre == "macos-arm64" o info.nombre == "macos-x86_64":
         out_art = unir_ruta(dest_dir, "lib" + base_nom + "_" + info.nombre + ".dylib")
-    si rc_lk == 2:
+
+    si all_cached_t y existe_archivo(out_art):
         si usar_prog_t:
-            prog_t = completar_archivo_progreso(prog_t, 0, falso)
-            prog_t = finalizar_progreso_build(prog_t, obj_path)
-        retornar 0
-    si rc_lk == 0:
-        si usar_prog_t:
-            prog_t = completar_archivo_progreso(prog_t, 0, falso)
             prog_t = finalizar_progreso_build(prog_t, out_art)
         retornar 0
+
+    sea obj_dir_t: texto = unir_ruta(dest_dir, "obj")
     si usar_prog_t:
-        prog_t = abortar_progreso_build(prog_t, "fallo enlazando " + info.nombre)
+        prog_t = finalizar_progreso_build(prog_t, obj_dir_t)
+
+    sea libs_v: lista = []
+    sea rc_lk: entero = ejecutar_enlace_target_objs(info.nombre, all_objs_t, dest_dir, base_nom, libs_v)
+    si rc_lk == 2:
+        retornar 0
     retornar rc_lk

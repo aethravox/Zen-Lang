@@ -100,9 +100,9 @@ funcion artefacto_esperado_target_dm(info: InfoTarget, dest_dir: texto, base_nom
         out_art = unir_ruta(dest_dir, "lib" + base_nom + "_" + info.nombre + ".dylib")
     si existe_archivo(out_art):
         retornar out_art
-    sea obj_fallback: texto = unir_ruta(unir_ruta(dest_dir, "obj"), base_nom + ".o")
-    si existe_archivo(obj_fallback):
-        retornar obj_fallback + " (objeto .o)"
+    sea obj_fallback: texto = unir_ruta(dest_dir, "obj")
+    si es_directorio(obj_fallback):
+        retornar obj_fallback + " (objetos .o)"
     retornar dest_dir
 
 funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: entero, es_release: booleano, bootstrap: booleano) -> entero:
@@ -131,10 +131,15 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
     sea usar_subproc: booleano = (total_t > 1 y cantidad_args() > 0 y longitud_cadena(obtener_arg(0)) > 0)
     sea self_exe: texto = ""
     sea flags_t: texto = ""
+    sea base_mod_ir_dir: texto = "zentarget/_multi_ir"
+    si es_release y es_mz:
+        base_mod_ir_dir = "zentarget/release/_multi_ir"
+    sea rel_01_dm: texto = "0"
+    si es_release:
+        rel_01_dm = "1"
     si usar_subproc:
         self_exe = obtener_arg(0)
-        sea base_ll: texto = unir_ruta("zentarget", base_nom + ".ll")
-        sea cmd_pre: texto = "ZEN_EN_EMIT_IR=1 " + escapar_sh_simple(self_exe) + " __emit_ir " + escapar_sh_simple(entrada) + " " + escapar_sh_simple(base_ll)
+        sea cmd_pre: texto = "ZEN_EN_EMIT_IR=1 " + escapar_sh_simple(self_exe) + " __emit_ir_modular " + escapar_sh_simple(entrada) + " " + escapar_sh_simple(base_mod_ir_dir) + " x86_64-unknown-linux-gnu " + rel_01_dm
         sea rc_pre: entero = ejecutar_comando(cmd_pre)
         si rc_pre != 0:
             retornar rc_pre
@@ -162,7 +167,7 @@ funcion compilar_targets_multi_llvmz(entrada: texto, targets_csv: texto, jobs: e
         sea rc_tgt: entero = 1
         sea log_t: texto = "/tmp/zen_subtgt_" + stamp_t + "_" + entero_a_cadena(i_seq) + ".log"
         si usar_subproc:
-            sea env_sub: texto = "ZEN_VERIF_HECHA=1 ZEN_EN_SUBTARGET=1 ZEN_SILENT_TARGET_IR=1 ZEN_NO_PROGRESS=1 ZEN_JOBS=" + entero_a_cadena(j_eff) + " "
+            sea env_sub: texto = "ZEN_VERIF_HECHA=1 ZEN_EN_SUBTARGET=1 ZEN_SILENT_TARGET_IR=1 ZEN_NO_PROGRESS=1 ZEN_JOBS=" + entero_a_cadena(j_eff) + " ZEN_BASE_MOD_IR_DIR=" + escapar_sh_simple(base_mod_ir_dir) + " "
             sea cmd_t: texto = env_sub + escapar_sh_simple(self_exe) + " build " + escapar_sh_simple(entrada) + " --target " + escapar_sh_simple(tgt) + flags_t + " > " + escapar_sh_simple(log_t) + " 2>&1"
             rc_tgt = ejecutar_comando(cmd_t)
             si rc_tgt == 127 o rc_tgt < 0:
