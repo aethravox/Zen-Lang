@@ -434,6 +434,45 @@ funcion inferir_tipo_expr_thir(expr: texto, locales: lista, h: ProgramaHIR) -> t
     si es_numero_float_thir(t):
         retornar "decimal"
 
+    # Expresión condicional en línea: si <cond> entonces <a> sino <b> / if <cond> then <a> else <b>
+    si empieza_con(t, "si ") o empieza_con(t, "if "):
+        sea p_ent: entero = buscar_op_top_thir(t, " entonces ")
+        sea sep_ent_len: entero = 10
+        sea sep_sino: texto = " sino "
+        si p_ent < 0:
+            p_ent = buscar_op_top_thir(t, " then ")
+            sep_ent_len = 6
+            sep_sino = " else "
+        si p_ent > 0:
+            sea resto_si: texto = subcadena(t, p_ent + sep_ent_len, longitud_cadena(t))
+            sea p_sino: entero = buscar_op_top_thir(resto_si, sep_sino)
+            si p_sino > 0:
+                sea t_ent: texto = inferir_tipo_expr_thir(subcadena(resto_si, 0, p_sino), locales, h)
+                sea t_sino: texto = inferir_tipo_expr_thir(subcadena(resto_si, p_sino + 6, longitud_cadena(resto_si)), locales, h)
+                si t_ent == "desconocido":
+                    retornar t_sino
+                si t_sino == "desconocido" o t_ent == t_sino:
+                    retornar t_ent
+                si (t_ent == "decimal" y t_sino == "entero") o (t_ent == "entero" y t_sino == "decimal"):
+                    retornar "decimal"
+                retornar "desconocido"
+
+    # Expresión ternaria: <cond> ? <a> : <b>
+    sea p_tern: entero = buscar_op_top_thir(t, " ? ")
+    si p_tern > 0:
+        sea resto_tern: texto = subcadena(t, p_tern + 3, longitud_cadena(t))
+        sea p_col: entero = buscar_op_top_thir(resto_tern, " : ")
+        si p_col > 0:
+            sea t_ta: texto = inferir_tipo_expr_thir(subcadena(resto_tern, 0, p_col), locales, h)
+            sea t_tb: texto = inferir_tipo_expr_thir(subcadena(resto_tern, p_col + 3, longitud_cadena(resto_tern)), locales, h)
+            si t_ta == "desconocido":
+                retornar t_tb
+            si t_tb == "desconocido" o t_ta == t_tb:
+                retornar t_ta
+            si (t_ta == "decimal" y t_tb == "entero") o (t_ta == "entero" y t_tb == "decimal"):
+                retornar "decimal"
+            retornar "desconocido"
+
     # Operadores lógicos y comparaciones SOLO a profundidad 0 y fuera de comillas
     si buscar_op_top_thir(t, " || ") > 0 o buscar_op_top_thir(t, " o ") > 0 o buscar_op_top_thir(t, " && ") > 0 o buscar_op_top_thir(t, " y ") > 0:
         retornar "booleano"

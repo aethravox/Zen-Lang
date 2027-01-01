@@ -23,7 +23,7 @@ funcion es_programa_elegible_pipeline_mir(src: texto) -> booleano:
         retornar falso
     si buscar_cadena(src, "enumeracion ", 0) >= 0 o buscar_cadena(src, "enum ", 0) >= 0:
         retornar falso
-    si buscar_cadena(src, "coincidir ", 0) >= 0 o buscar_cadena(src, "match ", 0) >= 0:
+    si buscar_cadena(src, "coincidir ", 0) >= 0 o buscar_cadena(src, "match ", 0) >= 0 o buscar_cadena(src, "elegir ", 0) >= 0:
         retornar falso
     si buscar_cadena(src, "rasgo ", 0) >= 0 o buscar_cadena(src, "trait ", 0) >= 0:
         retornar falso
@@ -39,6 +39,22 @@ funcion es_programa_elegible_pipeline_mir(src: texto) -> booleano:
         retornar falso
     si buscar_cadena(src, " como ", 0) >= 0 o buscar_cadena(src, " as ", 0) >= 0:
         retornar falso
+    si buscar_cadena(src, " ? ", 0) >= 0 o buscar_cadena(src, " entonces ", 0) >= 0 o buscar_cadena(src, " then ", 0) >= 0:
+        retornar falso
+    si buscar_cadena(src, " = ", 0) >= 0 y (buscar_cadena(src, "funcion ", 0) >= 0 o buscar_cadena(src, "fn ", 0) >= 0):
+        sea p_fp: entero = buscar_cadena(src, "funcion ", 0)
+        mientras p_fp >= 0:
+            sea p_nl: entero = buscar_cadena(src, "\n", p_fp)
+            si p_nl < 0:
+                p_nl = longitud_cadena(src)
+            sea ln_fn: texto = subcadena(src, p_fp, p_nl)
+            sea p_op_fn: entero = buscar_cadena(ln_fn, "(", 0)
+            sea p_cl_fn: entero = buscar_cadena(ln_fn, ")", 0)
+            si p_op_fn > 0 y p_cl_fn > p_op_fn:
+                sea seg_ps: texto = subcadena(ln_fn, p_op_fn + 1, p_cl_fn)
+                si buscar_cadena(seg_ps, "=", 0) >= 0:
+                    retornar falso
+            p_fp = buscar_cadena(src, "funcion ", p_nl + 1)
     si buscar_cadena(src, "&mut", 0) >= 0 o buscar_cadena(src, ": &", 0) >= 0 o buscar_cadena(src, "= &", 0) >= 0 o buscar_cadena(src, "(&", 0) >= 0 o buscar_cadena(src, ", &", 0) >= 0:
         retornar falso
     si buscar_cadena(src, "Result<", 0) >= 0 o buscar_cadena(src, "Resultado<", 0) >= 0 o buscar_cadena(src, "Option<", 0) >= 0 o buscar_cadena(src, "Opcion<", 0) >= 0:

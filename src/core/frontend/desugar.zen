@@ -381,6 +381,7 @@ funcion preprocesar_fuente_zen(codigo: texto) -> texto:
     cur = expandir_asserts_y_atributos_ds(cur)
     cur = desazucarar_lifetimes_y_unsafe_ds(cur)
     cur = desazucarar_dyn_y_async_ds(cur)
+    cur = desazucarar_params_defecto_y_nombrados_ds(cur)
     cur = desazucarar_ternarios_y_bucles_c_ds(cur)
 
     sea tiene_comp: booleano = buscar_cadena(cur, "+=", 0) >= 0 o buscar_cadena(cur, "-=", 0) >= 0 o buscar_cadena(cur, "*=", 0) >= 0 o buscar_cadena(cur, "/=", 0) >= 0 o buscar_cadena(cur, "%=", 0) >= 0 o buscar_cadena(cur, "++", 0) >= 0 o buscar_cadena(cur, "--", 0) >= 0

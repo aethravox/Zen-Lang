@@ -119,12 +119,14 @@ funcion normalizar_params_metodo_impl(params_raw: texto, tipo_obj: texto) -> tex
     sea p: texto = recortar_espacios(params_raw)
     si longitud_cadena(p) == 0:
         retornar "yo: " + tipo_obj
-    si p == "self" o p == "yo":
+    si p == "self" o p == "yo" o p == "propio":
         retornar "yo: " + tipo_obj
     si empieza_con(p, "self,"):
         retornar "yo: " + tipo_obj + ", " + recortar_espacios(subcadena(p, 5, longitud_cadena(p)))
     si empieza_con(p, "yo,"):
         retornar "yo: " + tipo_obj + ", " + recortar_espacios(subcadena(p, 3, longitud_cadena(p)))
+    si empieza_con(p, "propio,"):
+        retornar "yo: " + tipo_obj + ", " + recortar_espacios(subcadena(p, 7, longitud_cadena(p)))
     retornar p
 
 funcion transformar_cabecera_impl_fn(trim: texto, tipo_obj: texto) -> texto:
@@ -206,6 +208,160 @@ funcion reescribir_llamadas_metodo_linea(linea: texto, var_noms: lista, var_tipo
         vi = vi + 1
     retornar out
 
+funcion buscar_cierre_paren_p1(s: texto, pos_open: entero) -> entero:
+    sea n: entero = longitud_cadena(s)
+    sea prof: entero = 1
+    sea en_str: booleano = falso
+    sea i: entero = pos_open + 1
+    mientras i < n:
+        sea c: entero = caracter_en(s, i)
+        si en_str:
+            si c == 92 y i + 1 < n:
+                i = i + 2
+                continuar
+            si c == 34:
+                en_str = falso
+        sino:
+            si c == 34:
+                en_str = verdadero
+            sino si c == 40:
+                prof = prof + 1
+            sino si c == 41:
+                prof = prof - 1
+                si prof == 0:
+                    retornar i
+        i = i + 1
+    retornar -1
+
+funcion buscar_metodo_ret_p1(met_noms: lista, met_rets: lista, key: texto) -> texto:
+    sea i: entero = 0
+    mientras i < longitud(met_noms):
+        si met_noms[i] == key:
+            retornar met_rets[i]
+        i = i + 1
+    retornar ""
+
+funcion reescribir_cadena_metodos_p1(linea: texto, metodos_impl: lista, met_rets: lista) -> texto:
+    sea out: texto = linea
+    sea nm: entero = longitud(metodos_impl)
+    # 1. Reescribir llamadas asociadas Tipo::metodo( -> Tipo__metodo(
+    sea ai: entero = 0
+    mientras ai < nm:
+        sea mk: texto = metodos_impl[ai]
+        sea ps: entero = buscar_cadena(mk, "__", 0)
+        si ps > 0:
+            sea st_n: texto = subcadena(mk, 0, ps)
+            sea fn_n: texto = subcadena(mk, ps + 2, longitud_cadena(mk))
+            sea pat_asoc: texto = st_n + "::" + fn_n + "("
+            sea pos_a: entero = buscar_cadena(out, pat_asoc, 0)
+            mientras pos_a >= 0:
+                out = subcadena(out, 0, pos_a) + mk + "(" + subcadena(out, pos_a + longitud_cadena(pat_asoc), longitud_cadena(out))
+                pos_a = buscar_cadena(out, pat_asoc, pos_a + longitud_cadena(mk) + 1)
+        ai = ai + 1
+    # 2. Reescribir encadenamientos mkey(...).sig(...) -> Ret__sig(mkey(...), ...)
+    sea pasos: entero = 0
+    sea cambio: booleano = verdadero
+    mientras cambio y pasos < 16:
+        cambio = falso
+        pasos = pasos + 1
+        sea mi: entero = 0
+        mientras mi < nm y no cambio:
+            sea mkey: texto = metodos_impl[mi]
+            sea rtip: texto = met_rets[mi]
+            si longitud_cadena(rtip) > 0:
+                sea pat_m: texto = mkey + "("
+                sea pm: entero = buscar_cadena(out, pat_m, 0)
+                mientras pm >= 0 y no cambio:
+                    sea izq_ok: booleano = (pm == 0) o no es_char_ident_ds(caracter_en(out, pm - 1))
+                    sea p_open: entero = pm + longitud_cadena(mkey)
+                    sea p_close: entero = buscar_cierre_paren_p1(out, p_open)
+                    si izq_ok y p_close > p_open y p_close + 2 < longitud_cadena(out) y caracter_en(out, p_close + 1) == 46:
+                        sea ni_s: entero = p_close + 2
+                        sea ni_e: entero = ni_s
+                        mientras ni_e < longitud_cadena(out) y es_char_ident_ds(caracter_en(out, ni_e)):
+                            ni_e = ni_e + 1
+                        si ni_e > ni_s y ni_e < longitud_cadena(out) y caracter_en(out, ni_e) == 40:
+                            sea nxt_nom: texto = subcadena(out, ni_s, ni_e)
+                            sea nxt_key: texto = rtip + "__" + nxt_nom
+                            si longitud_cadena(buscar_metodo_ret_p1(metodos_impl, met_rets, nxt_key)) > 0 o buscar_en_lista_p1(metodos_impl, nxt_key):
+                                sea p_nclose: entero = buscar_cierre_paren_p1(out, ni_e)
+                                si p_nclose > ni_e:
+                                    sea recv_expr: texto = subcadena(out, pm, p_close + 1)
+                                    sea nxt_args: texto = recortar_espacios(subcadena(out, ni_e + 1, p_nclose))
+                                    sea call_new: texto = nxt_key + "(" + recv_expr + ")"
+                                    si longitud_cadena(nxt_args) > 0:
+                                        call_new = nxt_key + "(" + recv_expr + ", " + nxt_args + ")"
+                                    out = subcadena(out, 0, pm) + call_new + subcadena(out, p_nclose + 1, longitud_cadena(out))
+                                    cambio = verdadero
+                    pm = buscar_cadena(out, pat_m, pm + 1)
+            mi = mi + 1
+    retornar out
+
+funcion buscar_en_lista_p1(items: lista, target: texto) -> booleano:
+    sea i: entero = 0
+    mientras i < longitud(items):
+        si items[i] == target:
+            retornar verdadero
+        i = i + 1
+    retornar falso
+
+funcion valor_def_tipo_p1(tipo_v: texto) -> texto:
+    sea nt: texto = recortar_espacios(tipo_v)
+    si nt == "texto" o nt == "str" o nt == "string":
+        retornar "\"\""
+    si nt == "booleano" o nt == "bool":
+        retornar "falso"
+    si nt == "decimal" o nt == "flotante" o nt == "float" o nt == "f32" o nt == "f64":
+        retornar "0.0"
+    si nt == "lista" o nt == "list":
+        retornar "[]"
+    retornar "0"
+
+funcion construir_cond_patron_match_p1(match_expr: texto, patron_raw: texto) -> texto:
+    sea p: texto = recortar_espacios(patron_raw)
+    sea guard_txt: texto = ""
+    sea p_g: entero = buscar_cadena(p, " si ", 0)
+    sea len_g: entero = 4
+    si p_g < 0:
+        p_g = buscar_cadena(p, " if ", 0)
+        len_g = 4
+    si p_g > 0:
+        guard_txt = recortar_espacios(subcadena(p, p_g + len_g, longitud_cadena(p)))
+        p = recortar_espacios(subcadena(p, 0, p_g))
+    si p == "_":
+        si longitud_cadena(guard_txt) > 0:
+            retornar guard_txt
+        retornar "_"
+    sea cond_pat: texto = ""
+    sea ini_o: entero = 0
+    sea n_p: entero = longitud_cadena(p)
+    sea idx_o: entero = 0
+    sea cnt_o: entero = 0
+    mientras idx_o <= n_p:
+        sea es_sep: booleano = (idx_o == n_p)
+        si no es_sep:
+            si caracter_en(p, idx_o) == 124:
+                si idx_o + 1 < n_p y caracter_en(p, idx_o + 1) == 124:
+                    idx_o = idx_o + 2
+                    continuar
+                es_sep = verdadero
+        si es_sep:
+            sea alt: texto = recortar_espacios(subcadena(p, ini_o, idx_o))
+            si longitud_cadena(alt) > 0:
+                sea cmp_alt: texto = "(" + match_expr + " == " + alt + ")"
+                si cnt_o > 0:
+                    cond_pat = cond_pat + " o " + cmp_alt
+                sino:
+                    cond_pat = cmp_alt
+                cnt_o = cnt_o + 1
+            ini_o = idx_o + 1
+        idx_o = idx_o + 1
+    si cnt_o == 1:
+        cond_pat = match_expr + " == " + p
+    si longitud_cadena(guard_txt) > 0:
+        retornar "(" + cond_pat + ") y (" + guard_txt + ")"
+    retornar cond_pat
+
 funcion desazucarar_codigo_zen(codigo: texto) -> texto:
     sea lineas: lista = dividir_lineas_zen(codigo)
     sea out: lista = []
@@ -216,6 +372,7 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
     sea var_noms: lista = []
     sea var_tipos: lista = []
     sea metodos_impl: lista = []
+    sea met_rets: lista = []
 
     sea en_enum: booleano = falso
     sea enum_nombre: texto = ""
@@ -226,6 +383,8 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
     sea match_expr: texto = ""
     sea match_indent: entero = 0
     sea match_primero: booleano = verdadero
+    sea match_mode: texto = "stmt"
+    sea match_target: texto = ""
 
     sea en_trait: booleano = falso
     sea trait_indent: entero = 0
@@ -284,6 +443,11 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
                 sea p_ini_m: entero = buscar_cadena(cab_m, "(", 0)
                 si p_ini_m > 8:
                     agregar_elemento(metodos_impl, subcadena(cab_m, 8, p_ini_m))
+                    sea ret_m: texto = ""
+                    sea p_fl_m: entero = buscar_cadena(cab_m, "->", p_ini_m)
+                    si p_fl_m > 0:
+                        ret_m = quitar_dos_puntos_final(subcadena(cab_m, p_fl_m + 2, longitud_cadena(cab_m)))
+                    agregar_elemento(met_rets, ret_m)
                 agregar_elemento(out, espacios_indent(impl_indent) + cab_m)
                 i = i + 1
                 continuar
@@ -291,6 +455,7 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
             si nuevo_ind < 4:
                 nuevo_ind = 4
             sea lin_impl: texto = reemplazar_ident_exacto_ds(trim, "self", "yo", falso)
+            lin_impl = reemplazar_ident_exacto_ds(lin_impl, "propio", "yo", falso)
             lin_impl = sustituir_self_en_impl_ds(lin_impl, impl_struct, impl_asoc_claves, impl_asoc_vals)
             agregar_elemento(out, espacios_indent(nuevo_ind) + lin_impl)
             i = i + 1
@@ -310,6 +475,8 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
             agregar_elemento(enum_reemps, tag_txt)
             agregar_elemento(enum_claves, enum_nombre + "." + vnom)
             agregar_elemento(enum_reemps, tag_txt)
+            agregar_elemento(enum_claves, enum_nombre + "::" + vnom)
+            agregar_elemento(enum_reemps, tag_txt)
             enum_tag = enum_tag + 1
             i = i + 1
             continuar
@@ -319,15 +486,21 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
             si pos_flecha >= 0:
                 sea patron: texto = recortar_espacios(subcadena(trim, 0, pos_flecha))
                 sea cuerpo: texto = recortar_espacios(subcadena(trim, pos_flecha + 2, longitud_cadena(trim)))
+                sea cond_m: texto = construir_cond_patron_match_p1(match_expr, patron)
                 sea pref: texto = espacios_indent(match_indent)
-                si patron == "_":
+                si cond_m == "_":
                     agregar_elemento(out, pref + "sino:")
                 sino si match_primero:
-                    agregar_elemento(out, pref + "si " + match_expr + " == " + patron + ":")
+                    agregar_elemento(out, pref + "si " + cond_m + ":")
                     match_primero = falso
                 sino:
-                    agregar_elemento(out, pref + "sino si " + match_expr + " == " + patron + ":")
-                agregar_elemento(out, pref + "    " + cuerpo)
+                    agregar_elemento(out, pref + "sino si " + cond_m + ":")
+                sea cuerpo_out: texto = cuerpo
+                si match_mode == "ret":
+                    cuerpo_out = "retornar " + cuerpo
+                sino si match_mode == "assign":
+                    cuerpo_out = match_target + " = " + cuerpo
+                agregar_elemento(out, pref + "    " + cuerpo_out)
                 i = i + 1
                 continuar
 
@@ -368,7 +541,48 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
             enum_indent = ind
             enum_tag = 0
             en_enum = verdadero
+            agregar_elemento(alias_claves, enum_nombre)
+            agregar_elemento(alias_reemps, "entero")
             agregar_elemento(out, espacios_indent(ind) + "# enum " + enum_nombre + " (desazucarado)")
+            i = i + 1
+            continuar
+
+        si empieza_con(trim, "retornar elegir ") o empieza_con(trim, "return match "):
+            sea salto_rm: entero = 16
+            si empieza_con(trim, "return match "):
+                salto_rm = 13
+            match_expr = quitar_dos_puntos_final(subcadena(trim, salto_rm, longitud_cadena(trim)))
+            match_indent = ind
+            match_primero = verdadero
+            match_mode = "ret"
+            match_target = ""
+            en_match = verdadero
+            agregar_elemento(out, espacios_indent(ind) + "# match " + match_expr + " (ret)")
+            i = i + 1
+            continuar
+
+        si (empieza_con(trim, "sea ") o empieza_con(trim, "let ")) y termina_en(trim, ":") y (buscar_cadena(trim, "= elegir ", 0) > 0 o buscar_cadena(trim, "= match ", 0) > 0):
+            sea p_meq: entero = buscar_cadena(trim, "= elegir ", 0)
+            sea off_meq: entero = 9
+            si p_meq < 0:
+                p_meq = buscar_cadena(trim, "= match ", 0)
+                off_meq = 8
+            sea lhs_m: texto = recortar_espacios(subcadena(trim, 4, p_meq))
+            sea vnom_m: texto = lhs_m
+            sea vtip_m: texto = ""
+            sea pc_m: entero = buscar_cadena(lhs_m, ":", 0)
+            si pc_m > 0:
+                vnom_m = recortar_espacios(subcadena(lhs_m, 0, pc_m))
+                vtip_m = recortar_espacios(subcadena(lhs_m, pc_m + 1, longitud_cadena(lhs_m)))
+                agregar_elemento(out, espacios_indent(ind) + "sea " + vnom_m + ": " + vtip_m + " = " + valor_def_tipo_p1(vtip_m))
+            sino:
+                agregar_elemento(out, espacios_indent(ind) + "sea " + vnom_m + " = 0")
+            match_expr = quitar_dos_puntos_final(subcadena(trim, p_meq + off_meq, longitud_cadena(trim)))
+            match_indent = ind
+            match_primero = verdadero
+            match_mode = "assign"
+            match_target = vnom_m
+            en_match = verdadero
             i = i + 1
             continuar
 
@@ -379,6 +593,8 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
             match_expr = quitar_dos_puntos_final(subcadena(trim, salto_m, longitud_cadena(trim)))
             match_indent = ind
             match_primero = verdadero
+            match_mode = "stmt"
+            match_target = ""
             en_match = verdadero
             agregar_elemento(out, espacios_indent(ind) + "# match " + match_expr + " (desazucarado)")
             i = i + 1
@@ -412,7 +628,7 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
 
     sea n_ec: entero = longitud(enum_claves)
     sea n_al: entero = longitud(alias_claves)
-    sea tiene_mets: booleano = longitud(metodos_impl) > 0 y longitud(var_noms) > 0
+    sea tiene_mets: booleano = longitud(metodos_impl) > 0
     si n_ec == 0 y no tiene_mets y n_al == 0:
         retornar unir_lineas_ds(out)
     sea k: entero = 0
@@ -430,7 +646,9 @@ funcion desazucarar_codigo_zen(codigo: texto) -> texto:
                 ln_f = reemplazar_ident_exacto_ds(ln_f, alias_claves[ai_ta], alias_reemps[ai_ta], falso)
                 ai_ta = ai_ta + 1
         si tiene_mets:
-            ln_f = reescribir_llamadas_metodo_linea(ln_f, var_noms, var_tipos, metodos_impl)
+            si longitud(var_noms) > 0:
+                ln_f = reescribir_llamadas_metodo_linea(ln_f, var_noms, var_tipos, metodos_impl)
+            ln_f = reescribir_cadena_metodos_p1(ln_f, metodos_impl, met_rets)
         out[k] = ln_f
         k = k + 1
     retornar unir_lineas_ds(out)

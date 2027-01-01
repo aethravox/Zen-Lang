@@ -11,6 +11,7 @@ importar "../core/frontend/borrow.zen"
 importar "../core/frontend/generics.zen"
 importar "../core/frontend/hm_ctfe.zen"
 importar "../core/frontend/ffi_c.zen"
+importar "../core/frontend/desugar.zen"
 importar "../core/pipeline/mod.zen"
 importar "../core/pipeline/driver.zen"
 importar "../tools/fs.zen"
@@ -55,7 +56,10 @@ funcion verificar_seguridad_archivo_ext_cli(ruta: texto, estricto_raii: booleano
             i = i + 1
         si estricto_raii:
             retornar 2
-    sea res_pipe: ResultadoPipelineZen = verificar_pipeline_mir_zen(ruta, src)
+    sea src_pipe: texto = desazucarar_params_defecto_y_nombrados_ds(src)
+    si buscar_cadena(src_pipe, "enumeracion ", 0) >= 0 o buscar_cadena(src_pipe, "enum ", 0) >= 0 o buscar_cadena(src_pipe, "elegir ", 0) >= 0 o buscar_cadena(src_pipe, "match ", 0) >= 0:
+        src_pipe = desazucarar_codigo_zen(src_pipe)
+    sea res_pipe: ResultadoPipelineZen = verificar_pipeline_mir_zen(ruta, src_pipe)
     si res_pipe.errores_total > 0:
         mostrar formatear_resumen_pipeline_zen(res_pipe)
         retornar 2

@@ -297,6 +297,45 @@ funcion inferir_tipo_expr_hm(expr_raw: texto, env_n: lista, env_t: lista, fn_nom
         si buscar_cadena(e, " ", 0) < 0 y buscar_cadena(e, ".", 0) > 0:
             retornar "flotante"
 
+    # Expresión condicional en línea: si <cond> entonces <a> sino <b> / if <cond> then <a> else <b>
+    si empieza_con(e, "si ") o empieza_con(e, "if "):
+        sea p_ent: entero = buscar_op_top_hm(e, " entonces ")
+        sea sep_ent_len: entero = 10
+        sea sep_sino: texto = " sino "
+        si p_ent < 0:
+            p_ent = buscar_op_top_hm(e, " then ")
+            sep_ent_len = 6
+            sep_sino = " else "
+        si p_ent > 0:
+            sea resto_si: texto = subcadena(e, p_ent + sep_ent_len, longitud_cadena(e))
+            sea p_sino: entero = buscar_op_top_hm(resto_si, sep_sino)
+            si p_sino > 0:
+                sea t_ent: texto = inferir_tipo_expr_hm(subcadena(resto_si, 0, p_sino), env_n, env_t, fn_noms, fn_rets)
+                sea t_sino: texto = inferir_tipo_expr_hm(subcadena(resto_si, p_sino + 6, longitud_cadena(resto_si)), env_n, env_t, fn_noms, fn_rets)
+                si t_ent == "desconocido":
+                    retornar t_sino
+                si t_sino == "desconocido" o t_ent == t_sino:
+                    retornar t_ent
+                si (t_ent == "flotante" y t_sino == "entero") o (t_ent == "entero" y t_sino == "flotante"):
+                    retornar "flotante"
+                retornar "desconocido"
+
+    # Expresión ternaria: <cond> ? <a> : <b>
+    sea p_tern: entero = buscar_op_top_hm(e, " ? ")
+    si p_tern > 0:
+        sea resto_tern: texto = subcadena(e, p_tern + 3, longitud_cadena(e))
+        sea p_col: entero = buscar_op_top_hm(resto_tern, " : ")
+        si p_col > 0:
+            sea t_ta: texto = inferir_tipo_expr_hm(subcadena(resto_tern, 0, p_col), env_n, env_t, fn_noms, fn_rets)
+            sea t_tb: texto = inferir_tipo_expr_hm(subcadena(resto_tern, p_col + 3, longitud_cadena(resto_tern)), env_n, env_t, fn_noms, fn_rets)
+            si t_ta == "desconocido":
+                retornar t_tb
+            si t_tb == "desconocido" o t_ta == t_tb:
+                retornar t_ta
+            si (t_ta == "flotante" y t_tb == "entero") o (t_ta == "entero" y t_tb == "flotante"):
+                retornar "flotante"
+            retornar "desconocido"
+
     # Comparaciones y operadores lógicos SOLO a profundidad 0 y fuera de comillas
     si buscar_op_top_hm(e, " || ") > 0 o buscar_op_top_hm(e, " o ") > 0 o buscar_op_top_hm(e, " && ") > 0 o buscar_op_top_hm(e, " y ") > 0:
         retornar "booleano"
