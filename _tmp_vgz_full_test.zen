@@ -1,0 +1,39 @@
+Lenguaje "español"
+importar "Zelibrs/VGZ/mod.zen"
+
+funcion principal() -> entero:
+    abrir_ventana(400, 240, "VGZ Full Test")
+    limpiar_ventana(12, 18, 30)
+    sea w: entero = ancho_ventana()
+    sea h: entero = alto_ventana()
+    si w != 400 o h != 240:
+        mostrar "[FAIL] dims"
+        retornar 1
+    sea act: entero = ventana_activa()
+    sea ev: entero = sondear_eventos()
+    sea px: entero = puntero_x()
+    sea py: entero = puntero_y()
+    sea pd: entero = puntero_activo()
+    sea tk: entero = tecla_actual()
+    si act == 0 o ev == 0:
+        mostrar "[FAIL] estado ventana"
+        retornar 2
+    dibujar_rect(10, 10, 380, 220, 24, 34, 52)
+    dibujar_linea(20, 30, 380, 210, 56, 189, 248)
+    dibujar_circulo(200, 120, 36, 16, 185, 129)
+    dibujar_texto(24, 24, "VGZ WEB+ANDROID OK", 2, 241, 245, 249)
+    renderizar_ventana()
+
+    sea fb: Framebuffer = crear_framebuffer(32, 24)
+    fb = limpiar_framebuffer(fb, 15, 20, 32)
+    sea pal: PaletaUI = paleta_oscura_vgz()
+    fb = ui_boton_interactivo_fb(fb, 2, 2, 20, 10, "OK", px + 5, py + 5, pd == 0, pal)
+    sea vp: ViewportWeb = crear_viewport_web(800, 480, 200)
+    sea ent: EstadoEntradaWeb = mapear_puntero_web_vgz(vp, w, h, 400, 240)
+    sea enc: RectEncajeVGZ = calcular_encaje_pantalla_vgz(1080, 2400, w, h)
+    sea toq: EventoToqueAndroid = mapear_toque_android_vgz(enc, w, h, enc.x0 + 100, enc.y0 + 100, verdadero)
+    si ent.x != 200 o no toq.dentro o tk < 0:
+        mostrar "[FAIL] mapeo"
+        retornar 3
+    mostrar "[OK] VGZ_FULL_TEST " + entero_a_cadena(w) + "x" + entero_a_cadena(h)
+    retornar 0
