@@ -32,3 +32,39 @@ origen = "ruta"
 fuente = "../tools"
 hash = "1848737043"
 
+[[dependencia]]
+nombre = "zen_sz"
+origen = "ruta"
+fuente = "../../Zelibrs/SZ"
+hash = "2104395416"
+
+[[dependencia]]
+nombre = "zen_3dz"
+origen = "ruta"
+fuente = "../../Zelibrs/3DZ"
+hash = "898800296"
+
+[[dependencia]]
+nombre = "zen_fz"
+origen = "ruta"
+fuente = "../../Zelibrs/FZ"
+hash = "706991007"
+
+[[dependencia]]
+nombre = "zen_rz"
+origen = "ruta"
+fuente = "../../Zelibrs/RZ"
+hash = "914533182"
+
+[[dependencia]]
+nombre = "zen_vgz"
+origen = "ruta"
+fuente = "../../Zelibrs/VGZ"
+hash = "348681006"
+
+[[dependencia]]
+nombre = "cripto"
+origen = "ruta"
+fuente = "../../Zelibrs/cripto"
+hash = "1558337041"
+
