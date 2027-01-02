@@ -451,8 +451,16 @@ funcion resolver_import_con_deps_ext(spec: texto, dir_actual: texto, raices: lis
         retornar resolver_ruta_directa_ldr(spec)
     sea local: texto = resolver_ruta_relativa(dir_actual, spec)
     si longitud_cadena(local) > 0:
-        si esta_dentro_de_raiz_ldr(local, limite_raiz) o es_hermano_proyecto_permitido_ldr(local, limite_raiz):
-            retornar local
+        sea r_loc_dep: texto = ruta_real_fs(local)
+        sea en_dep_decl: booleano = falso
+        sea idp: entero = 0
+        mientras idp < longitud(dep_rutas):
+            si esta_dentro_de_raiz_ldr(r_loc_dep, dep_rutas[idp]):
+                en_dep_decl = verdadero
+                romper
+            idp = idp + 1
+        si esta_dentro_de_raiz_ldr(r_loc_dep, limite_raiz) o en_dep_decl o es_hermano_proyecto_permitido_ldr(r_loc_dep, limite_raiz):
+            retornar r_loc_dep
         mostrar texto_rojo("error de módulo:") + " '" + spec + "' sale fuera de la carpeta del .mz principal ('" + limite_raiz + "') sin usar ruta directa"
         retornar ""
     sea idx_reg: entero = indice_texto_en_lista(alias_reg, spec)
