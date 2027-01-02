@@ -963,9 +963,13 @@ funcion preparar_y_compilar_objetos_modulares_llvmz(entrada: texto, out_dir: tex
 funcion compilar_binario_jobs_llvmz(entrada: texto, jobs: entero, es_release: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
     sea t_bin_ini: entero = tiempo_ms()
     sea es_mz: booleano = obtener_env("ZEN_MAZEN") == "1"
-    sea out_dir: texto = "zentarget/linux-x86_64"
-    si es_release y es_mz:
-        out_dir = "zentarget/release/linux-x86_64"
+    sea env_td_b: texto = recortar_espacios(obtener_env("ZEN_TARGET_DIR"))
+    sea base_td_b: texto = "zentarget"
+    si longitud_cadena(env_td_b) > 0:
+        base_td_b = env_td_b
+    sea out_dir: texto = unir_ruta(base_td_b, "linux-x86_64")
+    si es_release y es_mz y no termina_en(base_td_b, "/release"):
+        out_dir = unir_ruta(base_td_b, "release/linux-x86_64")
     sea nom_paq_b: texto = nombre_base_sin_ext(entrada)
 
     sea j_eff: entero = jobs

@@ -48,10 +48,11 @@ funcion ordenar_rutas_loader(items: lista) -> entero:
 funcion registrar_alias_desde_archivos(archivos: lista, alias_reg: lista, rutas_reg: lista, conflictos: lista, avisar: booleano) -> entero:
     ordenar_rutas_loader(archivos)
     sea estricto: booleano = obtener_env("ZEN_STRICT_REGISTRAR") == "1"
+    sea cwd_base: texto = obtener_cwd_real_fs()
     sea nt: entero = longitud(archivos)
     sea ti: entero = 0
     mientras ti < nt:
-        sea f_ruta: texto = normalizar_ruta_fs(archivos[ti])
+        sea f_ruta: texto = ruta_absoluta_con_base_fs(cwd_base, archivos[ti])
         sea src_f: texto = leer_archivo(f_ruta)
         sea reg: texto = leer_alias_registrado_fuente(src_f)
         si longitud_cadena(reg) > 0:
@@ -60,8 +61,8 @@ funcion registrar_alias_desde_archivos(archivos: lista, alias_reg: lista, rutas_
                 agregar_elemento(alias_reg, reg)
                 agregar_elemento(rutas_reg, f_ruta)
             sino:
-                sea prev_ruta: texto = normalizar_ruta_fs(rutas_reg[prev_idx])
-                si prev_ruta != f_ruta:
+                sea prev_ruta: texto = ruta_absoluta_con_base_fs(cwd_base, rutas_reg[prev_idx])
+                si prev_ruta != f_ruta y ruta_real_fs(prev_ruta) != ruta_real_fs(f_ruta):
                     sea msg_c: texto = "módulo '" + reg + "' registrado múltiples veces ('" + prev_ruta + "' prevalece sobre '" + f_ruta + "')"
                     agregar_elemento(conflictos, msg_c)
                     si avisar:
@@ -152,7 +153,8 @@ funcion colapsar_prefijo_cwd_ldr(ruta: texto) -> texto:
 
 funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
     sea modulos: lista = []
-    sea entrada_limpia: texto = normalizar_ruta_fs(entrada)
+    sea cwd_base: texto = obtener_cwd_real_fs()
+    sea entrada_limpia: texto = ruta_real_fs(entrada)
     si no existe_archivo(entrada_limpia):
         retornar modulos
     sea raices: lista = recolectar_raices_busqueda(entrada_limpia)
@@ -168,7 +170,7 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
         sea nl: entero = longitud(lista_r)
         sea li: entero = 0
         mientras li < nl:
-            sea item_r: texto = normalizar_ruta_fs(lista_r[li])
+            sea item_r: texto = ruta_absoluta_con_base_fs(cwd_base, lista_r[li])
             si no es_en_algun_dep_ldr(item_r, dep_rutas):
                 agregar_texto_unico(todos_zen, item_r)
             li = li + 1
@@ -179,7 +181,7 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
         sea nd_l: entero = longitud(lista_d)
         sea lj: entero = 0
         mientras lj < nd_l:
-            agregar_texto_unico(todos_zen, normalizar_ruta_fs(lista_d[lj]))
+            agregar_texto_unico(todos_zen, ruta_absoluta_con_base_fs(cwd_base, lista_d[lj]))
             lj = lj + 1
         di = di + 1
     sea alias_reg: lista = []
@@ -190,7 +192,7 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
     sea visitados: lista = []
     sea cursor: entero = 0
     mientras cursor < longitud(cola):
-        sea actual: texto = normalizar_ruta_fs(cola[cursor])
+        sea actual: texto = ruta_absoluta_con_base_fs(cwd_base, cola[cursor])
         cursor = cursor + 1
         si indice_texto_en_lista(visitados, actual) >= 0:
             continuar
@@ -198,15 +200,17 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
         si actual != entrada_limpia y indice_texto_en_lista(modulos, actual) < 0:
             agregar_elemento(modulos, actual)
         sea src_herm: texto = encontrar_dir_src_de_archivo_ldr(actual)
-        si longitud_cadena(src_herm) > 0 y indice_texto_en_lista(raices, src_herm) < 0:
-            agregar_elemento(raices, src_herm)
-            sea lista_src_h: lista = recolectar_zen_en_dir(src_herm)
-            sea nsh: entero = longitud(lista_src_h)
-            sea ish: entero = 0
-            mientras ish < nsh:
-                agregar_texto_unico(todos_zen, normalizar_ruta_fs(lista_src_h[ish]))
-                ish = ish + 1
-            registrar_alias_desde_archivos(lista_src_h, alias_reg, rutas_reg, conflictos, falso)
+        si longitud_cadena(src_herm) > 0:
+            sea src_herm_abs: texto = ruta_absoluta_con_base_fs(cwd_base, src_herm)
+            si indice_texto_en_lista(raices, src_herm_abs) < 0:
+                agregar_elemento(raices, src_herm_abs)
+                sea lista_src_h: lista = recolectar_zen_en_dir(src_herm_abs)
+                sea nsh: entero = longitud(lista_src_h)
+                sea ish: entero = 0
+                mientras ish < nsh:
+                    agregar_texto_unico(todos_zen, ruta_absoluta_con_base_fs(cwd_base, lista_src_h[ish]))
+                    ish = ish + 1
+                registrar_alias_desde_archivos(lista_src_h, alias_reg, rutas_reg, conflictos, falso)
         sea dir_act: texto = directorio_padre(actual)
         sea raiz_proy_lim: texto = limite_raiz_para_archivo_ldr(actual, raices[0], dep_rutas)
         sea imps: lista = extraer_imports_fuente(leer_archivo(actual))
@@ -216,7 +220,7 @@ funcion descubrir_modulos_proyecto(entrada: texto) -> lista:
             sea spec: texto = imps[ii]
             sea resuelto: texto = resolver_import_con_deps_ext(spec, dir_act, raices, alias_reg, rutas_reg, dep_nombres, dep_rutas, todos_zen, raiz_proy_lim)
             si longitud_cadena(resuelto) > 0:
-                sea resuelto_n: texto = colapsar_prefijo_cwd_ldr(resuelto)
+                sea resuelto_n: texto = ruta_absoluta_con_base_fs(cwd_base, colapsar_prefijo_cwd_ldr(resuelto))
                 si indice_texto_en_lista(visitados, resuelto_n) < 0:
                     agregar_elemento(cola, resuelto_n)
             sino:

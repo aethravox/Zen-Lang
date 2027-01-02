@@ -20,6 +20,8 @@ estructura FlagsCLI:
     keystore: texto
     color: texto
     pipeline: booleano
+    paquete: texto
+    workspace: booleano
     posicionales: lista
 
 funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
@@ -37,6 +39,8 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
     sea keystore: texto = ""
     sea color: texto = "auto"
     sea pipeline: booleano = falso
+    sea paquete: texto = ""
+    sea workspace: booleano = falso
     sea pos: lista = []
 
     sea i: entero = inicio
@@ -51,6 +55,15 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
             rebuild = verdadero
         sino si a == "--pipeline" o a == "--mir-pipeline":
             pipeline = verdadero
+        sino si a == "--workspace" o a == "--all-members" o a == "--espacio":
+            workspace = verdadero
+        sino si (a == "-p" o a == "--package" o a == "--paquete") y (i + 1) < n:
+            i = i + 1
+            paquete = args[i]
+        sino si empieza_con(a, "--package="):
+            paquete = subcadena(a, 10, longitud_cadena(a))
+        sino si empieza_con(a, "--paquete="):
+            paquete = subcadena(a, 10, longitud_cadena(a))
         sino si a == "--no-apk":
             no_apk = verdadero
         sino si a == "--run" o a == "--ejecutar":
@@ -93,7 +106,7 @@ funcion parsear_flags_cli(args: lista, inicio: entero) -> FlagsCLI:
             agregar_elemento(pos, a)
         i = i + 1
 
-    retornar FlagsCLI(target, jobs, release, bootstrap, rebuild, no_apk, run_after, verbose, quiet, registry, salida, keystore, color, pipeline, pos)
+    retornar FlagsCLI(target, jobs, release, bootstrap, rebuild, no_apk, run_after, verbose, quiet, registry, salida, keystore, color, pipeline, paquete, workspace, pos)
 
 funcion bool_a_si_no(v: booleano) -> texto:
     si v:
@@ -104,4 +117,7 @@ funcion formatear_flags_resumen(f: FlagsCLI) -> texto:
     sea tgt: texto = f.target
     si longitud_cadena(tgt) == 0:
         tgt = "host"
-    retornar "target=" + tgt + " jobs=" + entero_a_cadena(f.jobs) + " release=" + bool_a_si_no(f.release) + " bootstrap=" + bool_a_si_no(f.bootstrap) + " no_apk=" + bool_a_si_no(f.no_apk) + " pipeline=" + bool_a_si_no(f.pipeline)
+    sea pkg_txt: texto = f.paquete
+    si longitud_cadena(pkg_txt) == 0:
+        pkg_txt = "-"
+    retornar "target=" + tgt + " jobs=" + entero_a_cadena(f.jobs) + " release=" + bool_a_si_no(f.release) + " bootstrap=" + bool_a_si_no(f.bootstrap) + " no_apk=" + bool_a_si_no(f.no_apk) + " pipeline=" + bool_a_si_no(f.pipeline) + " package=" + pkg_txt + " workspace=" + bool_a_si_no(f.workspace)

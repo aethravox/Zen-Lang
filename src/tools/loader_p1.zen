@@ -165,7 +165,8 @@ funcion es_workspace_mz_ldr(ruta_mz: texto) -> booleano:
     retornar falso
 
 funcion encontrar_raiz_proyecto_principal_ldr(entrada: texto) -> texto:
-    sea dir_entrada: texto = normalizar_ruta_fs(directorio_padre(entrada))
+    sea ent_abs: texto = ruta_real_fs(entrada)
+    sea dir_entrada: texto = normalizar_ruta_fs(directorio_padre(ent_abs))
     sea cur: texto = dir_entrada
     sea paso: entero = 0
     mientras paso < 16:
@@ -275,12 +276,24 @@ funcion ruta_zelibrs_cercana_ldr(raiz: texto) -> texto:
         paso = paso + 1
     retornar ""
 
+funcion es_paquete_aislado_ldr(raiz: texto) -> booleano:
+    sea mf: texto = buscar_archivo_manifiesto_deps(raiz)
+    si longitud_cadena(mf) == 0:
+        retornar falso
+    si es_workspace_mz_ldr(mf):
+        retornar falso
+    retornar verdadero
+
 funcion es_hermano_proyecto_permitido_ldr(local: texto, limite_raiz: texto) -> booleano:
-    sea r_loc: texto = normalizar_ruta_fs(local)
-    sea z_dir: texto = ruta_zelibrs_cercana_ldr(limite_raiz)
-    si longitud_cadena(z_dir) > 0 y esta_dentro_de_raiz_ldr(r_loc, z_dir):
+    sea r_loc: texto = ruta_real_fs(local)
+    sea r_lim: texto = ruta_real_fs(limite_raiz)
+    si esta_dentro_de_raiz_ldr(r_loc, r_lim):
         retornar verdadero
-    sea cur: texto = normalizar_ruta_fs(limite_raiz)
+    si no es_paquete_aislado_ldr(r_lim):
+        sea z_dir: texto = ruta_zelibrs_cercana_ldr(r_lim)
+        si longitud_cadena(z_dir) > 0 y esta_dentro_de_raiz_ldr(r_loc, ruta_real_fs(z_dir)):
+            retornar verdadero
+    sea cur: texto = r_lim
     sea paso: entero = 0
     mientras paso < 6:
         si cur == "src" o termina_en(cur, "/src"):
@@ -288,7 +301,7 @@ funcion es_hermano_proyecto_permitido_ldr(local: texto, limite_raiz: texto) -> b
                 retornar verdadero
         sea up: texto = subir_directorio(cur)
         sea src_sib: texto = unir_ruta(up, "src")
-        si es_directorio(src_sib) y esta_dentro_de_raiz_ldr(r_loc, normalizar_ruta_fs(src_sib)):
+        si es_directorio(src_sib) y esta_dentro_de_raiz_ldr(r_loc, ruta_real_fs(src_sib)):
             retornar verdadero
         si up == cur o up == "/":
             romper
@@ -298,18 +311,22 @@ funcion es_hermano_proyecto_permitido_ldr(local: texto, limite_raiz: texto) -> b
 
 funcion recolectar_raices_busqueda(entrada: texto) -> lista:
     sea raices: lista = []
-    sea raiz_principal: texto = encontrar_raiz_proyecto_principal_ldr(entrada)
-    agregar_elemento(raices, raiz_principal)
-    sea dir_entrada: texto = normalizar_ruta_fs(directorio_padre(entrada))
+    sea ent_abs: texto = ruta_real_fs(entrada)
+    sea raiz_principal: texto = encontrar_raiz_proyecto_principal_ldr(ent_abs)
+    agregar_texto_unico(raices, normalizar_ruta_fs(raiz_principal))
+    sea dir_entrada: texto = normalizar_ruta_fs(directorio_padre(ent_abs))
     si no esta_dentro_de_raiz_ldr(dir_entrada, raiz_principal):
-        agregar_elemento(raices, dir_entrada)
-    sea z_cercana: texto = ruta_zelibrs_cercana_ldr(raiz_principal)
-    si longitud_cadena(z_cercana) > 0:
-        agregar_texto_unico(raices, z_cercana)
+        agregar_texto_unico(raices, dir_entrada)
+    # Solo añadir Zelibrs completo cuando NO estamos dentro de un paquete aislado con su propio Make.mz
+    # (los paquetes con Make.mz declaran sus dependencias explícitamente en [dependencias]).
+    si no es_paquete_aislado_ldr(raiz_principal):
+        sea z_cercana: texto = ruta_zelibrs_cercana_ldr(raiz_principal)
+        si longitud_cadena(z_cercana) > 0:
+            agregar_texto_unico(raices, ruta_real_fs(z_cercana))
     retornar raices
 
 funcion buscar_dir_proyecto_loader(entrada: texto) -> texto:
-    sea cur: texto = normalizar_ruta_fs(directorio_padre(entrada))
+    sea cur: texto = normalizar_ruta_fs(directorio_padre(ruta_real_fs(entrada)))
     sea paso: entero = 0
     mientras paso < 12:
         si longitud_cadena(buscar_archivo_manifiesto_deps(cur)) > 0:
@@ -352,7 +369,7 @@ funcion cargar_raices_deps_loader(entrada: texto, dep_nombres: lista, dep_rutas:
         si longitud_cadena(d.ruta_raiz) > 0 y es_directorio(d.ruta_raiz):
             si indice_texto_en_lista(dep_nombres, d.nombre) < 0:
                 agregar_elemento(dep_nombres, d.nombre)
-                agregar_elemento(dep_rutas, d.ruta_raiz)
+                agregar_elemento(dep_rutas, ruta_real_fs(d.ruta_raiz))
         i = i + 1
     retornar longitud(dep_nombres)
 

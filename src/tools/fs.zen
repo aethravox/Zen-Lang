@@ -208,6 +208,86 @@ funcion subir_directorio(ruta: texto) -> texto:
         retornar ".."
     retornar directorio_padre(limpia)
 
+funcion ruta_es_absoluta_fs(ruta: texto) -> booleano:
+    sea n: entero = longitud_cadena(ruta)
+    si n == 0:
+        retornar falso
+    sea c0: entero = caracter_en(ruta, 0)
+    si c0 == 47 o c0 == 92:
+        retornar verdadero
+    si n >= 3:
+        sea c1: entero = caracter_en(ruta, 1)
+        sea c2: entero = caracter_en(ruta, 2)
+        sea es_letra: booleano = (c0 >= 65 y c0 <= 90) o (c0 >= 97 y c0 <= 122)
+        si es_letra y c1 == 58 y (c2 == 47 o c2 == 92):
+            retornar verdadero
+    retornar falso
+
+funcion es_espacio_o_nl_fs(c: entero) -> booleano:
+    retornar c == 32 o c == 9 o c == 13 o c == 10
+
+funcion recortar_nl_fs(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    mientras ini < n y es_espacio_o_nl_fs(caracter_en(s, ini)):
+        ini = ini + 1
+    sea limite: entero = n
+    mientras limite > ini y es_espacio_o_nl_fs(caracter_en(s, limite - 1)):
+        limite = limite - 1
+    retornar subcadena(s, ini, limite)
+
+funcion obtener_cwd_real_fs() -> texto:
+    sea res: ResultadoComandoFS = capturar_comando_fs("pwd -P 2>/dev/null")
+    si res.codigo == 0:
+        sea p: texto = recortar_nl_fs(res.salida)
+        si longitud_cadena(p) > 0:
+            retornar normalizar_ruta_fs(p)
+    sea env_pwd: texto = recortar_nl_fs(obtener_env("PWD"))
+    si longitud_cadena(env_pwd) > 0:
+        retornar normalizar_ruta_fs(env_pwd)
+    retornar "."
+
+funcion ruta_absoluta_con_base_fs(base_abs: texto, ruta: texto) -> texto:
+    sea r: texto = normalizar_ruta_fs(ruta)
+    si ruta_es_absoluta_fs(r):
+        retornar r
+    sea b: texto = normalizar_ruta_fs(base_abs)
+    si longitud_cadena(b) == 0 o b == ".":
+        retornar r
+    si r == ".":
+        retornar b
+    retornar normalizar_ruta_fs(b + "/" + r)
+
+funcion ruta_real_fs(ruta: texto) -> texto:
+    sea raw: texto = recortar_nl_fs(ruta)
+    si longitud_cadena(raw) == 0:
+        retornar obtener_cwd_real_fs()
+    si existe_archivo(raw) o es_directorio(raw):
+        sea res_rp: ResultadoComandoFS = capturar_comando_fs("realpath " + escapar_sh_simple(raw) + " 2>/dev/null")
+        si res_rp.codigo == 0:
+            sea rp_out: texto = recortar_nl_fs(res_rp.salida)
+            si longitud_cadena(rp_out) > 0:
+                retornar normalizar_ruta_fs(rp_out)
+    si ruta_es_absoluta_fs(raw):
+        retornar normalizar_ruta_fs(raw)
+    retornar ruta_absoluta_con_base_fs(obtener_cwd_real_fs(), raw)
+
+funcion ruta_relativa_si_dentro_fs(base_dir: texto, ruta: texto) -> texto:
+    sea b: texto = normalizar_ruta_fs(base_dir)
+    sea r: texto = normalizar_ruta_fs(ruta)
+    si r == b:
+        retornar "."
+    si empieza_con(r, b + "/"):
+        retornar subcadena(r, longitud_cadena(b) + 1, longitud_cadena(r))
+    retornar r
+
+funcion es_mismo_archivo_fs(a: texto, b: texto) -> booleano:
+    sea na: texto = normalizar_ruta_fs(a)
+    sea nb: texto = normalizar_ruta_fs(b)
+    si na == nb:
+        retornar verdadero
+    retornar ruta_real_fs(na) == ruta_real_fs(nb)
+
 funcion nombre_archivo_ruta(ruta: texto) -> texto:
     sea limpia: texto = normalizar_ruta_fs(ruta)
     sea n: entero = longitud_cadena(limpia)

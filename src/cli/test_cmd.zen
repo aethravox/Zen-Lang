@@ -44,6 +44,8 @@ funcion recolectar_pruebas_zen(ruta: texto, filtro: texto) -> lista:
 funcion ejecutar_test_cmd_cli(args: lista) -> entero:
     sea ruta: texto = "."
     sea filtro: texto = ""
+    sea paquete_ws: texto = ""
+    sea todo_ws: booleano = falso
     sea usar_llvm: booleano = falso
     sea usar_ambos: booleano = falso
     sea con_seguridad: booleano = verdadero
@@ -58,6 +60,11 @@ funcion ejecutar_test_cmd_cli(args: lista) -> entero:
             usar_ambos = verdadero
         sino si a == "--sin-seguridad" o a == "--fast":
             con_seguridad = falso
+        sino si a == "--workspace" o a == "--all-members":
+            todo_ws = verdadero
+        sino si (a == "-p" o a == "--package" o a == "--paquete") y i + 1 < n:
+            i = i + 1
+            paquete_ws = args[i]
         sino si (a == "--filtro" o a == "--filter" o a == "-k") y i + 1 < n:
             i = i + 1
             filtro = args[i]
@@ -68,6 +75,21 @@ funcion ejecutar_test_cmd_cli(args: lista) -> entero:
             sino si longitud_cadena(filtro) == 0:
                 filtro = a
         i = i + 1
+
+    si longitud_cadena(paquete_ws) > 0:
+        sea ws_r_t: texto = buscar_raiz_workspace_cli(ruta)
+        si longitud_cadena(ws_r_t) == 0:
+            ws_r_t = buscar_raiz_workspace_cli(".")
+        si longitud_cadena(ws_r_t) > 0:
+            sea m_dir_t: texto = resolver_miembro_workspace_cli(ws_r_t, paquete_ws)
+            si longitud_cadena(m_dir_t) == 0:
+                mostrar texto_rojo("error:") + " paquete '" + paquete_ws + "' no encontrado en workspace " + ws_r_t
+                retornar 1
+            ruta = m_dir_t
+    sino si todo_ws:
+        sea ws_all_t: texto = buscar_raiz_workspace_cli(ruta)
+        si longitud_cadena(ws_all_t) > 0:
+            ruta = ws_all_t
 
     si ruta == "." y no existe_archivo("tests") y es_directorio("src"):
         ruta = "."

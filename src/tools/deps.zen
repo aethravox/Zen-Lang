@@ -333,6 +333,10 @@ funcion resolver_deps_recursivo_zen(dir_base: texto, dir_deps: texto, forzar: bo
                         cache_reg = verdadero
                 sea err_reg: texto = ""
                 sea rama_eff: texto = rama
+                sea cache_src_reg: texto = unir_ruta(registry_cache_src_dir_reg(), safe + "-" + dep.fuente)
+                si no forzar y es_directorio(cache_src_reg):
+                    dest_reg = cache_src_reg
+                    cache_reg = verdadero
                 si no cache_reg:
                     sea rr: ResultadoResolucionRegistro = resolver_paquete_registro(dep.nombre, dep.fuente, url_registro_defecto())
                     si no rr.ok:

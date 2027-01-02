@@ -141,7 +141,7 @@ funcion adjuntar_archivo_error_llvm(programa: lista, idx: entero, msg: texto) ->
 funcion es_funcion_entrada_llvm(nombre: texto) -> booleano:
     retornar nombre == "principal" o nombre == "main"
 
-funcion preparar_codegen_llvm(programa: lista) -> lista:
+funcion preparar_codegen_llvm_modo(programa: lista, modo_lib: booleano) -> lista:
     si longitud(programa) == 0:
         retornar error_llvm("no se puede generar LLVM desde un AST vacío")
 
@@ -155,18 +155,19 @@ funcion preparar_codegen_llvm(programa: lista) -> lista:
                 agregar_elemento(errores_val, NodoAST(0, nodo_funcion.valor, -1, -1, nodo_funcion.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite funciones principales duplicadas (principal/main)"), -1))
             sino:
                 indice_principal = i
-    si indice_principal < 0:
+    si indice_principal < 0 y no modo_lib:
         agregar_elemento(errores_val, NodoAST(0, "", -1, -1, 0, "el backend LLVM inicial requiere una función principal (principal o main)", -1))
         retornar errores_val
 
-    sea principal: NodoAST = programa[indice_principal]
-    si buscar_estructura_llvm(programa, principal.detalle) >= 0:
-        agregar_elemento(errores_val, NodoAST(0, principal.valor, -1, -1, principal.linea, adjuntar_archivo_error_llvm(programa, indice_principal, "principal/main no puede retornar una estructura"), -1))
+    si indice_principal >= 0:
+        sea principal: NodoAST = programa[indice_principal]
+        si buscar_estructura_llvm(programa, principal.detalle) >= 0:
+            agregar_elemento(errores_val, NodoAST(0, principal.valor, -1, -1, principal.linea, adjuntar_archivo_error_llvm(programa, indice_principal, "principal/main no puede retornar una estructura"), -1))
     para i en 0..longitud(programa):
         sea nodo: NodoAST = programa[i]
         si nodo.tipo == 23:
             agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial todavía no resuelve imports"), -1))
-        si nodo.tipo == 20 y nodo.padre == indice_principal:
+        si indice_principal >= 0 y nodo.tipo == 20 y nodo.padre == indice_principal:
             agregar_elemento(errores_val, NodoAST(0, nodo.valor, -1, -1, nodo.linea, adjuntar_archivo_error_llvm(programa, i, "el backend LLVM inicial no admite parámetros en principal/main"), -1))
         si nodo.tipo == 16:
             sea tipo_retorno_funcion: texto = tipo_canonico(nodo.detalle)
@@ -187,6 +188,9 @@ funcion preparar_codegen_llvm(programa: lista) -> lista:
     si longitud(errores_val) > 0:
         retornar errores_val
     retornar programa
+
+funcion preparar_codegen_llvm(programa: lista) -> lista:
+    retornar preparar_codegen_llvm_modo(programa, obtener_env("ZEN_BUILD_LIB") == "1")
 
 funcion emitir_decls_base_ir_llvm() -> texto:
     sea partes_ir: lista = []

@@ -30,6 +30,19 @@ estructura ConfigCompletaMZ:
     repositorio: texto
     plataformas_debug_txt: texto
     plataformas_release_txt: texto
+    tipo: texto
+    descripcion: texto
+
+funcion normalizar_tipo_paquete_mz(raw: texto) -> texto:
+    sea t: texto = a_minusculas_mz(recortar_espacios(raw))
+    si t == "lib" o t == "libreria" o t == "librería" o t == "library" o t == "biblioteca" o t == "zelibrs":
+        retornar "lib"
+    si t == "bin" o t == "binario" o t == "binary" o t == "app" o t == "cli" o t == "ejecutable" o t == "executable":
+        retornar "bin"
+    retornar ""
+
+funcion es_tipo_lib_mz(cfg: ConfigCompletaMZ) -> booleano:
+    retornar normalizar_tipo_paquete_mz(cfg.tipo) == "lib"
 
 funcion es_licencia_spdx_abierta_mz(lic: texto) -> booleano:
     sea l: texto = a_minusculas_mz(recortar_espacios(lic))
@@ -108,7 +121,7 @@ funcion agregar_miembros_ws_mz(dst: lista, raw_lista: texto) -> entero:
 
 funcion parsear_make_mz_completo(ruta: texto) -> ConfigCompletaMZ:
     si no existe_archivo(ruta):
-        retornar ConfigCompletaMZ("", "0.1.0", "", "", 0, falso, falso, falso, "", [], [], falso, "MIT", "", "", "", "")
+        retornar ConfigCompletaMZ("", "0.1.0", "", "", 0, falso, falso, falso, "", [], [], falso, "MIT", "", "", "", "", "bin", "")
     sea contenido: texto = leer_archivo(ruta)
     sea base_dir: texto = directorio_padre(ruta)
     sea nom: texto = nombre_archivo_ruta(base_dir)
@@ -125,6 +138,8 @@ funcion parsear_make_mz_completo(ruta: texto) -> ConfigCompletaMZ:
     sea lic_mz: texto = "MIT"
     sea aut_mz: texto = ""
     sea rep_mz: texto = ""
+    sea tipo_mz: texto = "bin"
+    sea desc_mz: texto = ""
     sea deps: lista = []
     sea ws_m: lista = []
     sea en_deps: booleano = falso
@@ -207,10 +222,16 @@ funcion parsear_make_mz_completo(ruta: texto) -> ConfigCompletaMZ:
                             aut_mz = vclean
                         sino si kl == "repositorio" o kl == "repository" o kl == "repo":
                             rep_mz = vclean
+                        sino si kl == "tipo" o kl == "type":
+                            sea tn: texto = normalizar_tipo_paquete_mz(vclean)
+                            si longitud_cadena(tn) > 0:
+                                tipo_mz = tn
+                        sino si kl == "descripcion" o kl == "descripción" o kl == "description" o kl == "desc":
+                            desc_mz = vclean
                         sino si kl == "workspace" o kl == "miembros" o kl == "members":
                             agregar_miembros_ws_mz(ws_m, vclean)
         i = i + 1
-    retornar ConfigCompletaMZ(nom, ver, ent, plats, nuc, falso, falso, sh_ok, ks, deps, ws_m, verdadero, lic_mz, aut_mz, rep_mz, plats_dbg, plats_rel)
+    retornar ConfigCompletaMZ(nom, ver, ent, plats, nuc, falso, falso, sh_ok, ks, deps, ws_m, verdadero, lic_mz, aut_mz, rep_mz, plats_dbg, plats_rel, tipo_mz, desc_mz)
 
 funcion leer_keystore_pass_mz(ruta: texto) -> texto:
     si no existe_archivo(ruta):

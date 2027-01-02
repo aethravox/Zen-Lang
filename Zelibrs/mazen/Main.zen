@@ -49,17 +49,107 @@ funcion dir_padre_mz(ruta: texto) -> texto:
         i = i - 1
     retornar ""
 
-funcion default_zen_bin_dir_mz() -> texto:
+funcion default_zen_home_mz() -> texto:
     sea zh: texto = obtener_env("ZEN_HOME")
     si longitud_cadena(zh) > 0:
-        retornar unir_ruta_mz(zh, "bin")
+        retornar zh
     sea home: texto = obtener_env("HOME")
     si longitud_cadena(home) > 0:
-        retornar unir_ruta_mz(unir_ruta_mz(home, ".zen"), "bin")
+        retornar unir_ruta_mz(home, ".zen")
     sea prof: texto = obtener_env("USERPROFILE")
     si longitud_cadena(prof) > 0:
-        retornar unir_ruta_mz(unir_ruta_mz(prof, ".zen"), "bin")
+        retornar unir_ruta_mz(prof, ".zen")
+    retornar ".zen"
+
+funcion default_zen_bin_dir_mz() -> texto:
+    sea zh: texto = default_zen_home_mz()
+    si longitud_cadena(zh) > 0:
+        retornar unir_ruta_mz(zh, "bin")
     retornar ""
+
+funcion default_registry_dir_mz() -> texto:
+    retornar unir_ruta_mz(default_zen_home_mz(), "registry")
+
+funcion default_credentials_mz() -> texto:
+    retornar unir_ruta_mz(default_zen_home_mz(), "credentials")
+
+funcion es_espacio_mz(c: entero) -> booleano:
+    retornar c == 32 o c == 9 o c == 13 o c == 10
+
+funcion recortar_mz(s: texto) -> texto:
+    sea n: entero = longitud_cadena(s)
+    sea ini: entero = 0
+    mientras ini < n y es_espacio_mz(caracter_en(s, ini)):
+        ini = ini + 1
+    sea limite: entero = n
+    mientras limite > ini y es_espacio_mz(caracter_en(s, limite - 1)):
+        limite = limite - 1
+    retornar subcadena(s, ini, limite)
+
+funcion archivo_declara_workspace_mz(ruta_mz: texto) -> booleano:
+    si no existe_archivo(ruta_mz) o es_directorio(ruta_mz):
+        retornar falso
+    sea txt: texto = leer_archivo(ruta_mz)
+    sea n: entero = longitud_cadena(txt)
+    sea ini: entero = 0
+    mientras ini < n:
+        sea lim: entero = ini
+        mientras lim < n y caracter_en(txt, lim) != 10:
+            lim = lim + 1
+        sea ln: texto = recortar_mz(subcadena(txt, ini, lim))
+        ini = lim + 1
+        si ln == "[workspace]" o ln == "[espacio]" o ln == "[miembros]" o ln == "[members]":
+            retornar verdadero
+    retornar falso
+
+funcion resolver_workspace_root_mz() -> texto:
+    sea cur: texto = obtener_env("PWD")
+    si longitud_cadena(cur) == 0:
+        retornar ""
+    sea paso: entero = 0
+    mientras paso < 10:
+        sea mf: texto = unir_ruta_mz(cur, "Make.mz")
+        si archivo_declara_workspace_mz(mf):
+            retornar cur
+        sea anc: texto = dir_padre_mz(cur)
+        si longitud_cadena(anc) == 0 o anc == cur o anc == "/":
+            romper
+        cur = anc
+        paso = paso + 1
+    retornar ""
+
+funcion cmd_login_mz(total: entero) -> entero:
+    sea tok: texto = ""
+    si total >= 3:
+        tok = recortar_mz(obtener_arg(2))
+    si longitud_cadena(tok) == 0:
+        tok = recortar_mz(obtener_env("ZEN_REGISTRY_TOKEN"))
+    sea cred: texto = default_credentials_mz()
+    si longitud_cadena(tok) == 0:
+        mostrar "[mazen login] Uso: mazen login <token>  (o define ZEN_REGISTRY_TOKEN)"
+        mostrar "  Credenciales: " + cred
+        retornar 1
+    sea reg_url: texto = obtener_env("ZEN_REGISTRY_URL")
+    si longitud_cadena(reg_url) == 0:
+        reg_url = "https://aethravoxstudios.duckdns.org"
+    ejecutar_comando("mkdir -p " + escapar_arg_sh(default_zen_home_mz()))
+    sea nl: texto = codigo_a_cadena(10)
+    sea cuerpo: texto = "[registro]" + nl + "url = \"" + reg_url + "\"" + nl + "token = \"" + tok + "\"" + nl
+    si escribir_archivo(cred, cuerpo) != 1:
+        mostrar "error: No se pudo guardar credenciales en " + cred
+        retornar 1
+    ejecutar_comando("chmod 600 " + escapar_arg_sh(cred) + " 2>/dev/null || true")
+    mostrar "[mazen login] Sesión guardada en " + cred
+    retornar 0
+
+funcion cmd_logout_mz() -> entero:
+    sea cred: texto = default_credentials_mz()
+    si existe_archivo(cred):
+        borrar_archivo(cred)
+        mostrar "[mazen logout] Credenciales eliminadas de " + cred
+    sino:
+        mostrar "[mazen logout] No había sesión guardada."
+    retornar 0
 
 funcion buscar_zen_bin_mz() -> texto:
     sea explicit: texto = obtener_env("ZEN_BIN")
@@ -249,13 +339,14 @@ funcion cmd_traduct_mz(zen_bin: texto, total: entero) -> entero:
     retornar ejecutar_comando(inv)
 
 funcion mostrar_ayuda_mazen() -> entero:
-    mostrar "MaZen (en Zen) — Gestor de proyectos estilo Cargo"
-    mostrar "(Herramienta externa que delega en `zen` con ZEN_MAZEN=1)"
+    mostrar "MaZen (en Zen) — Gestor de proyectos y workspaces estilo Cargo"
     mostrar "Uso:"
-    mostrar "  mazen build [--release] [--target <lista>] [-j <N>]"
+    mostrar "  mazen build [-p <paquete> | --workspace] [--release] [--target <lista>] [-j <N>]"
     mostrar "  mazen run [--release] [-- <args...>]"
-    mostrar "  mazen check [ruta] | test [ruta] | fmt [ruta]"
+    mostrar "  mazen check [ruta] | test [-p <paquete> | --workspace] [ruta] | fmt [ruta]"
     mostrar "  mazen fix [ruta] [--dry-run]             Aplica correcciones seguras de advertencias"
+    mostrar "  mazen semver-check <ver> <rango>         Verifica restricciones SemVer (^, ~, >=)"
+    mostrar "  mazen lock-verify <Make.lock>            Verifica integridad SHA-256 de Make.lock"
     mostrar "  mazen pipeline <archivo.zen>             Ejecuta HIR -> THIR -> MIR -> LLVM IR"
     mostrar "  mazen traduct|traducir <es|español|spanish|en|ingles|english> <ruta> [salida|-w]"
     mostrar "  mazen apk [Main.zen] [--keystore <ruta>] | studio | doctor | czl"
@@ -263,7 +354,7 @@ funcion mostrar_ayuda_mazen() -> entero:
     mostrar "  mazen add | install | uninstall | list | clean"
     mostrar "  mazen target <list|install|remove> <X>"
     mostrar "  mazen system [--user|--global|--remove]  Instala `mazen` en ~/.zen/bin (sin sudo)"
-    mostrar "  mazen login | logout | registry | publish | search"
+    mostrar "  mazen login <token> | logout | registry | publish [--dry-run] [--allow-dirty] | search"
     mostrar "  mazen version | --help"
     retornar 0
 
@@ -273,6 +364,8 @@ funcion es_comando_valido(cmd: texto) -> booleano:
     si cmd == "check" o cmd == "revisar" o cmd == "verificar" o cmd == "comprobar":
         retornar verdadero
     si cmd == "test" o cmd == "probar" o cmd == "pruebas" o cmd == "fmt" o cmd == "formatear":
+        retornar verdadero
+    si cmd == "semver-check" o cmd == "lock-verify" o cmd == "lock-demo":
         retornar verdadero
     si cmd == "pipeline" o cmd == "pipeline-ir" o cmd == "hir" o cmd == "thir":
         retornar verdadero
@@ -310,13 +403,19 @@ funcion principal() -> entero:
     si cmd == "system" o cmd == "sistema":
         retornar cmd_system_mz(total)
 
+    si cmd == "login" o cmd == "iniciar-sesion":
+        retornar cmd_login_mz(total)
+
+    si cmd == "logout" o cmd == "cerrar-sesion":
+        retornar cmd_logout_mz()
+
     sea zen_bin: texto = buscar_zen_bin_mz()
 
     si cmd == "traduct" o cmd == "traducir" o cmd == "translate":
         retornar cmd_traduct_mz(zen_bin, total)
 
     si cmd == "version" o cmd == "--version" o cmd == "-V":
-        mostrar "MaZen (en Zen) 0.1.0 -> delega en `" + zen_bin + "`"
+        mostrar "MaZen (en Zen) 0.2.0 · cache: " + default_registry_dir_mz() + " · compilador: `" + zen_bin + "`"
         retornar ejecutar_comando(escapar_arg_sh(zen_bin) + " --version")
 
     si termina_en_mz(cmd, ".mz"):
@@ -332,8 +431,13 @@ funcion principal() -> entero:
         mostrar_ayuda_mazen()
         retornar 1
 
-    # Delegar en `zen` activando ZEN_MAZEN=1
-    sea invocacion: texto = "ZEN_MAZEN=1 " + escapar_arg_sh(zen_bin)
+    # Detectar raíz de [workspace] y compartir zentarget/ + caché ~/.zen/registry
+    sea prefijo_env: texto = "ZEN_MAZEN=1"
+    sea ws_root: texto = resolver_workspace_root_mz()
+    si longitud_cadena(ws_root) > 0 y longitud_cadena(obtener_env("ZEN_TARGET_DIR")) == 0:
+        prefijo_env = prefijo_env + " ZEN_TARGET_DIR=" + escapar_arg_sh(unir_ruta_mz(ws_root, "zentarget"))
+
+    sea invocacion: texto = prefijo_env + " " + escapar_arg_sh(zen_bin)
     sea i: entero = 1
     mientras i < total:
         invocacion = invocacion + " " + escapar_arg_sh(obtener_arg(i))

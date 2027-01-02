@@ -156,3 +156,73 @@ funcion clonar_repo_git_reg(git_url: texto, git_ref: texto, destino: texto) -> R
         limpiar_directorio_recursivo(destino)
     sea cmd: texto = planear_clon_paquete(git_url, git_ref, destino)
     retornar capturar_comando_fs(cmd)
+
+estructura ResultadoDescargaCache:
+    ok: booleano
+    ruta_tarball: texto
+    ruta_src: texto
+    sha256: texto
+    cacheado: booleano
+    error: texto
+
+funcion calcular_sha256_archivo_reg(ruta: texto) -> texto:
+    si no existe_archivo(ruta) o es_directorio(ruta):
+        retornar ""
+    sea cmd: texto = "sha256sum " + escapar_sh_simple(ruta) + " 2>/dev/null || shasum -a 256 " + escapar_sh_simple(ruta) + " 2>/dev/null"
+    sea res: ResultadoComandoFS = capturar_comando_fs(cmd)
+    si res.codigo != 0:
+        retornar ""
+    sea out: texto = recortar_nl_fs(res.salida)
+    sea sp: entero = buscar_cadena(out, " ", 0)
+    si sp > 0:
+        retornar subcadena(out, 0, sp)
+    retornar out
+
+funcion descargar_paquete_https_cache(nombre: texto, version: texto, tarball_url: texto, sha256_esperado: texto) -> ResultadoDescargaCache:
+    sea safe: texto = sanitizar_nombre_paquete_reg(nombre)
+    si longitud_cadena(safe) == 0:
+        retornar ResultadoDescargaCache(falso, "", "", "", falso, "Nombre de paquete inválido: " + nombre)
+    sea ver_c: texto = recortar_espacios(version)
+    si empieza_con(ver_c, "v"):
+        ver_c = subcadena(ver_c, 1, longitud_cadena(ver_c))
+    si longitud_cadena(ver_c) == 0:
+        ver_c = "0.0.0"
+    sea cache_dir: texto = registry_cache_tarballs_dir_reg()
+    sea src_root: texto = registry_cache_src_dir_reg()
+    asegurar_dir_recursivo_fs(cache_dir)
+    asegurar_dir_recursivo_fs(src_root)
+    sea clave: texto = safe + "-" + ver_c
+    sea tarball_path: texto = unir_ruta(cache_dir, clave + ".tar.gz")
+    sea src_path: texto = unir_ruta(src_root, clave)
+    sea esp_clean: texto = a_minusculas_ascii_fs(recortar_espacios(sha256_esperado))
+    si empieza_con(esp_clean, "sha256-"):
+        esp_clean = subcadena(esp_clean, 7, longitud_cadena(esp_clean))
+
+    si existe_archivo(tarball_path):
+        sea hash_hit: texto = calcular_sha256_archivo_reg(tarball_path)
+        si longitud_cadena(esp_clean) == 0 o hash_hit == esp_clean:
+            si no es_directorio(src_path):
+                asegurar_dir_recursivo_fs(src_path)
+                capturar_comando_fs("tar -xzf " + escapar_sh_simple(tarball_path) + " -C " + escapar_sh_simple(src_path))
+            retornar ResultadoDescargaCache(verdadero, tarball_path, src_path, hash_hit, verdadero, "")
+        borrar_archivo(tarball_path)
+
+    si no empieza_con(recortar_espacios(tarball_url), "https://"):
+        retornar ResultadoDescargaCache(falso, tarball_path, src_path, "", falso, "El registro remoto exige HTTPS: " + tarball_url)
+
+    sea res_dl: ResultadoComandoFS = capturar_comando_fs("curl -fsSL " + escapar_sh_simple(tarball_url) + " -o " + escapar_sh_simple(tarball_path))
+    si res_dl.codigo != 0:
+        retornar ResultadoDescargaCache(falso, tarball_path, src_path, "", falso, "Error descargando paquete por HTTPS: " + res_dl.salida)
+
+    sea hash_dl: texto = calcular_sha256_archivo_reg(tarball_path)
+    si longitud_cadena(esp_clean) > 0 y hash_dl != esp_clean:
+        borrar_archivo(tarball_path)
+        retornar ResultadoDescargaCache(falso, tarball_path, src_path, hash_dl, falso, "SHA-256 inválido para " + clave + " (esperado " + esp_clean + ", obtenido " + hash_dl + ")")
+
+    si es_directorio(src_path):
+        limpiar_directorio_recursivo(src_path)
+    asegurar_dir_recursivo_fs(src_path)
+    sea res_tar: ResultadoComandoFS = capturar_comando_fs("tar -xzf " + escapar_sh_simple(tarball_path) + " -C " + escapar_sh_simple(src_path))
+    si res_tar.codigo != 0:
+        retornar ResultadoDescargaCache(falso, tarball_path, src_path, hash_dl, falso, "Error extrayendo tarball " + tarball_path + ": " + res_tar.salida)
+    retornar ResultadoDescargaCache(verdadero, tarball_path, src_path, hash_dl, falso, "")

@@ -130,6 +130,8 @@ importar "ZenRTArenaAsync"
 importar "ZenRTWorkstealIO"
 importar "ZenDEX"
 importar "ZenFFIC"
+importar "ZenMazenEco"
+importar "ZenCriptoSHA256"
 
 # CLI principal de Zen escrito en Zen (src/cli/Main.zen).
 # Agrupa el compilador (src/core/), la VM (src/VMZ/), el backend (src/LLVMZ/),
@@ -455,7 +457,7 @@ funcion principal() -> entero:
         entrada_b = resolver_entrada_cli(entrada_b)
         si fl_b.pipeline:
             retornar compilar_binario_pipeline_mir(entrada_b, fl_b.release, fl_b.run_after, extra)
-        retornar ejecutar_build_completo_cli(entrada_b, fl_b.target, fl_b.jobs, fl_b.release, fl_b.bootstrap, fl_b.run_after, extra)
+        retornar ejecutar_build_completo_ws_cli(entrada_b, fl_b.target, fl_b.jobs, fl_b.release, fl_b.bootstrap, fl_b.run_after, extra, fl_b.paquete, fl_b.workspace)
 
     sea rc_ir_cmd: entero = despachar_comando_ir_cli(cmd, sub_args)
     si rc_ir_cmd >= 0:

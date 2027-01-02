@@ -129,6 +129,8 @@ importar "ZenRTArenaAsync"
 importar "ZenRTWorkstealIO"
 importar "ZenDEX"
 importar "ZenFFIC"
+importar "ZenMazenEco"
+importar "ZenCriptoSHA256"
 
 funcion zen_ayuda() -> entero:
     mostrar "Zen Lang (versión modular escrita en Zen) — CLI"

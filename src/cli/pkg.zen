@@ -6,6 +6,8 @@ importar "../tools/registry_client.zen"
 importar "../tools/registry_install.zen"
 importar "../tools/deps.zen"
 importar "../tools/manifest.zen"
+importar "../tools/mz_parse.zen"
+importar "../tools/mazen_eco.zen"
 
 # ZenCLIPkg — Comandos de gestión de paquetes para `zen`:
 # add, install, uninstall, list, search, login, logout, publish.
@@ -64,6 +66,18 @@ funcion cli_pkg_add(nombre: texto, destino_o_ver: texto, rama: texto, base_url: 
             tag = "LOCKED"
         mostrar "  [" + tag + "] " + p.nombre + " -> " + p.ruta_raiz + " (hash " + p.hash_lock + ")"
         i = i + 1
+    sea info_add: InfoManifiestoDeps = leer_manifiesto_deps_zen(".")
+    sea res_sv_add: ResultadoResolucionSemVer = resolver_arbol_semver_mz(".", resueltas)
+    si no res_sv_add.ok:
+        mostrar texto_rojo("  [ERROR SEMVER] ") + res_sv_add.conflicto
+        retornar 1
+    sea simple_add: lista = []
+    sea sa_i: entero = 0
+    mientras sa_i < longitud(resueltas):
+        sea dp_a: DepProyectoResuelta = resueltas[sa_i]
+        agregar_elemento(simple_add, DepResuelta(dp_a.nombre, dp_a.origen, dp_a.fuente, dp_a.hash_lock))
+        sa_i = sa_i + 1
+    escribir_archivo("Make.lock", generar_make_lock_determinista_mz(info_add.nombre, info_add.version, simple_add))
     retornar 0
 
 funcion es_herramienta_oficial_zen_pkg(nombre: texto) -> booleano:
@@ -121,6 +135,18 @@ funcion cli_pkg_install(paquete: texto, version: texto, forzar: booleano, base_u
             tag = "CACHEADO"
         mostrar "  [" + tag + "] " + p.nombre + " (" + p.origen + ") -> " + p.ruta_raiz
         i = i + 1
+    sea res_sv_ins: ResultadoResolucionSemVer = resolver_arbol_semver_mz(".", resueltas)
+    si no res_sv_ins.ok:
+        mostrar texto_rojo("  [ERROR SEMVER] ") + res_sv_ins.conflicto
+        retornar 1
+    sea simple_ins: lista = []
+    sea si_i: entero = 0
+    mientras si_i < longitud(resueltas):
+        sea dp_i: DepProyectoResuelta = resueltas[si_i]
+        agregar_elemento(simple_ins, DepResuelta(dp_i.nombre, dp_i.origen, dp_i.fuente, dp_i.hash_lock))
+        si_i = si_i + 1
+    escribir_archivo("Make.lock", generar_make_lock_determinista_mz(info.nombre, info.version, simple_ins))
+    mostrar "[mazen install] Make.lock actualizado (SHA-256)."
     retornar 0
 
 funcion cli_pkg_uninstall(nombre: texto) -> entero:
@@ -151,46 +177,140 @@ funcion cli_pkg_search(consulta: texto, base_url: texto) -> entero:
     mostrar res.cuerpo
     retornar 0
 
+funcion cli_pkg_login_token(token_arg: texto, base_url: texto) -> entero:
+    sea reg_u: texto = normalizar_url_registro(base_url)
+    sea tok: texto = recortar_espacios(token_arg)
+    si longitud_cadena(tok) == 0:
+        tok = recortar_espacios(obtener_env("ZEN_REGISTRY_TOKEN"))
+    si longitud_cadena(tok) == 0:
+        mostrar "[mazen login] Registro: " + reg_u
+        mostrar "  Uso: mazen login <token>  (o define ZEN_REGISTRY_TOKEN)"
+        mostrar "  Archivo de credenciales: " + registry_credentials_path_reg()
+        retornar 1
+    si guardar_token_registro_reg(tok):
+        mostrar "[mazen login] Sesión guardada en " + registry_credentials_path_reg() + " (registro: " + reg_u + ")"
+        retornar 0
+    mostrar texto_rojo("[mazen login]") + " No se pudo guardar el token en " + registry_credentials_path_reg()
+    retornar 1
+
 funcion cli_pkg_login(base_url: texto) -> entero:
-    mostrar "[mazen login] Registro: " + normalizar_url_registro(base_url)
-    mostrar "  Credenciales configuradas vía variable de entorno ZEN_REGISTRY_TOKEN."
-    retornar 0
+    retornar cli_pkg_login_token("", base_url)
 
 funcion cli_pkg_logout() -> entero:
-    mostrar "[mazen logout] Sesión de registro cerrada."
+    si borrar_token_registro_reg():
+        mostrar "[mazen logout] Sesión eliminada de " + registry_credentials_path_reg()
+    sino:
+        mostrar "[mazen logout] No había credenciales guardadas."
     retornar 0
 
-funcion cli_pkg_publish_con_licencia(nombre: texto, version: texto, git_url: texto, licencia_in: texto, base_url: texto) -> entero:
-    si longitud_cadena(recortar_espacios(nombre)) == 0 o longitud_cadena(recortar_espacios(git_url)) == 0:
-        mostrar "uso: mazen publish <nombre> <version> <git_url> [--license <SPDX>]"
+funcion cli_pkg_publish_ext(nombre: texto, version: texto, git_url: texto, licencia_in: texto, dry_run: booleano, allow_dirty: booleano, base_url: texto) -> entero:
+    sea mf_pub: texto = buscar_make_mz_en_dir(".")
+    sea cfg_pub: ConfigCompletaMZ = parsear_make_mz_completo(mf_pub)
+    sea nom_eff: texto = recortar_espacios(nombre)
+    sea ver_eff: texto = recortar_espacios(version)
+    sea repo_eff: texto = recortar_espacios(git_url)
+    sea lic_eff: texto = recortar_espacios(licencia_in)
+    sea desc_eff: texto = ""
+    sea autor_eff: texto = ""
+    si cfg_pub.valida:
+        si longitud_cadena(nom_eff) == 0:
+            nom_eff = cfg_pub.nombre
+        si longitud_cadena(ver_eff) == 0 o ver_eff == "0.1.0":
+            si longitud_cadena(cfg_pub.version) > 0:
+                ver_eff = cfg_pub.version
+        si longitud_cadena(repo_eff) == 0:
+            repo_eff = cfg_pub.repositorio
+        si longitud_cadena(lic_eff) == 0:
+            lic_eff = cfg_pub.licencia
+        desc_eff = cfg_pub.descripcion
+        autor_eff = cfg_pub.autor
+
+    si longitud_cadena(nom_eff) == 0:
+        mostrar "uso: mazen publish [<nombre> <version> <git_url>] [--license <SPDX>] [--dry-run] [--allow-dirty]"
         retornar 1
-    sea pub_ok: texto = validar_nombre_publicable_reg(nombre)
+    sea pub_ok: texto = validar_nombre_publicable_reg(nom_eff)
     si longitud_cadena(pub_ok) == 0:
-        mostrar texto_rojo("[mazen publish]") + " El nombre '" + nombre + "' es inválido o está reservado para módulos oficiales."
+        mostrar texto_rojo("[mazen publish]") + " El nombre '" + nom_eff + "' es inválido o está reservado para módulos oficiales."
         retornar 1
-    sea lic_pub: texto = recortar_espacios(licencia_in)
-    si longitud_cadena(lic_pub) == 0:
-        si existe_archivo("Make.mz"):
-            sea cfg_pub: ConfigMakeMz = parsear_make_mz("Make.mz")
-            lic_pub = cfg_pub.licencia
-    si longitud_cadena(lic_pub) == 0:
-        lic_pub = "MIT"
-    sea pkg: InfoPaqueteRegistro = InfoPaqueteRegistro(pub_ok, version, git_url, "main", lic_pub)
+    sea sv_pub: VersionSemVer = parsear_semver_mz(ver_eff)
+    si no sv_pub.valida:
+        mostrar texto_rojo("[mazen publish]") + " Versión SemVer inválida: '" + ver_eff + "' (usa formato X.Y.Z)."
+        retornar 1
+
+    si cfg_pub.valida:
+        si longitud_cadena(recortar_espacios(desc_eff)) == 0:
+            mostrar texto_rojo("[mazen publish]") + " Falta campo obligatorio 'descripcion' en " + mf_pub
+            retornar 1
+        si longitud_cadena(recortar_espacios(lic_eff)) == 0:
+            mostrar texto_rojo("[mazen publish]") + " Falta campo obligatorio 'licencia' en " + mf_pub
+            retornar 1
+        si longitud_cadena(recortar_espacios(autor_eff)) == 0 y longitud_cadena(recortar_espacios(repo_eff)) == 0:
+            mostrar texto_rojo("[mazen publish]") + " Falta 'autor' o 'repositorio' en " + mf_pub
+            retornar 1
+        sea di: entero = 0
+        mientras di < longitud(cfg_pub.dependencias):
+            sea dep_p: DepResuelta = cfg_pub.dependencias[di]
+            si dep_p.origen == "ruta":
+                mostrar texto_rojo("[mazen publish]") + " La dependencia '" + dep_p.nombre + "' usa ruta local ('" + dep_p.fuente + "'). Usa una versión SemVer antes de publicar."
+                retornar 1
+            di = di + 1
+    sino si longitud_cadena(repo_eff) == 0:
+        mostrar texto_rojo("[mazen publish]") + " Se requiere Make.mz o <git_url> para publicar."
+        retornar 1
+
+    si longitud_cadena(lic_eff) == 0:
+        lic_eff = "MIT"
+
+    si no allow_dirty y es_directorio(".git"):
+        sea res_st: ResultadoComandoFS = capturar_comando_fs("git status --porcelain 2>/dev/null")
+        si res_st.codigo == 0 y longitud_cadena(recortar_espacios(res_st.salida)) > 0:
+            mostrar texto_rojo("[mazen publish]") + " El repositorio tiene archivos sin confirmar o sin trackear (usa --allow-dirty para omitir):"
+            mostrar res_st.salida
+            retornar 1
+
+    si cantidad_args() > 0 y longitud_cadena(obtener_arg(0)) > 0:
+        sea self_exe_p: texto = obtener_arg(0)
+        mostrar "[mazen publish] Ejecutando check..."
+        sea rc_chk_p: entero = ejecutar_comando("ZEN_MAZEN=1 " + escapar_sh_simple(self_exe_p) + " check .")
+        si rc_chk_p != 0:
+            mostrar texto_rojo("[mazen publish]") + " `check` falló; publicación abortada."
+            retornar rc_chk_p
+        mostrar "[mazen publish] Ejecutando test..."
+        sea rc_tst_p: entero = ejecutar_comando("ZEN_MAZEN=1 " + escapar_sh_simple(self_exe_p) + " test .")
+        si rc_tst_p != 0:
+            mostrar texto_rojo("[mazen publish]") + " `test` falló; publicación abortada."
+            retornar rc_tst_p
+
+    sea pkg_dir_out: texto = "zentarget/package"
+    asegurar_dir_recursivo_fs(pkg_dir_out)
+    sea tarball_out: texto = unir_ruta(pkg_dir_out, pub_ok + "-" + ver_eff + ".tar.gz")
+    sea res_pack: ResultadoComandoFS = capturar_comando_fs("tar --exclude='zentarget' --exclude='target' --exclude='.git' -czf " + escapar_sh_simple(tarball_out) + " .")
+    si res_pack.codigo != 0:
+        mostrar texto_rojo("[mazen publish]") + " Error empaquetando " + tarball_out + ": " + res_pack.salida
+        retornar 1
+    sea sha_pkg: texto = calcular_sha256_archivo_reg(tarball_out)
+
+    sea pkg: InfoPaqueteRegistro = InfoPaqueteRegistro(pub_ok, ver_eff, repo_eff, "main", lic_eff)
     sea url: texto = construir_url_publicacion(base_url)
     sea payload: texto = construir_payload_publicacion(pkg)
-    sea tok: texto = obtener_env("ZEN_REGISTRY_TOKEN")
-    si longitud_cadena(recortar_espacios(tok)) == 0:
-        mostrar "[mazen publish] Plan generado (define ZEN_REGISTRY_TOKEN para enviar):"
+    sea tok: texto = leer_token_registro_reg()
+    si dry_run o longitud_cadena(recortar_espacios(tok)) == 0:
+        mostrar "[mazen publish] Paquete listo (dry-run o sin token):"
+        mostrar "  Tarball: " + tarball_out
+        mostrar "  SHA-256: " + sha_pkg
         mostrar "  URL: " + url
-        mostrar "  Licencia librería: " + lic_pub
+        mostrar "  Licencia librería: " + lic_eff
         mostrar "  Payload: " + payload
         retornar 0
     sea res: ResultadoRegistroHTTP = http_post_json_registro(url, payload, tok)
     si no res.ok:
         mostrar texto_rojo("[mazen publish] ") + res.error
         retornar 1
-    mostrar "[mazen publish] Publicado correctamente: " + pub_ok + " v" + version + " [" + lic_pub + "]"
+    mostrar "[mazen publish] Publicado correctamente: " + pub_ok + " v" + ver_eff + " [" + lic_eff + "] (sha256: " + sha_pkg + ")"
     retornar 0
 
+funcion cli_pkg_publish_con_licencia(nombre: texto, version: texto, git_url: texto, licencia_in: texto, base_url: texto) -> entero:
+    retornar cli_pkg_publish_ext(nombre, version, git_url, licencia_in, falso, falso, base_url)
+
 funcion cli_pkg_publish(nombre: texto, version: texto, git_url: texto, base_url: texto) -> entero:
-    retornar cli_pkg_publish_con_licencia(nombre, version, git_url, "", base_url)
+    retornar cli_pkg_publish_ext(nombre, version, git_url, "", falso, falso, base_url)

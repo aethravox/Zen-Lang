@@ -18,6 +18,7 @@ importar "../tools/fs.zen"
 importar "../tools/loader.zen"
 importar "../tools/loader_p1.zen"
 importar "../tools/mz_parse.zen"
+importar "../tools/mazen_eco.zen"
 importar "../tools/autofix.zen"
 
 # ZenCLIBuild — Orquestador de build multi-target, --bootstrap y auditoría RAII/Borrow para `zen`.
@@ -294,8 +295,234 @@ funcion verificar_seguridad_proyecto_jobs_cli(entrada: texto, estricto_raii: boo
 funcion verificar_seguridad_proyecto_cli(entrada: texto, estricto_raii: booleano) -> entero:
     retornar verificar_seguridad_proyecto_jobs_cli(entrada, estricto_raii, 0, [])
 
-funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
+funcion buscar_raiz_workspace_cli(dir_inicio: texto) -> texto:
+    sea cur: texto = ruta_real_fs(dir_inicio)
+    si no es_directorio(cur):
+        cur = directorio_padre(cur)
+    sea paso: entero = 0
+    mientras paso < 10:
+        sea mf: texto = buscar_make_mz_en_dir(cur)
+        si longitud_cadena(mf) > 0:
+            sea cfg: ConfigCompletaMZ = parsear_make_mz_completo(mf)
+            si cfg.valida y longitud(cfg.miembros_ws) > 0:
+                retornar cur
+        sea anc: texto = subir_directorio(cur)
+        si anc == cur o anc == "/":
+            romper
+        cur = anc
+        paso = paso + 1
+    retornar ""
+
+funcion resolver_target_dir_cli(entrada: texto, es_release: booleano) -> texto:
+    sea env_td: texto = recortar_espacios(obtener_env("ZEN_TARGET_DIR"))
+    si longitud_cadena(env_td) > 0:
+        si es_release y obtener_env("ZEN_MAZEN") == "1" y no termina_en(env_td, "/release"):
+            retornar unir_ruta(env_td, "release")
+        retornar env_td
+    sea ws_root: texto = buscar_raiz_workspace_cli(entrada)
+    sea base_t: texto = "zentarget"
+    si longitud_cadena(ws_root) > 0:
+        base_t = unir_ruta(ws_root, "zentarget")
+    si es_release y obtener_env("ZEN_MAZEN") == "1":
+        retornar unir_ruta(base_t, "release")
+    retornar base_t
+
+funcion resolver_miembro_workspace_cli(ws_root: texto, paquete: texto) -> texto:
+    sea ws_mz: texto = buscar_make_mz_en_dir(ws_root)
+    si longitud_cadena(ws_mz) == 0:
+        retornar ""
+    sea cfg_ws: ConfigCompletaMZ = parsear_make_mz_completo(ws_mz)
+    si no cfg_ws.valida o longitud(cfg_ws.miembros_ws) == 0:
+        retornar ""
+    sea target_low: texto = a_minusculas_ascii_fs(recortar_espacios(paquete))
+    sea i: entero = 0
+    mientras i < longitud(cfg_ws.miembros_ws):
+        sea m_rel: texto = cfg_ws.miembros_ws[i]
+        sea m_dir: texto = unir_ruta(ws_root, m_rel)
+        sea m_base: texto = a_minusculas_ascii_fs(nombre_archivo_ruta(m_dir))
+        si m_base == target_low o a_minusculas_ascii_fs(m_rel) == target_low:
+            retornar m_dir
+        sea m_mz: texto = buscar_make_mz_en_dir(m_dir)
+        si longitud_cadena(m_mz) > 0:
+            sea m_cfg: ConfigCompletaMZ = parsear_make_mz_completo(m_mz)
+            si m_cfg.valida y a_minusculas_ascii_fs(m_cfg.nombre) == target_low:
+                retornar m_dir
+        i = i + 1
+    retornar ""
+
+funcion extraer_deps_csv_miembro_ws_cli(m_cfg: ConfigCompletaMZ) -> texto:
+    sea partes: lista = []
+    sea i: entero = 0
+    mientras i < longitud(m_cfg.dependencias):
+        sea d: DepResuelta = m_cfg.dependencias[i]
+        si i > 0:
+            agregar_elemento(partes, ",")
+        agregar_elemento(partes, d.nombre)
+        i = i + 1
+    retornar unir_textos(partes)
+
+funcion compilar_libreria_mz_cli(entrada: texto, cfg: ConfigCompletaMZ, base_target_dir: texto, target_spec: texto, jobs: entero, es_release: booleano) -> entero:
     sea es_mz: booleano = color_habilitado()
+    sea t_ini: entero = tiempo_ms()
+    sea ent_abs: texto = ruta_real_fs(entrada)
+    sea lib_nom: texto = cfg.nombre
+    si longitud_cadena(recortar_espacios(lib_nom)) == 0:
+        lib_nom = nombre_base_sin_ext(ent_abs)
+    sea host_tgt: texto = detectar_target_host_fs()
+    sea tgt_eff: texto = recortar_espacios(target_spec)
+    si longitud_cadena(tgt_eff) == 0:
+        tgt_eff = host_tgt
+    sea lib_dir: texto = unir_ruta(unir_ruta(base_target_dir, tgt_eff), "lib/" + lib_nom)
+    asegurar_dir_recursivo_fs(lib_dir)
+
+    sea unicos: lista = recolectar_modulos_unicos_cli(ent_abs)
+    sea j_eff: entero = resolver_jobs_cli(jobs)
+    sea rc_seg: entero = verificar_seguridad_proyecto_jobs_cli(ent_abs, falso, j_eff, unicos)
+    si rc_seg != 0:
+        retornar rc_seg
+
+    sea out_ll: texto = unir_ruta(lib_dir, "lib" + lib_nom + ".ll")
+    sea cmd_ir: texto = ""
+    sea rc_ir: entero = 0
+    si cantidad_args() > 0 y longitud_cadena(obtener_arg(0)) > 0:
+        sea self_exe: texto = obtener_arg(0)
+        cmd_ir = "ZEN_BUILD_LIB=1 ZEN_MAZEN=1 ZEN_TARGET_DIR=" + escapar_sh_simple(base_target_dir) + " " + escapar_sh_simple(self_exe) + " __emit_ir " + escapar_sh_simple(ent_abs) + " " + escapar_sh_simple(out_ll)
+        rc_ir = ejecutar_comando(cmd_ir)
+        si rc_ir == 127 o rc_ir < 0:
+            rc_ir = compilar_proyecto_ir(ent_abs, out_ll, unicos)
+    sino:
+        rc_ir = compilar_proyecto_ir(ent_abs, out_ll, unicos)
+    si rc_ir != 0:
+        retornar rc_ir
+
+    sea llc_bin: texto = buscar_llc_fallback_llvmz()
+    sea artefacto: texto = out_ll
+    sea modo_lib: texto = "IR verificado"
+    si longitud_cadena(llc_bin) > 0 y existe_archivo(out_ll):
+        sea opt_f: texto = "-O2"
+        si es_release:
+            opt_f = "-O3"
+        sea out_o: texto = unir_ruta(lib_dir, "lib" + lib_nom + ".o")
+        sea out_a: texto = unir_ruta(lib_dir, "lib" + lib_nom + ".a")
+        sea rc_llc: entero = ejecutar_comando(escapar_sh_simple(llc_bin) + " " + opt_f + " -filetype=obj " + escapar_sh_simple(out_ll) + " -o " + escapar_sh_simple(out_o))
+        si rc_llc == 0:
+            sea rc_ar: entero = ejecutar_comando("ar rcs " + escapar_sh_simple(out_a) + " " + escapar_sh_simple(out_o))
+            si rc_ar == 0:
+                artefacto = out_a
+                modo_lib = "archivo estático .a"
+
+    sea meta_path: texto = unir_ruta(lib_dir, "lib.meta")
+    sea firma_lib: texto = calcular_firma_proyecto_llvmz(ent_abs, unicos)
+    sea nl: texto = codigo_a_cadena(10)
+    sea meta_txt: texto = "nombre=" + lib_nom + nl + "version=" + cfg.version + nl + "tipo=lib" + nl + "target=" + tgt_eff + nl + "entrada=" + ent_abs + nl + "artefacto=" + artefacto + nl + "modulos=" + entero_a_cadena(longitud(unicos) + 1) + nl + "hash=" + firma_lib + nl
+    escribir_archivo(meta_path, meta_txt)
+
+    sea dt_lib: entero = tiempo_ms() - t_ini
+    si es_mz:
+        mostrar texto_verde("  Librería") + " " + texto_cian(lib_nom + " v" + cfg.version) + " -> " + artefacto + " (" + modo_lib + ", " + entero_a_cadena(longitud(unicos) + 1) + " módulo(s)) en " + formatear_duracion_ms(dt_lib)
+        sea p_lbl_l: texto = "dev (sin optimizar)"
+        si es_release:
+            p_lbl_l = "release (optimizado -O3)"
+        mostrar estado_cargo("Terminado", "`" + p_lbl_l + "` lib `" + lib_nom + "` en " + formatear_duracion_ms(dt_lib))
+    sino:
+        mostrar "zen: lib built " + lib_nom + " v" + cfg.version + " -> " + artefacto + " (" + entero_a_cadena(dt_lib) + "ms)"
+    retornar 0
+
+funcion ejecutar_build_workspace_cli(ws_root: texto, paquete_filtro: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano) -> entero:
+    sea es_mz: booleano = color_habilitado()
+    sea ws_mz: texto = buscar_make_mz_en_dir(ws_root)
+    si longitud_cadena(ws_mz) == 0:
+        mostrar texto_rojo("error:") + " no se encontró Make.mz de workspace en " + ws_root
+        retornar 1
+    sea cfg_ws: ConfigCompletaMZ = parsear_make_mz_completo(ws_mz)
+    si no cfg_ws.valida o longitud(cfg_ws.miembros_ws) == 0:
+        mostrar texto_rojo("error:") + " " + ws_mz + " no define miembros [workspace]"
+        retornar 1
+    sea shared_target: texto = resolver_target_dir_cli(ws_root, es_release)
+    asegurar_dir_recursivo_fs(shared_target)
+
+    si longitud_cadena(recortar_espacios(paquete_filtro)) > 0:
+        sea m_dir_sel: texto = resolver_miembro_workspace_cli(ws_root, paquete_filtro)
+        si longitud_cadena(m_dir_sel) == 0:
+            mostrar texto_rojo("error:") + " el paquete '" + paquete_filtro + "' no pertenece al workspace " + ws_root
+            retornar 1
+        sea m_mz_sel: texto = buscar_make_mz_en_dir(m_dir_sel)
+        sea m_ent_sel: texto = unir_ruta(m_dir_sel, "Main.zen")
+        si longitud_cadena(m_mz_sel) > 0:
+            sea m_cfg_sel: ConfigCompletaMZ = parsear_make_mz_completo(m_mz_sel)
+            si m_cfg_sel.valida y existe_archivo(m_cfg_sel.ruta_entrada):
+                m_ent_sel = m_cfg_sel.ruta_entrada
+        retornar ejecutar_build_completo_ws_cli(m_ent_sel, target_spec, jobs, es_release, es_bootstrap, falso, "", "", falso)
+
+    sea nombres_ws: lista = []
+    sea deps_ws: lista = []
+    sea entradas_ws: lista = []
+    sea rels_ws: lista = []
+    sea wi: entero = 0
+    mientras wi < longitud(cfg_ws.miembros_ws):
+        sea m_rel: texto = cfg_ws.miembros_ws[wi]
+        sea m_dir: texto = unir_ruta(ws_root, m_rel)
+        sea m_mz: texto = buscar_make_mz_en_dir(m_dir)
+        sea m_nom: texto = nombre_archivo_ruta(m_dir)
+        sea m_ent: texto = unir_ruta(m_dir, "Main.zen")
+        sea m_deps: texto = ""
+        si longitud_cadena(m_mz) > 0:
+            sea m_cfg: ConfigCompletaMZ = parsear_make_mz_completo(m_mz)
+            si m_cfg.valida:
+                si longitud_cadena(m_cfg.nombre) > 0:
+                    m_nom = m_cfg.nombre
+                si existe_archivo(m_cfg.ruta_entrada):
+                    m_ent = m_cfg.ruta_entrada
+                m_deps = extraer_deps_csv_miembro_ws_cli(m_cfg)
+        agregar_elemento(nombres_ws, m_nom)
+        agregar_elemento(deps_ws, m_deps)
+        agregar_elemento(entradas_ws, m_ent)
+        agregar_elemento(rels_ws, m_rel)
+        wi = wi + 1
+
+    sea plan: PlanWorkspaceMazen = resolver_orden_workspace_mazen(nombres_ws, deps_ws)
+    si no plan.ok:
+        mostrar texto_rojo("error:") + " ciclo de dependencias en workspace: " + plan.ciclo_detectado
+        retornar 1
+
+    sea tot_ws: entero = longitud(plan.orden)
+    sea t_ws_ini: entero = tiempo_ms()
+    sea oi: entero = 0
+    mientras oi < tot_ws:
+        sea ord_nom: texto = plan.orden[oi]
+        sea idx_m: entero = buscar_miembro_idx_mz(nombres_ws, ord_nom)
+        si idx_m >= 0:
+            si es_mz:
+                dibujar_progreso_workspace(oi, tot_ws, rels_ws[idx_m])
+            sino:
+                mostrar "zen: workspace " + entero_a_cadena(oi + 1) + "/" + entero_a_cadena(tot_ws) + " " + rels_ws[idx_m]
+            sea rc_m: entero = ejecutar_build_completo_ws_cli(entradas_ws[idx_m], target_spec, jobs, es_release, es_bootstrap, falso, "", "", falso)
+            si rc_m != 0:
+                retornar rc_m
+        oi = oi + 1
+
+    sea dt_ws: entero = tiempo_ms() - t_ws_ini
+    si es_mz:
+        sea p_lbl: texto = "dev (sin optimizar)"
+        si es_release:
+            p_lbl = "release (optimizado -O3)"
+        mostrar estado_cargo("Terminado", "`" + p_lbl + "` workspace (" + entero_a_cadena(tot_ws) + " miembro(s) -> " + shared_target + ") en " + formatear_duracion_ms(dt_ws))
+    sino:
+        mostrar "zen: workspace done (" + entero_a_cadena(tot_ws) + ")"
+    retornar 0
+
+funcion ejecutar_build_completo_ws_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto, paquete_ws: texto, todo_workspace: booleano) -> entero:
+    sea es_mz: booleano = color_habilitado()
+    si longitud_cadena(recortar_espacios(paquete_ws)) > 0 o todo_workspace:
+        sea ws_r: texto = buscar_raiz_workspace_cli(entrada)
+        si longitud_cadena(ws_r) == 0:
+            ws_r = buscar_raiz_workspace_cli(".")
+        si longitud_cadena(ws_r) > 0:
+            retornar ejecutar_build_workspace_cli(ws_r, paquete_ws, target_spec, jobs, es_release, es_bootstrap)
+        si longitud_cadena(recortar_espacios(paquete_ws)) > 0:
+            mostrar texto_rojo("error:") + " -p '" + paquete_ws + "' requiere estar dentro de un [workspace] Make.mz"
+            retornar 1
+
     si no existe_archivo(entrada):
         si es_mz:
             mostrar texto_rojo("error:") + " no existe la entrada: " + entrada
@@ -307,38 +534,17 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
     si termina_en(entrada, ".mz"):
         sea cfg_ws: ConfigCompletaMZ = parsear_make_mz_completo(entrada)
         si cfg_ws.valida y longitud(cfg_ws.miembros_ws) > 0:
-            sea base_ws: texto = directorio_padre(entrada)
-            sea tot_ws: entero = longitud(cfg_ws.miembros_ws)
-            sea t_ws_ini: entero = tiempo_ms()
-            sea wi: entero = 0
-            mientras wi < tot_ws:
-                sea m_rel: texto = cfg_ws.miembros_ws[wi]
-                sea m_dir: texto = unir_ruta(base_ws, m_rel)
-                sea m_mz: texto = buscar_make_mz_en_dir(m_dir)
-                sea m_ent: texto = unir_ruta(m_dir, "Main.zen")
-                si longitud_cadena(m_mz) > 0:
-                    sea m_cfg: ConfigCompletaMZ = parsear_make_mz_completo(m_mz)
-                    si m_cfg.valida y existe_archivo(m_cfg.ruta_entrada):
-                        m_ent = m_cfg.ruta_entrada
-                si es_mz:
-                    dibujar_progreso_workspace(wi, tot_ws, m_rel)
-                sino:
-                    mostrar "zen: workspace " + entero_a_cadena(wi + 1) + "/" + entero_a_cadena(tot_ws) + " " + m_rel
-                sea rc_m: entero = ejecutar_build_completo_cli(m_ent, target_spec, jobs, es_release, es_bootstrap, falso, "")
-                si rc_m != 0:
-                    retornar rc_m
-                wi = wi + 1
-            sea dt_ws: entero = tiempo_ms() - t_ws_ini
-            si es_mz:
-                sea p_lbl: texto = "dev (sin optimizar)"
-                si es_release:
-                    p_lbl = "release (optimizado -O3)"
-                mostrar estado_cargo("Terminado", "`" + p_lbl + "` workspace (" + entero_a_cadena(tot_ws) + " miembro(s)) en " + formatear_duracion_ms(dt_ws))
-            sino:
-                mostrar "zen: workspace done (" + entero_a_cadena(tot_ws) + ")"
-            retornar 0
+            retornar ejecutar_build_workspace_cli(directorio_padre(ruta_real_fs(entrada)), paquete_ws, target_spec, jobs, es_release, es_bootstrap)
 
-    sea err_dep_b: texto = verificar_deps_permitidas_loader(entrada)
+    sea entrada_real: texto = ruta_real_fs(entrada)
+    sea target_base_dir: texto = resolver_target_dir_cli(entrada_real, es_release)
+    sea mz_pkg: texto = buscar_mz_para_build_cli(entrada_real)
+    si longitud_cadena(mz_pkg) > 0 y no ejecutar_despues:
+        sea cfg_pkg: ConfigCompletaMZ = parsear_make_mz_completo(mz_pkg)
+        si cfg_pkg.valida y es_tipo_lib_mz(cfg_pkg) y longitud(cfg_pkg.miembros_ws) == 0:
+            retornar compilar_libreria_mz_cli(entrada_real, cfg_pkg, target_base_dir, target_spec, jobs, es_release)
+
+    sea err_dep_b: texto = verificar_deps_permitidas_loader(entrada_real)
     si longitud_cadena(err_dep_b) > 0:
         mostrar err_dep_b
         retornar 1
@@ -347,15 +553,15 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
     sea unicos_build: lista = []
     sea verif_ya_hecha: booleano = (obtener_env("ZEN_VERIF_HECHA") == "1")
     si no verif_ya_hecha:
-        unicos_build = recolectar_modulos_unicos_cli(entrada)
-        sea rc_seg: entero = verificar_seguridad_proyecto_jobs_cli(entrada, falso, j_eff, unicos_build)
+        unicos_build = recolectar_modulos_unicos_cli(entrada_real)
+        sea rc_seg: entero = verificar_seguridad_proyecto_jobs_cli(entrada_real, falso, j_eff, unicos_build)
         si rc_seg != 0:
             retornar rc_seg
 
     sea tgt: texto = recortar_espacios(target_spec)
     sea host_tgt: texto = detectar_target_host_fs()
     si longitud_cadena(tgt) == 0 y no ejecutar_despues:
-        tgt = recortar_espacios(resolver_targets_desde_mz_cli(entrada, es_release))
+        tgt = recortar_espacios(resolver_targets_desde_mz_cli(entrada_real, es_release))
         si longitud_cadena(tgt) > 0:
             sea lista_mz: lista = dividir_targets_csv_zen(tgt)
             si longitud(lista_mz) == 1:
@@ -370,28 +576,29 @@ funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: en
     si longitud_cadena(tgt) > 0:
         sea tgt_low: texto = a_minusculas_ascii_fs(tgt)
         si buscar_cadena(tgt, ",", 0) >= 0 o buscar_cadena(tgt, ";", 0) >= 0 o tgt_low == "all" o tgt_low == "todos" o tgt_low == "android" o tgt_low == "android-all" o tgt_low == "android-todos" o tgt_low == "linux" o tgt_low == "linux-all" o tgt_low == "linux-todos" o tgt_low == "macos" o tgt_low == "mac" o tgt_low == "darwin" o tgt_low == "macos-all" o tgt_low == "macos-todos":
-            retornar compilar_targets_multi_llvmz(entrada, tgt, j_eff, es_release, es_bootstrap)
-        sea pc_t: PlanCompilacion = construir_plan_compilacion(entrada, tgt, j_eff, es_release, es_bootstrap)
-        sea dest_t: texto = unir_ruta("zentarget", pc_t.target)
-        si es_release y obtener_env("ZEN_MAZEN") == "1":
-            dest_t = unir_ruta("zentarget/release", pc_t.target)
+            retornar compilar_targets_multi_llvmz(entrada_real, tgt, j_eff, es_release, es_bootstrap)
+        sea pc_t: PlanCompilacion = construir_plan_compilacion(entrada_real, tgt, j_eff, es_release, es_bootstrap)
+        sea dest_t: texto = unir_ruta(target_base_dir, pc_t.target)
         retornar ejecutar_plan_compilacion_llvmz(pc_t, dest_t, ejecutar_despues, extra_args)
 
     si es_bootstrap:
-        sea pc_b: PlanCompilacion = construir_plan_compilacion(entrada, host_tgt, j_eff, es_release, verdadero)
-        retornar ejecutar_plan_compilacion_llvmz(pc_b, unir_ruta("zentarget", host_tgt), ejecutar_despues, extra_args)
+        sea pc_b: PlanCompilacion = construir_plan_compilacion(entrada_real, host_tgt, j_eff, es_release, verdadero)
+        retornar ejecutar_plan_compilacion_llvmz(pc_b, unir_ruta(target_base_dir, host_tgt), ejecutar_despues, extra_args)
 
     sea modo_pipe: texto = obtener_env("ZEN_PIPELINE")
     si modo_pipe == "1":
-        retornar compilar_binario_pipeline_mir(entrada, es_release, ejecutar_despues, extra_args)
+        retornar compilar_binario_pipeline_mir(entrada_real, es_release, ejecutar_despues, extra_args)
     si modo_pipe != "0":
         sea mod_pipe: lista = unicos_build
         si longitud(mod_pipe) == 0:
-            mod_pipe = recolectar_modulos_unicos_cli(entrada)
-        si es_programa_elegible_proyecto_pipeline_mir(entrada, mod_pipe):
-            retornar compilar_binario_pipeline_mir(entrada, es_release, ejecutar_despues, extra_args)
+            mod_pipe = recolectar_modulos_unicos_cli(entrada_real)
+        si es_programa_elegible_proyecto_pipeline_mir(entrada_real, mod_pipe):
+            retornar compilar_binario_pipeline_mir(entrada_real, es_release, ejecutar_despues, extra_args)
 
-    retornar compilar_binario_jobs_llvmz(entrada, j_eff, es_release, ejecutar_despues, extra_args)
+    retornar compilar_binario_jobs_llvmz(entrada_real, j_eff, es_release, ejecutar_despues, extra_args)
+
+funcion ejecutar_build_completo_cli(entrada: texto, target_spec: texto, jobs: entero, es_release: booleano, es_bootstrap: booleano, ejecutar_despues: booleano, extra_args: texto) -> entero:
+    retornar ejecutar_build_completo_ws_cli(entrada, target_spec, jobs, es_release, es_bootstrap, ejecutar_despues, extra_args, "", falso)
 
 funcion ejecutar_auditoria_build(ruta_in: texto, target_spec: texto, jobs: entero, release: booleano, bootstrap: booleano) -> entero:
     sea arch_entrada: texto = ruta_in

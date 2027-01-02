@@ -175,7 +175,7 @@ funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
     si cmd == "login":
         si no es_modo_mazen_pkg_cli():
             retornar error_solo_mazen_pkg(cmd)
-        retornar cli_pkg_login(url_registro_defecto())
+        retornar cli_pkg_login_token(arg_pkg_cli(args, 0, ""), url_registro_defecto())
     si cmd == "logout":
         si no es_modo_mazen_pkg_cli():
             retornar error_solo_mazen_pkg(cmd)
@@ -184,13 +184,23 @@ funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
         si no es_modo_mazen_pkg_cli():
             retornar error_solo_mazen_pkg(cmd)
         sea pn: texto = ""
-        sea pv: texto = "0.1.0"
+        sea pv: texto = ""
         sea pg: texto = ""
         sea plic: texto = ""
+        sea p_dry: booleano = falso
+        sea p_dirty: booleano = falso
         sea pi_pos: entero = 0
         sea pi_p: entero = 0
         mientras pi_p < longitud(args):
             sea pa: texto = args[pi_p]
+            si pa == "--dry-run" o pa == "--simulacion":
+                p_dry = verdadero
+                pi_p = pi_p + 1
+                continuar
+            si pa == "--allow-dirty" o pa == "--permitir-sucio":
+                p_dirty = verdadero
+                pi_p = pi_p + 1
+                continuar
             si (pa == "--license" o pa == "--licencia" o pa == "-l") y pi_p + 1 < longitud(args):
                 plic = args[pi_p + 1]
                 pi_p = pi_p + 2
@@ -204,5 +214,5 @@ funcion despachar_comando_pkg_cli(cmd: texto, args: lista) -> entero:
                     pg = pa
                 pi_pos = pi_pos + 1
             pi_p = pi_p + 1
-        retornar cli_pkg_publish_con_licencia(pn, pv, pg, plic, url_registro_defecto())
+        retornar cli_pkg_publish_ext(pn, pv, pg, plic, p_dry, p_dirty, url_registro_defecto())
     retornar -1

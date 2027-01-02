@@ -81,6 +81,58 @@ funcion bin_globales_dir_reg() -> texto:
 funcion targets_globales_dir_reg() -> texto:
     retornar unir_ruta(zen_home_dir_reg(), "targets")
 
+funcion registry_cache_dir_reg() -> texto:
+    retornar unir_ruta(zen_home_dir_reg(), "registry")
+
+funcion registry_cache_tarballs_dir_reg() -> texto:
+    retornar unir_ruta(registry_cache_dir_reg(), "cache")
+
+funcion registry_cache_src_dir_reg() -> texto:
+    retornar unir_ruta(registry_cache_dir_reg(), "src")
+
+funcion registry_credentials_path_reg() -> texto:
+    retornar unir_ruta(zen_home_dir_reg(), "credentials")
+
+funcion leer_token_registro_reg() -> texto:
+    sea env_tok: texto = recortar_espacios(obtener_env("ZEN_REGISTRY_TOKEN"))
+    si longitud_cadena(env_tok) > 0:
+        retornar env_tok
+    sea cred_path: texto = registry_credentials_path_reg()
+    si no existe_archivo(cred_path) o es_directorio(cred_path):
+        retornar ""
+    sea txt: texto = leer_archivo(cred_path)
+    sea lineas: lista = dividir_lineas_fs(txt)
+    sea i: entero = 0
+    mientras i < longitud(lineas):
+        sea ln: texto = recortar_espacios(lineas[i])
+        si empieza_con(ln, "token="):
+            retornar quitar_comillas(recortar_espacios(subcadena(ln, 6, longitud_cadena(ln))))
+        si empieza_con(ln, "token ="):
+            retornar quitar_comillas(recortar_espacios(subcadena(ln, 7, longitud_cadena(ln))))
+        i = i + 1
+    retornar ""
+
+funcion guardar_token_registro_reg(token: texto) -> booleano:
+    sea t: texto = recortar_espacios(token)
+    si longitud_cadena(t) == 0:
+        retornar falso
+    sea zh: texto = zen_home_dir_reg()
+    asegurar_dir_recursivo_fs(zh)
+    sea cred_path: texto = registry_credentials_path_reg()
+    sea nl: texto = codigo_a_cadena(10)
+    sea contenido: texto = "[registro]" + nl + "url = \"" + url_registro_defecto() + "\"" + nl + "token = \"" + t + "\"" + nl
+    si escribir_archivo(cred_path, contenido) != 1:
+        retornar falso
+    ejecutar_comando("chmod 600 " + escapar_sh_simple(cred_path) + " 2>/dev/null || true")
+    retornar verdadero
+
+funcion borrar_token_registro_reg() -> booleano:
+    sea cred_path: texto = registry_credentials_path_reg()
+    si existe_archivo(cred_path):
+        borrar_archivo(cred_path)
+        retornar verdadero
+    retornar falso
+
 funcion grupos_targets_oficiales() -> lista:
     sea gs: lista = []
     agregar_elemento(gs, "linux")
