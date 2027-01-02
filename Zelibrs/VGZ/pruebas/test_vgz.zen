@@ -79,5 +79,31 @@ funcion principal() -> entero:
     si buscar_cadena(man_and, "android.app.lib_name", 0) < 0:
         retornar fallo("generar_manifest_android_vgz")
 
-    mostrar "[OK] VGZ (21 pruebas)"
+    si buscar_cadena(backend_hint_vgz("Linux"), "X11", 0) < 0:
+        retornar fallo("backend_hint_vgz Linux")
+    sea cfg_l: ConfigLinuxVGZ = crear_config_linux_vgz("AppLinux", ":2.1", falso)
+    si cfg_l.titulo != "AppLinux" o cfg_l.display_env != ":2.1":
+        retornar fallo("crear_config_linux_vgz")
+    sea d_u: DisplayX11VGZ = parsear_display_x11(":99.1")
+    si no d_u.es_unix o d_u.numero_display != 99 o d_u.pantalla != 1 o d_u.socket_path != "/tmp/.X11-unix/X99":
+        retornar fallo("parsear_display_x11 unix")
+    sea d_t: DisplayX11VGZ = parsear_display_x11("localhost:10.0")
+    si d_t.es_unix o d_t.host != "localhost" o d_t.numero_display != 10:
+        retornar fallo("parsear_display_x11 tcp")
+    sea bgra_l: lista = fb_a_bgra8888_bytes(fb)
+    si longitud(bgra_l) != 64 * 48 * 4:
+        retornar fallo("fb_a_bgra8888_bytes")
+    sea xrgb_l: lista = fb_a_xrgb8888_le_u32(fb)
+    si longitud(xrgb_l) != 64 * 48:
+        retornar fallo("fb_a_xrgb8888_le_u32")
+    si mapear_codigo_tecla_x11(9) != 27 o mapear_codigo_tecla_x11(36) != 13 o mapear_codigo_tecla_x11(38) != 97:
+        retornar fallo("mapear_codigo_tecla_x11")
+    sea ev_l: EventoLinuxVGZ = mapear_puntero_linux_vgz(640, 480, 64, 48, 320, 240, verdadero)
+    si no ev_l.presionado o ev_l.x != 32 o ev_l.y != 24 o ev_l.tipo_evento != 4:
+        retornar fallo("mapear_puntero_linux_vgz")
+    sea dsk: texto = generar_desktop_entry_linux_vgz(cfg_l, "/usr/bin/app_linux")
+    si buscar_cadena(dsk, "[Desktop Entry]", 0) < 0 o buscar_cadena(dsk, "Exec=/usr/bin/app_linux", 0) < 0:
+        retornar fallo("generar_desktop_entry_linux_vgz")
+
+    mostrar "[OK] VGZ (30 pruebas)"
     retornar 0

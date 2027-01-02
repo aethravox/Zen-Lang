@@ -1,0 +1,238 @@
+Lenguaje "español"
+Registrar "ZenVGZLinux"
+
+# ZenVGZLinux — Utilidades nativas Linux (X11 AF_UNIX / FBDev / Desktop Entry) para VGZ.
+
+estructura ConfigLinuxVGZ:
+    titulo: texto
+    display_env: texto
+    usar_fbdev: booleano
+    usar_shm_x11: booleano
+    app_id: texto
+
+estructura DisplayX11VGZ:
+    host: texto
+    numero_display: entero
+    pantalla: entero
+    es_unix: booleano
+    socket_path: texto
+
+estructura EventoLinuxVGZ:
+    tipo_evento: entero
+    codigo: entero
+    x: entero
+    y: entero
+    presionado: booleano
+
+funcion crear_config_linux_vgz(titulo: texto, display_env: texto, usar_fbdev: booleano) -> ConfigLinuxVGZ:
+    sea t: texto = titulo
+    sea d: texto = display_env
+    si t == "":
+        t = "ZenVGZ"
+    si d == "":
+        d = ":0"
+    retornar ConfigLinuxVGZ(t, d, usar_fbdev, falso, "org.zenlang.vgz")
+
+funcion ruta_socket_x11(num_display: entero) -> texto:
+    sea n: entero = num_display
+    si n < 0:
+        n = 0
+    retornar "/tmp/.X11-unix/X" + entero_a_cadena(n)
+
+funcion parsear_ent_linux_vgz(s: texto) -> entero:
+    sea n: entero = longitud_cadena(s)
+    sea i: entero = 0
+    sea acc: entero = 0
+    sea hay_dig: booleano = falso
+    mientras i < n:
+        sea ch: entero = caracter_en(s, i)
+        si ch >= 48 y ch <= 57:
+            acc = acc * 10 + (ch - 48)
+            hay_dig = verdadero
+            i = i + 1
+        sino:
+            si hay_dig:
+                retornar acc
+            i = i + 1
+    retornar acc
+
+funcion parsear_display_x11(display_env: texto) -> DisplayX11VGZ:
+    sea raw: texto = display_env
+    si raw == "":
+        raw = ":0"
+    sea n: entero = longitud_cadena(raw)
+    si n > 0 y caracter_en(raw, 0) == 47:
+        sea pos_x: entero = buscar_cadena(raw, "/X", 0)
+        sea num_u: entero = 0
+        si pos_x >= 0:
+            num_u = parsear_ent_linux_vgz(subcadena(raw, pos_x + 2, n))
+        retornar DisplayX11VGZ("unix", num_u, 0, verdadero, raw)
+    sea pos_col: entero = buscar_cadena(raw, ":", 0)
+    si pos_col < 0:
+        retornar DisplayX11VGZ("unix", 0, 0, verdadero, ruta_socket_x11(0))
+    sea host: texto = subcadena(raw, 0, pos_col)
+    sea resto: texto = subcadena(raw, pos_col + 1, n)
+    sea rlen: entero = longitud_cadena(resto)
+    sea pos_dot: entero = buscar_cadena(resto, ".", 0)
+    sea disp_str: texto = resto
+    sea scr: entero = 0
+    si pos_dot >= 0:
+        disp_str = subcadena(resto, 0, pos_dot)
+        scr = parsear_ent_linux_vgz(subcadena(resto, pos_dot + 1, rlen))
+    sea disp_num: entero = parsear_ent_linux_vgz(disp_str)
+    sea es_unix: booleano = host == "" o host == "unix"
+    sea sock: texto = ""
+    si es_unix:
+        host = "unix"
+        sock = ruta_socket_x11(disp_num)
+    retornar DisplayX11VGZ(host, disp_num, scr, es_unix, sock)
+
+funcion fb_a_bgra8888_bytes(fb: Framebuffer) -> lista:
+    sea out: lista = []
+    sea total: entero = fb.ancho * fb.alto
+    sea i: entero = 0
+    mientras i < total:
+        sea r: entero = limitar_byte_vgz(fb.pixeles_r[i])
+        sea g: entero = limitar_byte_vgz(fb.pixeles_g[i])
+        sea b: entero = limitar_byte_vgz(fb.pixeles_b[i])
+        agregar_elemento(out, b)
+        agregar_elemento(out, g)
+        agregar_elemento(out, r)
+        agregar_elemento(out, 255)
+        i = i + 1
+    retornar out
+
+funcion fb_a_xrgb8888_le_u32(fb: Framebuffer) -> lista:
+    sea out: lista = []
+    sea total: entero = fb.ancho * fb.alto
+    sea i: entero = 0
+    mientras i < total:
+        sea r: entero = limitar_byte_vgz(fb.pixeles_r[i])
+        sea g: entero = limitar_byte_vgz(fb.pixeles_g[i])
+        sea b: entero = limitar_byte_vgz(fb.pixeles_b[i])
+        sea px: entero = b + g * 256 + r * 65536 + 255 * 16777216
+        agregar_elemento(out, px)
+        i = i + 1
+    retornar out
+
+funcion mapear_codigo_tecla_x11(keycode: entero) -> entero:
+    si keycode == 9:
+        retornar 27
+    si keycode == 36:
+        retornar 13
+    si keycode == 22:
+        retornar 8
+    si keycode == 23:
+        retornar 9
+    si keycode == 65:
+        retornar 32
+    si keycode == 111:
+        retornar 38
+    si keycode == 116:
+        retornar 40
+    si keycode == 113:
+        retornar 37
+    si keycode == 114:
+        retornar 39
+    si keycode >= 10 y keycode <= 18:
+        retornar 49 + (keycode - 10)
+    si keycode == 19:
+        retornar 48
+    si keycode == 24:
+        retornar 113
+    si keycode == 25:
+        retornar 119
+    si keycode == 26:
+        retornar 101
+    si keycode == 27:
+        retornar 114
+    si keycode == 28:
+        retornar 116
+    si keycode == 29:
+        retornar 121
+    si keycode == 30:
+        retornar 117
+    si keycode == 31:
+        retornar 105
+    si keycode == 32:
+        retornar 111
+    si keycode == 33:
+        retornar 112
+    si keycode == 38:
+        retornar 97
+    si keycode == 39:
+        retornar 115
+    si keycode == 40:
+        retornar 100
+    si keycode == 41:
+        retornar 102
+    si keycode == 42:
+        retornar 103
+    si keycode == 43:
+        retornar 104
+    si keycode == 44:
+        retornar 106
+    si keycode == 45:
+        retornar 107
+    si keycode == 46:
+        retornar 108
+    si keycode == 52:
+        retornar 122
+    si keycode == 53:
+        retornar 120
+    si keycode == 54:
+        retornar 99
+    si keycode == 55:
+        retornar 118
+    si keycode == 56:
+        retornar 98
+    si keycode == 57:
+        retornar 110
+    si keycode == 58:
+        retornar 109
+    retornar keycode
+
+funcion mapear_puntero_linux_vgz(win_w: entero, win_h: entero, fb_w: entero, fb_h: entero, win_x: entero, win_y: entero, presionado: booleano) -> EventoLinuxVGZ:
+    sea ww: entero = win_w
+    sea wh: entero = win_h
+    sea fw: entero = fb_w
+    sea fh: entero = fb_h
+    si ww < 1:
+        ww = 1
+    si wh < 1:
+        wh = 1
+    si fw < 1:
+        fw = 1
+    si fh < 1:
+        fh = 1
+    sea fx: entero = (win_x * fw) / ww
+    sea fy: entero = (win_y * fh) / wh
+    si fx < 0:
+        fx = 0
+    si fx >= fw:
+        fx = fw - 1
+    si fy < 0:
+        fy = 0
+    si fy >= fh:
+        fy = fh - 1
+    sea ev_tipo: entero = 6
+    sea cod: entero = 0
+    si presionado:
+        ev_tipo = 4
+        cod = 1
+    retornar EventoLinuxVGZ(ev_tipo, cod, fx, fy, presionado)
+
+funcion generar_desktop_entry_linux_vgz(cfg: ConfigLinuxVGZ, exec_cmd: texto) -> texto:
+    sea nl: texto = codigo_a_cadena(10)
+    sea cmd: texto = exec_cmd
+    si cmd == "":
+        cmd = "zen_vgz_app"
+    sea p: lista = []
+    agregar_elemento(p, "[Desktop Entry]" + nl)
+    agregar_elemento(p, "Type=Application" + nl)
+    agregar_elemento(p, "Name=" + cfg.titulo + nl)
+    agregar_elemento(p, "Exec=" + cmd + nl)
+    agregar_elemento(p, "Terminal=false" + nl)
+    agregar_elemento(p, "Categories=Graphics;Utility;" + nl)
+    agregar_elemento(p, "StartupWMClass=" + cfg.app_id + nl)
+    retornar unir_textos(p)

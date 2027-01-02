@@ -4,8 +4,9 @@ importar "primitivas.zen"
 importar "ui_basico.zen"
 importar "web.zen"
 importar "android.zen"
+importar "linux.zen"
 
-# ZenVGZ v0.3.0 — Ventana Gráfica de Zen, framebuffer RGB, primitivas 2D, UI y soporte Web/Android en Zen puro.
+# ZenVGZ v0.3.0 — Ventana Gráfica de Zen, framebuffer RGB, primitivas 2D, UI y soporte Linux/Web/Android en Zen puro.
 
 estructura WindowSpec:
     ancho: entero
@@ -30,7 +31,7 @@ funcion crear_ventana_spec(ancho: entero, alto: entero, titulo: texto) -> Window
 
 funcion backend_hint_vgz(plat: texto) -> texto:
     si plat == "Linux" o plat == "linux":
-        retornar "X11 / Wayland / DRM"
+        retornar "X11 (AF_UNIX) / FBDev / PPM"
     si plat == "Windows" o plat == "windows":
         retornar "Win32 / DirectX 12"
     si plat == "Android" o plat == "android":
