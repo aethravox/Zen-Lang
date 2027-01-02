@@ -166,25 +166,17 @@ funcion es_workspace_mz_ldr(ruta_mz: texto) -> booleano:
 
 funcion encontrar_raiz_proyecto_principal_ldr(entrada: texto) -> texto:
     sea dir_entrada: texto = normalizar_ruta_fs(directorio_padre(entrada))
-    sea raiz_encontrada: texto = ""
     sea cur: texto = dir_entrada
     sea paso: entero = 0
-    mientras paso < 12:
+    mientras paso < 16:
         sea mf: texto = buscar_archivo_manifiesto_deps(cur)
         si longitud_cadena(mf) > 0:
-            si longitud_cadena(raiz_encontrada) == 0:
-                raiz_encontrada = cur
-                si es_workspace_mz_ldr(mf):
-                    retornar cur
-            sino si es_workspace_mz_ldr(mf):
-                retornar cur
+            retornar cur
         sea anc: texto = subir_directorio(cur)
         si anc == cur o anc == "/":
             romper
         cur = anc
         paso = paso + 1
-    si longitud_cadena(raiz_encontrada) > 0:
-        retornar raiz_encontrada
     retornar dir_entrada
 
 funcion es_solo_subidas_ldr(ruta: texto) -> booleano:
